@@ -8,19 +8,19 @@
 import { finalizeEvent, verifyEvent } from 'nostr-tools/pure';
 import type { NostrEvent } from 'nostr-tools/pure';
 import { GAME } from '../config.ts';
+import { isDoom, plausible } from '../sim/score.ts';
 
 export type { NostrEvent };
 export const KIND = 30078;
 export const TOPIC = `rud-crash-v${GAME.SIM_VERSION}`;
 export const MAX_CODE = 6000;
-/** More than the whole city is worth at the maximum multiplier: not worth simulating. */
-export const MAX_SCORE = 400e9;
 export const RELAYS = [
   'wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.snort.social',
 ];
 
-/** Half-octave buckets: ~70 cover $1 to $30B. */
-export const bucketOf = (score: number): number => (score < 1 ? 0 : Math.floor(Math.log2(score) * 2));
+/** Half-octave buckets: ~80 cover $1 to $900B. Planet-enders share one of their own. */
+export const DOOM_BUCKET = 99;
+export const bucketOf = (score: number): number => (isDoom(score) ? DOOM_BUCKET : score < 1 ? 0 : Math.floor(Math.log2(score) * 2));
 export const MAX_BUCKET = 80;
 export const bucketTag = (b: number): string => `${TOPIC}-b${b}`;
 
@@ -41,7 +41,7 @@ export function parseEvent(e: unknown, now: number): Submission | null {
     const tag = (n: string) => ev.tags.find((t) => t[0] === n)?.[1];
     if (!ev.tags.some((t) => t[0] === 't' && t[1] === TOPIC)) return null;
     const score = Number(tag('score'));
-    if (!Number.isSafeInteger(score) || score <= 0 || score > MAX_SCORE || !verifyEvent(ev)) return null;
+    if (!plausible(score) || !verifyEvent(ev)) return null;
     return { id: ev.id, pub: ev.pubkey, name: cleanName(tag('name') ?? ''), score, at: Math.min(ev.created_at, now), code: ev.content };
   } catch { return null; }
 }

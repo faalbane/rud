@@ -1,12 +1,13 @@
 import { generateSecretKey } from 'nostr-tools/pure';
 import { GAME } from '../config.ts';
+import { isDoom } from '../sim/score.ts';
 import type { Leaderboard } from '../contracts.ts';
 import type { BoardEntry, Replay } from '../types.ts';
-import { bucketOf, bucketTag, cleanName, makeEvent, MAX_BUCKET, KIND, parseEvent, RELAYS, TOPIC, type Submission } from './protocol.ts';
+import { bucketOf, bucketTag, cleanName, DOOM_BUCKET, makeEvent, MAX_BUCKET, KIND, parseEvent, RELAYS, TOPIC, type Submission } from './protocol.ts';
 import { publish, query } from './relay.ts';
 
 /** Written to the repo's `data` branch by .github/workflows/board.yml after re-simulating every entry. */
-export interface BoardFile { v: number; updated: number; top: BoardEntry[]; recent: BoardEntry[]; }
+export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; }
 
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
@@ -41,11 +42,11 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
           const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
           if (!r.ok) continue;
           const f = (await r.json()) as BoardFile;
-          if (f.v === GAME.SIM_VERSION && Array.isArray(f.top) && Array.isArray(f.recent)) return f;
+          if (f.v === GAME.SIM_VERSION && Array.isArray(f.top) && Array.isArray(f.doom) && Array.isArray(f.recent)) return f;
         } catch { /* next source */ }
       }
       fileAt = 0; // do not cache a failure
-      return { v: GAME.SIM_VERSION, updated: 0, top: [], recent: [] };
+      return { v: GAME.SIM_VERSION, updated: 0, top: [], doom: [], recent: [] };
     })());
   };
 
@@ -57,9 +58,9 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       const f = await snapshot(), now = Math.floor(Date.now() / 1000);
       const since = f.updated ? f.updated - 900 : undefined;
       const cut = f.top.length >= SHOWN ? bucketOf(f.top[SHOWN - 1].score) : 0;
-      const big = Array.from({ length: MAX_BUCKET - cut + 1 }, (_, i) => bucketTag(cut + i));
+      const big = Array.from({ length: MAX_BUCKET - cut + 1 }, (_, i) => bucketTag(cut + i)).concat(bucketTag(DOOM_BUCKET));
       const got = await Promise.all(relays.map((r) => query(r, [{ kinds: [KIND], '#t': big, since, limit: 200 }, { kinds: [KIND], '#t': [TOPIC], since, limit: 60 }], 4000)));
-      const seen = new Set([...f.top, ...f.recent].map((e) => e.id)), out = new Map<string, Submission>();
+      const seen = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id)), out = new Map<string, Submission>();
       for (const g of got) for (const e of g.events) { if (seen.has(e.id) || out.has(e.id)) continue; const s = parseEvent(e, now); if (s) out.set(s.id, s); }
       return [...out.values()];
     })());
@@ -72,24 +73,28 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     return [...by.values()];
   };
 
-  const api: Leaderboard = {
-    async top(limit = SHOWN) {
-      const [f, p] = await Promise.all([snapshot(), pending()]);
-      const cut = f.top.length >= limit ? f.top[limit - 1].score : 0;
-      // Only a run that would make the list is worth re-simulating here; the rest wait for the referee.
-      const hopeful = p.filter((s) => s.score > cut).sort((a, b) => b.score - a.score).slice(0, VERIFY_MAX);
-      const good: BoardEntry[] = [];
-      for (const s of hopeful) {
-        let r = checked.get(s.id);
-        if (!r) {
-          r = await verify(s.code).catch(() => ({ ok: false, score: 0, place: '' }));
-          r = { ...r, ok: r.ok && r.score === s.score }; // running is not enough: it must earn what it claims
-          checked.set(s.id, r);
-        }
-        if (r.ok) good.push(entry(s, true, r.place));
+  /** One class of the board: the referee's list + fresh runs re-simulated right here + the player's own. */
+  const ranked = async (doom: boolean, limit: number): Promise<BoardEntry[]> => {
+    const [f, p] = await Promise.all([snapshot(), pending()]), list = doom ? f.doom : f.top;
+    const cut = list.length >= limit ? list[limit - 1].score : 0;
+    // Only a run that would make the list is worth re-simulating here; the rest wait for the referee.
+    const hopeful = p.filter((s) => isDoom(s.score) === doom && s.score > cut).sort((a, b) => b.score - a.score).slice(0, VERIFY_MAX);
+    const good: BoardEntry[] = [];
+    for (const s of hopeful) {
+      let r = checked.get(s.id);
+      if (!r) {
+        r = await verify(s.code).catch(() => ({ ok: false, score: 0, place: '' }));
+        r = { ...r, ok: r.ok && r.score === s.score }; // running is not enough: it must earn what it claims
+        checked.set(s.id, r);
       }
-      return merge([f.top, good, own()]).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, limit);
-    },
+      if (r.ok) good.push(entry(s, true, r.place));
+    }
+    return merge([list, good, own().filter((e) => isDoom(e.score) === doom)]).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, limit);
+  };
+
+  const api: Leaderboard = {
+    top: (limit = SHOWN) => ranked(false, limit),
+    doom: (limit = SHOWN) => ranked(true, limit),
     async recent(limit = 50) {
       const [f, p] = await Promise.all([snapshot(), pending()]);
       return merge([f.recent, p.map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
@@ -110,7 +115,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       return { ok: accepted > 0, accepted, tried: relays.length, id: ev.id };
     },
     async rank(score: number) {
-      const t = await api.top(SHOWN);
+      const t = await ranked(isDoom(score), SHOWN);
       return 1 + t.filter((e) => e.score > score).length;
     },
   };

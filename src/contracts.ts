@@ -18,6 +18,8 @@ export interface HudFrame {
   tour: TourState | null;
   touch: boolean;                   // draw touch controls instead of key hints
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
+  /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
+  replay?: boolean;
   playerName: string; best: number;
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
@@ -92,10 +94,12 @@ export type ExportClip = (host: ClipHost, o: { code: string; name: string; w: nu
 export interface Leaderboard {
   /** Verified all-time top list (from the repo snapshot) merged with locally verified fresh entries and the player's own. Sorted by score desc. */
   top(limit?: number): Promise<BoardEntry[]>;
+  /** The other class: runs that destroyed the planet, fastest first (the score encodes the time, see src/sim/score.ts). */
+  doom(limit?: number): Promise<BoardEntry[]>;
   /** Latest submissions, newest first. */
   recent(limit?: number): Promise<BoardEntry[]>;
   submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;
-  /** 1-based rank the score would have among known entries. */
+  /** 1-based rank the score would have among known entries of its class. */
   rank(score: number): Promise<number>;
 }
 export type { InputFrame, Quality };
