@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf8"><style>body{margin:0;background:#000;color:#fff;font:12px monospace}#t{position:fixed;left:8px;top:6px;white-space:pre;text-shadow:0 0 3px #000}</style><div id="t"></div><script type="module">
+// Debug view of the simulation: plays a replay code and draws raw cells/bodies/clusters. Also proves Node and browser runs are identical.
+import * as THREE from 'three';
+import { initPhysics, createSim, decodeReplay, replayInput, runReplay } from '/src/sim/sim.ts';
+import { laneX } from '/src/sim/city.ts'; import { VEHICLES } from '/src/sim/catalog.ts';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement); r.shadowMap.enabled = true;
+const s = new THREE.Scene(); s.background = new THREE.Color(0x8fa3b8); s.fog = new THREE.Fog(0x8fa3b8, 300, 1600);
+const sun = new THREE.DirectionalLight(0xffe0b0, 3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+const sc = sun.shadow.camera; sc.left = sc.bottom = -420; sc.right = sc.top = 420; sc.far = 1500; s.add(sun, sun.target, new THREE.HemisphereLight(0xbcd0ff, 0x554433, 1.2));
+const g = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x4a4d52 })); g.position.set(0, 0, 456 - 1000); g.receiveShadow = true; s.add(g);
+const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 5000);
+const box = new THREE.BoxGeometry(1, 1, 1);
+const mk = (n) => { const m = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; s.add(m); return m; };
+const cells = mk(17000), bods = mk(2500), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color(), O = new THREE.Vector3(), T = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+let sim, rep;
+const step = () => { sim.tick(replayInput(rep.frames, sim.step)); sim.drain(); };
+window.load = (code) => { rep = decodeReplay(code); if (sim) sim.free(); sim = createSim(); return rep.steps; };
+window.hashes = (code) => { window.load(code); const h = []; while (sim.phase !== 'settled') { step(); if (sim.step % 60 === 0) h.push(sim.hash()); } return { h, total: sim.total }; };
+window.verify = (code) => runReplay(code);
+window.viaWorker = (code) => new Promise((ok) => { const w = new Worker(new URL('../src/sim/verify.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => ok(e.data); w.postMessage({ id: 7, code }); });
+window.at = (since, cx, cy, cz, tx, ty, tz) => {
+  while (sim.sinceImpact < since && sim.step < 6000) step();
+  const st = sim.st, p = sim.rocket.pos; let n = 0;
+  for (const b of sim.layout.structures) {
+    Q.setFromAxisAngle(Y, b.yaw); S.set(b.sx * .97, b.sy * .97, b.sz * .97);
+    for (let i = 0; i < b.cells; i++) { const c = b.cell0 + i; if (!sim.cellAlive[c]) continue; P.set(st.cx[c], st.cy[c], st.cz[c]); cells.setMatrixAt(n, M.compose(P, Q, S)); cells.setColorAt(n++, C.setRGB(...b.tint).multiplyScalar(1.3)); }
+  }
+  for (const k of sim.clusters) {
+    const b = sim.layout.structures[k.struct]; Q.set(...k.quat); S.set(b.sx * .97, b.sy * .97, b.sz * .97); O.set(...k.origin); T.set(...k.pos);
+    C.setHSL((k.id * .17) % 1, .55, k.done ? .3 : .5); Q2.setFromAxisAngle(Y, b.yaw).premultiply(Q);
+    for (const c of k.cells) { P.set(st.cx[c], st.cy[c], st.cz[c]).sub(O).applyQuaternion(Q).add(T); cells.setMatrixAt(n, M.compose(P, Q2, S)); cells.setColorAt(n++, C); }
+  }
+  cells.count = n; cells.instanceMatrix.needsUpdate = true; if (cells.instanceColor) cells.instanceColor.needsUpdate = true; n = 0;
+  sim.layout.vehicles.forEach((v, i) => {
+    if (sim.vehicleAwake[i]) return; const e = VEHICLES[v.type], a = v.mode ? laneX(v, sim.time) : 0;
+    P.set(v.mode && v.axis === 0 ? a : v.x, v.y + e.h / 2, v.mode && v.axis === 2 ? a : v.z); Q.setFromAxisAngle(Y, v.yaw);
+    bods.setMatrixAt(n, M.compose(P, Q, S.set(e.w, e.h, e.l))); bods.setColorAt(n++, C.set(v.color));
+  });
+  for (const b of sim.bodies) {
+    if (b.hidden) continue; P.set(...b.pos); Q.set(...b.quat); bods.setMatrixAt(n, M.compose(P, Q, S.set(b.hx * 2, b.hy * 2, b.hz * 2)));
+    bods.setColorAt(n++, C.set(b.kind === 'rocket' ? 0xff3300 : b.kind === 'donut' ? 0xff66aa : b.kind === 'vehicle' ? (sim.vehicleWrecked[b.ref] ? 0x5a1510 : 0xffee33) : 0x99938a));
+  }
+  bods.count = n; bods.instanceMatrix.needsUpdate = true; if (bods.instanceColor) bods.instanceColor.needsUpdate = true;
+  if (cx === undefined) { cam.position.set(p[0] + 190, 190, p[2] + 260); cam.lookAt(p[0], 30, p[2] - 30); } else { cam.position.set(cx, cy, cz); cam.lookAt(tx, ty, tz); }
+  sun.target.position.set(p[0], 0, p[2]); sun.position.set(p[0] - 300, 420, p[2] + 260);
+  document.getElementById('t').textContent = `t=${(sim.sinceImpact / 60).toFixed(2)}s real=${sim.crashSeconds.toFixed(1)}s ts=${sim.timeScale.toFixed(2)} ${sim.phase}  $${(sim.total / 1e9).toFixed(2)}B  dmg $${(sim.damage / 1e9).toFixed(2)}B x${sim.multiplier}\nclusters ${sim.clusters.filter((c) => !c.done).length}/${sim.clusters.length} bodies ${sim.bodies.length} cars ${sim.stats.vehicles} collapsed ${sim.stats.collapsed} booms ${sim.boomsUsed} v=${sim.rocket.speed.toFixed(0)}`;
+  r.render(s, cam); return sim.total;
+};
+await initPhysics(); window.__ready = true;
+</script>

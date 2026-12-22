@@ -96,7 +96,7 @@ export function buildCity(seed: number = CITY.SEED): CityLayout {
     return ix >= inset && ix < nx - inset && iz >= inset && iz < nz - inset;
   };
   const prop = (type: PropType, x: number, z: number, yaw = 0, scale = 1, y = 0) => {
-    const ex = (x + 288) / 84, ez = (z + 144) / 72;
+    const ex = (x + 288) / 84, ez = (z + 96) / 72;
     if (ex * ex + ez * ez < 1) return; // keep the stadium clear
     props.push({ id: props.length, type, x, y, z, yaw, scale, value: PROPS[type].value, label: PROPS[type].label });
   };
@@ -308,7 +308,7 @@ export function buildCity(seed: number = CITY.SEED): CityLayout {
   for (let i = 0; i <= CITY.COLS; i++) for (let j = 0; j < CITY.ROWS; j++) for (const side of [-1, 1]) for (let k = 0; k < 8; k++) {
     if (!rng.chance(0.13)) continue;
     const kz = CITY.Z0 + j * P + 20 + k * 7.6;
-    if (i === 2 && kz > -214 && kz < -74) continue; // stadium underpass
+    if (i === 2 && kz > -188 && kz < -4) continue; // stadium underpass
     if (i === 1 && j >= 6) continue;                // port gates
     const t = rng.weighted(commuter);
     car(t, CITY.X0 + i * P + side * 8.6, kz, side > 0 ? 0 : PI);
@@ -376,7 +376,7 @@ export function buildCity(seed: number = CITY.SEED): CityLayout {
     { ...Z('donut', 'GIANT DONUT', 'It rolls', 3, 5, 36, 0.5, 'donut'), x: dx, z: dz },
   ];
   return {
-    seed, tunnels: [{ axis: 2, line: -288, lo: -216, hi: -72 }, { axis: 0, line: -144, lo: -372, hi: -204 }], structures, totalCells: cell0, vehicles, props, pickups, satellites, airborne, zones, blocks,
+    seed, tunnels: [{ axis: 2, line: -288, lo: -168, hi: -24 }, { axis: 0, line: -96, lo: -372, hi: -204 }], structures, totalCells: cell0, vehicles, props, pickups, satellites, airborne, zones, blocks,
     donut: { x: dx, y: 6 + 8.6, z: dz + 10, yaw: PI / 2, R: 5.6, r: 3, value: 2_750_000, label: 'World’s Largest Donut' },
   };
 }
