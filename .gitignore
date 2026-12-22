@@ -3,3 +3,5 @@ dist
 shots
 .cache
 *.log
+__pycache__
+*.pyc
