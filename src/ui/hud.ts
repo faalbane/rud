@@ -4,7 +4,8 @@ import { SATELLITES, AIRBORNE } from '../sim/catalog.ts';
 import { Captions } from './captions.ts';
 import type { CaptionKey } from './captions.ts';
 import { COND, SANS } from './fonts.ts';
-import { SITE, commas, money, moneyShort, multiplierText, rankFor } from './format.ts';
+import { SITE, commas, money, moneyShort, multiplierText, rankFor, tally } from './format.ts';
+import { isDoom } from '../sim/score.ts';
 import { burnButton, pad, stickHome, STICK_R } from './input.ts';
 import { createRadar, drawIcon } from './radar.ts';
 import { slam, slamWidth, warmSlam } from './slam.ts';
@@ -293,8 +294,8 @@ export function createHud(): Hud {
       return;
     }
     const cl = f.touch && !f.clip && !tour && !tall ? stickHome(W, H, f.inset).x + STICK_R + 26 : ml, maxW = W - ml - mr, touchLift = f.touch && !f.clip && !tour ? (tall ? 188 : 0) : 0, brand = f.clip && tall ? 58 * k : 0;
-    const settle = slamAt >= 0 ? smooth((now - slamAt) / 0.5) : 0, val = tour ? (slamAt >= 0 ? lerp(slamFrom, tour.final, easeOut((now - slamAt - 0.12) / 0.7)) : tour.counted) : shownDamage, str = money(val);
-    const mult = sim.multiplier, showMult = mult !== 1, em = slamWidth(money(Math.max(tour?.final ?? 0, val)), { tabular: true });
+    const settle = slamAt >= 0 ? smooth((now - slamAt) / 0.5) : 0, doom = !!tour && isDoom(tour.final), val = tour ? (slamAt >= 0 && !doom ? lerp(slamFrom, tour.final, easeOut((now - slamAt - 0.12) / 0.7)) : tour.counted) : shownDamage, str = doom && slamAt >= 0 ? tally(tour!.final) : money(val);
+    const mult = sim.multiplier, showMult = mult !== 1, em = slamWidth(doom && slamAt >= 0 ? str : money(Math.max(doom ? 0 : tour?.final ?? 0, val)), { tabular: true });
     const sz0 = Math.min(98 * k, (tall ? maxW : cl > ml ? W * 0.52 : (W - ml) * 0.58) / (em + (showMult ? 0.95 : 0.05))), sz1 = Math.min(150 * k, maxW * 0.97 / em), pop = 1 + bump * 0.09 + (slamAt >= 0 ? 0.35 * (1 - easeOut((now - slamAt - 0.1) / 0.35)) * (now - slamAt > 0.1 ? 1 : 0) : 0), sz = lerp(sz0, sz1, settle) * pop;
     const w = slamWidth(str, { tabular: true }) * sz, y0 = H - mb - (tour ? 12 : 36) * k - touchLift - brand + (1 - easeOut(crash)) * 60, y1 = H * (tall ? 0.56 : 0.64), x = lerp(cl, (W - w) / 2, settle), y = lerp(y0, y1, settle);
     const a = easeOut(crash);
@@ -370,8 +371,8 @@ export function createHud(): Hud {
     const a = smooth(t / 0.4), k = tall ? W / 390 * 0.74 : Math.max(u, 0.6), cx = W / 2, cy = H * (tall ? 0.45 : 0.44), rk = rankFor(total); c.save(); c.globalAlpha *= a;
     c.fillStyle = 'rgba(4,7,16,.72)'; c.fillRect(0, 0, W, H); scrim(c, cx, cy, W * 0.6, 0.5, 0.6);
     const maxW = W * 0.88, name = f.playerName.trim(), line = (s: string, y: number, size: number, st: 'gold' | 'white', d: number, o = {}) => { const q = easeOut((t - d) / 0.18); if (q <= 0) return; const z = Math.min(size, maxW / slamWidth(s, o)); c.save(); c.translate(cx, y); c.scale(lerp(1.5, 1, q), lerp(1.5, 1, q)); slam(c, dpr, s, 0, 0, z, st, { ...o, align: 'center', alpha: q }); c.restore(); };
-    text(c, name ? `${name.toUpperCase()} CAUSED` : 'DAMAGE CAUSED', cx, cy - Math.min(148 * k, maxW / slamWidth(money(total))) * 0.93, 24 * k, { w: 600, align: 'center', track: 0.22, a: 0.85 });
-    line(money(total), cy, 148 * k, 'gold', 0.1); line(rk.title.toUpperCase(), cy + 64 * k, 52 * k, 'white', 0.28, { weight: 700 });
+    text(c, isDoom(total) ? (name ? `${name.toUpperCase()} ENDED THE WORLD IN` : 'PLANET DESTROYED IN') : name ? `${name.toUpperCase()} CAUSED` : 'DAMAGE CAUSED', cx, cy - Math.min(148 * k, maxW / slamWidth(tally(total))) * 0.93, 24 * k, { w: 600, align: 'center', track: 0.22, a: 0.85 });
+    line(tally(total), cy, 148 * k, 'gold', 0.1); line(rk.title.toUpperCase(), cy + 64 * k, 52 * k, 'white', 0.28, { weight: 700 });
     const by = cy + (tall ? 190 : 158) * k, q = easeOut((t - 0.5) / 0.2) * (1 + 0.025 * Math.sin(now * 8)); if (q > 0) { const bw = slamWidth('BEAT THIS') * 72 * k + 56 * k, bh = 84 * k; c.save(); c.translate(cx, by); c.scale(q, q); c.transform(1, 0, -0.2, 1, 0, 0); const g = c.createLinearGradient(0, -bh / 2, 0, bh / 2); g.addColorStop(0, '#ffd34d'); g.addColorStop(1, '#ff7a0c'); c.fillStyle = g; c.fillRect(-bw / 2, -bh / 2, bw, bh); c.transform(1, 0, 0.2, 1, 0, 0); c.font = `italic 900 ${72 * k}px ${COND}`; c.textAlign = 'center'; c.fillStyle = '#150a04'; c.fillText('BEAT THIS', 0, 25 * k); c.restore(); }
     text(c, SITE, cx, by + 86 * k, 28 * k, { align: 'center', w: 500, track: 0.02 }); c.restore();
   };

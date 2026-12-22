@@ -1,6 +1,7 @@
 import type { RunSummary } from '../contracts.ts';
+import { formatDoom, isDoom } from '../sim/score.ts';
 import { COND, SANS, loadFonts } from './fonts.ts';
-import { SITE, commas, money, moneyShort, rankFor, tidyName } from './format.ts';
+import { SITE, commas, money, moneyShort, rankFor, tally, tidyName } from './format.ts';
 import { invoiceModel, paintInvoice, paintStamp, scaleOf } from './invoice.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -12,6 +13,17 @@ export const codeFromUrl = (): string | null => /[#&]r=([A-Za-z0-9_-]+)/.exec(lo
 /** Short, varied, always with the number in it. `n` cycles so a second post of the same run reads differently. */
 export function shareText(s: RunSummary, n = 0): string {
   const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), place = s.stats.impactPlace, lines: string[] = [];
+  let h = 0; for (const c of s.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  if (isDoom(s.total)) {
+    const t = formatDoom(s.total);
+    if (!s.mine) return `${tidyName(s.name) || 'Somebody'} ended the world in ${t} with one rocket. I would like to see their insurance.`;
+    const ends = [
+      `I ended the world in ${t} with one rocket. The invoice just says EVERYTHING. Beat my time.`,
+      `There are only a few ways to destroy the entire planet in this game. I found one in ${t}.`,
+      `Earth lasted ${t} against me and one rocket. My insurer has stopped existing.`,
+    ];
+    return ends[(h + n) % ends.length];
+  }
   if (s.total < 1e6) return `I crashed a rocket into a city and caused only ${$} in damage. Please do better.`;
   if (!s.mine) return `${tidyName(s.name) || 'Somebody'} did ${$} of damage with one rocket. I would like to see their insurance.`;
   lines.push(
@@ -25,7 +37,6 @@ export function shareText(s: RunSummary, n = 0): string {
   if (v > 20) lines.push(`${commas(v)} vehicles, one rocket, ${$} in damages. Technically a landing.`);
   if (place && place.length < 34) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
   if (s.stats.donutMetres > 60) lines.push(`${$} in damages and I made a giant donut roll ${commas(s.stats.donutMetres)} metres. Beat it.`);
-  let h = 0; for (const c of s.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return lines[(h + n) % lines.length];
 }
 
@@ -48,7 +59,7 @@ export async function copyText(text: string): Promise<boolean> {
   const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
   try { return document.execCommand('copy'); } catch { return false; } finally { t.remove(); }
 }
-export const fileStem = (s: RunSummary): string => `rud-${moneyShort(s.total).replace(/[$.]/g, (c) => (c === '.' ? '-' : '')).toLowerCase()}`;
+export const fileStem = (s: RunSummary): string => isDoom(s.total) ? `rud-total-loss-${formatDoom(s.total).replace(/[:.]/g, '-')}` : `rud-${moneyShort(s.total).replace(/[$.]/g, (c) => (c === '.' ? '-' : '')).toLowerCase()}`;
 
 const image = (src: string) => new Promise<HTMLImageElement | null>((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
@@ -67,9 +78,9 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   g = c.createLinearGradient(0, 0, pw, ph); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(120,100,70,.16)'); c.fillStyle = g; c.fillRect(0, 0, pw, ph);
   paintInvoice(c, m, pw); c.translate(pw * 0.44, ph * 0.772); c.rotate(-0.2); paintStamp(c, m.rank.stamp, m.rank.stamp.length > 10 ? 34 : 58 * Math.min(1, 7 / m.rank.stamp.length)); c.restore();
 
-  const max = W - pw * k - 58 - 44 - 46, num = money(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
+  const max = W - pw * k - 58 - 44 - 46, num = tally(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
   const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white');
-  c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText('DAMAGE CAUSED', 46, y - size * 0.92); c.letterSpacing = '0px';
+  c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : 'DAMAGE CAUSED', 46, y - size * 0.92); c.letterSpacing = '0px';
   slam(c, 1, 'R.U.D.', 40, 74, 58, 'white'); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { c.font = `500 27px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(`That is ${m.scale}.`, 46, H - 66); }
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('PNG encoding failed'))), 'image/png'));
 }

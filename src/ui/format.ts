@@ -1,4 +1,5 @@
 import { GAME } from '../config.ts';
+import { formatDoom, isDoom } from '../sim/score.ts';
 
 export const SITE = `${GAME.GITHUB_USER}.github.io/${GAME.GITHUB_REPO}`;
 
@@ -9,6 +10,13 @@ export const money = (n: number): string => (n < 0 ? '−$' : '$') + commas(Math
 export function moneyShort(n: number): string {
   const f = (v: number, u: string) => `$${(v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)).replace(/\.0+$/, '')}${u}`;
   return n >= 1e9 ? f(n / 1e9, 'B') : n >= 1e6 ? f(n / 1e6, 'M') : n >= 1e4 ? f(n / 1e3, 'K') : money(n);
+}
+/** What a score reads as: dollars, or for a run that ended the planet, how long the planet lasted. */
+export const tally = (score: number): string => (isDoom(score) ? formatDoom(score) : money(score));
+/** How far apart two scores are, in words that fit after "by". */
+export function gapText(a: number, b: number): string {
+  const da = isDoom(a), db = isDoom(b);
+  return da !== db ? 'one planet' : da ? `${(Math.abs(a - b) / 60).toFixed(2)}s` : moneyShort(Math.abs(a - b));
 }
 export const multiplierText = (m: number): string => `×${m % 1 ? m.toFixed(1) : m}`;
 
@@ -24,7 +32,9 @@ const RANKS: [below: number, title: string, stamp: string, quip: string][] = [
   [25e9, 'Uninsurable', 'Policy void', 'Every broker in the region has changed their number.'],
   [Infinity, 'Act of God (Pending Litigation)', 'See you in court', 'God’s attorneys have denied involvement.'],
 ];
+const TOTAL_LOSS: Rank = { index: RANKS.length, title: 'Total Loss', stamp: 'Nobody left to sue', quip: 'Your policy did not cover the planet. In fairness, neither did anyone else’s.' };
 export function rankFor(total: number): Rank {
+  if (isDoom(total)) return TOTAL_LOSS;
   const index = RANKS.findIndex(([below]) => total < below), r = RANKS[index];
   return { index, title: r[1], stamp: r[2], quip: r[3] };
 }

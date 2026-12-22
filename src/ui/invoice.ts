@@ -1,4 +1,5 @@
 import type { RunSummary } from '../contracts.ts';
+import { formatDoom, isDoom } from '../sim/score.ts';
 import { compareTotal } from './compare.ts';
 import { el } from './dom.ts';
 import { COND, MONO } from './fonts.ts';
@@ -15,7 +16,9 @@ export interface InvoiceModel {
 
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 /** The real-world comparison for a run; stable for its code, so invoice, image and post agree. */
-export const scaleOf = (s: { total: number; code: string }): string => compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× ');
+export const scaleOf = (s: { total: number; code: string }): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× '));
+/** The figure at the bottom of the bill. */
+const grand = (total: number): string => (isDoom(total) ? 'EVERYTHING' : money(total));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
@@ -33,7 +36,7 @@ export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): Inv
   const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed;
   return {
     claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
-    holder: s.name.trim() || 'Uninsured driver', place: cap(s.stats.impactPlace || 'Unknown'), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    holder: s.name.trim() || 'Uninsured driver', place: isDoom(s.total) ? 'Classified' : cap(s.stats.impactPlace || 'Unknown'), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
   };
@@ -55,15 +58,15 @@ export function invoicePaper(m: InvoiceModel): HTMLElement {
   const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, r.label), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
   const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
-  return el('article', { class: 'paper', 'aria-label': `Statement of damages, total ${money(m.total)}` },
+  return el('article', { class: 'paper', 'aria-label': `Statement of damages, total ${grand(m.total)}` },
     el('header', { class: 'inv-head' }, el('div', {}, el('strong', {}, 'R.U.D. MUTUAL'), el('span', {}, 'Orbital Liability Division')), code),
     el('h2', {}, 'STATEMENT OF DAMAGES'),
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
     el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
     el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} items)`, qty: 1, value: m.rest.value }) : null),
-    el('div', { class: 'inv-sums' }, line('Subtotal', money(m.subtotal)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'),
+    el('div', { class: 'inv-sums' }, line('Subtotal', money(m.subtotal)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
-    el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, money(m.total))),
+    el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),
     m.scale ? el('p', { class: 'inv-scale' }, `That is ${m.scale}.`) : '',
     el('p', { class: 'inv-fine' }, FINE),
   );
@@ -88,7 +91,8 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
   for (const r of m.rows) { y += s * 1.55; leader(`${r.qty > 1 ? commas(r.qty) + '× ' : ''}${r.label}`, money(r.value), s * 0.98); if (r.note) { y += s * 1.12; t(fit(r.note, (R - L) * 0.8, s * 0.76), L + s, s * 0.76, { a: 0.62 }); } }
   if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} items)`, money(m.rest.value), s * 0.98); }
   y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', money(m.subtotal), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
-  y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(money(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (money(m.total).length * 0.6)), { r: true, b: true });
+  if (isDoom(m.total)) { y += s * 1.45; leader('Planet lasted', formatDoom(m.total), s * 0.98); }
+  y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(grand(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (grand(m.total).length * 0.6)), { r: true, b: true });
   if (m.scale) { y += s * 1.45; t(fit(`That is ${m.scale}.`, R - L, s * 0.92), L, s * 0.92, { b: true }); }
   y += s * 1.5; t('Payment due: immediately.', L, s * 0.82, { a: 0.7 }); t(SITE, R, s * 0.82, { r: true, a: 0.7 });
   return y + pad * 0.95;
