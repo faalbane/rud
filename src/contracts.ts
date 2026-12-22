@@ -1,0 +1,101 @@
+/** Interfaces between game.ts and the non-render modules (HUD, screens, audio, clips, net). */
+import type * as THREE from 'three';
+import type { BoardEntry, CameraMode, InputFrame, LedgerItem, Quality, QualityTier, Replay, RunStats, SimEvent, SimView } from './types.ts';
+
+// ── HUD (src/ui/hud.ts): everything drawn over the 3D view during a run, tour or clip, on ONE 2D canvas ──
+export interface TourState {
+  active: boolean; t: number; duration: number;
+  /** Labels revealed so far, newest last. `at` = tour time it appeared. */
+  shown: { item: LedgerItem; at: number }[];
+  /** Dollars counted up so far (what the big number shows), before and after multiplier. */
+  counted: number; final: number;
+}
+export interface HudFrame {
+  sim: SimView; events: readonly SimEvent[];
+  camera: THREE.PerspectiveCamera; mode: CameraMode;
+  w: number; h: number;             // CSS pixels of the canvas (ctx is pre-scaled for DPR)
+  realDt: number; time: number;     // unscaled seconds
+  tour: TourState | null;
+  touch: boolean;                   // draw touch controls instead of key hints
+  clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
+  playerName: string; best: number;
+  /** Safe-area insets in CSS px. */
+  inset: { t: number; r: number; b: number; l: number };
+}
+export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; }
+
+// ── Input (src/ui/input.ts): keyboard, touch, gamepad ──
+export interface Input {
+  /** Current state; boom latches until read. */
+  read(): InputFrame;
+  readonly touch: boolean;
+  /** Virtual stick/buttons state for the HUD to draw. */
+  readonly pad: { stick: { active: boolean; ox: number; oy: number; x: number; y: number }; burn: boolean };
+  /** One-shot UI actions. */
+  onAction(cb: (a: 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm') => void): void;
+  setEnabled(on: boolean): void;
+}
+
+// ── Screens (src/ui/screens.ts): DOM overlays ──
+export type ScreenId = 'boot' | 'menu' | 'run' | 'invoice' | 'board' | 'replay' | 'clip' | 'none';
+export interface RunSummary {
+  total: number; damage: number; multiplier: number; stats: RunStats; ledger: LedgerItem[];
+  code: string; replay: Replay; isBest: boolean; mine: boolean; name: string;
+  /** Grabbed from the 3D canvas at the most spectacular moment. */
+  still?: string;
+}
+/** What screens may ask the game to do. Implemented by game.ts. */
+export interface GameHost {
+  start(): void; retry(): void; menu(): void; skipTour(): void;
+  watch(entry: { code: string; name: string; score: number }): void;
+  makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob>;
+  setTier(t: QualityTier | 'auto'): void; tier(): { chosen: QualityTier | 'auto'; actual: QualityTier };
+  setMuted(m: boolean): void; muted(): boolean;
+  name(): string; setName(n: string): void; best(): number;
+  board: Leaderboard;
+}
+export interface Screens {
+  show(id: ScreenId, data?: { summary?: RunSummary; challenge?: { name: string; score: number; code: string }; entry?: BoardEntry }): void;
+  progress(p: number, label: string): void;
+  fatal(message: string): void;
+  readonly current: ScreenId;
+}
+
+// ── Audio (src/audio/engine.ts) ──
+export interface AudioFrame {
+  sim: SimView; events: readonly SimEvent[]; mode: CameraMode; screen: ScreenId;
+  /** Listener. */
+  cam: { x: number; y: number; z: number; fx: number; fy: number; fz: number };
+  realDt: number; timeScale: number; tour: TourState | null;
+}
+export interface AudioEngine {
+  /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
+  update(f: AudioFrame, now: number): void;
+  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print'): void;
+  setMuted(m: boolean): void;
+  reset(now: number): void;
+  readonly output: AudioNode;
+}
+
+// ── Clips (src/clip/export.ts) ──
+/** Implemented by game.ts: deterministic frame-by-frame playback of a replay. */
+export interface ClipHost {
+  /** Load a replay at a fixed output size and seek to a few seconds before impact. Returns clip length in seconds. */
+  begin(code: string, name: string, w: number, h: number, audio: BaseAudioContext | null): Promise<number>;
+  /** Render the next frame (advance 1/fps) and return the composited canvas (3D + HUD). `t` = clip time, also the audio clock. */
+  frame(t: number, dt: number): HTMLCanvasElement;
+  end(): void;
+}
+export type ExportClip = (host: ClipHost, o: { code: string; name: string; w: number; h: number; fps: number; onProgress(p: number): void; signal: AbortSignal }) => Promise<Blob>;
+
+// ── Net (src/net/leaderboard.ts) ──
+export interface Leaderboard {
+  /** Verified all-time top list (from the repo snapshot) merged with locally verified fresh entries and the player's own. Sorted by score desc. */
+  top(limit?: number): Promise<BoardEntry[]>;
+  /** Latest submissions, newest first. */
+  recent(limit?: number): Promise<BoardEntry[]>;
+  submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;
+  /** 1-based rank the score would have among known entries. */
+  rank(score: number): Promise<number>;
+}
+export type { InputFrame, Quality };
