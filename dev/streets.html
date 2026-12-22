@@ -1,0 +1,91 @@
+<!doctype html><meta charset="utf8"><title>streets, water, terrain, traffic, props</title>
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="module">
+// ?q=high&only=ground,water,...   window.view('name') jumps to a preset; window.cam(px,py,pz, tx,ty,tz, fov); window.fire([...events]); window.run(seconds)
+import * as THREE from 'three';
+import { SKY_GLSL, makeFog, makeLights, ENV_UNIFORMS, SUN_DIR } from '/src/render/env.ts';
+import { DEPTH_UNIFORMS, LAYER_FX } from '/src/render/passes.ts';
+import { TIERS } from '/src/render/quality.ts';
+import { buildCity, cellCenter } from '/src/sim/city.ts';
+
+const Q = new URLSearchParams(location.search), quality = TIERS[Q.get('q') ?? 'high'], only = Q.get('only')?.split(',');
+const R = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.setSize(innerWidth, innerHeight); document.body.append(R.domElement);
+R.shadowMap.enabled = !Q.has('noshadow'); R.info.autoReset = false;
+const W = innerWidth, H = innerHeight, hdr = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(W, H, THREE.FloatType) });
+const fxT = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType, depthBuffer: false });
+const bl = [2, 4, 8, 16, 32].map((k) => [0, 1].map(() => new THREE.WebGLRenderTarget(Math.max(W / k | 0, 1), Math.max(H / k | 0, 1), { type: THREE.HalfFloatType, depthBuffer: false })));
+const scene = new THREE.Scene(); scene.fog = makeFog(); const L = makeLights(); scene.add(L.sun, L.hemi, L.sun.target);
+L.sun.castShadow = true; L.sun.shadow.mapSize.set(2048, 2048); const sc = L.sun.shadow.camera; sc.left = sc.bottom = -260; sc.right = sc.top = 260; sc.near = 10; sc.far = 2600; L.sun.shadow.bias = -0.0006; L.sun.shadow.normalBias = 0.4;
+const camera = new THREE.PerspectiveCamera(60, W / H, 1, 30000); scene.add(new THREE.Mesh(new THREE.SphereGeometry(20000, 64, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);}', fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){gl_FragColor=vec4(rudSky(normalize(d)),1.);}' })));
+const layout = buildCity(); const only_ = (n) => !only || only.includes(n);
+
+// crude structures, lit windows, setbacks per cell column
+if (only_('boxes')) {
+  const inst = []; for (const s of layout.structures) for (let iz = 0; iz < s.nz; iz++) for (let ix = 0; ix < s.nx; ix++) { let lo = -1, hi = -1; for (let iy = 0; iy < s.ny; iy++) { const c = ix + s.nx * (iz + s.nz * iy); if (!s.mask || s.mask[c]) { if (lo < 0) lo = iy; hi = iy; } } if (lo >= 0) inst.push([s, ix, iz, lo, hi]); }
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.6 }); mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vNN;').replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz; vNN=normalize(mat3(instanceMatrix)*normal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW,vNN; float hh(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if(abs(vNN.y)<.5){float u=dot(vW.xz,vec2(-vNN.z,vNN.x));vec2 c=vec2(u/3.1,vW.y/3.7);vec2 f=fract(c);float r=hh(floor(c)+floor(vNN.xz*3.+.5));float w=step(.15,f.x)*step(f.x,.85)*step(.25,f.y)*step(f.y,.85);diffuseColor.rgb*=1.-.75*w;totalEmissiveRadiance+=w*step(r,.36)*mix(vec3(1.,.6,.28),vec3(.7,.85,1.),step(.26,r))*(1.+2.*fract(r*77.))*1.3;if(vW.y<4.5)totalEmissiveRadiance+=w*vec3(1.,.7,.4)*2.;}');
+  };
+  const box = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, inst.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  inst.forEach(([s, ix, iz, lo, hi], i) => { const p = cellCenter(s, ix + s.nx * iz), h = (hi - lo + 1) * s.sy; M.compose(new THREE.Vector3(p[0], s.y + lo * s.sy + h / 2, p[2]), q.setFromAxisAngle(up, s.yaw), new THREE.Vector3(s.sx, h, s.sz)); box.setMatrixAt(i, M); box.setColorAt(i, c.setRGB(...s.tint).multiplyScalar(s.style === 'container' ? 0.6 : 1)); });
+  box.castShadow = box.receiveShadow = true; box.frustumCulled = false; scene.add(box);
+}
+
+// ── modules ──
+let sim = null; const mods = {}; const T0 = performance.now();
+const stub = { layout, step: 0, time: 0, phase: 'approach', phaseTime: 0, sinceImpact: -1, timeScale: 1, multiplier: 1, damage: 0, total: 0, ledger: new Map(), boomMeter: 0, boomReady: false, boomsUsed: 0, cellAlive: new Uint8Array(layout.totalCells).fill(1), cellCluster: new Uint16Array(layout.totalCells), clusters: [], bodies: [], vehicleAwake: new Uint8Array(layout.vehicles.length), vehicleWrecked: new Uint8Array(layout.vehicles.length), propGone: new Uint8Array(layout.props.length), pickupTaken: new Uint8Array(64), satelliteHit: new Uint8Array(64), airborneHit: new Uint8Array(64), rocket: { pos: [0, 1900, 2700], prev: [0, 1900, 2700], vel: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], wrecked: false, live: false, speed: 0 } };
+sim = window.sim = stub;
+const imp = (p) => import(/* @vite-ignore */ p);
+const add = (n, m) => { mods[n] = m; scene.add(m.object); };
+const opt = async (n, f) => { if (!only_(n)) return; try { await f(); } catch (e) { console.log('[module ' + n + ' missing] ' + e.message); } };
+await opt('ground', async () => add('ground', (await imp('/src/render/city/ground.ts')).createGround(layout, quality)));
+await opt('water', async () => add('water', (await imp('/src/render/city/water.ts')).createWater(layout, quality)));
+await opt('terrain', async () => add('terrain', (await imp('/src/render/city/terrain.ts')).createTerrain(layout, quality)));
+if (only_('traffic') || only_('props')) { let lib = null; await opt('models', async () => { lib = await (await imp('/src/render/models/index.ts')).loadModels(); if (!lib.all.has('donut')) { const g = new THREE.TorusGeometry(layout.donut.R, layout.donut.r, 20, 48), n = g.attributes.position.count, c = new Float32Array(n * 4).fill(1), s = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const top = g.attributes.position.getZ(i) < 0; c.set(top ? [.8, .16, .3, 1] : [.5, .26, .09, 1], i * 4); s.set([0, .4, 0, 0], i * 4); } g.setAttribute('color', new THREE.BufferAttribute(c, 4)); g.setAttribute('aSurf', new THREE.BufferAttribute(s, 4)); lib.donut = () => g; } });
+  if (lib) { await opt('traffic', async () => add('traffic', (await imp('/src/render/city/traffic.ts')).createTraffic(layout, lib, quality))); await opt('props', async () => add('props', (await imp('/src/render/city/props.ts')).createProps(layout, lib, quality))); } }
+
+// ── frame ──
+const fs = (frag, u) => { const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: u, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 v;' + frag })); m.frustumCulled = false; s.add(m); return { s, u }; };
+const oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), pass = (p, t) => { R.setRenderTarget(t); R.render(p.s, oc); };
+const bright = fs('uniform sampler2D a,b;void main(){vec4 f=texture2D(b,v);vec3 c=texture2D(a,v).rgb*(1.-f.a)+f.rgb;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(min(c*smoothstep(1.,3.,l),vec3(30.)),1.);}', { a: { value: null }, b: { value: null } });
+const blur = fs('uniform sampler2D a;uniform vec2 d;void main(){vec3 c=vec3(0.);float w=0.;for(int i=-4;i<=4;i++){float g=exp(-float(i*i)/8.);c+=texture2D(a,v+d*float(i)).rgb*g;w+=g;}gl_FragColor=vec4(c/w,1.);}', { a: { value: null }, d: { value: new THREE.Vector2() } });
+const comp = fs('uniform sampler2D a,b,b0,b1,b2,b3,b4;uniform float ex;vec3 aces(vec3 x){x*=ex;const mat3 A=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777),B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);x=A*x;x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.432951)+.238081);return clamp(B*x,0.,1.);}void main(){vec4 f=texture2D(b,v);vec3 c=texture2D(a,v).rgb*(1.-f.a)+f.rgb;c+=(texture2D(b0,v).rgb+texture2D(b1,v).rgb+texture2D(b2,v).rgb+texture2D(b3,v).rgb+texture2D(b4,v).rgb)*.05;c=aces(c);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}', { a: { value: hdr.texture }, b: { value: fxT.texture }, b0: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, b4: { value: null }, ex: { value: 1.0 } });
+bright.u.a.value = hdr.texture; bright.u.b.value = fxT.texture; ['b0', 'b1', 'b2', 'b3', 'b4'].forEach((n, i) => { comp.u[n].value = bl[i][0].texture; });
+const focus = new THREE.Vector3(), ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: R, quality, phase: 'approach', focus };
+let pending = []; window.stubL = () => layout; window.fire = (e) => { pending.push(...e); };
+const update = (dt) => {
+  ctx.sim = sim; ctx.phase = sim.phase; ctx.dt = ctx.realDt = dt; ctx.time += dt; ENV_UNIFORMS.uTime.value = ctx.time; if (sim === stub) { stub.time += dt; stub.step = Math.round(stub.time * 60); }
+  const ev = sim.drain ? sim.drain() : pending; if (ev.length) for (const m of Object.values(mods)) m.onEvents?.(ev, ctx); pending = [];
+  for (const m of Object.values(mods)) m.update(ctx);
+};
+// CPU cost of each module's update() in ms, and heap growth per frame
+window.prof = (n = 400) => { const r = {}; ctx.dt = 1 / 60; for (const [k, m] of Object.entries(mods)) { for (let i = 0; i < 60; i++) m.update(ctx); const h = performance.memory?.usedJSHeapSize ?? 0, t = performance.now(); for (let i = 0; i < n; i++) m.update(ctx); r[k] = [+((performance.now() - t) / n).toFixed(3), Math.round(((performance.memory?.usedJSHeapSize ?? 0) - h) / n)]; } return r; };
+window.frame = (dt = 0) => {
+  camera.updateMatrixWorld(); update(dt); const t = performance.now(); R.info.reset();
+  const d = camera.getWorldDirection(new THREE.Vector3()), k = d.y < -0.02 ? Math.min(camera.position.y / -d.y, 260) : 160; focus.copy(camera.position).addScaledVector(d, k); focus.y = 0; L.sun.target.position.copy(focus); L.sun.position.copy(focus).addScaledVector(SUN_DIR, 1200);
+  camera.layers.set(0); R.setRenderTarget(hdr); R.setClearColor(0, 1); R.clear(); R.render(scene, camera); const calls = R.info.render.calls, tris = R.info.render.triangles;
+  DEPTH_UNIFORMS.uSceneDepth.value = hdr.depthTexture; DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); DEPTH_UNIFORMS.uFxSize.value.set(W >> 1, H >> 1);
+  const f = scene.fog; R.shadowMap.autoUpdate = false; camera.layers.set(LAYER_FX); R.setRenderTarget(fxT); R.setClearColor(0, 0); R.clear(); R.render(scene, camera); R.shadowMap.autoUpdate = true; camera.layers.set(0);
+  pass(bright, bl[0][0]); for (let i = 0; i < 5; i++) { const [a, b] = bl[i], s = i ? bl[i - 1][0] : a; blur.u.a.value = s.texture; blur.u.d.value.set(1 / a.width, 0); pass(blur, b); blur.u.a.value = b.texture; blur.u.d.value.set(0, 1 / a.height); pass(blur, a); }
+  pass(comp, null); R.getContext().finish(); return { ms: Math.round(performance.now() - t), calls, tris, fxCalls: R.info.render.calls - calls };
+};
+window.run = (s, dt = 1 / 30) => { for (let t = 0; t < s; t += dt) update(dt); return window.frame(0); };
+window.cam = (px, py, pz, tx, ty, tz, fov = 60) => { camera.fov = fov; camera.updateProjectionMatrix(); camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); return window.frame(1 / 60); };
+// Real simulation: hold one steering input for two seconds, then follow the crash. Boxes stay up (structures.ts is not loaded); state is rendered every 1/30 s so decals and props evolve.
+window.crash = async (sx = 0, sy = 0, at = 0, secs = 6) => {
+  const S = await imp('/src/sim/sim.ts'); await S.initPhysics(); for (const m of Object.values(mods)) m.reset?.(); sim = window.sim = S.createSim(layout);
+  while (sim.phase !== 'crash' && sim.step < 4000) { const a = sim.phase === 'approach', on = a && sim.phaseTime > at && sim.phaseTime < at + 2; sim.tick({ sx: on ? sx : 0, sy: on ? sy : 0, burn: a, boom: false }); sim.drain(); }
+  return window.more(secs);
+};
+window.more = (secs) => { const n = {}; let ms = 0; for (let i = 0; i < secs * 30; i++) { sim.tick({ sx: 0, sy: 0, burn: false, boom: false }); sim.tick({ sx: 0, sy: 0, burn: false, boom: false }); const ev = sim.drain(); for (const e of ev) n[e.t] = (n[e.t] ?? 0) + 1; const t = performance.now(); ctx.dt = 1 / 30; ctx.time += 1 / 30; ctx.sim = sim; ctx.phase = sim.phase; for (const m of Object.values(mods)) { if (ev.length) m.onEvents?.(ev, ctx); m.update(ctx); } ms += performance.now() - t; }
+  const r = sim.rocket.pos, near = sim.bodies.filter((b) => b.kind === 'vehicle' && !b.hidden).map((b) => b.pos.map(Math.round)).slice(0, 5); return { place: sim.stats.impactPlace, total: sim.total, rocket: r.map(Math.round), bodies: sim.bodies.length, cars: near, donut: sim.bodies.find((b) => b.kind === 'donut')?.pos.map(Math.round), msPerFrame: +(ms / secs / 30).toFixed(2), n }; };
+const V = window.V = {
+  start: [0, 1900, 2700, 0, 60, 100, 62], down: [0, 1500, 300, 0, 0, 0, 60], mid: [-60, 300, 640, 0, 20, 60, 60], cross: [3, 3.2, 214, -14, 4, 120, 62], cross2: [-14, 7, 22, 26, 1, -40, 60], low: [106, 1.6, 60, 94, 3, -60, 58],
+  harbour: [60, 3, 760, -40, 60, 300, 58], harbourW: [420, 14, 900, -240, 30, 250, 52], glitter: [300, 160, 1300, -300, 0, 300, 60], park: [-190, 26, 118, -138, 0, 48, 58], pond: [-150, 5, 80, -130, 0, 40, 60], stadium: [-288, 95, 20, -288, 0, -100, 60], portal: [-280, 5, 32, -288, 3, -30, 55], port: [-330, 45, 470, -430, 0, 330, 60], refinery: [330, 60, 300, 390, 0, 180, 60], suburb: [150, 45, -270, 230, 0, -350, 60], quay: [60, 4, 447, -90, 2, 452, 62], horizonN: [0, 420, 200, 0, 60, -2500, 60], horizonW: [100, 500, 100, -2500, 0, 0, 60], south: [0, 60, 420, 100, 20, 3000, 60], edge: [-470, 7, 97, -900, 14, 90, 60], east: [420, 260, 640, 1700, 0, 300, 60],
+};
+window.view = (n) => window.cam(...V[n]);
+window.mods = mods; window.scene = scene; window.THREE_ = THREE; window.ctx = ctx; window.useSim = (s) => { sim = s; window.sim = s; };
+console.log('[ready] modules ' + Object.keys(mods).join(',') + ' in ' + Math.round(performance.now() - T0) + 'ms'); window.view(Q.get('v') ?? 'mid');
+window.__ready = true;
+</script>
