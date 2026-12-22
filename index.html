@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>R.U.D. - Rapid Unscheduled Disassembly</title>
+<meta name="description" content="Fall from orbit. Pick a city block. Get the invoice. A free browser game about crashing a rocket as expensively as possible.">
+<meta name="theme-color" content="#05070d">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="R.U.D.">
+<meta name="format-detection" content="telephone=no">
+<link rel="canonical" href="https://faalbane.github.io/rud/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="R.U.D.">
+<meta property="og:title" content="R.U.D. - Rapid Unscheduled Disassembly">
+<meta property="og:description" content="Fall from orbit. Pick a city block. Get the invoice. How expensive can one crash get?">
+<meta property="og:url" content="https://faalbane.github.io/rud/">
+<meta property="og:image" content="https://faalbane.github.io/rud/assets/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A burning rocket booster ploughing through a city at dusk while the damage total climbs into the billions.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="R.U.D. - Rapid Unscheduled Disassembly">
+<meta name="twitter:description" content="Fall from orbit. Pick a city block. Get the invoice. How expensive can one crash get?">
+<meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg">
+<meta name="twitter:image:alt" content="A burning rocket booster ploughing through a city at dusk while the damage total climbs into the billions.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%2305070d'/%3E%3Cg transform='rotate(135 32 32)'%3E%3Cpath d='M32 5c6 6 8 13 8 20v15H24V25c0-7 2-14 8-20z' fill='%23f3f1ec'/%3E%3Cpath d='M24 31l-7 9v4h7zM40 31l7 9v4h-7z' fill='%239aa3b2'/%3E%3Cpath d='M25 43h14c0 7-3 11-7 17-4-6-7-10-7-17z' fill='%23ff7a18'/%3E%3Cpath d='M29 43h6c0 4-1 6-3 9-2-3-3-5-3-9z' fill='%23ffd76a'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px)}
+html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#fff;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#app{position:fixed;inset:0;overflow:hidden}
+#view,#hud{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{pointer-events:none}
+#boot{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;padding:calc(28px + var(--sat)) calc(28px + var(--sar)) calc(30px + var(--sab)) calc(28px + var(--sal));background:radial-gradient(120% 70% at 22% 108%,#7a2f10 0,#2a1524 34%,#0b1022 62%,#05070d 100%);font:500 14px/1.45 "Barlow","Helvetica Neue",Arial,sans-serif;transition:opacity .6s}
+#boot.gone{opacity:0;pointer-events:none}
+#boot h1{margin:0 0 2px;font:italic 900 clamp(64px,17vw,168px)/.84 "Barlow Condensed","Arial Narrow",Impact,sans-serif;letter-spacing:-.02em}
+#boot p{margin:0 0 26px;font-size:clamp(14px,2.2vw,20px);opacity:.82}
+#track{height:2px;background:rgba(255,255,255,.16);overflow:hidden}
+#bar{height:100%;background:linear-gradient(90deg,#ffd76a,#ff6a13);transform:scaleX(0);transform-origin:0 50%;transition:transform .25s ease-out}
+#note{margin-top:10px;min-height:1.5em;opacity:.7}
+#boot.dead #track{display:none}#boot.dead #note{opacity:1;font-size:18px;max-width:34em}#note a{color:#ffb454}
+</style>
+</head>
+<body>
+<div id="app"><canvas id="view"></canvas><canvas id="hud"></canvas><div id="ui"></div></div>
+<div id="boot" role="status"><h1>R.U.D.</h1><p>Rapid Unscheduled Disassembly</p><div id="track"><div id="bar"></div></div><div id="note">Loading</div></div>
+<noscript><style>#boot #track,#boot #note{display:none}</style><p style="position:fixed;z-index:60;left:28px;top:28px;margin:0;font:18px sans-serif">This game is made of JavaScript. Without it, nothing crashes, which rather defeats the point.</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

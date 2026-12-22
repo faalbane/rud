@@ -1,0 +1,91 @@
+<!doctype html><meta charset="utf8"><title>engine/post/director greybox</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas>
+<script type="module">
+// Greybox city + scripted SimView: exercises engine.ts, post.ts and director.ts without any other module.
+import * as THREE from 'three';
+import { SKY_GLSL, ENV_UNIFORMS } from '/src/render/env.ts';
+import { Engine } from '/src/render/engine.ts';
+import { Director } from '/src/render/director.ts';
+import { DEPTH_UNIFORMS, DEPTH_GLSL, LAYER_FX, fxBlending } from '/src/render/passes.ts';
+import { buildCity, cellCenter, laneX } from '/src/sim/city.ts';
+import { VEHICLES } from '/src/sim/catalog.ts';
+import { createSim, initPhysics } from '/src/sim/sim.ts';
+const q = new URLSearchParams(location.search), L = buildCity();
+const E = new Engine(document.getElementById('c'), q.get('q') ?? 'high'); E.setSize(innerWidth, innerHeight, devicePixelRatio);
+const mod = (o) => ({ object: o, update() {} });
+
+// sky
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...ENV_UNIFORMS },
+  vertexShader: 'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}',
+  fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){vec3 n=normalize(d);vec3 c=rudSky(n);float g=dot(n,RUD_SUN);c+=vec3(1.,.55,.25)*smoothstep(.99978,.99988,g)*60.;gl_FragColor=vec4(c,1.);}' }));
+sky.frustumCulled = false; sky.renderOrder = 10; E.add(mod(sky));
+{ const s = new THREE.Scene(); const m = sky.clone(); m.scale.setScalar(50); m.material = new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){gl_FragColor=vec4(rudSky(normalize(d)),1.);}' }); s.add(m); E.scene.environment = new THREE.PMREMGenerator(E.renderer).fromScene(s, 0, 0.1, 100).texture; E.scene.environmentIntensity = 0.7; }
+
+// buildings: world-space window grid
+const city = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = (x, y, z) => new THREE.Vector3(x, y, z);
+const bm = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.1 });
+bm.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;varying vec3 vN;').replace('#include <fog_vertex>', '#include <fog_vertex>\nvW=(instanceMatrix*vec4(position,1.)).xyz;vN=normalize(mat3(instanceMatrix)*normal);');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;varying vec3 vN;float hh(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nvec2 u=abs(vN.x)>.5?vW.zy:vW.xy;if(abs(vN.y)<.5){vec2 g=u/vec2(2.5,3.7),f=fract(g);float w=step(.15,f.x)*step(f.x,.85)*step(.25,f.y)*step(f.y,.8);float r=hh(vec3(floor(g),floor(dot(vW,abs(vN)))));diffuseColor.rgb*=mix(1.,.3,w);roughnessFactor=mix(.7,.12,w);totalEmissiveRadiance+=w*step(.55,r)*mix(vec3(1.,.62,.3),vec3(.8,.9,1.),step(.9,r))*(1.+2.*r);}').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness;'); 
+  s.fragmentShader = s.fragmentShader.replace('float roughnessFactor=roughness;', '').replace('void main() {', 'void main() {\nfloat roughnessFactor=roughness;'); };
+const cells = [], cellOf = new Int32Array(L.totalCells).fill(-1), p3 = [0, 0, 0], base = []; const col = new THREE.Color();
+for (const s of L.structures) for (let c = 0; c < s.cells; c++) if (!s.mask || s.mask[c]) { cellCenter(s, c, p3); cellOf[s.cell0 + c] = cells.length; cells.push([...p3, s]); }
+const bi = new THREE.InstancedMesh(box, bm, cells.length); cells.forEach(([x, y, z, s], n) => { M4.compose(V(x, y, z), Q.setFromAxisAngle(V(0, 1, 0), s.yaw), V(s.sx, s.sy, s.sz)); base.push(M4.clone()); bi.setColorAt(n, col.setRGB(...s.tint)); bi.setMatrixAt(n, M4); });
+const bodyMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.6 }), 3000); bodyMesh.count = 0; bodyMesh.castShadow = true; bodyMesh.frustumCulled = false; city.add(bodyMesh);
+const T4 = new THREE.Matrix4(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), dirtyClusters = new Set();
+const showCrash = (sim, al, events) => { let ch = false;
+  for (const e of events) if (e.t === 'cell') { bi.setMatrixAt(cellOf[e.c], ZERO); ch = true; }
+  for (const c of sim.clusters) { if (c.done) continue; ch = true; Q.fromArray(c.prevQuat).slerp(new THREE.Quaternion().fromArray(c.quat), al); T4.makeTranslation(-c.origin[0], -c.origin[1], -c.origin[2]).premultiply(M4.compose(V(...c.prev).lerp(V(...c.pos), al), Q, V(1, 1, 1))); for (const g of c.cells) bi.setMatrixAt(cellOf[g], M4.multiplyMatrices(T4, base[cellOf[g]])); }
+  if (ch) bi.instanceMatrix.needsUpdate = true; let n = 0;
+  for (const b of sim.bodies) { if (b.hidden || n >= 3000) continue; Q.fromArray(b.prevQuat).slerp(new THREE.Quaternion().fromArray(b.quat), al); M4.compose(V(...b.prev).lerp(V(...b.pos), al), Q, V(b.hx * 2, b.hy * 2, b.hz * 2)); bodyMesh.setMatrixAt(n++, M4); } bodyMesh.count = n; bodyMesh.instanceMatrix.needsUpdate = true; };
+bi.castShadow = bi.receiveShadow = true; bi.frustumCulled = false; city.add(bi);
+// ground
+const gm = new THREE.MeshStandardMaterial({ color: 0x3a3b40, roughness: 0.55 });
+gm.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <fog_vertex>', '#include <fog_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <color_fragment>', '#include <color_fragment>\nvec2 g=abs(fract((vW.xz+vec2(480.,384.))/96.+.5)-.5)*96.;float road=min(g.x,g.y);float inC=step(abs(vW.x),500.)*step(-404.,vW.z);diffuseColor.rgb=mix(vec3(.10,.11,.10),mix(vec3(.17,.165,.16),vec3(.028,.03,.034),step(road,10.)),inC);float ln=step(road,.12)+step(abs(road-3.4),.07)*step(.5,fract((g.x<g.y?vW.z:vW.x)/6.));diffuseColor.rgb+=ln*.4*inC;'); };
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1556).rotateX(-Math.PI / 2), gm); ground.position.set(0, 0, 456 - 778); ground.receiveShadow = true; city.add(ground);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x04080d, roughness: 0.12, metalness: 0 })); water.position.y = -3; city.add(water);
+// vehicles
+const vi = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5 }), L.vehicles.length), li = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8, 6) }), L.vehicles.length);
+const setCars = (sim) => { const t = sim.time; L.vehicles.forEach((v, i) => { if (sim.vehicleAwake?.[i]) { vi.setMatrixAt(i, ZERO); li.setMatrixAt(i, ZERO); return; } const S = VEHICLES[v.type], a = v.mode ? laneX(v, t) : 0, x = v.mode && v.axis === 0 ? a : v.x, z = v.mode && v.axis === 2 ? a : v.z; Q.setFromAxisAngle(V(0, 1, 0), v.yaw); M4.compose(V(x, v.y + S.h / 2, z), Q, V(S.w, S.h, S.l)); vi.setMatrixAt(i, M4); const f = V(0, 0, -S.l / 2 - 0.05).applyQuaternion(Q); M4.compose(V(x + f.x, v.y + 0.75, z + f.z), Q, V(S.w * 0.85, 0.16, 0.06)); li.setMatrixAt(i, M4); }); vi.instanceMatrix.needsUpdate = li.instanceMatrix.needsUpdate = true; };
+L.vehicles.forEach((v, i) => vi.setColorAt(i, col.set(v.color))); setCars({ time: 0 }); vi.castShadow = true; vi.frustumCulled = li.frustumCulled = false; city.add(vi, li);
+const lamps = L.props.filter((p) => p.type === 'lamp' || p.type === 'signal'), lp = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.13, 8, 6).translate(0, 4, 0), new THREE.MeshStandardMaterial({ color: 0x333333 }), lamps.length), lh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.15, 0.35), new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 6.5, 3) }), lamps.length);
+lamps.forEach((p, i) => { M4.makeTranslation(p.x, 0, p.z); lp.setMatrixAt(i, M4); M4.makeTranslation(p.x, 8, p.z); lh.setMatrixAt(i, M4); }); lp.frustumCulled = lh.frustumCulled = false; city.add(lp, lh); E.add(mod(city));
+// rocket
+const rocket = new THREE.Group(), wm = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, roughness: 0.35, metalness: 0.2 }), dk = new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.6 });
+rocket.add(new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 36, 32).rotateX(Math.PI / 2).translate(0, 0, 3), wm), new THREE.Mesh(new THREE.CylinderGeometry(2.34, 2.34, 5, 32).rotateX(Math.PI / 2).translate(0, 0, -8), dk), new THREE.Mesh(new THREE.SphereGeometry(2.3, 32, 16, 0, 7, 0, Math.PI / 2).scale(1, 3.4, 1).rotateX(-Math.PI / 2).translate(0, 0, -15), wm), new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.2, 2.4, 24).rotateX(Math.PI / 2).translate(0, 0, 22), dk));
+for (const a of [0, 1, 2, 3]) rocket.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.25, 3).translate(3.6, 0, -9).applyMatrix4(new THREE.Matrix4().makeRotationZ(a * Math.PI / 2 + Math.PI / 4)), dk));
+rocket.traverse((o) => { o.castShadow = o.receiveShadow = true; }); E.add(mod(rocket));
+// fx sprites: soft fire + smoke
+const sm = (fire) => { const m = new THREE.ShaderMaterial({ uniforms: { ...DEPTH_UNIFORMS, uT: ENV_UNIFORMS.uTime, uK: { value: 1 } }, vertexShader: 'varying vec2 u;varying float z;varying float s;void main(){u=uv*2.-1.;vec3 c=instanceMatrix[3].xyz;s=length(instanceMatrix[0].xyz);vec4 p=viewMatrix*vec4(c,1.);p.xy+=u*s;z=-p.z;gl_Position=projectionMatrix*p;}',
+  fragmentShader: DEPTH_GLSL + `varying vec2 u;varying float z;varying float s;uniform float uT,uK;float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}void main(){float r=length(u),q=n(u*3.+s-uT)*.6+n(u*7.+s)*.4;float a=smoothstep(1.,.3,r+q*.55)*rudSoft(z,s*.35)*uK;${fire ? 'vec3 c=mix(vec3(3.,.5,.06),vec3(42.,20.,6.),smoothstep(.75,.1,r+q*.5));gl_FragColor=vec4(c*a,a*.75);' : 'vec3 c=mix(vec3(.05,.045,.05),vec3(.5,.22,.1),smoothstep(.2,.9,u.y*-.5-u.x*.6+q*.5));gl_FragColor=vec4(c*a,a)*.9;'}}` }); fxBlending(m); return m; };
+const quad = new THREE.PlaneGeometry(2, 2), smoke = new THREE.InstancedMesh(quad, sm(false), 40), fire = new THREE.InstancedMesh(quad, sm(true), 24), flame = new THREE.InstancedMesh(quad, sm(true), 10);
+for (const m of [smoke, fire, flame]) { m.layers.set(LAYER_FX); m.frustumCulled = false; m.count = 0; } smoke.renderOrder = 1; fire.renderOrder = 2; flame.renderOrder = 3; E.scene.add(smoke, fire, flame);
+const boomAt = (x, y, z, k) => { let i = 0; for (; i < 40; i++) { const a = i * 2.4, r = k * (4 + (i % 7) * 4); M4.makeScale(k * (9 + (i % 5) * 4), 1, 1).setPosition(x + Math.cos(a) * r, y + 6 + (i % 9) * 7 * k, z + Math.sin(a) * r); smoke.setMatrixAt(i, M4); } for (i = 0; i < 24; i++) { const a = i * 2.4, r = k * (2 + (i % 6) * 3); M4.makeScale(k * (5 + (i % 5) * 2.5), 1, 1).setPosition(x + Math.cos(a) * r, y + 3 + (i % 6) * 4 * k, z + Math.sin(a) * r); fire.setMatrixAt(i, M4); } smoke.count = 40; fire.count = 24; smoke.instanceMatrix.needsUpdate = fire.instanceMatrix.needsUpdate = true; };
+
+// the real sim flown by a crude autopilot (same as game.ts pilot)
+await initPhysics();
+const fake = (zone = 'downtown') => { const S = createSim(L), z = L.zones.find((k) => k.id === zone), q7 = (v) => Math.max(-7, Math.min(7, Math.round(v))); S.step1 = () => { const R = S.rocket; let i = { sx: 0, sy: 0, burn: false, boom: false };
+    if (S.phase === 'approach') { const dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2]; i.sx = q7(-(Math.atan2(-dx, -dz) - R.yaw) * 60); i.sy = q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60); i.burn = S.phaseTime > 1.5; }
+    else if (S.sinceImpact >= 0) i = { sx: 0, sy: 5, burn: false, boom: S.boomReady && S.sinceImpact > 40 }; else i.sx = q7(-R.pos[0] * 0.2), i.sy = q7(-R.pos[1] * 0.2);
+    S.tick(i); return S.drain(); };
+  while (S.phase !== 'approach') S.step1(); return S; };
+
+let sim = fake(q.get('zone') ?? 'downtown'), dir = new Director(E.camera), acc = 0, time = 0, events = [];
+const frame = (dt) => { events = []; acc += dt * sim.timeScale; while (acc >= 1 / 60) { events.push(...sim.step1()); acc -= 1 / 60; } const a = acc * 60, sd = dt * sim.timeScale; time += sd;
+  const R = sim.rocket; rocket.visible = !R.wrecked; rocket.position.set(...R.prev).lerp(V(...R.pos), a); rocket.quaternion.fromArray(R.quat); setCars(sim); showCrash(sim, a, events);
+  for (const e of events) if (e.t === 'impact' || e.t === 'boom') { boomAt(e.pos[0], Math.max(0, e.pos[1] - 10), e.pos[2], e.t === 'boom' ? 0.8 : 1.3); E.post.flash = 1; }
+  const age = sim.sinceImpact < 0 ? 0 : Math.max(0, 1 - (time - (window.blastT ??= time)) / 1.2); if (events.some((e) => e.t === 'impact' || e.t === 'boom')) window.blastT = time; fire.material.uniforms.uK.value = age; smoke.material.uniforms.uK.value = 0.35 + age * 0.6;
+  if (sim.phase === 'settled' && !dir.tour && (window.restT = (window.restT ?? 0) + dt) > 0.5) dir.startTour(sim);
+  flame.count = R.burning && !R.wrecked ? 10 : 0; for (let i = 0; i < flame.count; i++) { const p = V(0, 0, 25 + i * 3).applyQuaternion(rocket.quaternion).add(rocket.position); M4.makeScale(3.4 - i * 0.22, 1, 1).setPosition(p); flame.setMatrixAt(i, M4); } flame.instanceMatrix.needsUpdate = true;
+  const f = { sim, alpha: a, dt: sd, realDt: dt, time, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: sim.phase, focus: dir.focus };
+  E.post.flash *= Math.exp(-dt * 5); dir.update(f, events); dir.applyPost(E.post, f); return f; };
+dir.reset('chase');
+window.g = { E, dir, get sim() { return sim; }, boomAt, THREE, reset(z) { window.restT = 0; sim = fake(z); bi.count = cells.length; base.forEach((m, i) => bi.setMatrixAt(i, m)); dir.reset(); acc = 0; smoke.count = fire.count = 0; E.chain.reset(); },
+  run(sec, dt = 1 / 30) { let f; for (let t = 0; t < sec; t += dt) f = frame(dt); return f; }, render(f = this.run(1 / 60, 1 / 60)) { E.render(f); E.renderer.getContext().finish(); return E.stats; },
+  until(fn, dt = 1 / 30) { let f, i = 0; do f = frame(dt); while (!fn(sim) && i++ < 3000); return f; },
+  /** Contact sheet: n frames, `every` seconds apart, simulated at 60 Hz. */
+  sheet(n, every, cols = 4, dt = 1 / 60) { const W = innerWidth, H = innerHeight, rows = Math.ceil(n / cols), s = document.getElementById('s') ?? document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 's' })); s.width = W; s.height = H; s.style.cssText = 'position:fixed;inset:0'; const x = s.getContext('2d'), w = W / cols, h = Math.min(H / rows, w * innerHeight / innerWidth); x.fillRect(0, 0, W, H); const log = [];
+    for (let i = 0; i < n; i++) { let f; for (let t = 0; t < every - 1e-6; t += dt) f = frame(dt); E.render(f); x.drawImage(E.canvas, (i % cols) * w, Math.floor(i / cols) * h, w - 1, h - 1); log.push(dir.mode[0] + sim.timeScale.toFixed(1)); } return log.join(' '); },
+  shot(px, py, pz, tx, ty, tz, fov = 55) { const f = frame(1e-4), c = E.camera; c.position.set(px, py, pz); c.fov = fov; c.updateProjectionMatrix(); c.lookAt(tx, ty, tz); dir.focus.set(tx, ty, tz); E.chain.reset(); E.shadowDirty = true; for (let i = 0; i < 2; i++) E.render(f); return E.stats; } };
+window.__ready = true;
+</script>

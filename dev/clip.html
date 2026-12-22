@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf8"><title>clip bench</title>
+<style>body{background:#0c0d10;color:#ddd;font:14px system-ui;margin:24px}button,select{background:#1c1f26;color:#eee;border:1px solid #333;padding:6px 10px;margin:3px}video{display:block;margin:14px 0;max-height:70vh;max-width:100%}#log{white-space:pre;font:12px monospace;color:#8c9}</style>
+<h2>Clip bench</h2><div id="b"></div><div id="log"></div><video controls playsinline></video>
+<script type="module">
+import { canExportClip, encodeClip, exportClip, recordClip } from '/src/clip/export.ts';
+import { candidates } from '/src/clip/codecs.ts';
+const $ = (s) => document.querySelector(s), log = (t) => ($('#log').textContent += t + '\n');
+/** Stands in for the game: moving detail for the codec, and once a second a white flash with a beep, so that sync can be measured in the file. */
+const fake = (seconds, calls) => { let c, g, w, h, ctx, n, beeped; return {
+  async begin(code, name, W, H, audio) { calls.push('begin'); if (code === 'bad') throw new Error('This crash is from another timeline (bad replay code).'); c = document.createElement('canvas'); c.width = w = W; c.height = h = H; g = c.getContext('2d', { alpha: false }); ctx = audio; n = 0; beeped = 0; return seconds; },
+  frame(t) { n++; const on = t % 1 < 0.0999 && t > 0.5, sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#1b2a55'); sky.addColorStop(1, '#ff8a4c'); g.fillStyle = on ? '#fff' : sky; g.fillRect(0, 0, w, h); g.fillStyle = '#16131f'; for (let i = 0; i < 26; i++) { const x = ((i * 137 + t * 160) % (w + 120)) - 60, H = h * (0.18 + 0.4 * ((i * 61) % 97) / 97); g.fillRect(x, h - H, 54, H); g.fillStyle = '#ffd27a'; for (let k = 0; k < 20; k++) if ((k * 7 + i * 3) % 5 < 2) g.fillRect(x + 6 + (k % 4) * 12, h - H + 10 + (k >> 2) * 22, 6, 10); g.fillStyle = '#16131f'; }
+    g.fillStyle = '#e63322'; g.beginPath(); g.arc(w / 2 + Math.sin(t * 2.1) * w * 0.3, h * 0.4 + Math.cos(t * 3) * h * 0.2, h * 0.06, 0, 7); g.fill(); g.fillStyle = on ? '#000' : '#fff'; g.font = `700 ${h / 9}px system-ui`; g.fillText(`${t.toFixed(2)}  #${n}`, w * 0.05, h * 0.16);
+    if (ctx && on && Math.floor(t) > beeped) { beeped = Math.floor(t); const o = ctx.createOscillator(), a = ctx.createGain(), at = Math.max(t, ctx instanceof OfflineAudioContext ? 0 : ctx.currentTime); o.frequency.value = 1000; a.gain.setValueAtTime(0.5, at); a.gain.setValueAtTime(0, at + 0.1); o.connect(a).connect(ctx.destination); o.start(at); o.stop(at + 0.12); } calls.frames = n; return c; },
+  end() { calls.push('end'); } }; };
+let last = null;
+/** via: 'auto' (what the game does), 'record' (MediaRecorder), or a codec and container such as 'vp9/mp4'. */
+window.run = async ({ w = 1280, h = 720, fps = 30, seconds = 5, via = 'auto', code = 'demo', abortAt = 0 } = {}) => {
+  const calls = [], host = fake(seconds, calls), ctl = new AbortController(), t0 = performance.now(); let top = 0, back = false; const o = { code, name: 'tester', w, h, fps, signal: ctl.signal, onProgress(p) { if (p < top) back = true; top = p; if (abortAt && p >= abortAt) ctl.abort(); } };
+  try {
+    const [codec, container] = via.split('/'), b = via === 'auto' ? await exportClip(host, o) : via === 'record' ? await recordClip(host, o, 'video/webm;codecs=vp8,opus') : await encodeClip(host, o, { codec, container, config: candidates(o).find((p) => p.codec === codec).config });
+    last = b; $('video').src = URL.createObjectURL(b); return { type: b.type, bytes: b.size, notes: b.notes, calls: calls.join(), frames: calls.frames, progress: top, wentBack: back, ms: Math.round(performance.now() - t0) };
+  } catch (e) { return { error: e.name, code: e.code, message: e.message, cause: String(e.cause ?? ''), calls: calls.join(), frames: calls.frames }; }
+};
+window.can = canExportClip;
+window.chunk = async (i, n = 1 << 21) => { const u = new Uint8Array(await last.slice(i * n, (i + 1) * n).arrayBuffer()); let s = ''; for (let k = 0; k < u.length; k += 32768) s += String.fromCharCode(...u.subarray(k, k + 32768)); return btoa(s); };
+for (const [t, o] of [['As in the game, 720p', {}], ['Tall 1080x1920', { w: 1080, h: 1920 }], ['1080p60', { w: 1920, h: 1080, fps: 60 }], ['VP9 in MP4 with our AAC', { via: 'vp9/mp4' }], ['MediaRecorder', { via: 'record' }]]) { const b = document.createElement('button'); b.textContent = t; b.onclick = async () => log(JSON.stringify(await run(o))); $('#b').append(b); }
+log('This browser: ' + JSON.stringify(await canExportClip())); window.__ready = true;
+</script>

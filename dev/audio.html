@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf8"><title>audio bench</title>
+<style>body{background:#0c0d10;color:#ddd;font:14px system-ui;margin:24px;max-width:1100px}button{background:#1c1f26;color:#eee;border:1px solid #333;padding:6px 10px;margin:3px;cursor:pointer}h3{margin:18px 0 6px;font-weight:500;color:#9ab}#log{white-space:pre;font:12px monospace;color:#8c9}</style>
+<h2>Sound bench</h2><div id="fly"></div><h3>UI</h3><div id="ui"></div><h3>Sprites</h3><div id="board"></div><div id="log"></div>
+<script type="module">
+import * as THREE from 'three';
+import { SIM_DT } from '/src/config.ts';
+import { createSim, defaultCity, initPhysics } from '/src/sim/sim.ts';
+import { Director } from '/src/render/director.ts';
+import { createAudio, loadAudioAssets } from '/src/audio/engine.ts';
+
+const L = defaultCity(), log = (t) => (document.querySelector('#log').textContent += t + '\n');
+await Promise.all([initPhysics(), loadAudioAssets(null)]); const A = await loadAudioAssets(null);
+const q7 = (v) => Math.max(-7, Math.min(7, Math.round(v)));
+/** The whole game without pictures: scripted pilot, real sim, real camera. from: skip ahead until this many real seconds before impact (clips start mid-dive). */
+function* fly({ zone = 'downtown', burn = true, booms = true, fps = 60, invoice = 6, orbitX = 0, orbitY = 0, short = false } = {}) {
+  const z = L.zones.find((k) => k.id === zone), sim = createSim(L), cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 20000), dir = new Director(cam), dt = 1 / fps; dir.reset('chase');
+  const f = { sim, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} }; let acc = 0, wait = 0, screen = 'run', input = { sx: 0, sy: 0, burn: false, boom: false }, billed = 0;
+  const pilot = () => { const R = sim.rocket;
+    if (sim.phase === 'approach') { const dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2]; let e = Math.atan2(-dx, -dz) - R.yaw; e -= Math.PI * 2 * Math.round(e / (Math.PI * 2)); return { sx: q7(-e * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60), burn: burn && sim.phaseTime > 1.2, boom: false }; }
+    if (sim.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: booms && sim.boomReady && sim.sinceImpact > 40 };
+    return { sx: q7((orbitX - R.pos[0]) * 0.2), sy: q7((orbitY - R.pos[1]) * 0.2), burn: burn && sim.phaseTime > 2 && sim.phaseTime < 3.5, boom: false }; };
+  for (;;) {
+    const scale = sim.timeScale; acc += dt * scale; while (acc >= SIM_DT) { if (sim.step % 3 === 0) input = pilot(); sim.tick(input); acc -= SIM_DT; }
+    const events = sim.drain(); f.alpha = acc / SIM_DT; f.dt = dt * scale; f.time += f.dt; f.phase = sim.phase; dir.update(f, events);
+    if (sim.phase === 'settled' && !dir.tour) { wait += dt; if (wait > 0.55) dir.startTour(sim, short); } else if (dir.tour && !dir.tour.active) { billed += dt; if (billed > 0.4 && !short) screen = 'invoice'; if (billed > (short ? 0 : invoice)) return; }
+    const m = cam.matrixWorld.elements; yield { sim, events, mode: dir.mode, screen, cam: { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: scale, tour: dir.tour };
+  }
+}
+/** Offline render of a scripted run. Returns samples plus what happened when. */
+window.renderRun = async (o = {}) => {
+  const marks = [], frames = fly(o), ctx = new OfflineAudioContext(2, 48000 * (o.max ?? 62), 48000), born = []; const make = ctx.createBufferSource.bind(ctx); let t = 0; ctx.createBufferSource = () => { born.push(t); return make(); };
+  const eng = createAudio(ctx, A); eng.output.connect(ctx.destination); eng.reset(0); let phase = '', tour = false, screen = 'run', n = 0, skip = o.skip ?? 0; const t0 = performance.now(); let simMs = 0;
+  for (const f of frames) {
+    n++; if (skip > 0) { skip -= f.realDt; continue; } if (t > (o.max ?? 62) - 0.1) break;
+    if (f.sim.phase !== phase) marks.push([+t.toFixed(2), (phase = f.sim.phase)]); if (f.tour && !tour) marks.push([+t.toFixed(2), (tour = true) && 'tour']); if (f.screen !== screen) marks.push([+t.toFixed(2), (screen = f.screen)]);
+    for (const e of f.events) if (['impact', 'boom', 'boomReady', 'satellite', 'pickup'].includes(e.t)) marks.push([+t.toFixed(2), e.t]);
+    const a = performance.now(); eng.update(f, t); if (f.screen === 'invoice' && !eng.printed) { eng.printed = true; const P = ctx.currentTime; void P; } simMs += performance.now() - a; t += f.realDt;
+  }
+  const built = performance.now() - t0, b = await ctx.startRendering(), per = {}; for (const x of born) per[Math.floor(x)] = (per[Math.floor(x)] ?? 0) + 1;
+  window.last = [0, 1].map((c) => b.getChannelData(c).slice(0, Math.floor(t * 48000))); return { seconds: +t.toFixed(2), frames: n, marks, builtMs: Math.round(built), engineMs: Math.round(simMs), renderMs: Math.round(performance.now() - t0 - built), sources: born.length, peakPerSecond: Math.max(...Object.values(per)) };
+};
+/** Any sound through the master chain, alone. */
+window.renderOne = async (name, o = {}) => { const { Mixer, Voices } = await import('/src/audio/mixer.ts'); const s = A.sounds[name], ctx = new OfflineAudioContext(2, 48000 * (s.dur + 0.6), 48000), m = new Mixer(ctx), v = new Voices(m); m.out.connect(ctx.destination); v.play(s, 0.02, o); const b = await ctx.startRendering(); window.last = [b.getChannelData(0), b.getChannelData(1)]; return s.dur; };
+/** 2.3 turns of a loop, dry: for checking the seam. Returns [length, seam times]. */
+window.renderLoop = async (name) => { const s = name[0] === "." ? A[name.slice(1)] : A.sounds[name], T = s.dur * 2.3, ctx = new OfflineAudioContext(2, Math.ceil(48000 * T), 48000), b = ctx.createBufferSource(); b.buffer = s.buffer; b.loop = true; b.loopStart = s.start; b.loopEnd = s.start + s.dur; b.connect(ctx.destination); b.start(0, s.start); const r = await ctx.startRendering(); window.last = [r.getChannelData(0), r.getChannelData(1)]; return [s.dur, A.sounds.engine.start]; };
+window.chunk = (i, n = 480000) => { const l = window.last[0], r = window.last[1], a = new Float32Array(Math.max(0, Math.min(n, l.length - i * n)) * 2); for (let k = 0; k < a.length / 2; k++) { a[k * 2] = l[i * n + k]; a[k * 2 + 1] = r[i * n + k]; } let s = ''; const u = new Uint8Array(a.buffer); for (let k = 0; k < u.length; k += 32768) s += String.fromCharCode(...u.subarray(k, k + 32768)); return btoa(s); };
+
+// live
+let live = null, run = null; const on = () => { if (!live) { const ctx = new AudioContext(), eng = createAudio(ctx, A); eng.output.connect(ctx.destination); live = { ctx, eng }; } void live.ctx.resume(); return live; };
+const btn = (p, t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; document.querySelector(p).append(b); };
+for (const z of L.zones) btn('#fly', `Fly: ${z.id}`, () => { const { ctx, eng } = on(); eng.reset(ctx.currentTime); run = fly({ zone: z.id, invoice: 40 }); });
+btn('#fly', 'Stop', () => { run = null; live?.eng.reset(live.ctx.currentTime); });
+let last = performance.now(), owe = 0; const loop = (t) => { requestAnimationFrame(loop); owe = Math.min(0.1, owe + (t - last) / 1000); last = t; while (run && owe >= 1 / 60) { owe -= 1 / 60; const f = run.next(); if (f.done) { run = null; break; } live.eng.update(f.value, live.ctx.currentTime); } }; requestAnimationFrame(loop);
+for (const u of ['hover', 'click', 'stamp', 'tick', 'cash', 'record', 'print']) btn('#ui', u, () => on().eng.ui(u));
+for (const k of Object.keys(A.sounds)) btn('#board', k, () => { const { ctx } = on(), s = A.sounds[k], b = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = 0.6 * s.gain; b.buffer = s.buffer; b.connect(g).connect(ctx.destination); if (s.loop) { b.loop = true; b.loopStart = s.start; b.loopEnd = s.start + s.dur; b.start(0, s.start); b.stop(ctx.currentTime + 3); } else b.start(0, s.start, s.dur); });
+log('Everything here is synthesised (tools/audio).'); window.__ready = true;
+</script>

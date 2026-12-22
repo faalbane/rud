@@ -128,10 +128,11 @@ export function createScreens(root: HTMLElement, host: GameHost): Screens {
     } catch (e) { if (ctl.signal.aborted) return; console.warn('[clip]', e); clipIn.replaceChildren(el('h2', {}, 'Camera destroyed'), el('p', {}, 'This browser could not encode the video. The image still works, and so does a screen recording.'), el('div', { class: 'clip-acts' }, btn('slab', () => void saveImage(), 'Save image'), btn('slab line', () => clipPick(), 'Try again'), btn('slab line', () => leave(), 'Back'))); } finally { if (job === ctl) job = null; }
   };
   const clipDone = (s: RunSummary, b: Blob) => {
+    const notes = (b as Blob & { notes?: readonly string[] }).notes ?? [], quiet = notes.includes('silent') ? 'This browser left the sound out. ' : '';
     URL.revokeObjectURL(videoUrl); videoUrl = URL.createObjectURL(b); const ext = b.type.includes('webm') ? 'webm' : 'mp4', f = new File([b], `${fileStem(s)}.${ext}`, { type: b.type || 'video/mp4' }), native = canShareFiles(f) && matchMedia('(pointer: coarse)').matches;
     const v = el('video', { src: videoUrl, controls: true, loop: true, muted: true, autoplay: true, playsinline: true, 'aria-label': 'Your clip' }); v.muted = true; const save = () => { download(b, f.name); };
     clipIn.replaceChildren(el('h2', {}, 'Got it on film'), el('p', {}, tally(s.total), el('br'), rankFor(s.total).title), v, el('div', { class: 'clip-acts' }, native ? btn('slab', async () => { if (!await shareFile(f, s)) save(); }, 'Share') : btn('slab', save, 'Download'), btn('slab white', () => { if (!native) save(); postToX(s); }, 'Post to', xMark()), native ? btn('slab line', save, 'Download') : null, btn('slab line', () => leave(), 'Back')),
-      el('p', { class: 'fine' }, native ? 'Share sends the video straight to the app you pick.' : 'X cannot take the video from a link. The file downloads, X opens: drag the file into the post.'));
+      el('p', { class: 'fine' }, quiet + (notes.includes('webm') ? 'This browser can only film WebM, which X does not take. Current Chrome, Edge or Safari will give you an MP4.' : native ? 'Share sends the video straight to the app you pick.' : 'X cannot take the video from a link. The file downloads, X opens: drag the file into the post.')));
   };
 
   // ── Run & replay ──
