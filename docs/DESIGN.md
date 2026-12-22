@@ -44,10 +44,8 @@ Rank titles by total: <$1M "Perfect Safety Record" · <$50M "Minor Anomaly" · <
 loops, instancing everywhere, no synchronous shader compile hitches mid-run (warm up at load). Total download ≤ 12 MB, first paint < 2 s on broadband.
 Initial JS+assets needed for the menu should load first; the rest behind a progress bar.
 
-## Working rules
-- The container has 4 CPU cores and **no GPU**. WebGL runs on SwiftShader. Use `node tools/shot.mjs /dev/<page>.html shots/<module>/<name>.png --eval "..."` and then **look at the image** (Read tool). Default 960×540.
-  Dev pages live in `dev/`, set `window.__ready = true` when loaded. Headless screenshot runs are queued (2 at a time); keep each under ~60 s.
-- Only edit files you own. If the contract (`types.ts`, `config.ts`, `city.ts`, `catalog.ts`, `env.ts`, `module.ts`) blocks you, make the smallest additive change and say so in your report.
-- `npx tsc --noEmit` must be clean for your files. No TODOs, no stubs, no placeholder art in the final state. Comments only where the code can't say it.
-- Scratch output goes to `shots/` (git-ignored). Do not run git commands; the lead commits. Python with Blender (`bpy` 5.3), numpy, numba, scipy, pillow: `/tmp/claude-0/s/756485946467/scratchpad/venv/bin/python`. ffmpeg is installed.
-- Licences: only your own work or CC0/MIT/OFL. No downloaded models or textures of unclear origin.
+## Working on it
+- Dev pages in `dev/` show one module at a time and set `window.__ready = true` when loaded. `node tools/shot.mjs /dev/<page>.html shots/<name>.png --eval "..."`
+  takes a headless screenshot; it works without a GPU, slowly. In the full game, `window.__rud` can fly by itself, step frame by frame and draw contact sheets.
+- Contracts between modules: `src/types.ts`, `src/contracts.ts`, `src/render/module.ts`, `src/render/passes.ts`, `src/render/env.ts`.
+- Assets are made by scripts in `tools/` (Python with Blender's `bpy`, numpy, numba, scipy, pillow; ffmpeg). Only own work or CC0/MIT/OFL material goes in.

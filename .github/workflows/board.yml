@@ -1,0 +1,30 @@
+# The leaderboard referee: re-simulates new submissions and commits the verified board to the `data` branch.
+name: Leaderboard
+on:
+  schedule: [{ cron: '*/10 * * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: board, cancel-in-progress: false }
+jobs:
+  referee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Fetch the current board
+        run: git clone -q --depth 1 --branch data "https://github.com/${{ github.repository }}.git" board || mkdir board
+      - run: npx tsx scripts/sync-board.ts board/board.json board/board.json board/rejected.json
+      - name: Commit if anything changed
+        run: |
+          cd board
+          [ -d .git ] || git init -q -b data
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git diff --cached --quiet && exit 0
+          # keep one commit: this branch is a database, not a history
+          git commit -q --amend -m "Leaderboard" --reset-author 2>/dev/null || git commit -qm "Leaderboard"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

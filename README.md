@@ -30,8 +30,9 @@ A love letter to *Burnout 3*'s Crash Mode, in a browser tab. No install, no logi
 
 ## Privacy
 
-Nothing is sent anywhere unless you press submit. Submitting publishes the name you typed and your replay to public relays, where it is visible to
-anyone and can't reliably be deleted. No analytics, no cookies.
+No account, no analytics, no cookies. Your settings, name and best score stay in your browser. Showing the leaderboard reads it from GitHub and from the
+public relays, which see your IP address as any website does. Nothing about you or your run is sent unless you press submit. Submitting publishes the name
+you typed and your replay to public relays, where anyone can see it and it can't reliably be deleted.
 
 ## Development
 
@@ -50,5 +51,7 @@ replays no longer produce the same crash. To hide a player, run or name from the
 ## Credits
 
 Made by [Frank Albanese](https://github.com/faalbane). If it made you laugh, you can [buy me a coffee](https://buymeacoffee.com/faalbane).
+
+Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman tables are the standard's, taken in numeric form from FFmpeg.
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed; all 8 million were at a mandatory company picnic.
