@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf8"><title>models</title>
+<style>body{margin:0;background:#111;overflow:hidden;font:11px/1.2 monospace;color:#fff}#l div{position:absolute;text-shadow:0 1px 2px #000}</style><div id="l"></div>
+<!-- ?set=vehicles|props|space|rocket|debris|<key prefix,...>  &lod=0|1 &az=35 &el=14 &fov=28 &cols=n &c=crumple &b=burnt &zoom=1 &ground=1 &fit=0(true scale) &t=time -->
+<script type="module">
+import * as THREE from 'three';
+import { SKY_GLSL, makeFog, makeLights, ENV_UNIFORMS } from '/src/render/env.ts';
+import { loadModels, makeSurfMaterial, makeSurfDepthMaterial } from '/src/render/models/index.ts';
+import { VEHICLES, PAINTS, PROPS, SATELLITES, AIRBORNE } from '/src/sim/catalog.ts';
+const q = new URLSearchParams(location.search), num = (k, d) => +(q.get(k) ?? d);
+const lib = await loadModels(), lod = num('lod', 0), keys = [...lib.all.keys()];
+const SETS = { vehicles: Object.keys(VEHICLES).map((k) => k + '@' + lod), props: Object.keys(PROPS).map((k) => `p_${k}@${lod}`), space: [...Object.keys(SATELLITES).map((k) => 's_' + k), ...Object.keys(AIRBORNE).map((k) => 'a_' + k)], rocket: keys.filter((k) => k.startsWith('rocket')), debris: keys.filter((k) => /^(d_|r_|donut|crane)/.test(k)) };
+const set = q.get('set') ?? 'vehicles'; const names = (SETS[set] ?? set.split(',').flatMap((p) => keys.includes(p) ? [p] : keys.filter((k) => k.startsWith(p) && (!k.includes('@') || k.endsWith('@' + lod))))).filter((k) => lib.all.has(k));
+const views = (q.get('views') ?? '').split(',').filter(Boolean).map((v) => v.split(':').map(Number)); if (views.length) { const nn = names.splice(0); for (const k of nn) for (const _ of views) names.push(k); }
+const W = innerWidth, H = innerHeight, n = names.length, cols = num('cols', Math.ceil(Math.sqrt(n * W / H / 1.5))), rows = Math.ceil(n / cols), cw = W / cols, ch = H / rows;
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setPixelRatio(devicePixelRatio); r.setSize(W, H); document.body.prepend(r.domElement); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = num('ev', 2.4); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.setScissorTest(true);
+const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){vec3 n=normalize(d);vec3 c=rudSky(n);if(n.y<0.)c=mix(c,vec3(.03,.028,.032),smoothstep(0.,-.12,n.y));gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), skyMat), es = new THREE.Scene(); es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMat));
+const pm = new THREE.PMREMGenerator(r), env = q.has('noenv') ? null : pm.fromScene(es, 0, .1, 100).texture;
+ENV_UNIFORMS.uTime.value = num('t', .2);
+const isCar = (k) => k.split('@')[0] in VEHICLES, special = { taxi: 0xf2b705, police: 0x101216, schoolbus: 0xf0a202, limo: 0x0b0c0e, bus: 0xc8d3dc, sports: 0xd9180f, tanker: 0xc9cdd1, garbage: 0x2f6b3a, mixer: 0xc4551a, icecream: 0xf6e7ee, foodtruck: 0xe8703a, rv: 0xe9e1d2, forklift: 0xf0b400, semi: 0x9b1c22 };
+const label = document.getElementById('l');
+for (let i = 0; i < n; i++) {
+  const k = names[i], base = lib.all.get(k), car = isCar(k), g = base.clone(), s = new THREE.Scene(), L = makeLights(); s.fog = makeFog(); s.environment = env; s.add(L.sun, L.hemi, sky);
+  const feature = k.startsWith('rocket') ? 3 : 1, m = makeSurfMaterial({ crumple: car || k.startsWith('rocket'), instancedPaint: true, feature }), o = new THREE.InstancedMesh(g, m, 1);
+  g.setAttribute('aState', new THREE.InstancedBufferAttribute(new Float32Array([num('c', 0), num('b', 0), num('lights', 1), q.has('seed') ? num('seed') : (i * .37) % 1]), 4)); o.setMatrixAt(0, new THREE.Matrix4()); o.frustumCulled = false;
+  o.setColorAt(0, new THREE.Color(q.has('paint') ? +q.get('paint') : special[k.split('@')[0]] ?? PAINTS[(i * 5 + 5) % PAINTS.length])); o.castShadow = o.receiveShadow = true; if (car) o.customDepthMaterial = makeSurfDepthMaterial(); s.add(o);
+  const bb = base.boundingBox, c = bb.getCenter(new THREE.Vector3()), R = q.get('fit') === '0' ? num('R', 6) : base.boundingSphere.radius, gnd = num('ground', bb.min.y > -.05 ? 1 : 0);
+  if (gnd) { const p = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x303236, roughness: .8 })); p.receiveShadow = true; p.position.y = Math.min(bb.min.y, 0); s.add(p); }
+  const vw = views[i % views.length], az = (vw?.[0] ?? num('az', 35)) * Math.PI / 180, el = (vw?.[1] ?? num('el', 14)) * Math.PI / 180, fov = num('fov', 28), asp = cw / ch, d = R / Math.sin(fov * Math.PI / 360) * (asp < 1 ? 1 / asp : 1) * .8 / num('zoom', 1);
+  if (q.has('at')) c.set(...q.get('at').split(',').map(Number));
+  const cam = new THREE.PerspectiveCamera(fov, asp, d * .02, 20000); cam.position.set(c.x + Math.sin(az) * Math.cos(el) * d, Math.max(c.y + Math.sin(el) * d, gnd ? .12 : -1e9), c.z - Math.cos(az) * Math.cos(el) * d); cam.lookAt(c);
+  L.sun.position.multiplyScalar(R * .004).add(c); L.sun.target.position.copy(c); s.add(L.sun.target); L.sun.castShadow = true; const sc = L.sun.shadow; sc.mapSize.set(1024, 1024); Object.assign(sc.camera, { left: -R, right: R, top: R, bottom: -R, near: .1, far: R * 9 }); sc.camera.updateProjectionMatrix(); sc.normalBias = R * .004; sc.bias = -.0005;
+  const x = (i % cols) * cw, y = Math.floor(i / cols) * ch; r.setViewport(x, H - y - ch, cw, ch); r.setScissor(x, H - y - ch, cw, ch); r.render(s, cam);
+  const e = document.createElement('div'); e.style.cssText = `left:${x + 5}px;top:${y + 4}px`; e.textContent = `${k} ${base.index.count / 3}t`; label.append(e);
+}
+window.__ready = true;
+</script>

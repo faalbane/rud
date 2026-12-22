@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>UI bench</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d}canvas{position:absolute;inset:0;width:100%;height:100%}</style>
+<div id="stage"></div>
+<script type="module">
+/** UI bench. ?s=<scenario>&touch=1&clip=1, or call bench("s=...&touch=1") to switch in place. Scenarios: PHASES (HUD) and runScreen (DOM). */
+import * as THREE from 'three';
+import { SKY_GLSL, makeFog, makeLights } from '/src/render/env.ts';
+import { buildCity } from '/src/sim/city.ts';
+import { VEHICLES, PROPS } from '/src/sim/catalog.ts';
+import { loadFonts } from '/src/ui/fonts.ts';
+import { createHud } from '/src/ui/hud.ts';
+import { createInput, pad } from '/src/ui/input.ts';
+let Q, S, touch, clip;
+const W = innerWidth, H = innerHeight, dpr = devicePixelRatio, stage = document.getElementById('stage');
+const city = buildCity();
+
+const sat = (t, i = 0) => city.satellites.filter((s) => s.type === t)[i];
+function fakeSim() {
+  const sim = {
+    layout: city, step: 0, time: 0, phase: 'approach', phaseTime: 3, sinceImpact: -1, timeScale: 1, multiplier: 1, damage: 0, get total() { return Math.round(this.damage * this.multiplier); }, ledger: new Map(),
+    boomMeter: 0, boomReady: false, boomsUsed: 0, cellAlive: new Uint8Array(city.totalCells).fill(1), cellCluster: new Uint16Array(city.totalCells), clusters: [], bodies: [], vehicleAwake: new Uint8Array(4000), vehicleWrecked: new Uint8Array(4000),
+    propGone: new Uint8Array(9000), pickupTaken: new Uint8Array(64), satelliteHit: new Uint8Array(64), airborneHit: new Uint8Array(64),
+    rocket: { pos: [0, 900, 1350], prev: [0, 0, 0], vel: [0, -200, -300], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], yaw: 0, pitch: 0, roll: 0, speed: 360, fuel: 0.62, burning: false, heat: 0, altKm: 0.9, wrecked: false, live: true },
+    stats: { topSpeed: 512, impactSpeed: 498, impactPlace: 'AI Startup HQ', vehicles: 143, structures: 21, collapsed: 6, props: 96, booms: 3, satellites: 2, biggestChain: 37, airtime: 4.2, donutMetres: 212 },
+  };
+  return sim;
+}
+export function fakeLedger() {
+  const out = []; let step = 100;
+  const add = (key, kind, label, value, pos, hero = false, note) => out.push({ key, kind, label, note, value, pos, step: step++, hero });
+  for (const s of city.structures) {
+    const d = Math.hypot(s.x - 48, s.z + 48);
+    if (d < 150 || (s.hero && d < 260)) add('s' + s.id, 'structure', s.name, Math.round(s.cellValue * s.cells * (0.2 + ((s.seed % 100) / 100) * 0.6)), [s.x, Math.min(60, s.ny * s.sy * 0.5), s.z], s.hero, s.note);
+  }
+  for (const v of city.vehicles) if (Math.hypot(v.x - 60, v.z) < 170) add('v' + v.id, 'vehicle', VEHICLES[v.type].label, VEHICLES[v.type].value, [v.x, 1, v.z]);
+  for (const p of city.props) if (Math.hypot(p.x - 60, p.z) < 130) add('p' + p.id, 'prop', PROPS[p.type].label, PROPS[p.type].value, [p.x, 2, p.z]);
+  add('o1', 'satellite', 'Comms Satellite', 214e6, [48, 60, -48], true, 'Sports bar in Ohio loses signal'); add('donut', 'donut', 'World’s Largest Donut', 2750000, [-144, 10, 154], true, 'Rolled 212 m before stopping at a gym');
+  add('b:pileup', 'bonus', 'Pile-Up Bonus ×37', 37e6, [40, 2, 100]); return out;
+}
+
+let gl;
+function background(cam, orbit) {
+  const cv = document.createElement('canvas');
+  if (Q.has('nogl')) { stage.append(cv); cv.width = W; cv.height = H; const g = cv.getContext('2d'), l = g.createLinearGradient(0, 0, 0, H); [[0, '#0b1a3a'], [0.45, '#3a3560'], [0.62, '#e07a3a'], [0.66, '#2a2430'], [1, '#0a0c14']].forEach(([a, b]) => l.addColorStop(a, b)); g.fillStyle = l; g.fillRect(0, 0, W, H); return; }
+  const r = gl ??= new THREE.WebGLRenderer({ canvas: cv, antialias: false, preserveDrawingBuffer: true }); stage.append(r.domElement); r.setSize(W, H, false); r.toneMapping = THREE.ACESFilmicToneMapping;
+  const s = new THREE.Scene(); s.fog = makeFog(); const L = makeLights(); s.add(L.sun, L.hemi);
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(20000, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){gl_FragColor=vec4(rudSky(normalize(d))*' + (orbit ? '.4' : '1.') + ',1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })));
+  if (orbit) { for (const o of city.satellites) { const m = new THREE.Mesh(new THREE.BoxGeometry(o.r * 1.6, o.r * 0.3, o.r * 0.6), new THREE.MeshStandardMaterial({ color: 0xaab0c0, fog: false })); m.position.set(o.x, o.y, o.z); s.add(m); } }
+  else {
+    s.add(new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1c1f26 })));
+    const geo = new THREE.BoxGeometry(1, 1, 1), mat = new THREE.MeshStandardMaterial(), im = new THREE.InstancedMesh(geo, mat, city.structures.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    city.structures.forEach((b, i) => { m.compose(new THREE.Vector3(b.x, b.y + b.ny * b.sy / 2, b.z), q.setFromAxisAngle(up, b.yaw), new THREE.Vector3(b.nx * b.sx, b.ny * b.sy, b.nz * b.sz)); im.setMatrixAt(i, m); im.setColorAt(i, new THREE.Color(...b.tint)); }); s.add(im);
+    if (S.startsWith('crash') || S.startsWith('tour') || S.startsWith('ready')) for (let i = 0; i < 26; i++) { const e = new THREE.Mesh(new THREE.SphereGeometry(6 + (i * 7) % 17, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 3 + (i % 3), 0.8), fog: false })); e.position.set(48 + Math.sin(i * 2.4) * 60, 6 + (i * 13) % 50, -48 + Math.cos(i * 1.7) * 60); s.add(e); }
+  }
+  r.render(s, cam);
+}
+
+const PHASES = {
+  orbit: (sim, cam) => { sim.phase = 'orbit'; sim.phaseTime = 1.6; Object.assign(sim.rocket, { pos: [-20, 4, -700], vel: [0, 0, -900], speed: 900, altKm: 376, fuel: 1 }); cam.position.set(-20, 18, -620); cam.lookAt(-20, 6, -1400); return { ev: { 0: [{ t: 'phase', phase: 'orbit' }] }, n: 80 }; },
+  orbithit: (sim, cam) => { PHASES.orbit(sim, cam); const s = sat('comsat'); sim.multiplier = 2; sim.damage = 214e6; sim.rocket.pos[2] = -1150; cam.position.z = -1070; return { ev: { 0: [{ t: 'phase', phase: 'orbit' }], 60: [{ t: 'satellite', id: s.id, pos: [s.x, s.y, s.z], vel: [0, 0, 0], value: s.value, label: s.label }] }, n: 78 }; },
+  pickup: (sim, cam) => { PHASES.orbit(sim, cam); sim.multiplier = 3; sim.damage = 310e6; return { ev: { 60: [{ t: 'pickup', id: 0, type: 'x3', pos: [0, 0, 0], label: '+2 MULTIPLIER' }] }, n: 70 }; },
+  entry: (sim, cam) => { PHASES.orbit(sim, cam); sim.phase = 'entry'; sim.phaseTime = 1; sim.multiplier = 2; sim.damage = 96e6; Object.assign(sim.rocket, { altKm: 41.3, heat: 1 }); return { ev: { 0: [{ t: 'phase', phase: 'entry' }] }, n: 60 }; },
+  half: (sim, cam) => { PHASES.orbit(sim, cam); sim.multiplier = 0.5; return { ev: { 60: [{ t: 'pickup', id: 0, type: 'half', pos: [0, 0, 0], label: 'SAFETY BRIEFING' }] }, n: 72 }; },
+  dry: (sim, cam) => { const r = PHASES.crash(sim, cam); sim.rocket.fuel = 0; sim.boomMeter = 0.4; sim.timeScale = 1; return r; },
+  approach: (sim, cam) => { sim.rocket.burning = true; sim.multiplier = 3; sim.damage = 310e6; const t = [48, 90, -96], p = sim.rocket.pos; const d = Math.hypot(t[0] - p[0], t[1] - p[1], t[2] - p[2]); sim.rocket.vel = [0, 1, 2].map((i) => (t[i] - p[i]) / d * 380); cam.position.set(p[0] - 4, p[1] + 40, p[2] + 80); cam.lookAt(...t); const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(...sim.rocket.vel).normalize()); sim.rocket.quat = q.toArray(); return { ev: { 0: [{ t: 'phase', phase: 'approach' }] }, n: 70 }; },
+  crash: (sim, cam) => { const led = fakeLedger(); sim.phase = 'crash'; sim.multiplier = 6; sim.sinceImpact = 100; sim.timeScale = 0.3; sim.boomMeter = 0.64; sim.boomsUsed = 0; sim.rocket.pos = [48, 40, -48]; cam.position.set(-120, 95, 190); cam.lookAt(55, 45, -60);
+    const ev = { 0: [{ t: 'phase', phase: 'crash' }, { t: 'impact', pos: [48, 60, -48], vel: [0, 0, 0], energy: 1, surface: 'building' }] }; let i = 0; for (const it of led) { sim.ledger.set(it.key, it); if (it.key[0] === 'o') continue; (ev[14 + Math.floor(i++ / 5)] ??= []).push({ t: 'damage', key: it.key, label: it.label, add: it.value, value: it.value, pos: it.pos, first: true }, ...(it.kind === 'vehicle' ? [{ t: 'vehicle', id: 1, body: 1, pos: it.pos, vel: [0, 0, 0], impulse: 1, first: true }] : [])); sim.damage += it.value; }
+    return { ev, n: 14 + Math.floor(i / 5) + 5 }; },
+  ready: (sim, cam) => { const r = PHASES.crash(sim, cam); sim.boomReady = true; sim.boomsUsed = 1; (r.ev[30] ??= []).push({ t: 'boomReady' }); r.n += 40; sim.timeScale = 1; return r; },
+  tour: (sim, cam) => { const r = PHASES.crash(sim, cam); const led = [...sim.ledger.values()].filter((l) => l.hero).slice(0, 6); r.tour = (n) => ({ active: true, t: n / 30, duration: 9, shown: led.slice(0, Math.floor(n / 25)).map((item, i) => ({ item, at: i * 0.8 })), counted: sim.damage * Math.min(1, n / 200), final: sim.total }); r.ev = {}; r.n = 98; sim.phase = 'settled'; sim.timeScale = 1; sim.sinceImpact = 900; return r; },
+  tourslam: (sim, cam) => { const r = PHASES.tour(sim, cam); const t = r.tour; r.tour = (n) => ({ ...t(n), counted: sim.damage }); r.n = 60; return r; },
+  clipend: (sim, cam) => { const r = PHASES.tourslam(sim, cam); r.n = 140; return r; },
+};
+
+// ── DOM screens: s=menu|challenge|invoice|board|boardempty|boardfail|clip|clipbusy|clipdone|replay|run|boot|fatal|image ──
+async function runScreen() {
+  const cam = new THREE.PerspectiveCamera(H > W ? 70 : 45, W / H, 1, 30000); if (S === 'menu' || S === 'challenge') { cam.position.set(-260, 210, 760); cam.lookAt(-120, 60, 0); } else { cam.position.set(-120, 95, 190); cam.lookAt(55, 45, -60); }
+  background(cam, false);
+  const { createScreens } = await import('/src/ui/screens.ts'), { renderShareImage } = await import('/src/ui/share.ts');
+  const ledger = fakeLedger().filter((l, i) => l.hero ? !Q.has('small') : true), small = Q.has('small'), used = small ? ledger.filter((l) => l.kind === 'prop').slice(0, 3) : ledger, damage = used.reduce((a, l) => a + l.value, 0), k = Q.has('mid') ? 0.14 : 1; used.forEach((l) => { l.value = Math.round(l.value * k); });
+  const dmg = used.reduce((a, l) => a + l.value, 0), multiplier = small ? 1 : 3, names = ['ACE', 'Moonshot', 'gravity_enjoyer', 'Kepler', 'D. Orbit', 'xX_LEO_Xx', 'NoLegs', 'Falling Star', 'Budget Icarus', 'touchdown', 'RocketMan42', 'Oops', 'steve', 'Max Q', 'splashdown'];
+  const rows = names.map((name, i) => ({ id: 'e' + i, name, score: Math.round(48.6e9 / (1 + i * 0.62)), at: Date.now() / 1000 - 700 * (i + 1) ** 3, code: 'A' + i, verified: i !== 4, mine: i === 6, place: i === 4 ? undefined : ['AI Startup HQ', 'First National Bank of Oops', 'the freeway', 'Refinery Storage Tank', 'the street outside Crypto Exchange', 'the harbour'][i % 6] }));
+  const board = { top: async () => { if (S === 'boardfail') throw 0; return S === 'boardempty' ? [] : rows; }, recent: async () => [...rows].sort((a, b) => b.at - a.at), submit: async () => ({ ok: true, accepted: 4, tried: 6, id: 'x' }), rank: async () => 12 };
+  const log = (n) => (...a) => console.log('[host]', n, JSON.stringify(a)); let muted = false, tier = 'auto'; const bestV = small ? 0 : 3218332907;
+  const host = { start: log('start'), retry: log('retry'), menu: log('menu'), skipTour: log('skip'), watch: (e) => log('watch')(e.name), makeClip: (o) => new Promise((ok, no) => { o.onProgress(0.37); if (S === 'clipdone') { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'); g.fillStyle = '#c50'; g.fillRect(0, 0, 320, 180); const r = new MediaRecorder(c.captureStream(10), { mimeType: 'video/webm' }); const parts = []; r.ondataavailable = (e) => parts.push(e.data); r.onstop = () => ok(new Blob(parts, { type: 'video/webm' })); r.start(); let n = 0; const t = setInterval(() => { g.fillStyle = `hsl(${n * 20} 80% 40%)`; g.fillRect(n * 12, 40, 40, 90); if (++n > 12) { clearInterval(t); r.stop(); } }, 40); } }), setTier: (t) => { tier = t; }, tier: () => ({ chosen: tier, actual: 'high' }), setMuted: (m) => { muted = m; }, muted: () => muted, name: () => 'ACE', setName: log('setName'), best: () => bestV, board };
+  const summary = { total: Math.round(dmg * multiplier), damage: dmg, multiplier, ledger: used, stats: { ...fakeSim().stats, impactPlace: small ? 'the park' : 'AI Startup HQ' }, code: 'AbC123-_' + S, replay: { v: 1, name: 'ACE', score: 1, steps: 1, frames: [] }, isBest: !small, mine: !Q.has('theirs'), name: 'ACE', still: document.querySelector('canvas').toDataURL('image/jpeg') };
+  const ui = createScreens(document.body, host); document.querySelector('.rud-ui').classList.toggle('touch', touch); window.ui = ui; window.host = host; window.summary = summary; addEventListener('rud:ui', (e) => console.log('[sfx]', e.detail));
+  if (S === 'image') { const b = await renderShareImage(summary), i = new Image(); i.src = URL.createObjectURL(b); await i.decode(); i.style.cssText = 'position:absolute;inset:0;width:100%'; document.body.append(i); console.log('[image]', i.naturalWidth, i.naturalHeight, b.size); return; }
+  if (S === 'boot') { ui.show('boot'); ui.progress(0.64, 'Insuring 1,870 vehicles'); } else if (S === 'fatal') ui.fatal('This browser cannot open a WebGL 2 context. Try a recent Chrome, Edge, Firefox or Safari, or switch hardware acceleration back on.');
+  else if (S === 'challenge') ui.show('menu', { challenge: { name: 'ACE', score: 4218332907, code: 'x' } }); else if (S.startsWith('board')) { ui.show('menu'); ui.show('board'); }
+  else if (S.startsWith('clip')) { ui.show('invoice', { summary }); ui.show('clip'); if (S !== 'clip') { document.querySelector('.scr-clip .slab').click(); await new Promise((r) => setTimeout(r, S === 'clipdone' ? 1500 : 100)); } }
+  else if (S === 'replay') ui.show('replay', { entry: rows[0] }); else if (S === 'invoice') ui.show('invoice', { summary }); else ui.show(S);
+  await new Promise((r) => setTimeout(r, S === 'invoice' ? +(Q.get('t') ?? 2300) : S === 'menu' || S === 'challenge' ? 2000 : 500));
+}
+
+await loadFonts();
+window.THREE = THREE; // for scripted checks
+window.bench = async (query) => {
+Q = new URLSearchParams(query); S = Q.get('s') ?? 'approach'; touch = Q.has('touch'); clip = Q.has('clip');
+stage.replaceChildren(); document.querySelectorAll('.rud-ui, body > img').forEach((e) => e.remove()); Object.assign(pad, { touch, burn: false }); pad.stick.active = false; pad.stick.x = pad.stick.y = 0; Object.assign(pad.keys, { up: false, left: false });
+if (PHASES[S]) {
+  const cam = new THREE.PerspectiveCamera(H > W ? 78 : 58, W / H, 1, 30000), sim = fakeSim(), sc = PHASES[S](sim, cam); cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.updateProjectionMatrix();
+  background(cam, S.startsWith('orbit') || S === 'pickup');
+  const cv = document.createElement('canvas'); cv.width = W * dpr; cv.height = H * dpr; stage.append(cv); const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const hud = createHud(); hud.reset(); createInput(document.body); if (touch) { pad.touch = true; if (Q.has('hold')) { Object.assign(pad.stick, { active: true, ox: W * 0.24, oy: H * 0.8, x: 0.6, y: -0.5 }); pad.burn = true; } } else if (Q.has('hold')) { pad.keys.up = pad.keys.left = true; pad.burn = true; }
+  const extra = +(Q.get('n') ?? 0), t0 = performance.now(); let worst = 0;
+  for (let i = 0; i < sc.n + extra; i++) { const a = performance.now(); hud.draw(ctx, { sim, events: sc.ev[i] ?? [], camera: cam, mode: 'chase', w: W, h: H, realDt: 1 / 30, time: i / 30, tour: sc.tour?.(i) ?? null, touch, clip, playerName: 'ACE', best: 0, inset: { t: touch && H > W ? 44 : 0, r: 0, b: touch ? 21 : 0, l: 0 } }); worst = Math.max(worst, performance.now() - a); }
+  console.log(`[hud] ${S} avg ${((performance.now() - t0) / (sc.n + extra)).toFixed(2)} ms, worst ${worst.toFixed(1)} ms`);
+} else await runScreen();
+};
+/** ?sheet=390x844:s=menu;touch=1|1280x720:s=board : many viewports in one screenshot, one iframe each. */
+const sheet = new URLSearchParams(location.search).get('sheet');
+if (sheet) {
+  document.body.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;background:#404'; stage.remove();
+  await Promise.all(sheet.split('|').map((x) => new Promise((ok) => { const [size, q] = x.split(':'), [w, h] = size.split('x'), f = document.createElement('iframe'); f.style.cssText = `width:${w}px;height:${h}px;border:0;flex:none`; f.src = `/dev/ui.html?nogl=1&${q.replace(/;/g, "&")}`; document.body.append(f); const t = setInterval(() => { if (f.contentWindow?.__ready) { clearInterval(t); ok(); } }, 100); })));
+} else await bench(location.search);
+window.__ready = true;
+</script></html>

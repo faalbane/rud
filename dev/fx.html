@@ -1,0 +1,97 @@
+<!doctype html><meta charset="utf8"><title>fx bench</title><style>body{margin:0;background:#000}canvas{display:block}</style><canvas id="gl" style="display:none"></canvas><canvas id="out"></canvas>
+<!-- Contact sheets of any recipe through the real engine: ?r=impact&t=.05,.2,.5,1,2,4&cam=street&w=640&h=360&cols=3&tier=medium&fps=30 -->
+<script type="module">
+import * as THREE from 'three';
+import { Engine } from '/src/render/engine.ts';
+import { SKY_GLSL } from '/src/render/env.ts';
+import { buildCity, cellCenter, laneX } from '/src/sim/city.ts';
+import { VEHICLES } from '/src/sim/catalog.ts';
+import { createFx } from '/src/render/fx/index.ts';
+import { loadModels } from '/src/render/models/index.ts';
+const Q = new URLSearchParams(location.search), num = (k, d) => +(Q.get(k) ?? d), W = num('w', 640), H = num('h', 360), cols = num('cols', 3), times = (Q.get('t') ?? '.05,.2,.5,1,2,4').split(',').map(Number), name = Q.get('r') ?? 'impact';
+const eng = new Engine(document.getElementById('gl'), Q.get('tier') ?? 'medium'); if (Q.get('fx')) eng.spec = { ...eng.spec, fxScale: num('fx', 1) }; eng.setFixed({ w: W, h: H });
+const L = buildCity(), scene = eng.scene, space = name === 'satellite';
+
+// Stand-in city: shaded boxes with lit windows, wet street, sky dome.
+{
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), e = document.createElement('canvas'); e.width = e.height = 256; const y = e.getContext('2d'); x.fillStyle = '#b8b2a8'; x.fillRect(0, 0, 256, 256); y.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const X = i * 32 + 5, Y = j * 32 + 6, v = Math.random(); x.fillStyle = '#2a3440'; x.fillRect(X, Y, 22, 20); if (v < .34) { y.fillStyle = v < .1 ? '#8aa' : `hsl(${28 + v * 40} 70% ${26 + Math.random() * 34}%)`; y.fillRect(X, Y, 22, 20); } }
+  const tex = (k) => { const t = new THREE.CanvasTexture(k); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, city = new THREE.Group(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qc = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), p3 = [0, 0, 0], N = L.totalCells;
+  // One box per cell so the real sim can take the place apart.
+  const cells = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ map: tex(c), emissiveMap: tex(e), emissive: 0xffffff, emissiveIntensity: 1.6, roughness: .6 }), N), of = new Uint16Array(N), col = new THREE.Color(); cells.castShadow = cells.receiveShadow = true; cells.frustumCulled = false;
+  cells.material.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vec2 k = vec2(float(gl_InstanceID % 4), float((gl_InstanceID / 7) % 4)); vMapUv = abs(normal.y) > .5 ? vec2(.01) : (uv + k) * .25; vEmissiveMapUv = vMapUv;'); };
+  for (const s of L.structures) { q.setFromAxisAngle(Y, s.yaw); col.setRGB(...s.tint).multiplyScalar(1.4); for (let i = 0; i < s.cells; i++) { const g = s.cell0 + i, on = (!s.mask || s.mask[i]) && !(s.style === 'deck' && !Q.has('sim')); of[g] = s.id; cellCenter(s, i, p3); cells.setMatrixAt(g, m4.compose(v.set(...p3), q, s3.set(s.sx, s.sy, s.sz).multiplyScalar(on ? 1 : 0))); cells.setColorAt(g, col); } }
+  const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .4, metalness: .3 }), 2400); boxes.castShadow = true; boxes.frustumCulled = false; boxes.setColorAt(0, col); boxes.count = 0; city.add(cells, boxes);
+  window.syncCity = (sim, alpha) => { // broken cells vanish, clusters fall, bodies tumble
+    for (let g = 0; g < N; g++) if (!sim.cellAlive[g] && !sim.cellCluster[g]) cells.setMatrixAt(g, m4.makeScale(0, 0, 0));
+    for (const k of sim.clusters) { if (k.done) continue; qc.set(...k.prevQuat).slerp(q.set(...k.quat), alpha); for (const g of k.cells) { const s = L.structures[of[g]]; cellCenter(s, g - s.cell0, p3); v.set(p3[0] - k.origin[0], p3[1] - k.origin[1], p3[2] - k.origin[2]).applyQuaternion(qc); v.x += k.prev[0] + (k.pos[0] - k.prev[0]) * alpha; v.y += k.prev[1] + (k.pos[1] - k.prev[1]) * alpha; v.z += k.prev[2] + (k.pos[2] - k.prev[2]) * alpha; q.setFromAxisAngle(Y, s.yaw).premultiply(qc); cells.setMatrixAt(g, m4.compose(v, q, s3.set(s.sx, s.sy, s.sz))); } }
+    let n = 0; for (const b of sim.bodies) { if (b.hidden || n > 2390) continue; boxes.setColorAt(n, col.set(b.kind === 'vehicle' ? L.vehicles[b.ref].color : b.kind === 'rocket' ? 0xdddddd : 0x8a8378)); boxes.setMatrixAt(n++, m4.compose(v.set(b.prev[0] + (b.pos[0] - b.prev[0]) * alpha, b.prev[1] + (b.pos[1] - b.prev[1]) * alpha, b.prev[2] + (b.pos[2] - b.prev[2]) * alpha), q.set(...b.quat), s3.set(b.hx * 2, b.hy * 2, b.hz * 2))); }
+    for (const c of L.vehicles) { if (sim.vehicleAwake[c.id] || n > 2390) continue; const d = VEHICLES[c.type], a = c.mode ? laneX(c, sim.time) : 0; boxes.setColorAt(n, col.set(c.color)); boxes.setMatrixAt(n++, m4.compose(v.set(c.mode && !c.axis ? a : c.x, c.y + d.h / 2, c.mode && c.axis ? a : c.z), q.setFromAxisAngle(Y, c.yaw), s3.set(d.w, d.h, d.l))); }
+    boxes.count = n; boxes.instanceMatrix.needsUpdate = boxes.instanceColor.needsUpdate = cells.instanceMatrix.needsUpdate = true; eng.shadowDirty = true;
+  };
+  const gr = new THREE.Mesh(new THREE.PlaneGeometry(4000, 1556).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: .5 })); gr.position.z = 456 - 778; gr.receiveShadow = true; city.add(gr); const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 6000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0a1420, roughness: .15 })); sea.position.set(0, -3, 3456); city.add(sea);
+  for (let i = -5; i <= 5; i++) for (const ax of [0, 1]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(ax ? 1000 : .4, ax ? .4 : 800).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xbbaa77 })); l.position.set(ax ? 0 : i * 96, .03, ax ? i * 96 : 0); city.add(l); }
+  if (!space) scene.add(city);
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(20000, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: SKY_GLSL + `varying vec3 d;void main(){gl_FragColor=vec4(${space ? 'vec3(.002)' : 'rudSky(normalize(d))'},1.);}` })));
+}
+window.onunhandledrejection = window.onerror = () => { window.__ready = true; };
+const models = await loadModels(), fx = createFx(L, models, eng.quality, eng.renderer); eng.add(fx); await fx.preload();
+const sim = { layout: L, phase: space ? 'orbit' : 'crash', phaseTime: 0, sinceImpact: 0, timeScale: 1, cellAlive: new Uint8Array(L.totalCells).fill(1), clusters: [], bodies: [], rocket: { pos: [0, 0, 0], prev: [0, 0, 0], vel: [0, 0, 0], wrecked: false, live: false, fuel: .8 } };
+for (const s of L.structures) if (s.mask) for (let i = 0; i < s.cells; i++) if (!s.mask[i]) sim.cellAlive[s.cell0 + i] = 0;
+
+const street = [0, 0, 384], S5 = L.structures.find((s) => s.name.startsWith('Luxury Condos')), at = (x, y, z) => [x, y, z];
+const cells = (s, n, iy0, v = [0, 0, -60]) => { const out = []; for (let k = 0; k < n; k++) { const ix = Math.random() * s.nx | 0, iz = Math.random() * s.nz | 0, iy = Math.min(s.ny - 1, iy0 + (k / (s.nx * s.nz) | 0)); out.push({ t: 'cell', s: s.id, c: s.cell0 + ix + s.nx * (iz + s.nz * iy), pos: [s.x + (ix + .5 - s.nx / 2) * s.sx, s.y + (iy + .5) * s.sy, s.z + (iz + .5 - s.nz / 2) * s.sz], vel: [v[0] + (Math.random() - .5) * 30, v[1] + Math.random() * 12, v[2] + (Math.random() - .5) * 30], energy: 1.4, fate: 'dust' }); } return out; };
+const boom = (kind, radius, p = street) => [{ at: 0, ev: [{ t: 'explosion', kind, pos: at(...p), radius, power: 2 }] }];
+const R = {
+  impact: [{ at: 0, ev: [{ t: 'impact', pos: [0, 3, 384], vel: [40, -260, -330], energy: 3, surface: 'ground' }] }],
+  tower: [{ at: 0, ev: [{ t: 'impact', pos: [S5.x, 120, S5.z + 20], vel: [0, -160, -380], energy: 3, surface: 'building' }, ...cells(S5, 120, 13)] }, { at: .4, ev: cells(S5, 60, 16) }],
+  boom: [{ at: 0, ev: [{ t: 'boom', pos: [0, 6, 384], power: 1.5, left: 2 }] }],
+  tank: boom('tank', 58, [396, 8, 160]), gas: boom('gas', 34), vehicle: boom('vehicle', 26, [0, 1, 384]), foodtruck: boom('vehicle', 10, [0, 1, 384]), transformer: boom('transformer', 18, [0, 3, 384]), propane: boom('propane', 26), fireworks: boom('fireworks', 34, [0, 4, 384]), satellite: boom('satellite', 26, [0, 0, 0]),
+  cells: [{ at: 0, ev: cells(S5, 300, 8) }], one: [{ at: 0, ev: cells(S5, 4, 3, [0, 4, 20]) }],
+  collapse: [{ at: 0, ev: [{ t: 'cluster', id: 1, s: S5.id, cells: 170, pos: [S5.x, 60, S5.z] }], cluster: 1 }, { at: 1.6, ev: [{ t: 'clusterHit', id: 1, pos: [S5.x, 0, S5.z], vel: [0, -20, 0], crushed: 40 }] }, { at: 2, ev: [{ t: 'clusterHit', id: 1, pos: [S5.x, 0, S5.z], vel: [0, -20, 0], crushed: 60 }, ...cells(S5, 100, 0)] }, { at: 2.6, ev: [{ t: 'clusterEnd', id: 1, pos: [S5.x, 4, S5.z] }], cluster: 0 }],
+  splash: [{ at: 0, ev: [{ t: 'splash', pos: [0, -3, 560], strength: 3 }] }],
+  firework: [0, .25, .5, .8, 1.1, 1.5, 1.9].map((a, i) => ({ at: a, ev: [{ t: 'firework', pos: [-60 + i * 22, 2, 384], vel: [(i - 3) * 6, 78 + (i % 3) * 8, 0], hue: i / 7, fuse: 1.5 }] })),
+  misc: [{ at: 0, ev: [{ t: 'slam', pos: [0, 1, 384], vel: [30, 0, -60], strength: 1 }, { t: 'contact', pos: [-14, .5, 388], strength: .8, mat: 'metal' }, { t: 'vehicle', id: 3, body: 1, pos: [12, .5, 392], vel: [10, 6, -12], impulse: 2, first: true }, { t: 'prop', id: L.props.find((p) => p.type === 'hydrant').id, pos: [-24, 0, 380], vel: [5, 5, 0] }] }],
+  wreck: [{ at: 0, ev: [], wreck: 1 }],
+};
+const CAM = { street: [[60, 24, 505], [0, 24, 384], 58], close: [[30, 12, 442], [0, 9, 384], 60], wide: [[120, 75, 640], [0, 48, 384], 52], far: [[-420, 190, 900], [0, 60, 384], 50], tour: [[-150, 70, 230], [0, 30, 384], 55], low: [[14, 5, 480], [0, 26, 384], 72], tower: [[-235, 90, 150], [S5.x, 105, S5.z], 58], dust: [[-225, 62, 150], [S5.x, 34, S5.z], 58], tank: [[270, 50, 330], [396, 62, 160], 62], sea: [[60, 20, 690], [0, 12, 560], 55], sky: [[0, 12, 600], [0, 95, 384], 65], space: [[40, 30, 170], [0, 0, 0], 60], top: [[0, 260, 560], [0, 0, 384], 55] };
+const out = document.getElementById('out'), g = out.getContext('2d'), step = 1 / num('fps', 30), DEF = { tower: 'tower', cells: 'tower', one: 'dust', collapse: 'dust', tank: 'tank', splash: 'sea', firework: 'sky', satellite: 'space', impact: 'wide', boom: 'wide', fireworks: 'wide', misc: 'close', foodtruck: 'close', vehicle: 'close', transformer: 'close' };
+const f = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera: eng.camera, renderer: eng.renderer, quality: eng.quality, phase: sim.phase, focus: new THREE.Vector3() };
+if (space) eng.post.space = 1; eng.post.waves = fx.distortions; fx.prime(eng.camera); eng.render(f); fx.reset(); console.log('[fx] primed', performance.now() | 0);
+/** Play recipe `name` from t=0 and paste the requested moments into the sheet. */
+window.run = (name, times, cam, slow = 1) => {
+  const [cp, ct, fov] = CAM[cam ?? DEF[name] ?? 'street']; eng.camera.position.set(...cp); eng.camera.fov = fov; eng.camera.lookAt(...ct); eng.camera.updateProjectionMatrix(); eng.camera.updateMatrixWorld(); f.focus.set(...ct);
+  fx.reset(); f.time = 0; f.dt = 0; sim.clusters.length = 0; sim.rocket.live = false; out.width = W * Math.min(cols, times.length); out.height = H * Math.ceil(times.length / cols); g.font = '14px monospace';
+  const todo = R[name].slice(), cost = []; let wreck = false, falling = false, ms = 0; fx.update(f); eng.render(f);
+  for (let i = 0; i < times.length; i++) {
+    while (f.time < times[i] - 1e-6) {
+      while (todo.length && todo[0].at <= f.time + 1e-6) { const k = todo.shift(); fx.onEvents(k.ev, f); if (k.wreck) wreck = true; if (k.cluster !== undefined) falling = !!k.cluster; }
+      f.dt = Math.min(step, times[i] - f.time); f.realDt = f.dt / slow; f.time += f.dt; const t = f.time;
+      if (wreck) { const r = sim.rocket; r.wrecked = r.live = true; r.prev = r.pos.slice(); r.pos = [-60 + t * 60, 2.5 + Math.abs(Math.sin(t * 2)) * 12, 384 - t * 14]; r.vel = [60, 0, -14]; }
+      if (falling) { const y = -7 * t * t; if (!sim.clusters.length) sim.clusters.push({ id: 1, struct: S5.id, cells: Array.from({ length: 150 }, (_, i) => S5.cell0 + 100 + i), origin: [S5.x, 60, S5.z], pos: [S5.x, 60, S5.z], prev: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], vel: [0, 0, 0], done: false }); const c = sim.clusters[0]; c.pos = [S5.x, 60 + y, S5.z]; c.vel = [0, -14 * t, 0]; } else sim.clusters.length = 0;
+      const a = performance.now(); fx.update(f); cost.push(performance.now() - a); eng.post.flash = fx.flash;
+    }
+    const a = performance.now(); f.dt = 0; eng.render({ ...f, realDt: .5 }); g.drawImage(eng.renderer.domElement, (i % cols) * W, Math.floor(i / cols) * H, W, H); ms = performance.now() - a;
+    g.fillStyle = '#fff'; g.fillText(`${name} ${times[i]}s spr ${fx.stats.sprites} lay ${fx.stats.layers.toFixed(1)} deb ${fx.stats.debris} ${ms.toFixed(0)}ms`, (i % cols) * W + 6, Math.floor(i / cols) * H + 16);
+  }
+  cost.sort((a, b) => a - b); return `${name}: update median ${cost[cost.length >> 1].toFixed(2)} p95 ${cost[cost.length * .95 | 0].toFixed(2)} max ${cost.at(-1).toFixed(2)} ms, ${eng.stats.calls} calls`;
+};
+/** The real simulation: fall, steer (sx,sy during approach), crash, boom when ready; `times` are presented seconds since impact. */
+window.play = async (times, sx = 0, sy = 0, cam = 'chase', at = 0) => {
+  const { createSim, initPhysics } = await import('/src/sim/sim.ts'); await initPhysics(); const s = createSim(L), DT = 1 / 60, t0 = performance.now(); out.width = W * Math.min(cols, times.length); out.height = H * Math.ceil(times.length / cols);
+  while (s.phase !== 'crash' && s.step < 4000) { s.tick(s.phase === 'approach' ? { sx: s.phaseTime > at && s.phaseTime < at + 2 ? sx : 0, sy: s.phaseTime < 2 ? sy : 0, burn: true, boom: false } : { sx: 0, sy: 0, burn: false, boom: false }); if (s.phase !== 'crash') s.drain(); }
+  const g0 = { ...f, sim: s, phase: 'crash', time: 0 }, c = eng.camera, r = s.rocket, l = Math.hypot(r.vel[0], r.vel[2]) || 1, hx = r.vel[0] / l, hz = r.vel[2] / l, look = new THREE.Vector3(...r.pos), hit = look.clone(), cost = [], count = {}; let acc = 0, real = 0, boomAt = 0; fx.reset(); c.fov = 58; c.updateProjectionMatrix();
+  for (let i = 0; i < times.length; i++) {
+    while (real < times[i]) {
+      const dt = 1 / 30; real += dt; g0.realDt = dt; g0.dt = dt * s.timeScale; acc += g0.dt; while (acc >= DT) { if (s.boomReady && !boomAt) boomAt = real; s.tick({ sx: 0, sy: 2, burn: false, boom: boomAt > 0 && real > boomAt + 1 }); acc -= DT; } g0.alpha = acc / DT; g0.time += g0.dt; g0.phase = s.phase;
+      look.lerp(new THREE.Vector3(...r.pos), .2); if (cam === 'chase') c.position.set(look.x - hx * 95 - hz * 40, Math.max(28, look.y + 38), look.z - hz * 95 + hx * 40); else { const a = 2.4 + real * .12; c.position.set(hit.x + Math.sin(a) * 210, 95, hit.z + Math.cos(a) * 210); look.lerp(hit, .8); }
+      c.lookAt(look.x, Math.max(8, look.y * .8), look.z); c.updateMatrixWorld(); g0.focus.copy(look); const ev = s.drain(); for (const e of ev) count[e.t] = (count[e.t] ?? 0) + 1;
+      const a = performance.now(); fx.onEvents(ev, g0); fx.update(g0); cost.push(performance.now() - a); eng.post.flash = fx.flash * .6;
+    }
+    syncCity(s, g0.alpha); eng.render({ ...g0, realDt: .5 }); const p = [(i % cols) * W, Math.floor(i / cols) * H]; g.drawImage(eng.renderer.domElement, ...p, W, H); g.font = '14px monospace'; g.fillStyle = '#fff'; g.fillText(`+${times[i]}s sim ${(s.sinceImpact / 60).toFixed(2)} x${s.timeScale.toFixed(2)} $${(s.total / 1e6).toFixed(0)}M spr ${fx.stats.sprites} lay ${fx.stats.layers.toFixed(1)} deb ${fx.stats.debris} ${s.phase}`, p[0] + 6, p[1] + 16);
+  }
+  cost.sort((a, b) => a - b); return { median: cost[cost.length >> 1], p95: cost[cost.length * .95 | 0], max: cost.at(-1), count, place: s.stats.impactPlace, ms: performance.now() - t0, calls: eng.stats.calls };
+};
+if (Q.get('r')) console.log('[fx] ' + run(name, times, Q.get('cam')));
+window.fx = fx; window.__ready = true;
+</script>

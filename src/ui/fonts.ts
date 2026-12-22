@@ -1,0 +1,28 @@
+/** Self-hosted latin subsets. Registered from JS (not CSS) so canvas text can never be drawn before the faces exist. */
+import barlow300 from '@fontsource/barlow/files/barlow-latin-300-normal.woff2?url';
+import barlow500 from '@fontsource/barlow/files/barlow-latin-500-normal.woff2?url';
+import cond600 from '@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2?url';
+import cond700i from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-italic.woff2?url';
+import cond900i from '@fontsource/barlow-condensed/files/barlow-condensed-latin-900-italic.woff2?url';
+import plex400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2?url';
+import plex600 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2?url';
+
+export const SANS = '"Barlow", "Helvetica Neue", Arial, sans-serif';
+export const COND = '"Barlow Condensed", "Arial Narrow", Impact, sans-serif';
+export const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+
+const FACES: [family: string, url: string, weight: string, style: string][] = [
+  ['Barlow', barlow300, '300', 'normal'], ['Barlow', barlow500, '500', 'normal'],
+  ['Barlow Condensed', cond600, '600', 'normal'], ['Barlow Condensed', cond700i, '700', 'italic'], ['Barlow Condensed', cond900i, '900', 'italic'],
+  ['IBM Plex Mono', plex400, '400', 'normal'], ['IBM Plex Mono', plex600, '600', 'normal'],
+];
+
+let loading: Promise<void> | undefined;
+/** Await once before the first HUD draw. Never rejects: a missing font falls back instead of blocking the game. */
+export function loadFonts(): Promise<void> {
+  return loading ??= Promise.all(FACES.map(async ([family, url, weight, style]) => {
+    const face = new FontFace(family, `url(${JSON.stringify(url)}) format("woff2")`, { weight, style, display: 'swap' });
+    document.fonts.add(face);
+    await face.load().catch(() => undefined);
+  })).then(() => document.fonts.ready).then(() => undefined);
+}

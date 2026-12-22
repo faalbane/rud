@@ -1,0 +1,115 @@
+import type { RunSummary } from '../contracts.ts';
+import { compareTotal } from './compare.ts';
+import { el } from './dom.ts';
+import { COND, MONO } from './fonts.ts';
+import { SITE, commas, money, multiplierText, rankFor } from './format.ts';
+import type { Rank } from './format.ts';
+
+export interface InvoiceRow { label: string; note?: string; qty: number; value: number; }
+export interface InvoiceModel {
+  claim: string; date: string; holder: string; place: string; speed: string; rows: InvoiceRow[]; rest: { count: number; value: number };
+  subtotal: number; multiplier: number; total: number; rank: Rank; hash: number;
+  /** "2.6× the GDP of Fiji", or ''. */
+  scale: string;
+}
+
+const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+/** The real-world comparison for a run; stable for its code, so invoice, image and post agree. */
+export const scaleOf = (s: { total: number; code: string }): string => compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× ');
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
+export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): InvoiceModel {
+  const groups = new Map<string, InvoiceRow & { silly: number }>();
+  for (const it of s.ledger) {
+    const m = /^(.*?) ?×(\d+)$/.exec(it.label), g = groups.get(it.label);
+    if (g) { g.qty++; g.value += it.value; g.note ??= it.note; continue; }
+    groups.set(it.label, { label: it.label, note: it.note, qty: 1, value: it.value, silly: m ? 0 : (it.label.includes('(') ? 2 : 0) + (it.note ? 1.5 : 0) + (it.value < 1000 ? 1.5 : 0) });
+  }
+  const all = [...groups.values()].sort((a, b) => b.value - a.value), h = hash(s.code || String(s.total));
+  const jokes = Math.min(Math.floor(maxRows / 3), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), tail = all.slice(maxRows - jokes);
+  const silly = tail.filter((r) => r.silly >= 2 && r.value < 5e6).map((r) => ({ r, k: r.silly + (hash(r.label + h) % 100) / 60 })).sort((a, b) => b.k - a.k).slice(0, jokes).map((x) => x.r).sort((a, b) => b.value - a.value);
+  const rows = [...top, ...silly], left = all.filter((r) => !rows.includes(r));
+  const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed;
+  return {
+    claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
+    holder: s.name.trim() || 'Uninsured driver', place: cap(s.stats.impactPlace || 'Unknown'), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
+    subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
+  };
+}
+
+/** Bars for the barcode, derived from the claim so every invoice has its own. */
+const bars = (h: number): number[] => { const out: number[] = []; let x = h || 1; for (let i = 0; i < 46; i++) { x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0; x ^= x << 5; x >>>= 0; out.push(1 + (x % 3)); } return out; };
+
+const FACTS = (m: InvoiceModel): [string, string][] => [
+  ['Policyholder', m.holder], ['Vehicle', 'Orbital rocket (1), used'], ['Cause of loss', 'Rapid Unscheduled Disassembly'], ['Point of impact', m.place], ['Impact speed', m.speed],
+];
+const FINE = 'Payment due: immediately. We accept cash, card, or a replacement city. The good driver discount has been reviewed and found hilarious.';
+
+/** Long stamps are set in two lines, split near the middle. */
+const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; const mid = s.length / 2, at = [...s.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]; return [s.slice(0, at), s.slice(at + 1)]; };
+
+/** The paper itself. Purely presentational: animation classes are applied by the invoice screen. */
+export function invoicePaper(m: InvoiceModel): HTMLElement {
+  const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, r.label), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
+  const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
+  const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
+  return el('article', { class: 'paper', 'aria-label': `Statement of damages, total ${money(m.total)}` },
+    el('header', { class: 'inv-head' }, el('div', {}, el('strong', {}, 'R.U.D. MUTUAL'), el('span', {}, 'Orbital Liability Division')), code),
+    el('h2', {}, 'STATEMENT OF DAMAGES'),
+    el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
+    el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} items)`, qty: 1, value: m.rest.value }) : null),
+    el('div', { class: 'inv-sums' }, line('Subtotal', money(m.subtotal)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'),
+      el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
+    el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, money(m.total))),
+    m.scale ? el('p', { class: 'inv-scale' }, `That is ${m.scale}.`) : '',
+    el('p', { class: 'inv-fine' }, FINE),
+  );
+}
+
+/** Canvas version for the share image. Draws the paper with its top-left corner at the origin; returns its height. */
+export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: number, measureOnly = false): number {
+  const pad = w * 0.065, s = w / 34, ink = '#1b1916', L = pad, R = w - pad; let y = pad * 1.05;
+  const t = (str: string, x: number, size: number, o: { b?: boolean; r?: boolean; a?: number; color?: string } = {}) => { if (measureOnly) return; c.font = `${o.b ? 600 : 400} ${size}px ${MONO}`; c.textAlign = o.r ? 'right' : 'left'; c.globalAlpha = o.a ?? 1; c.fillStyle = o.color ?? ink; c.fillText(str, x, y); c.globalAlpha = 1; };
+  const rule = (a = 0.85, h = 1.5) => { if (!measureOnly) { c.globalAlpha = a; c.fillStyle = ink; c.fillRect(L, y, R - L, h); c.globalAlpha = 1; } };
+  const fit = (str: string, max: number, size: number) => { if (measureOnly) return str; c.font = `400 ${size}px ${MONO}`; let o = str; while (o.length > 4 && c.measureText(o).width > max) o = o.slice(0, -2).trimEnd() + '…'; return o; };
+  const leader = (k: string, v: string, size: number, b = false) => {
+    const kk = fit(k, (R - L) * 0.64, size); t(kk, L, size, { b }); t(v, R, size, { r: true, b });
+    if (!measureOnly) { c.font = `400 ${size}px ${MONO}`; const a = L + c.measureText(kk).width + size * 0.6, z = R - c.measureText(v).width - size * 0.6; c.globalAlpha = 0.4; for (let x = a; x < z; x += size * 0.55) c.fillRect(x, y - size * 0.05, 1.3, 1.3); c.globalAlpha = 1; }
+  };
+  y += s * 0.9; t('R.U.D. MUTUAL', L, s * 1.15, { b: true }); if (!measureOnly) { let x = R; bars(m.hash).forEach((bw, i) => { x -= bw * 1.5; if (!(i % 2)) c.fillRect(x, y - s, bw * 1.5, s * 1.9); }); }
+  y += s * 1.25; t('Orbital Liability Division', L, s * 0.82, { a: 0.7 });
+  y += s * 1.15; rule(); y += s * 2; t('STATEMENT OF DAMAGES', L, s * 1.72, { b: true });
+  y += s * 1.4; t(`Claim ${m.claim}`, L, s * 0.86, { a: 0.75 }); t(m.date, R, s * 0.86, { r: true, a: 0.75 });
+  y += s * 0.7; for (const [k, v] of FACTS(m).slice(2)) { y += s * 1.3; t(k, L, s * 0.86, { a: 0.62 }); t(fit(v, (R - L) * 0.66, s * 0.86), L + (R - L) * 0.34, s * 0.86); }
+  y += s * 0.85; rule(0.3, 1); y += s * 0.35;
+  for (const r of m.rows) { y += s * 1.55; leader(`${r.qty > 1 ? commas(r.qty) + '× ' : ''}${r.label}`, money(r.value), s * 0.98); if (r.note) { y += s * 1.12; t(fit(r.note, (R - L) * 0.8, s * 0.76), L + s, s * 0.76, { a: 0.62 }); } }
+  if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} items)`, money(m.rest.value), s * 0.98); }
+  y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', money(m.subtotal), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
+  y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(money(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (money(m.total).length * 0.6)), { r: true, b: true });
+  if (m.scale) { y += s * 1.45; t(fit(`That is ${m.scale}.`, R - L, s * 0.92), L, s * 0.92, { b: true }); }
+  y += s * 1.5; t('Payment due: immediately.', L, s * 0.82, { a: 0.7 }); t(SITE, R, s * 0.82, { r: true, a: 0.7 });
+  return y + pad * 0.95;
+}
+
+let grit: HTMLCanvasElement | null = null;
+/** Worn-ink mask: white with blotches knocked out. */
+export function inkGrit(): HTMLCanvasElement {
+  if (grit) return grit;
+  const c = document.createElement('canvas'); c.width = 320; c.height = 160; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 160); g.globalCompositeOperation = 'destination-out'; let x = 7;
+  const r = () => { x = Math.imul(x ^ (x >>> 13), 0x5bd1e995) >>> 0; x ^= x << 7; x >>>= 0; return x / 4294967296; };
+  for (let i = 0; i < 1500; i++) { g.globalAlpha = 0.25 + r() * 0.65; const s = 0.4 + r() ** 5 * 5; g.beginPath(); g.ellipse(r() * 320, r() * 160, s * (1 + r()), s, r() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 9; i++) { g.globalAlpha = 0.4; g.lineWidth = 0.5 + r(); g.beginPath(); const y = r() * 160; g.moveTo(0, y); g.lineTo(320, y + (r() - 0.5) * 50); g.stroke(); }
+  return (grit = c);
+}
+
+/** Rubber stamp centred on the origin. */
+export function paintStamp(c: CanvasRenderingContext2D, word: string, size: number): void {
+  const t = document.createElement('canvas').getContext('2d')!, f = `italic 900 ${size}px ${COND}`, lines = stampLines(word.toUpperCase()); t.font = f; const w = Math.max(...lines.map((l) => t.measureText(l).width)) + size * 0.7, h = size * (0.36 + lines.length * 0.88);
+  t.canvas.width = Math.ceil(w + 20); t.canvas.height = Math.ceil(h + 20); t.font = f; t.textAlign = 'center'; t.fillStyle = t.strokeStyle = '#b8211a'; const cx = t.canvas.width / 2, cy = t.canvas.height / 2;
+  t.lineWidth = size * 0.09; t.strokeRect(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4); t.lineWidth = size * 0.025; t.strokeRect(cx - w / 2 + size * 0.13, cy - h / 2 + size * 0.13, w - size * 0.26, h - size * 0.26); lines.forEach((l, i) => t.fillText(l, cx, cy + size * (0.355 + (i - (lines.length - 1) / 2) * 0.88)));
+  t.globalCompositeOperation = 'destination-in'; t.drawImage(inkGrit(), 0, 0, t.canvas.width, t.canvas.height);
+  c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha *= 0.88; c.drawImage(t.canvas, -cx, -cy); c.restore();
+}
