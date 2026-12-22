@@ -45,8 +45,8 @@ vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) {
   const float H = 520.0; const float RHO = 0.00026;
   float a = d.y / H; float od = RHO * density * exp(-max(cam.y, 0.0) / H) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a);
   float f = 1.0 - exp(-max(od, 0.0));
-  vec3 fd = normalize(vec3(d.x, max(d.y, 0.015), d.z));
-  return mix(color, rudSky(fd) * 0.92, clamp(f, 0.0, 1.0));
+  vec3 fd = normalize(vec3(d.x, max(d.y, 0.0), d.z)); // meets the sky exactly at the horizon
+  return mix(color, rudSky(fd) * mix(0.42, 1.0, exp(min(d.y, 0.0) * 5.0)), clamp(f, 0.0, 1.0)); // the glow lives at the horizon: looking down, haze is thin and dim
 }
 #endif
 `;
@@ -65,4 +65,26 @@ export function makeLights(): { sun: THREE.DirectionalLight; hemi: THREE.Hemisph
   sun.position.copy(SUN_DIR).multiplyScalar(1000);
   const hemi = new THREE.HemisphereLight(SKY_AMBIENT, GROUND_AMBIENT, AMBIENT_INTENSITY);
   return { sun, hemi };
+}
+
+/**
+ * Outside the (tight, camera-following) shadow box three would treat everything as sunlit, which at a 9 degree sun is badly wrong for
+ * streets. Fall back to a statistical guess instead: inside the city only what rises above the neighbours sees the sun. The box edge fades into it.
+ */
+{
+  const C = THREE.ShaderChunk, patch = (k: 'shadowmap_pars_vertex' | 'shadowmap_vertex' | 'shadowmap_pars_fragment', from: string, to: string) => {
+    if (!C[k].includes(from)) console.warn(`[env] three's ${k} changed; far-shadow fallback disabled`); else C[k] = C[k].replace(from, to);
+  };
+  patch('shadowmap_pars_vertex', '#ifdef USE_SHADOWMAP', '#ifdef USE_SHADOWMAP\n varying vec3 vRudShadowW;');
+  patch('shadowmap_vertex', '#if defined( USE_SHADOWMAP )', '#if defined( USE_SHADOWMAP )\n vRudShadowW = worldPosition.xyz;');
+  patch('shadowmap_pars_fragment', '#ifdef USE_SHADOWMAP', `#ifdef USE_SHADOWMAP
+  varying vec3 vRudShadowW;
+  float rudFarShadow() {
+    vec2 c = 1.0 - smoothstep(vec2(500.0, 430.0), vec2(640.0, 560.0), abs(vRudShadowW.xz - vec2(30.0, 40.0)));
+    return mix(1.0, smoothstep(12.0, 62.0, vRudShadowW.y), c.x * c.y);
+  }`);
+  patch('shadowmap_pars_fragment', 'return mix( 1.0, shadow, shadowIntensity );', `
+    vec2 rudE = abs(shadowCoord.xy * 2.0 - 1.0);
+    shadow = mix(shadow, rudFarShadow(), frustumTest ? smoothstep(0.84, 1.0, max(rudE.x, rudE.y)) : 1.0);
+    return mix( 1.0, shadow, shadowIntensity );`);
 }
