@@ -1,342 +1,223 @@
-/** Wires everything together: loading, the run state machine, replays, the clip renderer and the test hooks. */
+/** The state machine: home, flight, crash, tour, invoice, and the same for somebody else's run. What it looks like is up to the Stage. */
 import * as THREE from 'three';
-import { GAME, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
+import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
-import type { CameraMode, InputFrame, Phase, QualityTier, Quat, Replay, SimEvent, SimView, Vec3, World } from './types.ts';
-import { layoutOf } from './sim/places/index.ts';
-import { createSim, initPhysics, rehearsePhysics, type RecordingSim } from './sim/sim.ts';
+import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
+import { initPhysics, rehearsePhysics } from './sim/sim.ts';
+import { encodeReplay, makeReplay } from './sim/replay.ts';
+import { advance, EARLY_PHYSICS, MAX_TICKS, newSim, parse, prepareSim, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
-import { decodeReplay, encodeReplay, makeReplay, replayInput } from './sim/replay.ts';
-import { loadModels, type ModelLibrary } from './render/models/index.ts';
-import { createOddities } from './render/city/oddities.ts';
-import { createStructures } from './render/city/structures.ts';
-import { createGround, setBlast } from './render/city/ground.ts';
-import { createWater } from './render/city/water.ts';
-import { createTerrain } from './render/city/terrain.ts';
-import { createTraffic } from './render/city/traffic.ts';
-import { createProps } from './render/city/props.ts';
-import { makeOrbitEnv } from './render/space/orbitenv.ts';
-import { createSky, makeEnvMap } from './render/space/sky.ts';
-import { createOrbit } from './render/space/orbit.ts';
-import { createClouds } from './render/space/clouds.ts';
-import { createRocket } from './render/space/rocket.ts';
-import { createPickups } from './render/space/pickups.ts';
-import { createFx } from './render/fx/index.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
-import { loadFonts } from './ui/fonts.ts';
 import { createAudio, loadAudioAssets } from './audio/engine.ts';
-import { canExportClip, exportClip } from './clip/export.ts';
-import { smoothstep, spaceReady } from './render/space/util.ts';
-import type { MoonModule } from './render/moon/index.ts';
-import type { DoomModule } from './render/doom/index.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import type { Lobby } from './boot/lobby.ts';
-import { atlasUrls } from './boot/net.ts';
 import { poster } from './boot/poster.ts';
-import { settings } from './boot/settings.ts';
+import { settings, store } from './boot/settings.ts';
 import { sound } from './boot/sound.ts';
-import { isDrawable, turn as breathe, Warmer, type Drawable, type Rehearsed } from './boot/warm.ts';
+import { turn as breathe, type Pace } from './boot/warm.ts';
 import { Film } from './clip/film.ts';
-import { worldOf } from './clip/scout.ts';
 import { Director } from './render/director.ts';
-import { Engine } from './render/engine.ts';
-import { MAX_WAVES } from './render/post.ts';
-import type { FrameCtx, RenderModule } from './render/module.ts';
+import type { FrameCtx } from './render/module.ts';
 import { lowerTier } from './render/quality.ts';
+import { Stage } from './render/stage.ts';
+import { expose } from './hooks.ts';
 
 type Challenge = { name: string; score: number; code: string };
-type State = 'boot' | 'menu' | 'run' | 'tour' | 'invoice' | 'clip';
-const NEUTRAL: InputFrame = { sx: 0, sy: 0, burn: false, boom: false };
-/** Longest stretch of simulated time one frame may owe before the game slows down instead of spiralling. */
-const MAX_TICKS = 6;
+/** home: the ship over the ocean behind the menu. flight: until the first contact. crash: until the score is final. replay: somebody's run as a film, both of these. */
+export type State = 'boot' | 'home' | 'flight' | 'crash' | 'replay' | 'tour' | 'invoice' | 'clip';
+/** HUD on, stick live, and how much may be done behind the picture. */
+const RULES: Record<State, { hud: boolean; stick: boolean; pace: Pace }> = {
+  boot: { hud: false, stick: false, pace: 'blank' }, home: { hud: false, stick: false, pace: 'menu' }, flight: { hud: true, stick: true, pace: 'flight' }, crash: { hud: true, stick: true, pace: 'crash' },
+  replay: { hud: true, stick: false, pace: 'flight' }, tour: { hud: true, stick: true, pace: 'still' }, invoice: { hud: false, stick: false, pace: 'still' }, clip: { hud: false, stick: false, pace: 'blank' },
+};
+/** From here on R means "again". */
+const OVER = new Set<State>(['crash', 'tour', 'invoice']);
+const NONE: SimEvent[] = [], NEW_YORK = 2;
+/** Members other packages add to their classes; used as soon as they are there. */
+type Director3 = Director & { launch?(): void };
+type Prefs3 = typeof prefs & { visit?(place: number): void; keepBest?(place: number, score: number, medal: number, code: string): boolean; best?(place: number): { score: number } | null };
 
-/** One playthrough: a sim plus where its inputs come from. */
-interface Session {
-  sim: RecordingSim;
-  /** Recorded inputs to play back; null = live player. */
-  feed: InputFrame[] | null;
-  /** Watching: the edit of this run. Null = shown as it was flown. */
-  film: Film | null;
-  input: InputFrame; acc: number; alpha: number; name: string; code: string; mine: boolean;
-  /** A film asked for on its own invoice: when it is over, that invoice comes back. */
-  encore: boolean;
-}
-const session = (sim: RecordingSim, name: string, feed: InputFrame[] | null = null, code = '', mine = true): Session => ({ sim, feed, film: null, input: NEUTRAL, acc: 0, alpha: 0, name, code, mine, encore: false });
-
-/** Run as many fixed steps as `simSeconds` allows. `read` supplies live input every INPUT_EVERY steps. */
-function advance(s: Session, simSeconds: number, read: (() => InputFrame) | null, maxTicks = MAX_TICKS): void {
-  s.acc += simSeconds;
-  for (let n = 0; s.acc >= SIM_DT; n++) {
-    if (n >= maxTicks) { s.acc = 0; break; }
-    tick(s, read); s.acc -= SIM_DT;
-  }
-  s.alpha = s.acc / SIM_DT;
-}
-function tick(s: Session, read: (() => InputFrame) | null): void {
-  if (s.sim.step % INPUT_EVERY === 0) s.input = settled(s.sim) ? NEUTRAL : s.feed ? replayInput(s.feed, s.sim.step) : read ? { ...read() } : NEUTRAL;
-  s.sim.tick(s.input);
-}
-const settled = (s: SimView): boolean => s.phase === 'settled';
-/** A malformed or foreign code is an ordinary event (links get truncated), not an exception. */
-const parse = (code: string): Replay | null => { try { return decodeReplay(code); } catch { return null; } };
-
-class Game implements GameHost, ReplayHost {
-  state: State = 'boot';
-  get board() { return this.lobby.board; }
-  engine!: Engine; director!: Director; s: Session | null = null;
-  readonly layout = layoutOf(1);
-  private modules: RenderModule[] = []; private where = new Map<RenderModule, readonly World[]>(); private rocket!: ReturnType<typeof createRocket>; private moon: MoonModule | null = null; private doom: DoomModule | null = null; private extras: Promise<void> | null = null; private moonLit = false; private models!: ModelLibrary; private pickups!: RenderModule; private fx!: ReturnType<typeof createFx>;
-  private hud!: Hud; private hudCtx: CanvasRenderingContext2D; private input!: ReturnType<typeof createInput>; private screens: GameScreens; private warm!: Warmer;
-  private audio: { ctx: AudioContext; engine: AudioEngine } | null = null; private spare: RecordingSim | null = null;
-  private time = 0; private clock = 1; private last = 0; private frozen = false; private raf = 0; private wait = 0; private skipped = false; private hudOn = false;
-  private events: SimEvent[] = []; private ctx!: FrameCtx; private menuCity!: SimView; private menuOrbit!: SimView;
-  private still: { score: number; canvas: HTMLCanvasElement; at: number } = { score: 0, canvas: document.createElement('canvas'), at: 0 }; private heat = 0;
-  clip: ClipRig | null = null;
-  private inset = { t: 0, r: 0, b: 0, l: 0 }; private cssW = 1; private cssH = 1; private challenge: Challenge | null = null;
+export class Game implements GameHost, ReplayHost {
+  state: State = 'boot'; stage!: Stage; director!: Director3; s: Session | null = null; clip: ClipRig | null = null;
+  get engine() { return this.stage.engine; } get board() { return this.lobby.board; } get screen(): ScreenId { return this.screens.current; }
+  /** Tests fly by themselves. */
   autopilot: ((sim: SimView) => InputFrame) | null = null;
+  /** ms from the key to the first picture of the last retry, and the longest frame since the state last changed. */
+  readonly times = { retry: 0, reset: 0, longest: 0 };
+  private hud!: Hud; private ink: CanvasRenderingContext2D; private input!: ReturnType<typeof createInput>; private screens: GameScreens; private audio: { ctx: AudioContext; engine: AudioEngine } | null = null;
+  private parked!: SimView; private spare: { key: string; sim: RecordingSim_ } | null = null; private last: Start = { drop: false, place: store.get('nose', NEW_YORK) };
+  private ctx!: FrameCtx; private events: SimEvent[] = NONE; private time = 0; private clock = 1; private wait = 0; private launched = 9; private away: { p: THREE.Vector3; q: THREE.Quaternion; fov: number } | null = null; private asked = 0;
+  private frozen = false; private raf = 0; private then = 0; private own = 0; private calm = 0; private heat = 0; private smudged = false; private auto: QualityTier = 'medium'; private ready = false; private physics: Promise<void> | null = null; private solid = false;
+  private shot = { score: 0, canvas: document.createElement('canvas'), at: 0 }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
+  private challenge: Challenge | null = null; /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */ private linked: Challenge | null;
 
-  constructor(private root: HTMLElement, private view: HTMLCanvasElement, private hudCanvas: HTMLCanvasElement, private lobby: Lobby) { this.hudCtx = hudCanvas.getContext('2d')!; this.screens = lobby.screens; this.linked = lobby.link; }
+  constructor(private root: HTMLElement, private view: HTMLCanvasElement, private sheet: HTMLCanvasElement, private lobby: Lobby) { this.ink = sheet.getContext('2d')!; this.screens = lobby.screens; this.linked = lobby.link; }
 
-  // ── Loading ──────────────────────────────────────────────────────────────────────────────────
-  /** Orbit and city are on the graphics card, every shader compiled, every mesh drawn once. Nobody flies before that. */
-  private ready = false;
-
-  /**
-   * The opening screen has been up for a while when this starts (src/boot): menu, board and settings work, LAUNCH shows how far this is and
-   * remembers being pressed. All shaders are handed to the driver before any is waited for, so it can compile them side by side while the
-   * main thread builds the next thing. A flight has no loading in it: that would be a stutter, or a wait in the best moment of the game.
-   */
+  // ── Start ────────────────────────────────────────────────────────────────────────────────────
+  /** The still of the first scene is up and the buttons work when this begins. First that scene comes alive, then LAUNCH works, then the rest of the world is built behind it. */
   async load(tier: QualityTier): Promise<void> {
-    const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null, step = this.lobby.progress; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
-    this.auto = tier; const models_ = loadModels((p) => step(0.06 + p * 0.3, 'Loading payload')), physics = initPhysics(), fonts = loadFonts(), flames = unpack(atlasUrls(forced ?? (settings.tier === 'auto' ? tier : settings.tier))); models_.catch(() => {}); physics.catch(() => {});
-    const E = (this.engine = new Engine(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier))), L = this.layout, Q = E.quality; this.director = new Director(E.camera); this.warm = new Warmer(E, this.frozen);
-    E.onLost = () => this.lost(); E.onRestored = () => location.reload();
-    this.input = createInput(this.root); this.hud = createHud();
-    this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250)); await breathe();
-    keepFilters(E.renderer); E.scene.environment = this.mirrors.orbit = makeOrbitEnv(E.renderer); this.warm.rehearse(() => makeEnvMap(E.renderer).renderTarget?.dispose());
-    const lenses = this.warm.submit(new THREE.Group(), E.lenses);
-    const models = (this.models = await models_); await fonts; // signs are painted with them
+    const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
+    this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen)), E = S.engine; this.director = new Director(E.camera);
+    E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
+    if (EARLY_PHYSICS) void this.loadPhysics();
+    const scene = S.home(); this.parked = EARLY_PHYSICS ? (await import('./render/standins.ts')).parked() : newSim({ drop: false, place: this.last.place });
+    this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus }; await scene;
 
-    const C: World[] = ['city'], ANY: World[] = ['orbit', 'city'], add = async (worlds: readonly World[], make: () => RenderModule) => { const m = make(); this.install(m, worlds); await breathe(); return m; }, share = (from: number, to: number, text: string) => (p: number) => step(from + (to - from) * p, text);
-    const fx = (this.fx = createFx(L, models, Q, E.renderer)), atlases = flames.then(() => fx.preload()).catch(() => fx.preload()); atlases.catch(() => {}); // one dropped image must not ground the flight
-    step(0.36, 'Bribing inspectors');
-    const near = [await add(['orbit'], () => createOrbit(L, models, Q)), await add(['orbit', 'city', 'moon'], () => (this.rocket = createRocket(models, Q))), await add(ANY, () => (this.pickups = createPickups(L, Q))), await add(ANY, () => fx)], sky = spaceReady().catch(() => {});
-    await physics; rehearsePhysics(); await breathe(); this.spare = createSim(L); this.makeMenuViews(this.spare); await breathe();
-    this.ctx = { sim: this.menuOrbit, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: Q, phase: 'orbit', focus: this.director.focus };
-    for (const m of near) { m.reset?.(); m.update(this.ctx); }
-    for (const m of near) void this.warm.submit(m.object);
-
-    const build = share(0.4, 0.62, 'Evacuating the city');
-    const make: (() => RenderModule)[] = [() => createSky(L, Q), () => createTerrain(L, Q), () => createGround(L, Q), () => createWater(L, Q), () => createStructures(L, models, Q), () => createTraffic(L, models, Q), () => createProps(L, models, Q), () => createClouds(Q), () => createOddities(L, Q)], far: RenderModule[] = [], bakes = new Map<RenderModule, Rehearsed>();
-    const street: FrameCtx = { ...this.ctx, sim: this.menuCity, phase: 'approach' };
-    for (const f of make) { build(far.length / make.length); const m = await add(C, f); far.push(m); m.reset?.(); const own = this.warm.rehearse(() => m.update(street)); if (own.length) bakes.set(m, own); void this.warm.submit(m.object); void this.warm.haul(m.object).then(() => { m.object.visible = false; }); await breathe(); }
-
-    build(1); await atlases; void loadAudioAssets().catch(() => {}); // sound may arrive during the flight; createAudio asks again if this fails
-    THREE.Cache.enabled = false; THREE.Cache.clear(); fx.prime(E.camera); fx.reset(); await breathe(); // the busiest loops get to know their numbers
-    await lenses; await sky;
-    const polish = share(0.62, 0.98, 'Compiling excuses'), jobs = near.length + bakes.size + far.length + 2; let done = 0; const did = () => polish(++done / jobs);
-    for (const m of near) { await this.warm.draw(m.object); did(); }
-    await this.warm.run(() => { this.mirrors.city = makeEnvMap(E.renderer); }); did();
-    for (const [m, own] of bakes) { await this.warm.perform(own); m.reset?.(); did(); } // every world starts with a reset, that is when the maps are baked for good
-    for (const m of far) { await this.warm.draw(m.object); did(); }
-    // Real frames up there, engine off and on: every buffer allocated, every lens used once. The city gets its own behind the poster, see unveil().
-    this.director.reset('chase'); await this.warm.run(() => { this.pose('orbit'); E.render(this.ctx); }); this.menuOrbit.rocket.burning = true; await this.warm.run(() => { this.ctx.dt = this.ctx.realDt = 0.1; for (let i = 0; i < 4; i++) this.pose('orbit'); E.render(this.ctx); this.ctx.dt = this.ctx.realDt = 0; }); this.menuOrbit.rocket.burning = false; E.chain.reset(); did();
-
-    this.input.onAction((a) => this.action(a));
+    this.enter('home'); this.director.reset('menu'); this.input.onAction((a) => this.action(a)); this.listen();
+    for (let i = 0; i < 2; i++) { this.frame(1 / 60); await breathe(); } poster.hide(this.frozen ? 0 : 0.7); performance.mark('rud:scene');
+    if (EARLY_PHYSICS) await this.loadPhysics();
+    this.ready = true; this.challenge = this.linked; performance.mark('rud:launch'); (window as unknown as { __ready: boolean }).__ready = true; this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
+    if (this.state === 'home') this.route(); this.loop();
+    void this.loadPhysics(); void this.background();
+  }
+  /** Everything nobody has to wait for. */
+  private async background(): Promise<void> {
+    const S = this.stage; this.prepare(this.last.place); await S.rest(); while (S.ready < 0) await new Promise((ok) => setTimeout(ok, 50)); performance.mark('rud:ready');
+    void loadAudioAssets().catch(() => {}); // sound may arrive during the flight; createAudio asks again if this fails
+    if (this.frozen) return; await S.extras(); const { canExportClip } = await import('./clip/export.ts'); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
+  }
+  /** Three megabytes nobody needs before the ground gets close. */
+  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; }, (e: unknown) => { this.physics = null; throw e; })); }
+  /** This place is probably next: its layout and its physics, then its streets and houses. The newest call wins. */
+  private prepare(place: number): void {
+    if (place < 1 || place === this.wanted) return; this.wanted = place; const g = prepareSim(place), me = this;
+    if (g) void this.stage.work.add(`place ${place}`, 2.5, (function* () { yield me.loadPhysics().catch(() => {}); for (;;) { if (me.wanted !== place || g.next().done) return; yield; } })()).catch((e: unknown) => console.warn('[game] prepare', e));
+    this.stage.prepare(place);
+  }
+  private wanted = -1;
+  private listen(): void {
     for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, () => this.unlockAudio(), { passive: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; void this.audio?.ctx.suspend(); this.pace(); } else { void this.audio?.ctx.resume(); this.pace(); this.loop(); } });
-    addEventListener('hashchange', () => this.route());
-    addEventListener('rud:ui', (e) => { this.unlockAudio(); this.audio?.engine.ui((e as CustomEvent).detail); }); // screens announce, the game plays
-    this.state = 'menu'; this.challenge = this.linked; this.unveil(); await this.warm.breathe(true); this.ready = true; step(1, 'Ready'); performance.mark('rud:launch');
-    this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
-    if (this.state === 'menu') this.route(); if (this.frozen) { for (let i = 0; i < 3; i++) this.frame(1 / 60); poster.hide(0); } else this.loop();
-    (window as unknown as { __ready: boolean }).__ready = true; performance.mark('rud:ready');
-    if (!this.frozen) setTimeout(() => void this.loadExtras().then(() => this.canClip()).then((ok) => document.documentElement.classList.toggle('no-clip', !ok)), 400); // index.html hides the button nobody could use
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; void this.audio?.ctx.suspend(); this.stage.work.pace = 'blank'; } else { void this.audio?.ctx.resume(); this.loop(); } });
+    addEventListener('hashchange', () => this.route()); addEventListener('rud:ui', (e) => { this.unlockAudio(); this.audio?.engine.ui((e as CustomEvent).detail); }); // screens announce, the game plays
   }
-  /** Point everything at one of the menu's two still worlds. */
-  private pose(w: 'orbit' | 'city'): void {
-    const f = this.ctx, sim = w === 'orbit' ? this.menuOrbit : this.menuCity; f.sim = sim; f.phase = sim.phase; f.focus = this.director.focus; this.director.update(f, NONE); this.updateModules(f, NONE); this.director.applyPost(this.engine.post, f);
-  }
-  /** The city is finished: three frames behind the poster (maps baked, exposure settled), then the painting comes alive. */
-  private unveil(): void { this.resetWorld('menu'); this.dawn = 0; for (let i = 0; i < 3; i++) this.frame(1 / 60); poster.hide(1.1); }
-  /** Seconds since the poster began to dissolve; the camera sets off only as the painting goes. */
-  private dawn = 9;
-  /** How much of the main thread the building of the extras may take: whatever it likes while nothing is being drawn, and nothing at all while somebody is flying, unless this very flight is about to need them. */
-  private pace(): void {
-    const sim = this.state === 'run' || this.state === 'tour' ? this.s?.sim : null, soon = !!sim && (sim.docked || sim.tli > 0 || sim.world === 'moon' || !!sim.doom || sim.failsafes !== 0 || sim.meltdownIn >= 0 || sim.launchIn >= 0);
-    this.warm.setPace(this.frozen || !this.ready || document.hidden ? 'idle' : this.waited || this.urgent ? 'hold' : sim && !soon ? 'off' : 'live');
-  }
-  private install(m: RenderModule, worlds: readonly World[]): void { this.where.set(m, worlds); this.modules.push(m); this.engine.add(m); }
-  /** The Moon and the end of the world: hardly any run gets to see them, so they arrive in small slices while a menu or an invoice is up (or, for the impatient, on the way there). */
-  loadExtras(): Promise<void> {
-    return (this.extras ??= (async () => {
-      const { layout: L, engine: E } = this, [M, D] = await Promise.all([again(() => import('./render/moon/index.ts')), again(() => import('./render/doom/index.ts'))]);
-      if (!this.moon) { const moon = M.createMoon(L, E.quality, this.models); moon.showDoom = false; await moon.preload(); moon.envMaps(E.renderer); await breathe(); moon.update({ ...this.ctx }); void this.warm.submit(moon.object); await this.warm.draw(moon.object); this.install(moon, ['moon']); this.moon = moon; moon.setQuality?.(E.quality); }
-      if (this.doom) return; await breathe(); const doom = D.createDoom(L, E.quality); await doom.preload(); void this.warm.submit(doom.object); await this.warm.draw(doom.object); this.install(doom, ['orbit', 'city', 'moon']); this.doom = doom; doom.setQuality?.(E.quality);
-    })().catch((e: unknown) => { console.warn('[game] extras', e); this.stranded = true; this.extras = null; }));
-  }
-  /** The extras will not come (offline, say): never wait for them. */
-  private stranded = false;
-  /** The sim got to the Moon, or to the end of the world, before the scenery did: hold the clock behind a fade. */
-  private held(sim: SimView): boolean {
-    const dark = !this.stranded && ((sim.world === 'moon' && !this.moon) || (!!sim.doom && !this.doom)); if (dark) void this.loadExtras(); return dark;
-  }
-  /** Seconds the clock has been held; a clip that needs the extras is waiting for them. */
-  private waited = 0; private urgent = false;
-  private auto: QualityTier = 'medium';
-  /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */
-  private linked: Challenge | null;
-
+  private lost(): void { cancelAnimationFrame(this.raf); this.raf = 0; try { sessionStorage.setItem('rud.lost', '1'); } catch { /* fine */ } this.screens.fatal('The graphics driver took the rest of the day off. Reloading.'); setTimeout(() => location.reload(), 4000); }
   /** #r=<code> plays that crash, #board opens the leaderboard. */
   private route(): boolean {
-    const h = location.hash; if (h === '#board') { this.menu(); this.screens.show('board'); return true; }
-    const link = readLink(h); if (!link) { if (h.startsWith('#r=')) { if (this.state === 'menu' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(null, '', location.pathname + location.search); } return false; } this.linked = link; this.watch(link); return true;
+    const h = location.hash; if (h === '#board') { this.menu(); this.screens.show('board'); return true; } const link = readLink(h);
+    if (!link) { if (h.startsWith('#r=')) { if (this.state === 'home' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(null, '', location.pathname + location.search); } return false; }
+    this.linked = link; this.watch(link); return true;
   }
-
-  private lost(): void { cancelAnimationFrame(this.raf); this.raf = 0; try { sessionStorage.setItem('rud.lost', '1'); } catch { /* fine */ } this.screens.fatal('The graphics driver took the rest of the day off. Reloading.'); setTimeout(() => location.reload(), 4000); }
-
-  /** The menu needs a living city (phase 'approach') and a quiet orbit without running a sim: thin views over a pristine one. */
-  private makeMenuViews(sim: SimView): void {
-    const { layout, multiplier, damage, total, ledger, boomMeter, boomReady, boomsUsed, clusters, bodies, stats, orbital, pools } = sim, u8 = (a: Uint8Array) => a.slice(); // copies: this very sim is flown (and wrecked) next
-    const base = { layout, space: sim.space, spaceTaken: sim.spaceTaken.slice(), start: LAUNCH, crashLeft: -1, boomIn: -1, boomOf: 25, medal: 0 as const, place: 1, globe: null, scale: 8, step: 60, time: 1, phaseTime: 20, sinceImpact: -1, timeScale: 1, multiplier, damage, total, ledger: new Map(ledger), boomMeter, boomReady, boomsUsed, clusters: [...clusters], bodies: [...bodies], stats, orbital: [...orbital], pools: [...pools], cellCluster: sim.cellCluster.slice(), cellAlive: u8(sim.cellAlive), vehicleAwake: u8(sim.vehicleAwake), vehicleWrecked: u8(sim.vehicleWrecked), vehicleGlass: u8(sim.vehicleGlass), propGone: u8(sim.propGone), pickupTaken: u8(sim.pickupTaken), satelliteHit: u8(sim.satelliteHit), airborneHit: u8(sim.airborneHit), lunarHit: u8(sim.lunarHit), visitorHit: u8(sim.visitorHit), quake: 0, bipedAt: sim.bipedAt, doom: null, failsafes: 0, meltdownIn: -1, launchIn: -1, dock: null, docked: false, fuelMax: 1, tli: 0, moonMeter: 0 };
-    const rocket = (p: Vec3) => ({ pos: p, prev: [...p] as Vec3, vel: [0, 0, -900] as Vec3, quat: [0, 0, 0, 1] as Quat, prevQuat: [0, 0, 0, 1] as Quat, yaw: 0, pitch: 0, roll: 0, speed: 900, mach: 0, fuel: 1, burning: false, heat: 0, altKm: 400, wrecked: false, live: true });
-    this.menuCity = { ...base, world: 'city', phase: 'approach', rocket: { ...rocket([0, 6000, 14000]), vel: [0, 0, 0], speed: 0 } /* parked: nothing streaks past a menu */ }; this.menuOrbit = { ...base, world: 'orbit', phase: 'orbit', rocket: rocket([0, 0, 0]) };
-  }
-
   resize(): void {
-    if (!this.engine) return;
-    const w = (this.cssW = Math.max(1, innerWidth)), h = (this.cssH = Math.max(1, innerHeight)), dpr = Math.min(devicePixelRatio || 1, 2);
-    this.engine.setSize(w, h, devicePixelRatio || 1);
-    if (!this.clip) { this.hudCanvas.width = Math.round(w * dpr); this.hudCanvas.height = Math.round(h * dpr); this.hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    if (!this.stage) return; const w = (this.w = Math.max(1, innerWidth)), h = (this.h = Math.max(1, innerHeight)), dpr = Math.min(devicePixelRatio || 1, 2); this.engine.setSize(w, h, devicePixelRatio || 1);
+    if (!this.clip) { this.sheet.width = Math.round(w * dpr); this.sheet.height = Math.round(h * dpr); this.ink.setTransform(dpr, 0, 0, dpr, 0, 0); }
     const cs = getComputedStyle(document.documentElement), px = (k: string) => parseFloat(cs.getPropertyValue(k)) || 0; this.inset = { t: px('--sat'), r: px('--sar'), b: px('--sab'), l: px('--sal') };
   }
 
   // ── State machine ────────────────────────────────────────────────────────────────────────────
-  private fresh(): RecordingSim { const s = this.spare ?? createSim(this.layout); this.spare = null; return s; }
-  /** Build the next sim while nobody is looking, so retry is instant. */
-  private stock(): void { if (this.spare) return; const go = () => { if (!this.spare && !this.clip) this.spare = createSim(this.layout); }; if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 200); }
-  private resetWorld(mode: CameraMode): void {
-    for (const m of this.modules) m.reset?.(); this.engine.chain.reset(); this.director.reset(mode); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime);
-    this.time = 0; this.events = []; this.wait = 0; this.skipped = false; this.heat = 0; this.still.score = 0; this.waited = 0;
-  }
+  private enter(to: State): void { this.state = to; const r = RULES[to]; this.input?.setEnabled(r.stick && !this.s?.feed); this.wait = 0; this.times.longest = 0; this.calm = 0; this.engine.governor.pause(); performance.mark(`rud:${to}`); }
+  /** Nothing has happened yet. */
+  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = 0; this.times.reset = performance.now() - t; }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
-    if (this.stranded) { this.stranded = false; void this.loadExtras(); } // the line was dead last time: ask again
-    this.drop(); this.s = s; this.dawn = 9; this.resetWorld('chase'); poster.hide(0.25); if (s.film) { s.film.open(); this.director.film = s.film; } this.state = 'run'; this.hudOn = true; this.input.read(); this.input.setEnabled(!s.feed); this.engine.governor.pause();
+    const home = this.state === 'home' && !s.film; if (home) this.keep(); this.drop(); this.wipe(); this.s = s; if (home && this.director.launch) this.director.launch(); else this.director.reset('chase'); this.launched = home ? 0 : 9; poster.hide(0.25);
+    if (s.film) { s.film.open(); this.director.film = s.film; } this.input.read(); this.enter(s.film ? 'replay' : 'flight'); if (this.stage.stranded) { this.stage.stranded = false; void this.stage.extras(); } // the line was dead last time: ask again
   }
-  start(_place?: number): void { if (!this.ready || this.clip) return; this.unlockAudio(); this.begin(session(this.fresh(), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined); }
-  retry(): void { this.start(); }
-  dropIn(place: number): void { this.start(place); }
+  /** A run that starts like this one, made while everything lay still. */
+  private sim(start: Start): RecordingSim_ { const key = `${start.drop}${start.place}`, s = this.spare; this.spare = null; if (s?.key === key) return s.sim; s?.sim.free(); return newSim(start); }
+  private stock(start: Start): void { const key = `${start.drop}${start.place}`; if (this.spare?.key !== key && !this.clip) { this.spare?.sim.free(); this.spare = { key, sim: newSim(start) }; } }
+  private go(start: Start): void {
+    if (!this.ready || this.clip) return; this.asked = performance.now(); this.unlockAudio(); this.last = start; store.set('nose', start.place); if (start.drop) this.prepare(start.place);
+    this.begin(session(this.sim(start), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined);
+  }
+  start(place?: number): void { this.go({ drop: false, place: place ?? this.last.place }); }
+  dropIn(place: number): void { this.go({ drop: true, place }); }
+  /** The same place from the top of the dive; whoever never reached one starts over. */
+  retry(): void { if (this.state === 'flight') return; const n = this.s?.sim.place ?? 0; this.go(n > 0 ? { drop: true, place: n } : this.last); }
   menu(): void {
-    if (this.clip) return; this.drop(); this.challenge = this.linked; this.dawn = 9; this.resetWorld('menu'); this.state = 'menu'; this.hudOn = false; this.input.setEnabled(false); this.lobby.menu(this.linked);
+    if (this.clip) return; this.drop(); this.challenge = this.linked; this.wipe(); this.director.reset('menu'); this.enter('home'); this.lobby.menu(this.linked); this.prepare(this.last.place);
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
   /** Null = flown under other laws of physics (or no replay at all). It would end in a different crash, so it is not shown. */
   private playable(code: string): Replay | null { const r = parse(code); return r && r.v === GAME.SIM_VERSION ? r : null; }
+  private startOf(r: Replay): Start { return (r as Replay & { start?: Start }).start ?? { drop: false, place: 1 }; }
   watch(e: Challenge): void {
     if (this.clip) return; const r = this.playable(e.code); if (!r) { this.linked = outdated(e.code) ? { ...peek(e.code)!, code: e.code } : null; this.menu(); return; }
     this.unlockAudio(); this.challenge = { name: e.name, score: e.score, code: e.code }; this.film(r, e.name, e.code, false); this.screens.show('replay', { challenge: this.challenge });
   }
-  private film(r: Replay, name: string, code: string, encore: boolean): void { const s = session(this.fresh(), name, r.frames, code, false); s.encore = encore; s.film = new Film(this.layout, r.frames, false); this.begin(s); }
+  private film(r: Replay, name: string, code: string, encore: boolean): void {
+    const start = this.startOf(r), s = session(this.sim(start), name, r.frames, code, false); s.encore = encore; s.film = new Film((EARLY_PHYSICS ? s.sim.layout : start) as never, r.frames, false); this.prepare(this.placeOf(r)); this.begin(s);
+  }
+  /** Where a recorded run came down. */
+  private placeOf(r: Replay): number { return (r as Replay & { place?: number }).place || this.startOf(r).place; }
   /** The film of a run, asked for on its own invoice. */
   rewatch(run: Pick<RunSummary, 'code' | 'name' | 'total'>): void { const r = this.playable(run.code); if (!r || this.clip) return; this.unlockAudio(); this.film(r, run.name, run.code, true); this.screens.show('replay', { challenge: { name: run.name, score: run.total, code: run.code } }); }
   /** Seen enough: the paperwork again, with the rest of the film behind it. */
-  endReplay(): void { if (!this.s) return; this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false); this.screens.show('invoice'); }
-  /** Play recorded inputs through the live camera. */
-  fly(code: string): void { const r = this.playable(code); if (r) { this.begin(session(this.fresh(), r.name, r.frames, code, false)); this.screens.show('run'); } }
-  skipTour(): void {
-    if (this.state !== 'tour') return;
-    if (this.director.tour?.active) { this.director.skipTour(); this.skipped = true; this.wait = 1.5; } else this.wait = Math.min(this.wait, 0.05);
-  }
+  endReplay(): void { if (!this.s) return; this.enter('invoice'); this.screens.show('invoice'); }
+  /** Play recorded inputs through the live camera (tests). */
+  fly(code: string): void { const r = this.playable(code); if (!r) return; this.prepare(this.placeOf(r)); this.begin(session(this.sim(this.startOf(r)), r.name, r.frames, code, false)); this.screens.show('run'); }
+  skipTour(): void { if (this.state !== 'tour') return; const T = this.director.tour; if (T?.active) { this.director.skipTour(); this.wait = 0.25; } else this.wait = Math.min(this.wait, 0.02); }
   private action(a: 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm'): void {
-    if (this.clip) return; const playing = this.state === 'run' || this.state === 'tour';
-    if (a === 'mute') this.setMuted(!this.muted());
-    else if (a === 'retry' && (playing || (this.state === 'invoice' && this.screens.current === 'invoice'))) this.retry();
-    else if (a === 'menu' && (playing || (this.state === 'invoice' && this.screens.current === 'invoice'))) this.menu();
-    else if (a === 'camera' && this.state === 'run') this.director.cycleView();
-    else if (a === 'skip' && this.state === 'tour' && this.director.tour!.t > 0.5) this.skipTour();
+    if (this.clip) return; const paper = this.state === 'invoice' && this.screens.current === 'invoice', on = this.state === 'flight' || this.state === 'crash' || this.state === 'tour' || this.state === 'replay';
+    if (a === 'mute') this.setMuted(!this.muted()); else if (a === 'retry' && (this.state === 'invoice' ? paper : OVER.has(this.state))) this.retry(); else if (a === 'menu' && (on || paper)) this.menu();
+    else if (a === 'camera' && (this.state === 'flight' || this.state === 'crash')) this.director.cycleView(); else if (this.state === 'tour' && a === 'skip' && (this.director.tour?.t ?? 1) > 0.15) this.skipTour();
   }
   private finish(): void {
     const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
-    if (s.encore) { this.endReplay(); return; } this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false);
-    const replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
-    const best = prefs.own(classOf(sim.total))?.score ?? 0, isBest = s.mine && sim.total > best;
-    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: sim.place, medal: sim.medal, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
-    this.lastSummary = summary; this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
+    if (s.encore) { this.endReplay(); return; } const p = prefs as Prefs3, n = sim.place, replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
+    const best = prefs.own(classOf(sim.total))?.score ?? 0, bestHere = p.best?.(n)?.score, isBest = s.mine && sim.total > best; if (s.mine && n > 0) p.keepBest?.(n, sim.total, sim.medal, s.code);
+    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: n, medal: sim.medal, ...(bestHere !== undefined && { bestHere }), still: this.shot.score > 0 ? this.shot.canvas.toDataURL('image/jpeg', 0.86) : undefined };
+    this.summary = summary; this.enter('invoice'); this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
   }
-  lastSummary: RunSummary | null = null;
+  summary: RunSummary | null = null;
+  /** What follows from what the simulation just did. */
+  private follow(s: Session, dt: number): void {
+    const { sim } = s, D = this.director, st = this.state;
+    for (const e of this.events) if (e.t === 'lock' && !s.feed) this.prepare((e as { place: number }).place); else if (e.t === 'arrive') { if (s.mine) (prefs as Prefs3).visit?.((e as { place: number }).place); performance.mark('rud:arrive'); }
+    if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
+    const over = settled(sim); if (over && !this.spare && this.wait > 0.2) this.stock(this.again(sim)); // building the next run takes a moment: do it while everything lies still
+    if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, 5); if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
+    else if (st === 'invoice' && s.encore && over && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
+    else if (st === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
+  }
+  private again(sim: SimView): Start { return sim.place > 0 && !EARLY_PHYSICS ? { drop: true, place: sim.place } : this.last; }
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
-  private loop = (): void => { if (this.frozen || this.raf) return; this.last = performance.now(); const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.last; this.last = t; if (ms <= 0) return; if (this.clip) return; const flying = this.state === 'run' || this.state === 'tour'; if (flying && !this.warm.busy) this.engine.adapt(ms, this.own); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; this.raf = requestAnimationFrame(f); };
-
-  /** Milliseconds our own code took for the last frame: what is slow because of us will not get faster with fewer pixels. */
-  private own = 0;
+  private loop = (): void => {
+    if (this.frozen || this.raf || document.hidden) return; this.then = performance.now();
+    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then; this.then = t; if (ms <= 0 || this.clip) return; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
+      // Only frames that show what the card can do are judged: nobody gets a softer picture because something is being built.
+      const W = this.stage.work, play = this.state === 'flight' || this.state === 'crash' || this.state === 'tour'; this.quiet = W.busy ? 0 : this.quiet + 1; if (play && this.quiet > 2) this.engine.adapt(ms, this.own); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; };
+    this.raf = requestAnimationFrame(f);
+  };
+  private quiet = 0;
+  /** How much may be done behind this picture. */
+  private pacing(): Pace {
+    if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if (st !== 'flight' && st !== 'replay') return RULES[st].pace;
+    return p === 'entry' || p === 'approach' ? 'dive' : p === 'crash' || p === 'settled' ? 'crash' : 'flight';
+  }
   /** One presentation frame of `dt` real seconds. */
   frame(dt: number): void {
-    const { s } = this; this.clock += dt; this.pace(); let sim: SimView, scale = 1, alpha = 0;
+    const { s } = this, S = this.stage; this.clock += dt; S.work.pace = this.pacing(); let sim = this.parked, rate = 1, alpha = 0;
     if (s) {
-      const film = s.film; film?.work(s.sim.step); scale = this.held(s.sim) ? 0 : film && !s.sim.doom && !settled(s.sim) ? film.speed(s.sim.step + s.alpha) : s.sim.timeScale; this.waited = scale ? 0 : this.waited + dt;
-      advance(s, dt * scale, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha;
-    } else { const v = this.director.menuSpace === 'orbit' ? this.menuOrbit : this.menuCity, m = v as { time: number; step: number }; m.time = this.clock; m.step = Math.floor(this.clock * 60); if (v === this.menuOrbit) { const R = v.rocket; R.prev[2] = R.pos[2]; R.roll = this.clock * 0.05; } this.events = NONE; sim = v; }
-    this.present(sim, this.events, alpha, dt, dt * scale, this.director);
-    if (s) this.progressRun(s, dt);
-    if (this.hudOn) this.drawHud(this.hudCtx, this.hud, sim, dt, this.cssW, this.cssH, this.director, false, s?.name ?? '');
-    else if (this.hudDirty) { this.hudCtx.clearRect(0, 0, this.cssW, this.cssH); this.hudDirty = false; }
-    if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, scale, this.director);
-    if (s && !this.spare && sim.phase === 'settled') this.stock(); // building the next city takes a moment: do it while everything lies still
-    this.warm.tick();
+      const film = s.film; film?.work(s.sim.step); rate = S.missing(s.sim) || this.airborne(s.sim) ? 0 : film && !s.sim.doom && !settled(s.sim) ? film.speed(s.sim.step + s.alpha) : s.sim.timeScale;
+      if (this.launched < 1) { this.launched += dt / 0.8; rate *= 0.15 + 0.85 * THREE.MathUtils.smoothstep(this.launched, 0, 1); } // the ship sets off, it does not jump
+      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha;
+    } else this.events = NONE;
+    this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
+    this.grab(sim, dt); if (s) this.follow(s, dt);
+    if (RULES[this.state].hud) this.draw(this.ink, this.hud, sim, dt, this.w, this.h, this.director, false, s?.name ?? ''); else if (this.smudged) { this.ink.clearRect(0, 0, this.w, this.h); this.smudged = false; }
+    if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, rate, this.director);
+    S.work.tick();
   }
-  private hudDirty = false;
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
+  /** About to touch the air of a place before the physics engine is here (a very slow line): time stands still for a moment, high above the clouds. */
+  private airborne(sim: SimView): boolean { return !this.solid && !EARLY_PHYSICS && sim.phase === 'orbit' && !!sim.globe && sim.rocket.pos[1] < 1100; }
 
-  private present(sim: SimView, events: readonly SimEvent[], alpha: number, dt: number, simDt: number, dir: Director): void {
-    this.time += simDt; const f = this.ctx, E = this.engine; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase; f.focus = dir.focus; f.quality = E.quality;
-    if (dir.mode === 'menu' && this.dawn < 9) { this.dawn += dt; f.realDt = dt * smoothstep(0, 1.6, this.dawn); }
-    const D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); if (!end) dir.update(f, events); else dir.film = null;
-    this.updateModules(f, events); if (dir.mode === 'menu') this.pickups.object.visible = false; dir.applyPost(E.post, f); this.applyFx(dir); f.realDt = dt; if (dir.mode === 'menu' && this.dawn < 4) E.post.fade = 0; // no curtain: the poster was the first frame
-    if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) E.post.fade = Math.max(E.post.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
-    if (events.length) for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
-    E.render(f); this.grabStill(sim, events, dt);
+  private show(sim: SimView, alpha: number, dt: number, simDt: number, dir: Director): void {
+    this.time += simDt; const f = this.ctx; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase;
+    this.stage.present(f, this.events, dir, dir !== this.director || this.director.launch ? undefined : this.s ? () => this.settle(dt) : () => this.hover());
   }
-  /** What shiny things see: black sky and a blue planet, or dusk over the city. */
-  private mirrors: { orbit: THREE.Texture | null; city: THREE.Texture | null } = { orbit: null, city: null };
-  /** One world at a time: orbit, city, Moon, or what is left of the planet. The rest is not even updated. */
-  private updateModules(f: FrameCtx, events: readonly SimEvent[]): void {
-    const world = worldOf(f.sim), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.engine.scene.environment = (world === 'orbit' ? null : this.mirrors.city) ?? this.mirrors.orbit;
-    for (const m of this.modules) { const on = m === D ? over : !gone && this.where.get(m)!.includes(world); m.object.visible = on; if (!on) continue; if (events.length) m.onEvents?.(events, f); m.update(f); }
-    const lunar = world === 'moon' && !gone && this.moon;
-    if (lunar) { const s = lunar.sun, day = s.day > 0.5; this.engine.relight(s); if (!this.moonLit || day !== this.moonDay) { this.moonDay = day; this.reflect(lunar.envMaps(f.renderer)[day ? 0 : 1]); } } else if (this.moonLit) this.engine.relight(null);
-    this.moonLit = !!lunar;
-  }
-  /** The end of the world directs itself: its camera, its light, its cuts. */
-  private lastDays(D: DoomModule, f: FrameCtx): void {
-    const p = this.engine.post, space = D.shot === 'space'; p.flash = D.flash; p.space = space ? 1 : 0; p.bars = 1; p.rush = p.aperture = p.focus = p.whiteout = p.fade = 0; p.aberration = D.shake * 0.5; p.sharpWithin = 1e5; if (space) p.waves.length = 0; if (D.cut) p.cut = true;
-    f.focus.copy(f.camera.position); if (!space) f.focus.addScaledVector(f.camera.getWorldDirection(AHEAD), 160).setY(20);
-  }
-  private moonDay = true;
-  /** The ship mirrors where it is. rocket.ts takes over again as soon as a run is back in orbit. */
-  private reflect(t: THREE.Texture): void { this.rocket.object.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.envMap = t; m.envMapIntensity = 1; } }); }
-  /** What the FX module wants from the lens and from the wet surfaces. */
-  private applyFx(dir: Director): void {
-    const p = this.engine.post, { flash, shake, distortions, blast } = this.fx; p.flash = flash * (dir.film && dir.mode === 'cinematic' ? 0.55 : 1); /* a replay stands closer than anyone should */ dir.tremor = shake * 0.8;
-    for (let i = 0; i < distortions.length; i++) p.waves[i] = distortions[i];
-    const hot = this.rocket.shimmer; if (hot.strength > 0 && this.rocket.object.visible) { let i = 0; while (i < p.waves.length && p.waves[i]?.strength > 0) i++; if (i < MAX_WAVES) p.waves[i] = hot; } // the air behind the engine
-    setBlast(blast.pos, blast.color, blast.intensity);
-  }
+  // Until the director knows the first scene: the ship from the side with the Earth below it, and from there the short way round to behind it.
+  private hover(): void { const c = this.engine.camera, R = this.ctx.sim.rocket.pos, a = -0.62 + 0.06 * Math.sin(this.clock * 0.11), tall = Math.max(1, 1.2 / c.aspect), d = 62 * tall; c.position.set(R[0] + Math.sin(a) * d, R[1] + 9 + 1.5 * Math.sin(this.clock * 0.17), R[2] + Math.cos(a) * d); c.up.set(0, 1, 0); c.lookAt(R[0] - (c.aspect > 1 ? 14 : 0), R[1] - (c.aspect > 1 ? 1 : 9), R[2] - 6); c.fov = 40; c.updateProjectionMatrix(); c.updateMatrixWorld(); (this.director as unknown as { dip: number }).dip = 0; }
+  private keep(): void { const c = this.engine.camera, R = this.parked.rocket.pos; this.away = { p: c.position.clone().sub(V.fromArray(R)), q: c.quaternion.clone(), fov: c.fov }; }
+  private settle(dt: number): void { const w = this.away; if (!w) return; const t = (this.fly_ += dt / 0.9); if (t >= 1) { this.away = null; this.fly_ = 0; return; } const c = this.engine.camera, k = t * t * (3 - 2 * t), R = this.ctx.sim.rocket.pos, d = c.position.clone().sub(V.fromArray(R)), r = THREE.MathUtils.lerp(w.p.length(), d.length(), k); d.normalize().lerp(w.p.clone().normalize(), 1 - k).normalize(); c.position.fromArray(R).addScaledVector(d, r); c.quaternion.copy(w.q.clone().slerp(c.quaternion, k)); c.fov = THREE.MathUtils.lerp(w.fov, c.fov, k); c.updateProjectionMatrix(); c.updateMatrixWorld(); }
+  private fly_ = 0;
 
-  private progressRun(s: Session, dt: number): void {
-    const { sim } = s, D = this.director;
-    if (this.state === 'run' && sim.phase === 'settled' && sim.doom) { this.wait += dt; if (this.wait > 2.4) this.finish(); } // nothing left to tour
-    else if (this.state === 'run' && sim.phase === 'settled') { this.wait += dt; D.prepareTour(sim, 6); if (this.wait > 0.55) { D.startTour(sim); this.state = 'tour'; this.wait = 0.4; } }
-    else if (this.state === 'invoice' && s.encore && settled(sim) && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
-    else if (this.state === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
-  }
-
-  private drawHud(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
-    ctx.clearRect(0, 0, w, h); this.hudDirty = true;
-    hud.draw(ctx, { pins: [], sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
+  private draw(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
+    ctx.clearRect(0, 0, w, h); this.smudged = true;
+    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour }, now);
@@ -348,20 +229,16 @@ class Game implements GameHost, ReplayHost {
     const x = (m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12]) * P[0] / d, y = (m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13]) * P[5] / d; return Math.abs(x) < 0.85 && Math.abs(y) < 0.85 ? Math.min(1, 250 / d) : 0;
   }
   /** Keep the most violent frame of the run for the invoice and the share card. */
-  private grabStill(sim: SimView, events: readonly SimEvent[], dt: number): void {
-    if (this.clip || sim.sinceImpact < 0 || this.state !== 'run') return; const S = this.still; S.at -= dt; this.heat *= Math.exp(-dt * 1.6);
-    for (const e of events) this.heat += e.t === 'explosion' ? e.power * 1.2 * this.inView(e.pos) : e.t === 'cell' ? 0.12 * this.inView(e.pos) : e.t === 'cluster' ? Math.min(3, e.cells / 40) * this.inView(e.pos) : e.t === 'boom' ? 4 * this.inView(e.pos) : e.t === 'impact' ? 4 : 0;
+  private grab(sim: SimView, dt: number): void {
+    if (this.clip || sim.sinceImpact < 0 || (this.state !== 'crash' && this.state !== 'replay')) return; const S = this.shot; S.at -= dt; this.heat *= Math.exp(-dt * 1.6);
+    for (const e of this.events) this.heat += e.t === 'explosion' ? e.power * 1.2 * this.inView(e.pos) : e.t === 'cell' ? 0.12 * this.inView(e.pos) : e.t === 'cluster' ? Math.min(3, e.cells / 40) * this.inView(e.pos) : e.t === 'boom' ? 4 * this.inView(e.pos) : e.t === 'impact' ? 4 : 0;
     if (S.at > 0 || this.heat < Math.max(1.5, S.score * 1.15)) return;
-    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, asp = this.view.width / this.view.height, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / this.view.width, h / (this.view.height * lit)); if (c.width !== w) { c.width = w; c.height = h; }
-    c.getContext('2d')!.drawImage(this.view, (w - this.view.width * k) / 2, (h - this.view.height * k) / 2, this.view.width * k, this.view.height * k);
+    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, V = this.view, asp = V.width / V.height, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / V.width, h / (V.height * lit)); if (c.width !== w) { c.width = w; c.height = h; }
+    c.getContext('2d')!.drawImage(V, (w - V.width * k) / 2, (h - V.height * k) / 2, V.width * k, V.height * k);
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────────────────────────
-  /** Other lenses and another number of samples: for the driver everything is new again, so it gets to see it all before the next flight. */
-  private applyTier(): void {
-    const E = this.engine, was = E.quality.tier; E.setTier(settings.tier === 'auto' ? this.auto : settings.tier); this.ctx.quality = E.quality; if (E.quality.tier === was) return;
-    void this.warm.submit(new THREE.Group(), E.lenses); for (const m of this.modules) void this.warm.submit(m.object); for (const m of this.modules) void this.warm.draw(m.object);
-  }
+  private applyTier(): void { this.stage.setTier(settings.tier === 'auto' ? this.auto : settings.tier); }
   setTier(t: QualityTier | 'auto'): void { settings.tier = t; this.applyTier(); }
   tier(): { chosen: QualityTier | 'auto'; actual: QualityTier } { return { chosen: settings.tier, actual: this.engine.quality.tier }; }
   setMuted(m: boolean): void { settings.muted = m; this.audio?.engine.setMuted(m); }
@@ -369,149 +246,58 @@ class Game implements GameHost, ReplayHost {
   name(): string { return settings.name; }
   setName(n: string): void { settings.name = n; }
   sign(code: string, name: string): string { const r = parse(code); return r ? encodeReplay({ ...r, name }) : code; }
-
-  private unlockAudio(): void {
-    const ctx = sound.unlock(); if (!ctx || this.audio) return;
-    const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine };
-  }
+  private unlockAudio(): void { const ctx = sound.unlock(); if (!ctx || this.audio) return; const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine }; }
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
-  /** Can this browser make a video at all? */
-  canClip(): Promise<boolean> { return canExportClip().then((r) => r.video !== null, () => false); }
-  makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
-    const tall = o.format === 'tall'; return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
+  async makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
+    const tall = o.format === 'tall', { exportClip } = await import('./clip/export.ts'); return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
   }
-
   clipHost(): ClipHost {
     return {
       begin: async (code, name, w, h, audio) => {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
-        const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; const k = Math.min(w, h) / 540;
-        const film = await this.edit(r), hudCanvas = document.createElement('canvas'); hudCanvas.width = w; hudCanvas.height = h; const hudCtx = hudCanvas.getContext('2d')!; hudCtx.setTransform(k, 0, 0, k, 0, 0);
+        const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), ink = sheet.getContext('2d')!; ink.setTransform(k, 0, 0, k, 0, 0);
         if (audio) await loadAudioAssets(audio).catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
-        const rig: ClipRig = { s: session(createSim(this.layout), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d')!, hudCanvas, hudCtx, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state, tour: this.director.tour } };
-        this.clip = rig; this.engine.setFixed({ w, h }); for (const m of this.modules) m.reset?.(); this.engine.chain.reset(); rig.dir.reset('chase'); rig.dir.film = film; this.time = 0; return film.seconds;
+        this.clip = { s: session(newSim(this.startOf(r)), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d')!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
+        this.state = 'clip'; this.engine.setFixed({ w, h }); await this.stage.finish(this.placeOf(r)); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
       frame: (t, dt) => { const c = this.clip!; this.clipFrame(c, t, dt); return c.canvas; },
       end: () => this.endClip(),
     };
   }
-
   /** Advance visuals without drawing. */
-  private settle(c: ClipRig, dt: number): void {
-    const sim = c.s.sim, f = this.ctx, ev = sim.drain(); this.time += dt; f.sim = sim; f.alpha = 1; f.dt = f.realDt = dt; f.time = this.time; f.phase = sim.phase; f.focus = c.dir.focus; c.dir.update(f, ev);
-    this.updateModules(f, ev);
-  }
-
+  private skim(s: Session, dir: Director, dt: number): void { const { sim } = s, f = this.ctx, ev = sim.drain(); this.time += dt; f.sim = sim; f.alpha = 1; f.dt = f.realDt = dt; f.time = this.time; f.phase = sim.phase; f.focus = dir.focus; dir.update(f, ev); this.stage.update(f, ev); }
   /** Dry-run the replay and cut the film, a slice at a time. */
   private async edit(r: Replay): Promise<Film> {
-    const film = new Film(this.layout, r.frames, true); while (!film.scout.work(24)) await breathe(); film.open();
-    if (film.scout.lunar >= 0 || film.scout.doom >= 0) { this.urgent = true; try { await this.loadExtras(); } finally { this.urgent = false; } } return film;
+    const start = this.startOf(r), film = new Film((EARLY_PHYSICS ? this.parked.layout : start) as never, r.frames, true); while (!film.scout.work(24)) await breathe(); film.open();
+    if (film.scout.lunar >= 0 || film.scout.doom >= 0) await this.stage.extras(); return film;
   }
   /** Fast-forward to a step, hidden by a cut. The modules still see every event, so holes, wrecks and smoke are where they should be. */
-  private leap(c: ClipRig, to: number): void { const { sim } = c.s; if (to - sim.step > 30) c.hud.skip((to - sim.step) * SIM_DT); while (sim.step < to && !settled(sim)) { let k = 0; for (; k < 5 && sim.step < to && !settled(sim); k++) tick(c.s, null); this.settle(c, k * SIM_DT); } c.s.acc = c.s.alpha = 0; this.engine.post.cut = true; }
-
+  private leap(c: ClipRig, to: number): void { const { sim } = c.s; if (to - sim.step > 30) c.hud.skip((to - sim.step) * SIM_DT); while (sim.step < to && !settled(sim)) { let k = 0; for (; k < 5 && sim.step < to && !settled(sim); k++) tick(c.s, null); this.skim(c.s, c.dir, k * SIM_DT); } c.s.acc = c.s.alpha = 0; this.engine.post.cut = true; }
   private clipFrame(c: ClipRig, t: number, dt: number): void {
-    const { sim } = c.s, over = () => settled(sim) && !sim.doom; this.clock += dt; let scale = 1;
+    const { sim } = c.s, over = () => settled(sim) && !sim.doom; this.clock += dt; let rate = 1;
     if (!c.dir.tour) {
-      const to = sim.doom || settled(sim) ? -1 : c.film.skipTo(sim.step); if (to > sim.step) this.leap(c, to); if (over()) c.dir.startTour(sim, true); else { scale = sim.doom ? 1 : c.film.speed(sim.step + c.s.alpha); advance(c.s, dt * scale, null, 60); if (over()) c.dir.startTour(sim, true); }
+      const to = sim.doom || settled(sim) ? -1 : c.film.skipTo(sim.step); if (to > sim.step) this.leap(c, to); if (over()) c.dir.startTour(sim, true); else { rate = sim.doom ? 1 : c.film.speed(sim.step + c.s.alpha); advance(c.s, dt * rate, null, 60); if (over()) c.dir.startTour(sim, true); }
     } else advance(c.s, dt, null, 60);
-    this.events = sim.drain(); this.present(sim, this.events, c.s.alpha, dt, dt * Math.min(scale, 1.5), c.dir);
-    this.drawHud(c.hudCtx, c.hud, sim, dt, c.canvas.width / c.k, c.canvas.height / c.k, c.dir, true, c.s.name);
-    if (c.audio) this.hear(c.audio, t, sim, dt, scale, c.dir);
-    c.ctx.drawImage(this.view, 0, 0, c.canvas.width, c.canvas.height); c.ctx.drawImage(c.hudCanvas, 0, 0);
+    this.events = sim.drain(); this.show(sim, c.s.alpha, dt, dt * Math.min(rate, 1.5), c.dir);
+    this.draw(c.ink, c.hud, sim, dt, c.canvas.width / c.k, c.canvas.height / c.k, c.dir, true, c.s.name); if (c.audio) this.hear(c.audio, t, sim, dt, rate, c.dir);
+    c.ctx.drawImage(this.view, 0, 0, c.canvas.width, c.canvas.height); c.ctx.drawImage(c.sheet, 0, 0);
   }
-
   private endClip(): void {
-    const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.setFixed(null); this.resize(); const K = c.keep;
-    this.director.reset('menu'); this.engine.post.cut = true;
-    if (!K.s) { c.s.sim.free(); for (const m of this.modules) m.reset?.(); this.time = 0; this.state = 'menu'; } // was in the menu or on the board
-    else if (c.s.sim.phase === 'settled' && c.s.code === K.s.code) { K.s.sim.free(); c.s.mine = K.s.mine; c.s.name = K.s.name; this.s = c.s; this.state = K.state; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
-    else { // different crash, or cancelled half-way: replay ours at speed behind the invoice
-      const again = session(createSim(this.layout), K.s.name, [...K.s.sim.frames], K.s.code, K.s.mine); K.s.sim.free(); c.s.sim.free(); for (const m of this.modules) m.reset?.(); this.time = 0; this.s = again; this.state = K.state; this.ctx.sim = again.sim;
-      while (!settled(again.sim) && again.sim.step < again.feed!.length * INPUT_EVERY + 1200) { for (let i = 0; i < 8 && !settled(again.sim); i++) tick(again, null); this.settle({ ...c, s: again, dir: this.director }, 0.13); }
-      if (!again.sim.doom) this.director.restOver(again.sim);
+    const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.setFixed(null); this.resize(); const K = c.keep, mine = K.s; this.state = K.state; this.director.reset('menu'); this.engine.post.cut = true;
+    if (!mine) { c.s.sim.free(); this.stage.reset(); this.time = 0; } // was at home or on the board
+    else if (settled(c.s.sim) && c.s.code === mine.code) { mine.sim.free(); c.s.mine = mine.mine; c.s.name = mine.name; this.s = c.s; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
+    else { // a different crash, or cancelled half-way: replay ours at speed behind the invoice
+      const start = mine.sim.start, feed = [...mine.sim.frames], s = session(newSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; mine.sim.free(); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
+      while (!settled(s.sim) && s.sim.step < feed.length * INPUT_EVERY + 1200) { for (let i = 0; i < 8 && !settled(s.sim); i++) tick(s, null); this.skim(s, this.director, 0.13); } if (!s.sim.doom) this.director.restOver(s.sim);
     }
     if (this.audio) { this.audio.engine.reset(this.audio.ctx.currentTime); void this.audio.ctx.resume(); }
-    this.stock();
   }
+  freeze(on = true): void { this.frozen = on; if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
+}
+type RecordingSim_ = Session['sim'];
+const V = new THREE.Vector3();
+export interface ClipRig { s: Session; film: Film; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; sheet: HTMLCanvasElement; ink: CanvasRenderingContext2D; hud: Hud; audio: AudioEngine | null; dir: Director; k: number; keep: { s: Session | null; state: State } }
 
-  // ── Test hooks ───────────────────────────────────────────────────────────────────────────────
-  freeze(on = true): void { this.frozen = on; this.pace(); if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
-  get screen(): ScreenId { return this.screens.current; }
-  /** Zone-seeking pilot for tests and attract mode. */
-  pilot(zone: string, o: { burn?: boolean; booms?: boolean } = {}): (sim: SimView) => InputFrame {
-    const z = this.layout.zones.find((k) => k.id === zone) ?? this.layout.zones[0];
-    return (sim) => {
-      const R = sim.rocket, q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v)));
-      if (sim.phase === 'approach') {
-        const dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2], yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz)); let e = yaw - R.yaw; e -= Math.PI * 2 * Math.round(e / (Math.PI * 2));
-        return { sx: q7(-e * 60), sy: q7((pitch - R.pitch) * 60), burn: o.burn ?? sim.phaseTime > 1.5, boom: false };
-      }
-      if (sim.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: (o.booms ?? true) && sim.boomReady && sim.sinceImpact > 40 };
-      return { sx: q7(-R.pos[0] * 0.2), sy: q7(-R.pos[1] * 0.2), burn: false, boom: false };
-    };
-  }
-}
-const NONE: SimEvent[] = [], AHEAD = new THREE.Vector3();
-const all = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x)) out.push(x); }); return out; }, under = (o: THREE.Object3D | null, top: THREE.Object3D): boolean => { for (; o; o = o.parent) if (o === top) return true; return false; };
-/** One dropped file must not cost the Moon. */
-const again = <T>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get));
-/** Fire and smoke are big pictures. The page's own way of loading them unpacks them on the main thread, a second in which nothing moves; here a worker does it. three's loader looks into its cache first. */
-async function unpack(urls: string[]): Promise<void> {
-  const got = await Promise.all(urls.map(async (u) => [u, await createImageBitmap(await (await fetch(u)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })] as const)).catch(() => []); // then the usual way
-  THREE.Cache.enabled = got.length > 0; for (const [u, image] of got) THREE.Cache.add(`image:${u}`, Object.assign(image, { complete: true }));
-}
-/** three throws its reflection filters away with every map it has made. Keep one set, and the driver builds them once. */
-function keepFilters(r: THREE.WebGLRenderer): void { const g = new THREE.PMREMGenerator(r); g.fromScene(new THREE.Scene(), 0.01, 0.1, 10, { size: 16 }).dispose(); }
-interface ClipRig { s: Session; film: Film; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; hudCanvas: HTMLCanvasElement; hudCtx: CanvasRenderingContext2D; hud: Hud; audio: AudioEngine | null; dir: Director; k: number; keep: { s: Session | null; state: State; tour: unknown } }
-
-/** Announces itself to the lobby twice: when a flight is possible, and (window.__ready) when the whole world is there. */
-export async function createGame(root: HTMLElement, view: HTMLCanvasElement, hud: HTMLCanvasElement, lobby: Lobby, tier: QualityTier): Promise<void> {
-  const g = new Game(root, view, hud, lobby); expose(g); lobby.attach(g); await g.load(tier);
-}
-
-/** Headless test API (tools/shot.mjs). In freeze mode the page only advances through step(). */
-function expose(g: Game): void {
-  const step = (dt = 1 / 60, n = 1) => { for (let i = 0; i < n; i++) g.frame(dt); return state(); };
-  const state = () => ({ state: g.state, screen: g.screen, phase: g.s?.sim.phase, step: g.s?.sim.step, time: +(g.s?.sim.time ?? 0).toFixed(2), sinceImpact: g.s?.sim.sinceImpact, total: g.s?.sim.total, mode: g.director.mode, tier: g.engine.quality.tier, ...g.engine.stats, bodies: g.s?.sim.bodies.length });
-  Object.assign(window, { __rud: {
-    game: g, state, step, freeze: (on = true) => g.freeze(on),
-    /** Fly at a zone by itself. */
-    autopilot(zone = 'downtown', o = {}) { g.autopilot = g.pilot(zone, o); g.start(); return state(); },
-    /** Load the Moon and the doom sequence now. */
-    extras: () => g.loadExtras(),
-    /** Fly a recorded run: live = with the camera a player would have had, otherwise the edited replay. */
-    play(code: string, live = true) { if (live) g.fly(code); else g.watch({ code, name: 'TEST', score: 0 }); return state(); },
-    /** Shot list of the film being shown. */
-    film: () => { const f = g.s?.film ?? null; return f && f.cuts.map((c) => `${c.from}-${c.to} hit ${c.hit} ${c.m?.kind ?? ''} [${c.kinds.join(' ')}]`).join('\n'); },
-    /** Step cheaply (no drawing) until a predicate or phase, then draw one frame. */
-    until(p: Phase | ((s: SimView) => boolean), dt = 1 / 30, max = 4000) { const ok = typeof p === 'string' ? (s: SimView) => s.phase === p : p, render = g.engine.render.bind(g.engine); g.engine.render = () => {}; try { for (let i = 0; i < max && g.s && !ok(g.s.sim); i++) g.frame(dt); } finally { g.engine.render = render; } g.frame(dt); g.frame(dt); return state(); },
-    /** Park the camera anywhere for a beauty shot. */
-    shot(p: [number, number, number], l: [number, number, number], fov = 50) { const c = g.engine.camera, D = g.director, up = D.update.bind(D); D.update = (f) => { c.position.set(...p); c.up.set(0, 1, 0); c.lookAt(...l); c.fov = fov; c.updateProjectionMatrix(); c.updateMatrixWorld(); D.focus.set(...l); void f; }; g.engine.post.cut = true; g.frame(1 / 60); g.frame(1 / 60); D.update = up; return state(); },
-    /** Contact sheet of n frames `every` seconds apart, over the page. */
-    sheet(n: number, every: number, cols = 4, dt = 1 / 30) {
-      const s = (document.getElementById('sheet') ?? document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' }))) as HTMLCanvasElement; const w = innerWidth / cols, h = (w * innerHeight) / innerWidth; s.width = innerWidth; s.height = Math.ceil(h * Math.ceil(n / cols)); s.style.cssText = 'position:fixed;inset:0;z-index:999';
-      const x = s.getContext('2d')!, view = g.engine.canvas, hud = document.getElementById('hud') as HTMLCanvasElement, log: string[] = [], render = g.engine.render.bind(g.engine);
-      if (cols > 1) g.engine.setFixed({ w: Math.round(w * 1.25), h: Math.round(h * 1.25) }); // no point shading pixels a thumbnail throws away
-      for (let i = 0; i < n; i++) { g.engine.render = () => {}; const k = Math.max(1, Math.round(every / dt)); for (let j = 0; j < k - 2; j++) g.frame(dt); g.engine.render = render; g.frame(dt); if (k > 1) g.frame(dt); const X = (i % cols) * w, Y = Math.floor(i / cols) * h; x.drawImage(view, X, Y, w - 1, h - 1); x.drawImage(hud, X, Y, w - 1, h - 1); log.push(`${g.s?.sim.phase ?? ''}/${g.director.mode}`); }
-      if (cols > 1) g.engine.setFixed(null); return log.join(' ');
-    },
-    /** Contact sheet of an exported clip, one frame every `every` seconds: the real pipeline without the encoder. */
-    async clipSheet(code: string, tall = false, every = 1.2, cols = tall ? 8 : 4) {
-      const H = g.clipHost(), w = tall ? 540 : 960, h = tall ? 960 : 540, secs = await H.begin(code, 'TEST', w, h, null), n = Math.ceil(secs / every), W = innerWidth / cols, K = (W * h) / w, s = document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' })), x = s.getContext('2d')!, render = g.engine.render.bind(g.engine), log: string[] = [];
-      s.width = innerWidth; s.height = Math.ceil(K * Math.ceil(n / cols)); s.style.cssText = 'position:fixed;inset:0;z-index:999';
-      for (let i = 0, k = 0; k < n; i++) { const t = i / 30, show = t >= k * every, soon = show || (i + 1) / 30 >= k * every; g.engine.render = soon ? render : () => {}; const c = H.frame(t, 1 / 30); if (show) { x.drawImage(c, (k % cols) * W, Math.floor(k / cols) * K, W - 1, K - 1); log.push(`${t.toFixed(1)} ${g.clip?.dir.tour ? 'tour' : g.clip?.film.label}`); k++; } }
-      g.engine.render = render; H.end(); return `${secs.toFixed(1)} s: ${log.join(' | ')}`;
-    },
-    unsheet() { document.getElementById('sheet')?.remove(); },
-    /** Draw calls and triangles per module (including its shadow pass), dearest first. */
-    cost() {
-      const E = g.engine, mods = g.engine.scene.children.filter((o) => !(o as THREE.Light).isLight && o !== E.sun.target), was = mods.map((o) => o.visible), rows: string[] = [];
-      const hide = (keep: THREE.Object3D | null) => mods.forEach((o, i) => { o.visible = o === keep && was[i]; }), draw = () => { E.shadowDirty = true; E.render((g as unknown as { ctx: FrameCtx }).ctx); return { ...E.stats }; };
-      hide(null); const zero = draw(); mods.forEach((o, i) => { if (!was[i]) return; hide(o); const c = draw(); rows.push(`${String(c.triangles - zero.triangles).padStart(8)} tris ${String(c.calls - zero.calls).padStart(4)} calls  ${o.name || `#${i}`}`); });
-      mods.forEach((o, i) => { o.visible = was[i]; }); return rows.sort().reverse().join('\n');
-    },
-  } });
-}
+export async function createGame(root: HTMLElement, view: HTMLCanvasElement, hud: HTMLCanvasElement, lobby: Lobby, tier: QualityTier): Promise<void> { const g = new Game(root, view, hud, lobby); expose(g); lobby.attach(g); void rehearsePhysics; await g.load(tier); }
