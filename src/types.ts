@@ -86,7 +86,7 @@ export type PropType =
 export interface PropDef { id: number; type: PropType; x: number; y: number; z: number; yaw: number; scale: number; value: number; label: string; }
 
 export type PickupType = 'x2' | 'x3' | 'x5' | 'half' | 'fuel' | 'cash';
-export interface PickupDef { id: number; stage: 'orbit' | 'approach'; type: PickupType; x: number; y: number; z: number; r: number; label: string; value: number; }
+export interface PickupDef { id: number; stage: 'orbit' | 'approach' | 'crash'; type: PickupType; x: number; y: number; z: number; r: number; label: string; value: number; }
 
 export type SatelliteType = 'comsat' | 'spy' | 'telescope' | 'cubesat' | 'station' | 'dish' | 'roadster' | 'toolbag'
   /** A slowly turning ring of modules around a hub, axis along the flight path, docking port facing the player. See SatelliteDef.ring. */
@@ -136,28 +136,84 @@ export interface LunarLayout {
   core: number;
 }
 
-export interface CityLayout {
-  seed: number;
-  structures: StructureDef[];
-  totalCells: number;
-  vehicles: VehicleDef[];
-  props: PropDef[];
-  pickups: PickupDef[];
-  satellites: SatelliteDef[];
-  airborne: AirborneDef[];
-  visitors: VisitorDef[];
-  base: BaseDef;
-  biped: BipedDef;
-  zones: Zone[];
-  /** Road underpasses (below the stadium): lane vehicles inside are hidden and cannot be hit. */
-  tunnels: { axis: 0 | 2; line: number; lo: number; hi: number }[];
-  /** Special physics toy: the giant donut that rolls. */
+/** Version 2's one city, a place with everything in it. On its way out: new code takes a PlaceLayout, and SpaceLayout for what is up there. */
+export interface CityLayout extends PlaceLayout {
+  satellites: SatelliteDef[]; base: BaseDef; biped: BipedDef; lunar: LunarLayout;
   donut: { x: number; y: number; z: number; yaw: number; R: number; r: number; value: number; label: string };
-  /** Block usage map for ground texturing: index col + COLS*row. */
-  blocks: BlockKind[];
-  lunar: LunarLayout;
 }
 export type BlockKind = 'city' | 'park' | 'stadium' | 'refinery' | 'port' | 'lot' | 'suburb' | 'plaza' | 'substation';
+
+// ───────────────────────────── Version 3: a real globe with places on it ─────────────────────────────
+
+export type PlaceId = 'losangeles' | 'newyork' | 'sandiego' | 'nevada' | 'cern' | 'paris' | 'tokyo' | 'sea' | 'plain' | 'desert' | 'ice';
+export type KitId = 'refinery' | 'tnt' | 'fireworks' | 'reactor' | 'grain' | 'substation' | 'datacentre' | 'stadium' | 'port' | 'navy' | 'airbase' | 'dealership' | 'gas' | 'collider' | 'lattice' | 'spire' | 'suspension' | 'market' | 'statue';
+export type Turn = 0 | 1 | 2 | 3;
+/** Time of day; the presets are in src/render/light/presets.ts. */
+export type LightName = 'gold' | 'crisp' | 'bay' | 'desert' | 'winter' | 'sunset' | 'blue' | 'dusk';
+
+/** What a person writes to make a place. */
+export interface PlaceDef {
+  id: PlaceId;
+  /** Goes into replay codes and the board. 1..239 places, 240.. nowhere in particular (sea, plain, desert, ice). Never changed, never reused. */
+  n: number;
+  name: string; /** One dry line for the card. */ hint: string;
+  /** Degrees. Centre of the local map: local (0, 0). */
+  lat: number; lon: number;
+  /** Degrees clockwise from north to local -Z, so that the real main streets run along the axes (Manhattan: 29). */
+  turn: number;
+  /** Real metres per game metre in the picture and the coast: 7 to 9. Buildings are never squeezed. */
+  squeeze: number;
+  seed: number; light: LightName;
+  /** Rows from local north (-Z) to south, one character per block of 96 m. At most 16 x 16. '~' water, ',' shore, '#' reserved for a kit, the rest: legend. */
+  blocks: readonly string[];
+  legend: Readonly<Record<string, BlockRecipe>>;
+  kits: readonly KitUse[];
+  /** What the grid does not give: bridges, elevated roads, runways. */
+  roads: readonly RoadUse[];
+  /** Price level, 1 = version 2. */
+  prices: number;
+  traffic: { density: number; left: boolean; mix: Partial<Record<VehicleType, number>> };
+  /** Dollars for bronze, silver, gold. Written by scripts/medals.ts, never by hand. */
+  medals: readonly [number, number, number];
+}
+export interface BlockRecipe { kind: BlockKind; /** Style and its share. */ mix: readonly (readonly [StructStyle, number])[]; /** Storeys, low to high. */ floors: readonly [number, number]; /** Share of the block that is built on. */ cover: number; tints: readonly Vec3[]; }
+export interface KitUse { kit: KitId; col: number; row: number; turn?: Turn; name?: string; note?: string; /** Factor on the kit's own prices. */ worth?: number; }
+export interface RoadUse { kind: 'bridge' | 'elevated' | 'runway'; axis: 0 | 2; line: number; lo: number; hi: number; y: number; width: number; lanes: number; name?: string; }
+/** What a structure is to the rest of the world: decides the consequences of losing it. */
+export type Role = 'power' | 'comms' | 'cooling' | 'paperwork' | 'silo';
+
+/** What grows or stands on the land, index into LandField.cover. */
+export const COVER = ['sea', 'town', 'trees', 'grass', 'field', 'bare', 'ice'] as const;
+/** Coast and hills around a place, cut from real data, frozen in the repo. n x n samples, `cell` metres apart, sample (i, j) at x = (i - (n - 1) / 2) * cell, z likewise with j; index i + n * j. Read it with src/sim/places/land.ts. */
+export interface LandField { readonly n: number; readonly cell: number; /** Metres to the shore / 2, land positive, -127..127. */ readonly shore: Int8Array; /** Height of the ground / 2 m, 0 under the block map. */ readonly height: Uint8Array; /** Index into COVER. */ readonly cover: Uint8Array; }
+/** The street grid: vertical road i runs along x = x0 + i * pitch (i = 0..cols), horizontal road j along z = z0 + j * pitch (j = 0..rows); block (col, row) lies between them. */
+export interface GridDef { x0: number; z0: number; cols: number; rows: number; pitch: number; road: number; }
+export interface Box { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number; }
+
+/** Everything there is to break in one place. Pure function of its PlaceDef. */
+export interface PlaceLayout {
+  def: PlaceDef; land: LandField; grid: GridDef; /** Everything that can break is in here. */ bounds: Box; roads: readonly RoadUse[];
+  /** Everything at full price: the "INSURED FOR" on the pin. */ worth: number;
+  /** Structure ids per role. */ roles: Partial<Record<Role, number[]>>;
+  seed: number; structures: StructureDef[]; totalCells: number; vehicles: VehicleDef[]; props: PropDef[]; /** Stage 'approach' or 'crash'. */ pickups: PickupDef[]; airborne: AirborneDef[]; visitors: VisitorDef[]; zones: Zone[];
+  tunnels: { axis: 0 | 2; line: number; lo: number; hi: number }[];
+  /** Block usage, index col + grid.cols * row. */ blocks: BlockKind[];
+  donut?: { x: number; y: number; z: number; yaw: number; R: number; r: number; value: number; label: string }; base?: BaseDef; biped?: BipedDef;
+}
+/** What flies around the world. Positions are in ball space at time 0: centre of the Earth = 0, radius GLOBE.R, x = cos lat sin lon, y = sin lat, z = cos lat cos lon. `orbit` = axis and rate (rad/s) of a circle around the Earth; without it the thing stands still. */
+export interface SpaceLayout { satellites: (SatelliteDef & { orbit?: { axis: Vec3; rate: number } })[]; pickups: PickupDef[]; /** Unit vector: where the Moon is. */ moon: Vec3; lunar: LunarLayout; }
+
+/** SimView.globe: where the ship is on the globe. rocket.pos, vel and quat are in the LEVEL FRAME meanwhile: +Y away from the Earth, y = height above the ground, x and z simply add up. The centre of the Earth is at (rocket.pos[0], -GLOBE.R, rocket.pos[2]) in it, so local = centre + inverse(frame) * ball. */
+export interface GlobeView {
+  /** The ship in ball space, height included. */ readonly at: Vec3; readonly atPrev: Vec3;
+  /** Turns level-frame vectors into ball space. */ readonly frame: Quat; readonly framePrev: Quat;
+  /** Unit vectors in ball space: away from the Earth, and where the nose points along the ground. */ readonly up: Vec3; readonly ahead: Vec3;
+  readonly height: number; /** Degrees. */ readonly lat: number; readonly lon: number;
+  /** Degrees of flight left: engine first, then the fall. The ring on the little globe. */ readonly range: number;
+  /** The tank is dry and the ship is coming down, wherever that is. Steering still works. */ readonly falling: boolean;
+  /** The place we are heading for. angle: degrees to go; bearing: radians, right positive; eta: seconds at this speed. */
+  readonly lock: null | { readonly place: number; readonly angle: number; readonly bearing: number; readonly eta: number; readonly reach: boolean };
+}
 
 // ───────────────────────────── Simulation ─────────────────────────────
 
@@ -241,7 +297,7 @@ export type CellFate = 'dust' | 'chunk' | 'crush';
 
 export type SimEvent =
   | { t: 'phase'; phase: Phase }
-  | { t: 'pickup'; id: number; type: PickupType; pos: Vec3; label: string }
+  | { t: 'pickup'; id: number; type: PickupType; pos: Vec3; label: string; /** Id in space.pickups instead of layout.pickups. */ space?: boolean }
   | { t: 'satellite'; id: number; pos: Vec3; vel: Vec3; value: number; label: string }
   /** Comes with 'satellite': this many pieces will reach the city (0 if the sky is full). */
   | { t: 'deorbit'; sat: number; pieces: number; pos: Vec3 }
@@ -297,7 +353,14 @@ export type SimEvent =
   | { t: 'damage'; key: string; label: string; add: number; value: number; pos: Vec3; first: boolean }
   | { t: 'boomReady' }
   | { t: 'boom'; pos: Vec3; power: number; left: number }
-  | { t: 'settled'; total: number };
+  | { t: 'settled'; total: number }
+  /** On the globe: this place is now the one we are heading for (0 = none). */
+  | { t: 'lock'; place: number }
+  /** The ship has come down from the globe: from now on positions are in the city space of `place`. A point p of the level frame is at Ry(yaw) * (p - from) + to; headings grow by yaw. The camera carries on without a cut. */
+  | { t: 'arrive'; place: number; from: Vec3; to: Vec3; yaw: number }
+  /** The tank ran dry on the globe. */
+  | { t: 'dry' }
+  | { t: 'medal'; tier: 1 | 2 | 3 };
 
 /** For the docking reticle. Metres, m/s, rad/s; rates are clockwise-positive as seen by the player, like sx. */
 export interface DockView {
@@ -310,6 +373,10 @@ export interface DockView {
 
 export interface SimView {
   readonly layout: CityLayout;
+  readonly space: SpaceLayout;
+  /** Number of the place we are at; 0 on the globe. */ readonly place: number;
+  /** null from 'entry' on. */ readonly globe: GlobeView | null;
+  /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
   readonly step: number;       // steps since start
   readonly time: number;       // step * SIM_DT
   readonly phase: Phase;
@@ -336,7 +403,8 @@ export interface SimView {
   readonly vehicleAwake: Uint8Array;
   readonly vehicleWrecked: Uint8Array;
   readonly propGone: Uint8Array;
-  readonly pickupTaken: Uint8Array;
+  /** Per layout.pickups. */ readonly pickupTaken: Uint8Array;
+  /** Per space.pickups. */ readonly spaceTaken: Uint8Array;
   readonly satelliteHit: Uint8Array;
   readonly airborneHit: Uint8Array;
   readonly visitorHit: Uint8Array;

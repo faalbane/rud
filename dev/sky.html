@@ -1,9 +1,9 @@
 <!doctype html><meta charset="utf8"><style>body{margin:0;background:#000}</style><script type="module">
-import * as THREE from 'three'; import { SKY_GLSL, makeFog, makeLights } from '/src/render/env.ts'; import { buildCity } from '/src/sim/city.ts';
+import * as THREE from 'three'; import { SKY_GLSL, makeFog, makeLights } from '/src/render/env.ts'; import { layoutOf } from '/src/sim/places/index.ts';
 const r=new THREE.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);document.body.append(r.domElement);r.toneMapping=THREE.ACESFilmicToneMapping;
 const s=new THREE.Scene();s.fog=makeFog();const L=makeLights();s.add(L.sun,L.hemi);const c=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,2,30000);c.position.set(-100,260,900);c.lookAt(0,60,0);
 s.add(new THREE.Mesh(new THREE.SphereGeometry(20000,64,32),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:SKY_GLSL+'varying vec3 d;void main(){gl_FragColor=vec4(rudSky(normalize(d)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'})));
-const g=new THREE.Mesh(new THREE.PlaneGeometry(40000,40000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x222428}));s.add(g);const L2=buildCity();
+const g=new THREE.Mesh(new THREE.PlaneGeometry(40000,40000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x222428}));s.add(g);const L2=layoutOf(1);
 for(const b of L2.structures){const m=new THREE.Mesh(new THREE.BoxGeometry(b.nx*b.sx,b.ny*b.sy,b.nz*b.sz),new THREE.MeshStandardMaterial({color:new THREE.Color(...b.tint)}));m.position.set(b.x,b.y+b.ny*b.sy/2,b.z);m.rotation.y=b.yaw;s.add(m)}
 r.render(s,c);window.__ready=true;
 </script>

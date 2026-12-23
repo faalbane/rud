@@ -1,6 +1,6 @@
-import { buildCity, cellCenter, laneX } from '../src/sim/city.ts';
+import { cellCenter, laneX } from '../src/sim/city.ts'; import { layoutOf } from '../src/sim/places/index.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
-const c = buildCity();
+const c = layoutOf(1);
 let v = 0, solid = 0; const by: Record<string, number> = {};
 for (const s of c.structures) { let n = 0; for (let i = 0; i < s.cells; i++) if (!s.mask || s.mask[i]) n++; solid += n; v += n * s.cellValue; by[s.style] = (by[s.style] ?? 0) + n; }
 console.log({ structures: c.structures.length, totalCells: c.totalCells, solid, valueB: (v / 1e9).toFixed(1), vehicles: c.vehicles.length, props: c.props.length, by });

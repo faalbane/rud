@@ -4,13 +4,13 @@
 import * as THREE from 'three';
 import { Engine } from '/src/render/engine.ts';
 import { SKY_GLSL } from '/src/render/env.ts';
-import { buildCity, cellCenter, laneX } from '/src/sim/city.ts';
+import { cellCenter, laneX } from '/src/sim/city.ts'; import { layoutOf } from '/src/sim/places/index.ts';
 import { VEHICLES } from '/src/sim/catalog.ts';
 import { createFx } from '/src/render/fx/index.ts';
 import { loadModels } from '/src/render/models/index.ts';
 const Q = new URLSearchParams(location.search), num = (k, d) => +(Q.get(k) ?? d), W = num('w', 640), H = num('h', 360), cols = num('cols', 3), times = (Q.get('t') ?? '.05,.2,.5,1,2,4').split(',').map(Number), name = Q.get('r') ?? 'impact';
 const eng = new Engine(document.getElementById('gl'), Q.get('tier') ?? 'medium'); if (Q.get('fx')) eng.spec = { ...eng.spec, fxScale: num('fx', 1) }; eng.setFixed({ w: W, h: H });
-const L = buildCity(), scene = eng.scene, space = name === 'satellite';
+const L = layoutOf(1), scene = eng.scene, space = name === 'satellite';
 
 // Stand-in city: shaded boxes with lit windows, wet street, sky dome.
 {

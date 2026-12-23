@@ -10,10 +10,10 @@ import { Engine } from '/src/render/engine.ts';
 import { ENV_UNIFORMS } from '/src/render/env.ts';
 import { makeEnvMap, createSky } from '/src/render/space/sky.ts';
 import { loadModels } from '/src/render/models/index.ts';
-import { buildCity } from '/src/sim/city.ts'; import { VEHICLES } from '/src/sim/catalog.ts';
+import { layoutOf } from '/src/sim/places/index.ts'; import { VEHICLES } from '/src/sim/catalog.ts';
 
 const Q = new URLSearchParams(location.search), only = Q.get('only')?.split(','), skip = Q.get('skip')?.split(',') ?? [], T0 = performance.now();
-const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = buildCity(), models = await loadModels(); E.scene.environment = makeEnvMap(R);
+const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = layoutOf(1), models = await loadModels(); E.scene.environment = makeEnvMap(R);
 const mods = {}, imp = (p) => import(/* @vite-ignore */ p), C = '/src/render/city/';
 for (const [n, file, make] of [['sky', '', () => createSky(layout, quality)], ['terrain', C + 'terrain.ts', (m) => m.createTerrain(layout, quality)], ['ground', C + 'ground.ts', (m) => m.createGround(layout, quality)], ['water', C + 'water.ts', (m) => m.createWater(layout, quality)], ['structures', C + 'structures.ts', (m) => m.createStructures(layout, models, quality)],
   ['traffic', C + 'traffic.ts', (m) => m.createTraffic(layout, models, quality)], ['props', C + 'props.ts', (m) => m.createProps(layout, models, quality)], ['fx', '/src/render/fx/index.ts', async (m) => { const f = m.createFx(layout, models, quality, R); await f.preload(); return f; }]]) {

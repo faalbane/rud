@@ -1,8 +1,8 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { buildCity, laneX } from '../src/sim/city.ts';
+import { laneX } from '../src/sim/city.ts'; import { layoutOf } from '../src/sim/places/index.ts';
 import { CITY } from '../src/config.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
-const c = buildCity(); const col: Record<string,string> = { glass:'#4aa3ff', concrete:'#bbb', brick:'#b5543a', deco:'#e0b060', brutalist:'#777', retail:'#5fc08a', warehouse:'#7f8fa0', parking:'#999', stadium:'#fff', deck:'#666', tank:'#f44', container:'#c70', billboard:'#fff', canopy:'#f80', house:'#cda', crane:'#f60', ship:'#358', greenhouse:'#7f9' };
+const c = layoutOf(1); const col: Record<string,string> = { glass:'#4aa3ff', concrete:'#bbb', brick:'#b5543a', deco:'#e0b060', brutalist:'#777', retail:'#5fc08a', warehouse:'#7f8fa0', parking:'#999', stadium:'#fff', deck:'#666', tank:'#f44', container:'#c70', billboard:'#fff', canopy:'#f80', house:'#cda', crane:'#f60', ship:'#358', greenhouse:'#7f9' };
 let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-620 -500 1240 1040" width="1240" height="1040" style="background:#1a1f26"><rect x="-620" y="${CITY.SHORE_Z}" width="1240" height="100" fill="#0a2a44"/>`;
 for (let i=0;i<=10;i++) s+=`<rect x="${-490+i*96}" y="-480" width="20" height="900" fill="#333"/>`; for (let j=0;j<=8;j++) s+=`<rect x="-576" y="${-394+j*96}" width="1152" height="20" fill="#333"/>`;
 for (const b of c.structures) { const w=b.nx*b.sx,d=b.nz*b.sz; s+=`<g transform="translate(${b.x},${b.z}) rotate(${-b.yaw*180/Math.PI})"><rect x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" fill="${col[b.style]}" fill-opacity="${0.35+Math.min(.65,b.ny/24)}" stroke="#000" stroke-width=".6"/></g>`; }

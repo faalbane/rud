@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { Phase, Quality, SimEvent, SimView } from '../types.ts';
+import type { Phase, PlaceLayout, Quality, SimEvent, SimView } from '../types.ts';
 
 /** Passed to every render module each frame. */
 export interface FrameCtx {
@@ -27,3 +27,15 @@ export interface RenderModule {
   reset?(): void;
   setQuality?(q: Quality): void;
 }
+
+/** Handed to every city module when it is made. */
+export interface StageCtx { renderer: THREE.WebGLRenderer; quality: Quality; }
+/**
+ * A module of the city is made ONCE, at boot, for the biggest place there is: it fetches its own assets, builds its materials, and allocates its
+ * buffers (limits: LIMITS in src/config.ts). load() then only writes numbers into what exists. It is a generator: every `yield` is a point where the
+ * frame may be cut, with 2 ms of work or less in between; it never compiles, never awaits, never makes a new texture or buffer. Nobody sees the
+ * city while it runs. Every material must hang on a mesh somewhere under `object` from the start (count = 0 or visible = false is fine), so
+ * that the driver can be made to build its programs before anybody plays.
+ */
+export interface PlaceModule extends RenderModule { load(l: PlaceLayout): Generator<void, void, void>; }
+export type PlaceModuleFactory = (c: StageCtx) => Promise<PlaceModule>;

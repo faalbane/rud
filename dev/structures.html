@@ -1,8 +1,8 @@
 <!doctype html><meta charset="utf8"><title>structures</title><style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style><canvas id="c"></canvas><script type="module">
 // Buildings test bench with a fake SimView. view(x,y,z, tx,ty,tz, fov) · hit(x,y,z,r) · topple(name|id, storey, tilt, drop) · chunks(...) · bench(n)
 import * as THREE from 'three';
-import { Engine } from '/src/render/engine.ts'; import { SKY_GLSL } from '/src/render/env.ts'; import { buildCity, cellCenter } from '/src/sim/city.ts'; import { createStructures } from '/src/render/city/structures.ts'; import { hash2 } from '/src/sim/rng.ts';
-const q = new URLSearchParams(location.search), layout = buildCity(), canvas = document.getElementById('c'), eng = new Engine(canvas, q.get('tier') ?? 'high');
+import { Engine } from '/src/render/engine.ts'; import { SKY_GLSL } from '/src/render/env.ts'; import { cellCenter } from '/src/sim/city.ts'; import { layoutOf } from '/src/sim/places/index.ts'; import { createStructures } from '/src/render/city/structures.ts'; import { hash2 } from '/src/sim/rng.ts';
+const q = new URLSearchParams(location.search), layout = layoutOf(1), canvas = document.getElementById('c'), eng = new Engine(canvas, q.get('tier') ?? 'high');
 eng.setSize(innerWidth, innerHeight, 1); if (q.get('px')) eng.setFixed({ w: +q.get('px').split('x')[0], h: +q.get('px').split('x')[1] });
 let t0 = performance.now(); const mod = createStructures(layout, null, eng.quality); window.buildMs = Math.round(performance.now() - t0); eng.add(mod);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 64, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);}', fragmentShader: SKY_GLSL + 'varying vec3 d;void main(){gl_FragColor=vec4(rudSky(normalize(d)),1.);}' })); sky.frustumCulled = false; sky.renderOrder = 10; eng.scene.add(sky);

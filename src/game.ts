@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { CameraMode, InputFrame, Phase, QualityTier, Quat, Replay, SimEvent, SimView, Vec3, World } from './types.ts';
-import { buildCity } from './sim/city.ts';
+import { layoutOf } from './sim/places/index.ts';
 import { createSim, initPhysics, rehearsePhysics, type RecordingSim } from './sim/sim.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { decodeReplay, encodeReplay, makeReplay, replayInput } from './sim/replay.ts';
@@ -86,7 +86,7 @@ class Game implements GameHost, ReplayHost {
   state: State = 'boot';
   get board() { return this.lobby.board; }
   engine!: Engine; director!: Director; s: Session | null = null;
-  readonly layout = buildCity();
+  readonly layout = layoutOf(1);
   private modules: RenderModule[] = []; private where = new Map<RenderModule, readonly World[]>(); private rocket!: ReturnType<typeof createRocket>; private moon: MoonModule | null = null; private doom: DoomModule | null = null; private extras: Promise<void> | null = null; private moonLit = false; private models!: ModelLibrary; private pickups!: RenderModule; private fx!: ReturnType<typeof createFx>;
   private hud!: Hud; private hudCtx: CanvasRenderingContext2D; private input!: ReturnType<typeof createInput>; private screens: GameScreens; private warm!: Warmer;
   private audio: { ctx: AudioContext; engine: AudioEngine } | null = null; private spare: RecordingSim | null = null;
@@ -200,7 +200,7 @@ class Game implements GameHost, ReplayHost {
   /** The menu needs a living city (phase 'approach') and a quiet orbit without running a sim: thin views over a pristine one. */
   private makeMenuViews(sim: SimView): void {
     const { layout, multiplier, damage, total, ledger, boomMeter, boomReady, boomsUsed, clusters, bodies, stats, orbital, pools } = sim, u8 = (a: Uint8Array) => a.slice(); // copies: this very sim is flown (and wrecked) next
-    const base = { layout, step: 60, time: 1, phaseTime: 20, sinceImpact: -1, timeScale: 1, multiplier, damage, total, ledger: new Map(ledger), boomMeter, boomReady, boomsUsed, clusters: [...clusters], bodies: [...bodies], stats, orbital: [...orbital], pools: [...pools], cellCluster: sim.cellCluster.slice(), cellAlive: u8(sim.cellAlive), vehicleAwake: u8(sim.vehicleAwake), vehicleWrecked: u8(sim.vehicleWrecked), vehicleGlass: u8(sim.vehicleGlass), propGone: u8(sim.propGone), pickupTaken: u8(sim.pickupTaken), satelliteHit: u8(sim.satelliteHit), airborneHit: u8(sim.airborneHit), lunarHit: u8(sim.lunarHit), visitorHit: u8(sim.visitorHit), quake: 0, bipedAt: sim.bipedAt, doom: null, failsafes: 0, meltdownIn: -1, launchIn: -1, dock: null, docked: false, fuelMax: 1, tli: 0, moonMeter: 0 };
+    const base = { layout, space: sim.space, spaceTaken: sim.spaceTaken.slice(), place: 1, globe: null, scale: 8, step: 60, time: 1, phaseTime: 20, sinceImpact: -1, timeScale: 1, multiplier, damage, total, ledger: new Map(ledger), boomMeter, boomReady, boomsUsed, clusters: [...clusters], bodies: [...bodies], stats, orbital: [...orbital], pools: [...pools], cellCluster: sim.cellCluster.slice(), cellAlive: u8(sim.cellAlive), vehicleAwake: u8(sim.vehicleAwake), vehicleWrecked: u8(sim.vehicleWrecked), vehicleGlass: u8(sim.vehicleGlass), propGone: u8(sim.propGone), pickupTaken: u8(sim.pickupTaken), satelliteHit: u8(sim.satelliteHit), airborneHit: u8(sim.airborneHit), lunarHit: u8(sim.lunarHit), visitorHit: u8(sim.visitorHit), quake: 0, bipedAt: sim.bipedAt, doom: null, failsafes: 0, meltdownIn: -1, launchIn: -1, dock: null, docked: false, fuelMax: 1, tli: 0, moonMeter: 0 };
     const rocket = (p: Vec3) => ({ pos: p, prev: [...p] as Vec3, vel: [0, 0, -900] as Vec3, quat: [0, 0, 0, 1] as Quat, prevQuat: [0, 0, 0, 1] as Quat, yaw: 0, pitch: 0, roll: 0, speed: 900, mach: 0, fuel: 1, burning: false, heat: 0, altKm: 400, wrecked: false, live: true });
     this.menuCity = { ...base, world: 'city', phase: 'approach', rocket: { ...rocket([0, 6000, 14000]), vel: [0, 0, 0], speed: 0 } /* parked: nothing streaks past a menu */ }; this.menuOrbit = { ...base, world: 'orbit', phase: 'orbit', rocket: rocket([0, 0, 0]) };
   }

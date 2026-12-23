@@ -1,7 +1,7 @@
 /** The simulation: phases, scoring, explosions, time. Deterministic given the same inputs, on every JS engine. */
 import { DOOM_SHOW, FAILSAFE, STACK, INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
 import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, RocketState, RunStats, Sim, SimEvent, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
-import { buildCity } from './city.ts';
+import { layoutOf, spaceLayout } from './places/index.ts';
 import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { Flight } from './flight.ts';
@@ -32,8 +32,7 @@ export interface RecordingSim extends Sim {
   hash(): number;
 }
 
-let city: CityLayout | null = null;
-export const defaultCity = (): CityLayout => (city ??= buildCity());
+export const defaultCity = (): CityLayout => layoutOf(1);
 export const createSim = (layout: CityLayout = defaultCity()): RecordingSim => new RudSim(layout);
 
 /** An expanding shock front. */
@@ -80,6 +79,8 @@ export class RudSim implements RecordingSim {
   private blasts: Blast[] = []; private fuses: Fuse[] = []; private armed: Uint8Array;
   private chain = 0; private chainAt = -1000; private dominoes = 0; private donutStruct = -1; private shows: { at: number; left: number; x: number; y: number; z: number }[] = [];
   private pulls: { at: number; s: number; from: number }[] = []; private calm = 0; private dipUntil = -1; private dipTo = 1; private dips = 0; private lastBig = 0;
+
+  readonly space = spaceLayout(); readonly spaceTaken = new Uint8Array(this.space.pickups.length); readonly place = 1; readonly globe = null; readonly scale = 8; // until there is a globe to fly around
 
   constructor(readonly layout: CityLayout) {
     this.st = staticCity(layout); this.rng = new Rng(layout.seed ^ 0x5bd1e995);

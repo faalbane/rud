@@ -8,11 +8,11 @@ import { Engine } from '/src/render/engine.ts';
 import { ENV_UNIFORMS } from '/src/render/env.ts';
 import { makeEnvMap, createSky } from '/src/render/space/sky.ts';
 import { loadFonts } from '/src/ui/fonts.ts';
-import { buildCity } from '/src/sim/city.ts'; import { DRY, WOODS, groundHeight } from '/src/sim/ground.ts'; import { visitorAt } from '/src/sim/visitors.ts';
+import { layoutOf } from '/src/sim/places/index.ts'; import { DRY, WOODS, groundHeight } from '/src/sim/ground.ts'; import { visitorAt } from '/src/sim/visitors.ts';
 import { createOddities } from '/src/render/city/oddities.ts';
 
 const Q = new URLSearchParams(location.search), list = (Q.get('with') ?? 'water').split(','), T0 = performance.now(); await Promise.race([loadFonts(), new Promise((r) => setTimeout(r, 3000))]);
-const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'high'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = buildCity(); E.scene.environment = makeEnvMap(R);
+const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'high'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = layoutOf(1); E.scene.environment = makeEnvMap(R);
 const mods = {}, imp = (p) => import(/* @vite-ignore */ p), C = '/src/render/city/', add = (n, m) => { mods[n] = m; E.add(m); m.object.name ||= n; }; add('sky', createSky(layout, quality));
 let models = null; if (list.some((n) => n === 'structures' || n === 'fx')) models = await (await imp('/src/render/models/index.ts')).loadModels();
 for (const [n, make] of [['terrain', async () => (await imp(C + 'terrain.ts')).createTerrain(layout, quality)], ['ground', async () => (await imp(C + 'ground.ts')).createGround(layout, quality)], ['water', async () => (await imp(C + 'water.ts')).createWater(layout, quality)], ['structures', async () => (await imp(C + 'structures.ts')).createStructures(layout, models, quality)], ['fx', async () => { const f = (await imp('/src/render/fx/index.ts')).createFx(layout, models, quality, R); await f.preload?.(); return f; }]]) if (list.includes(n)) try { add(n, await make()); } catch (e) { console.log(`[${n} missing] ${e.stack}`); }

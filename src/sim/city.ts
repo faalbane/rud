@@ -63,7 +63,7 @@ const GENERIC: Partial<Record<StructStyle, string[]>> = {
   greenhouse: ['Greenhouse'],
 };
 
-export function buildCity(seed: number = CITY.SEED): CityLayout {
+export function buildCity(seed: number = CITY.SEED): Omit<CityLayout, 'def' | 'land' | 'grid' | 'bounds' | 'roads' | 'worth' | 'roles'> {
   const rng = new Rng(seed);
   const structures: StructureDef[] = [];
   const vehicles: VehicleDef[] = [];

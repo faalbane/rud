@@ -330,7 +330,7 @@ for (const type of ['ufo', 'mint'] as const) test(`the reference sighting still 
 
 test('nothing in the simulation depends on engine-specific maths, clocks or luck', async () => {
   const dir = new URL('../src/sim/', import.meta.url), banned = /Math\.(random|sin|cos|tan|a?sinh?|a?cosh?|a?tanh?|atan2|exp|expm1|log|log2|log10|log1p|pow|hypot|cbrt)\b|\bDate\b|\bperformance\b|\*\*/g;
-  for (const f of await readdir(dir)) {
+  for (const f of (await readdir(dir, { recursive: true })).filter((n) => n.endsWith('.ts'))) {
     const code = (await readFile(new URL(f, dir), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.equal(code.match(banned), null, f);
   }

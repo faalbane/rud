@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Engine } from '../src/render/engine.ts';
 import type { FrameCtx, RenderModule } from '../src/render/module.ts';
 import type { Phase, QualityTier, SimEvent } from '../src/types.ts';
-import { buildCity } from '../src/sim/city.ts';
+import { layoutOf } from '../src/sim/places/index.ts';
 import { APPROACH, ENTRY, MACH1, ORBIT } from '../src/config.ts';
 import { createOrbit } from '../src/render/space/orbit.ts';
 import '@fontsource/barlow-condensed/900-italic.css';
@@ -18,7 +18,7 @@ import { loadModels, type ModelLibrary } from '../src/render/models/index.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const qs = new URLSearchParams(location.search), canvas = document.querySelector('canvas')!;
-const engine = new Engine(canvas, (qs.get('tier') ?? 'high') as QualityTier), layout = buildCity();
+const engine = new Engine(canvas, (qs.get('tier') ?? 'high') as QualityTier), layout = layoutOf(1);
 /** Real library when it has the mesh, coloured primitives until then. */
 const paint = (g: THREE.BufferGeometry, r: number, gr: number, b: number, rough = 0.5, metal = 0, code = 0) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => 255 * [r, gr, b, 1][i % 4]), 4, true)); g.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => 255 * [0, rough, metal, code][i % 4]), 4, true)); return g; };
 const cyl = (r0: number, r1: number, l: number, z: number) => new THREE.CylinderGeometry(r0, r1, l, 40, 1).rotateX(-Math.PI / 2).translate(0, 0, z);

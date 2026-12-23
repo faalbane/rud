@@ -7,10 +7,10 @@ import { SKY_GLSL, ENV_UNIFORMS } from '/src/render/env.ts';
 import { Engine } from '/src/render/engine.ts';
 import { Director } from '/src/render/director.ts';
 import { DEPTH_UNIFORMS, DEPTH_GLSL, LAYER_FX, fxBlending } from '/src/render/passes.ts';
-import { buildCity, cellCenter, laneX } from '/src/sim/city.ts';
+import { cellCenter, laneX } from '/src/sim/city.ts'; import { layoutOf } from '/src/sim/places/index.ts';
 import { VEHICLES } from '/src/sim/catalog.ts';
 import { createSim, initPhysics } from '/src/sim/sim.ts';
-const q = new URLSearchParams(location.search), L = buildCity();
+const q = new URLSearchParams(location.search), L = layoutOf(1);
 const E = new Engine(document.getElementById('c'), q.get('q') ?? 'high'); E.setSize(innerWidth, innerHeight, devicePixelRatio);
 const mod = (o) => ({ object: o, update() {} });
 

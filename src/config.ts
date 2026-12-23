@@ -76,3 +76,17 @@ export const DOCK = {
 } as const;
 /** Rocket plus ring ship. MASS in kg, RADIUS = outer radius of the ring, FUEL in normal tanks, TLI_COST = what the way to the Moon takes, BURN_SPEED = top speed on the way down to the city. */
 export const STACK = { MASS: 150_000, RADIUS: 41, FUEL: 10, TLI_COST: 5, BURN_SPEED: 1700 } as const;
+
+// ───────────────────────────── Version 3 ─────────────────────────────
+
+/** The ship from version 3 on: small enough for the camera to be close to the street. Same axes as ROCKET. */
+export const SHIP = { LENGTH: 24, RADIUS: 1.4 } as const;
+/** The globe. Ball space: see SpaceLayout in types.ts. Metres, seconds, degrees. */
+export const GLOBE = {
+  R: 10_000, /** Real metres per game metre. */ REAL: 637.1, /** Where a run begins (lat, lon, height). */ START: [30, -42, 2_000],
+  SPEED: 900, BURN_SPEED: 1_900, ACCEL: 700, /** Seconds of burn in a full tank. */ BURN_TIME: 12,
+  /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900,
+  /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on. */ LOCK: 14,
+} as const;
+/** The most a place may have; modules allocate for this once. */
+export const LIMITS = { BLOCKS: 256, STRUCTURES: 300, CELLS: 17_000, VEHICLES: 1_500, PROPS: 1_500, HEIGHT: 340 } as const;

@@ -8,7 +8,7 @@
  * film=1 puts the replay screen over a HUD scenario (own=1, doom=1). invert=1. What the player knows: shown=<runs>, hasdocked=1, hasleft=1. */
 import * as THREE from 'three';
 import { SKY_GLSL, makeFog, makeLights } from '/src/render/env.ts';
-import { buildCity } from '/src/sim/city.ts';
+import { layoutOf } from '/src/sim/places/index.ts';
 import { VEHICLES, PROPS } from '/src/sim/catalog.ts';
 import { DOCK, STACK } from '/src/config.ts';
 import { lunarHeight } from '/src/sim/moon.ts';
@@ -18,7 +18,7 @@ import { createInput, pad } from '/src/ui/input.ts';
 import { prefs } from '/src/ui/prefs.ts';
 let Q, S, touch, clip;
 const W = innerWidth, H = innerHeight, dpr = devicePixelRatio, stage = document.getElementById('stage');
-const city = buildCity();
+const city = layoutOf(1);
 
 const RING = city.satellites.find((s) => s.ring), MOON = city.lunar;
 const sat = (t, i = 0) => city.satellites.filter((s) => s.type === t)[i];
