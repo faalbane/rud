@@ -29,7 +29,7 @@ export interface StageModule extends PlaceModule {
   /** Overrides when it is seen (and updated). */
   shows?(f: FrameCtx): boolean;
   /** space: signs for the HUD, CSS pixels; light on the globe; "this place is probably next". */
-  pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void;
+  pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void; /** The close-ups of the Earth around this place are in the picture. */ there?(place: number): Promise<void>;
   /** fx: what blasts do to the lens. ship: the hot air behind it. */
   readonly flash?: number; readonly shake?: number; readonly distortions?: readonly Distortion[]; readonly shimmer?: Distortion;
 }
@@ -117,7 +117,7 @@ export class Stage {
   get ready(): number { return Object.values(this.parts).every((p) => p.lost || (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
   /** Enough of it to come down on: a sky, the ground, and something standing on it. What will not come is not waited for. */
   stands(n: number): boolean { return (['sky', 'land', 'buildings'] as const).every((s) => { const p = this.parts[s]; return p.lost || p.lame === n || (p.built && p.place === n) || (!!this.only && !p.made); }); }
-  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
+  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } await this.parts.space.m?.there?.(n); }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
   /** The Moon and the end of the world: hardly any run gets to see them, so they come last. */

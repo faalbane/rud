@@ -108,7 +108,7 @@ export async function createSky(): Promise<PlaceModule> {
     onEvents(events: readonly SimEvent[], f: FrameCtx) { if (events.some((e) => e.t === 'arrive')) { const p = f.sim.rocket.pos; arrange(f.sim.layout, p[0], p[1], p[2]); for (const g of onLight) g(light.now); } },
     update(f: FrameCtx) {
       const on = f.sim.world === 'city'; object.visible = on; if (!on) return;
-      veil.visible = B.w > 0.5; uGround.value.fromArray(light.now.ground);
+      veil.visible = B.w > 0.5 && !(f.phase === 'entry' && f.sim.phaseTime < 0.75); /* the town's clouds, seen from space, are a scrap in the black */ uGround.value.fromArray(light.now.ground);
     },
   };
 }
