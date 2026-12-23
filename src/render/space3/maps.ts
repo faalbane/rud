@@ -93,6 +93,8 @@ export class Maps {
       if (u.row >= h) { u.row = 0; if (--u.level < 0) { this.up.shift(); u.done(); } }
     }
   }
+  /** The three close-ups of this place are in the picture (or there are none). */
+  has(n: number): boolean { return !(WINDOWS as Record<string, unknown>)[n] || [0, 1, 2].every((i) => this.close[i].of === n && this.close[i].on >= 1); }
   /** Nothing on its way any more. */
   get quiet(): boolean { return !this.up.length && !pending(); }
 }
