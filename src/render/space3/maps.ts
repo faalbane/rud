@@ -4,11 +4,12 @@
  */
 import * as THREE from 'three';
 import type { Quality } from '../../types.ts';
-import { compose, type Job, type Made, type Part } from './compose.ts';
+import type { Made, Part } from './compose.ts';
+import { asked, first, make, pending } from './head.ts';
 import { STRAIT } from './places.ts';
 import WINDOWS from './windows.json';
 
-const DIR = `${import.meta.env.BASE_URL}assets/space3/`, STRIP = 1 << 20;
+const STRIP = 1 << 20;
 /** One GL texture of our own; three only binds it. */
 export class Sheet {
   readonly tex: THREE.ExternalTexture; private levels = 0; bytes = 0;
@@ -26,10 +27,11 @@ export class Sheet {
     gl.texSubImage2D(gl.TEXTURE_2D, level, 0, y, w, rows, this.channels === 1 ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, data);
   }
   bind(): void { this.r.state.bindTexture(this.r.getContext().TEXTURE_2D, this.tex.sourceTexture as WebGLTexture); }
-  /** All levels are there: look at them. */
-  open(): void { const gl = this.r.getContext() as WebGL2RenderingContext; this.bind(); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0); this.r.state.unbindTexture(); }
+  /** Everything from this level down is there: look at it. */
+  open(level: number): void { const gl = this.r.getContext() as WebGL2RenderingContext; this.bind(); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, level); this.r.state.unbindTexture(); }
 }
-interface Upload { sheet: Sheet; made: Made; level: number; row: number; done(): void; }
+/** skip = the finest levels of the sheet which this version of the map does not have. */
+interface Upload { sheet: Sheet; made: Made; level: number; skip: number; row: number; done(): void; }
 /** One close-up: a square of the Earth around a place, in radians from that place. */
 export interface Close { sheet: Sheet; /** Number of the place it shows, 0 = nothing. */ of: number; /** Being fetched for. */ next: number; /** 0..1, fades. */ on: number; goal: number; /** scale and offset of u and v over (longitude, latitude) in radians from the place. */ map: THREE.Vector4; km: number; }
 type Row = { km: number; file: string; box: [number, number, number, number] };
@@ -39,33 +41,27 @@ const HOME: Row = { km: 1024, file: 'w/home', box: [-12, -8.5, 12, 8.5] };
 export class Maps {
   readonly day: Sheet; readonly facts: Sheet; readonly cloud: Sheet; readonly billow: Sheet; readonly ground: Sheet;
   /** Close-ups of the place ahead: 1024, 205, 41 km; and the widest one of the place before. */ readonly close: Close[];
-  /** Bytes asked for, by file, for the test page. */ readonly asked: string[] = [];
-  private worker: Worker | null = null; private wait = new Map<number, (m: Made) => void>(); private id = 1; private up: Upload[] = []; private place = 0; private aim = 0;
+  readonly asked = asked; private up: Upload[] = []; private place = 0; private aim = 0;
   constructor(r: THREE.WebGLRenderer, q: Quality) {
     const low = q.tier === 'low', high = q.tier === 'high' || q.tier === 'ultra', aniso = low ? 4 : 8, W = low ? 2048 : 4096, F = high ? 4096 : 2048;
     this.day = new Sheet(r, W, W / 2, 4, { srgb: true, wrap: 'x', aniso, fill: [60, 66, 50, 0] }); this.facts = new Sheet(r, F, F / 2, 4, { wrap: 'x', aniso, fill: [128, 128, 0, 180] });
     this.cloud = new Sheet(r, W, W / 2, 1, { wrap: 'x', aniso: 4, fill: [0] }); this.billow = new Sheet(r, 1024, 1024, 4, { wrap: 'xy', aniso: 4, fill: [128, 128, 128, 128] }); this.ground = new Sheet(r, 1024, 1024, 4, { wrap: 'xy', aniso, fill: [128, 128, 128, 128] });
     const size = [high ? 2048 : 1024, high ? 2048 : 1024, low ? 1024 : 2048, high ? 2048 : 1024];
     this.close = size.map((s, i) => ({ sheet: new Sheet(r, s, s, 4, { srgb: true, aniso, fill: [60, 66, 50, 128] }), of: 0, next: 0, on: 0, goal: 0, map: new THREE.Vector4(), km: [1024, 205, 41, 1024][i] }));
-    try { if (typeof OffscreenCanvas === 'undefined') throw 0; this.worker = new Worker(new URL('./maps.worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<Made>) => { const f = this.wait.get(e.data.id); this.wait.delete(e.data.id); f?.(e.data); }; } catch { this.worker = null; }
     this.low = low; this.high = high;
   }
   private low: boolean; private high: boolean;
   get bytes(): number { return [this.day, this.facts, this.cloud, this.billow, this.ground, ...this.close.map((c) => c.sheet)].reduce((a, s) => a + s.bytes, 0); }
-  private make(sheet: Sheet, parts: Part[], slopes?: number): Promise<Made> {
-    const j: Job = { id: this.id++, w: sheet.w, h: sheet.h, channels: sheet.channels, parts: parts.map((p) => ({ ...p, url: new URL(DIR + p.url, location.href).href })), slopes }; for (const p of parts) if (!this.asked.includes(p.url)) this.asked.push(p.url);
-    if (this.worker) { const w = this.worker; return new Promise((ok) => { this.wait.set(j.id, ok); w.postMessage(j); }); }
-    return compose(j, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true })!; }).catch((x) => ({ id: j.id, levels: [], error: String(x) }));
-  }
+  private put(sheet: Sheet, made: Made, done: () => void): void { const skip = Math.round(Math.log2(sheet.w * sheet.h * sheet.channels / made.levels[0].length) / 2); this.up.push({ sheet, made, level: made.levels.length - 1, skip, row: 0, done: () => { sheet.open(skip); done(); } }); }
   /** File(s) into a texture; resolves when the last strip is on the card. */
-  private async fill(sheet: Sheet, parts: Part[], slopes?: number, still: () => boolean = () => true): Promise<boolean> {
-    const made = await this.make(sheet, parts, slopes); if (made.error) { console.warn(`[space3] ${made.error}`); return false; } if (!still()) return false;
-    await new Promise<void>((done) => { this.up.push({ sheet, made, level: made.levels.length - 1, row: 0, done }); }); sheet.open(); return true;
+  private async fill(sheet: Sheet, what: Part[] | Promise<Made>): Promise<void> {
+    const made = await (Array.isArray(what) ? make({ w: sheet.w, h: sheet.h, channels: sheet.channels, parts: what }) : what); if (made.error) { console.warn(`[space3] ${made.error}`); return; }
+    await new Promise<void>((done) => this.put(sheet, made, done));
   }
   /** What the first picture needs. Nobody draws yet, so it brings its own clock for the uploads. */
   async first(): Promise<void> {
-    const f = (k: number, to: Part['to']): Part => ({ url: 'maps-2k.webp', to, band: [k, 4] }); let on = true; const pump = () => { if (!on) return; this.update(0, STRIP * 6); setTimeout(pump); }; pump();
-    await Promise.all([this.fill(this.day, [{ url: 'day-2k.webp', to: 'rgb' }, { url: 'coast-4k.webp', to: 'a' }]), this.fill(this.cloud, [{ url: 'cloud-2k.webp', to: 'r' }]), this.fill(this.billow, [{ url: 'billow.webp', to: 'r' }], 1.6), this.fill(this.facts, [f(0, 'r'), f(1, 'g'), f(2, 'b'), f(3, 'a')])]); on = false;
+    let on = true; const pump = () => { if (!on) return; this.update(0, STRIP * 6); setTimeout(pump); }; pump();
+    await Promise.all([this.fill(this.day, first('day')), this.fill(this.cloud, first('cloud')), this.fill(this.billow, first('billow')), this.fill(this.facts, first('facts'))]); on = false;
   }
   /** The sharper picture under the home screen; it goes where the place before has its own. */
   home(): void { const c = this.close[3]; if (c.next === STRAIT) return; c.goal = 0; c.next = STRAIT; this.aim = 0; void this.window(c, STRAIT, HOME); }
@@ -82,21 +78,23 @@ export class Maps {
     for (let i = 0; i < 3; i++) if (c[i].of !== n) { c[i].goal = 0; c[i].next = n; void this.window(c[i], n, rows.find((q) => q.km === c[i].km)); } else { c[i].goal = 1; c[i].next = n; }
   }
   private async window(c: Close, n: number, row: Row | undefined): Promise<void> {
-    if (!row) return; const still = () => c.next === n, made = this.make(c.sheet, [{ url: `${row.file}-day.webp`, to: 'rgb' }, { url: `${row.file}-coast.webp`, to: 'a' }]);
+    if (!row) return; const still = () => c.next === n, made = make({ w: c.sheet.w, h: c.sheet.h, channels: 4, parts: [{ url: `${row.file}-day.webp`, to: 'rgb' }, { url: `${row.file}-coast.webp`, to: 'a' }] });
     while (c.on > 0 && still()) await new Promise((ok) => setTimeout(ok, 60)); const m = await made; if (!still()) return; if (m.error) { console.warn(`[space3] ${m.error}`); return; } // gone from the picture before the new one is written over it
     const [w, s, e, nn] = row.box, D = 180 / Math.PI; c.of = 0; // opened by update() itself: a page that is being hurried along by a test does not come back here in time
-    this.up.push({ sheet: c.sheet, made: m, level: m.levels.length - 1, row: 0, done: () => { if (!still()) return; c.sheet.open(); c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1; } });
+    this.put(c.sheet, m, () => { if (!still()) return; c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1; });
   }
   /** Once per frame: a few strips, and the fades. */
   update(dt: number, budget = STRIP): void {
     for (const c of this.close) c.on = c.goal > c.on ? Math.min(c.goal, c.on + dt * 2) : Math.max(c.goal, c.on - dt * 3);
     let left = budget;
     while (this.up.length && left > 0) {
-      const u = this.up[0], { sheet: s, made } = u, w = Math.max(1, s.w >> u.level), h = Math.max(1, s.h >> u.level), line = w * s.channels, rows = Math.min(h - u.row, Math.max(1, Math.floor(left / line))); if (rows * line > left && left < budget) break;
-      s.bind(); s.put(u.level, u.row, w, rows, made.levels[u.level].subarray(u.row * line, (u.row + rows) * line)); left -= rows * line; u.row += rows;
+      const u = this.up[0], { sheet: s, made } = u, at = u.level + u.skip, w = Math.max(1, s.w >> at), h = Math.max(1, s.h >> at), line = w * s.channels, rows = Math.min(h - u.row, Math.max(1, Math.floor(left / line))); if (rows * line > left && left < budget) break;
+      s.bind(); s.put(at, u.row, w, rows, made.levels[u.level].subarray(u.row * line, (u.row + rows) * line)); left -= rows * line; u.row += rows;
       if (u.row >= h) { u.row = 0; if (--u.level < 0) { this.up.shift(); u.done(); } }
     }
   }
+  /** The three close-ups of this place are in the picture (or there are none). */
+  has(n: number): boolean { return !(WINDOWS as Record<string, unknown>)[n] || [0, 1, 2].every((i) => this.close[i].of === n && this.close[i].on >= 1); }
   /** Nothing on its way any more. */
-  get quiet(): boolean { return !this.up.length && !this.wait.size; }
+  get quiet(): boolean { return !this.up.length && !pending(); }
 }

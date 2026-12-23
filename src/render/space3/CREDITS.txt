@@ -5,3 +5,4 @@ relief, depth of the sea    USGS GMTED2010 and NOAA ETOPO1, through the Terrain 
 shorelines                  Made with Natural Earth. Public domain.
 w/ (close-ups), ground      © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0, credit required, colours adjusted.
 billow, moon                Own work (src/render/space/bake).
+hardware.bin                Own work (tools/models, Blender). The lettering on the ring ship is drawn with Barlow Condensed, SIL Open Font License 1.1.

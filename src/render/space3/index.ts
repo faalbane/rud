@@ -30,10 +30,12 @@ export class Space implements PlaceModule {
     this.object.add(this.earth.mesh, this.earth.over, this.stars.mesh, this.hardware.object, this.glow.mesh, this.air.mesh); const [m, x, y] = this.moon; m.fromArray(this.layout.moon).normalize(); x.crossVectors(new THREE.Vector3(0, 1, 0), m).normalize(); y.crossVectors(m, x);
   }
   /** What the first picture can do without. */
-  rest(): void { this.maps.home(); void this.maps.rest(); void this.hardware.load().catch((e: unknown) => console.warn('[space] models', e)); new THREE.ImageLoader().load(`${DIR}moon.webp`, (i) => { this.disc.image = i; this.disc.needsUpdate = true; }); }
+  rest(): void { this.maps.home(); void this.maps.rest(); void this.hardware.load(`${DIR}hardware.bin`).catch((e: unknown) => console.warn('[space] models', e)); new THREE.ImageLoader().load(`${DIR}moon.webp`, (i) => { this.disc.image = i; this.disc.needsUpdate = true; }); }
   *load(l: PlaceLayout): Generator<void, void, void> { this.want(l.def.n); yield; }
   shows(f: FrameCtx): boolean { return f.phase !== 'lunar' && f.phase !== 'doom'; }
   want(place: number): void { this.maps.want(place); }
+  /** For whoever jumps to a place instead of flying there (tests, photographs, replays): resolves when its close-ups are in the picture, whether frames are drawn or not. */
+  async there(place: number): Promise<void> { this.want(place); for (const from = performance.now(); !this.maps.has(place) && performance.now() - from < 12_000;) { this.maps.update(0.1, 8 << 20); await new Promise((r) => setTimeout(r, 16)); } }
   globeLight(_f: FrameCtx): GlobeLight['out'] { return this.light.out; }
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
@@ -77,4 +79,5 @@ export class Space implements PlaceModule {
   }
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
+export { headStartMaps } from './head.ts';
 export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); s.rest(); return s; }

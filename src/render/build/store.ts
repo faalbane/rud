@@ -54,6 +54,8 @@ export class Store {
   touch(i: number): void { if (i < this.lo) this.lo = i; if (i + 1 > this.hi) this.hi = i + 1; }
   /** Instances in pages handed out so far. Places not filled yet are zero, size included, and draw nothing. */
   get paged(): number { return this.pagesUsed * PAGE; }
+  /** Pages nobody has taken yet. */
+  get left(): number { return this.pages - this.pagesUsed; }
 
   // ── what is drawn ──
   compose(units: Uint16Array, nSeen: number, nAll: number, lod: Uint8Array, pages = true): void {

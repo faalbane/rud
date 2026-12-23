@@ -50,6 +50,8 @@ const VERT = /* glsl */ `precision highp float; in vec3 position; out vec2 vUv; 
 const HEAD = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D; in vec2 vUv; out vec4 oColor;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+/** What is not a number becomes nothing: one such pixel in the effects would spread through the glow and turn the whole picture black. Asked of the bits, because a compiler in a hurry takes for granted that every number is one. */
+vec4 sane(vec4 c) { return min(mix(c, vec4(0.0), greaterThan(floatBitsToUint(c) & 0x7fffffffu, uvec4(0x7f800000u))), 2e4); }
 ${DECODE_GLSL}
 `;
 const DEPTH = /* glsl */ `uniform sampler2D tDepth; uniform vec2 uNearFar; uniform vec4 uProj; uniform mat4 uCamWorld;
@@ -102,7 +104,7 @@ void main() { // rgb: what the mirror shows there. a: how bright the picture alr
   vec3 p = viewPos(vUv, z), w = (uCamWorld * vec4(p, 1.0)).xyz; bool water = w.y < -1.5; float rough = water ? 0.2 : mix(0.30, 0.025, smoothstep(0.4, 0.9, wet)), spread = water ? 0.03 : mix(0.06, 0.004, wet);
   vec2 j = vec2(ign(gl_FragCoord.xy), ign(gl_FragCoord.yx + 17.0)) - 0.5; if (water) j += vec2(vn(w.xz * 0.35 + uTime * 0.6), vn(w.zx * 0.35 - uTime * 0.5)) - 0.5;
   vec3 n = normalize(vec3(j.x * spread, 1.0, j.y * spread)), v = normalize(w - uCamWorld[3].xyz), r = reflect(v, n); r.y = abs(r.y);
-  float nv = max(dot(-v, n), 1e-3); vec2 ab = rudBrdf(rough, nv); float F = water ? 0.02 + 0.57 * pow(1.0 - nv, 3.8) : 0.04 * ab.x + ab.y; // the same as in the shaders of street and water
+  float nv = clamp(dot(-v, n), 1e-3, 1.0); vec2 ab = rudBrdf(rough, nv); float F = water ? 0.02 + 0.57 * pow(1.0 - nv, 3.8) : 0.04 * ab.x + ab.y; // the same as in the shaders of street and water
   vec3 rv = mat3(uView) * r, o = p + rv * (0.15 + z * 0.004); float st = 0.35 + z * 0.012, t = st * ign(gl_FragCoord.xy + 5.0), pt = 0.0; vec2 uv = vUv; bool hit = false;
   for (int i = 0; i < 24; i++) {
     vec3 q = o + rv * t; if (q.z > -0.5) break;
@@ -110,14 +112,14 @@ void main() { // rgb: what the mirror shows there. a: how bright the picture alr
     float dz = -q.z - sceneZ(uv); if (dz > 0.0 && dz < st * 2.5 + 1.0) { hit = true; break; } pt = t; st *= 1.2; t += st;
   }
   if (hit) { float a = pt, b = t; for (int i = 0; i < 4; i++) { float m = (a + b) * 0.5; vec3 q = o + rv * m; vec2 u = q.xy / (-q.z * uProj.xy) * 0.5 + 0.5; if (-q.z > sceneZ(u)) { b = m; uv = u; } else a = m; } }
-  vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv); vec4 fx = textureLod(tFx, clamp(uv, 0.0, 1.0), 0.0); float k = uWet * F * e.x * e.y * (1.0 - smoothstep(450.0, 700.0, z)) * exp(-uAir.x * z);
+  vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv); vec4 fx = sane(textureLod(tFx, clamp(uv, 0.0, 1.0), 0.0)); float k = uWet * F * e.x * e.y * (1.0 - smoothstep(450.0, 700.0, z)) * exp(-uAir.x * z);
   vec3 old = rudReflect(w, r, rough), c = fx.rgb + (hit ? rudDecode(textureLod(tScene, uv, 0.0).rgb) : old) * (1.0 - fx.a); c /= 1.0 + max(luma(c) - 2.0, 0.0) * 0.12; // a flash in a puddle is a glint, not a second sun
   oColor = vec4(c, luma(old)) * k;
 }`;
 
 /** One program for everything that is only a handful of reads and an average. */
 const SMALL_FRAG = HEAD + /* glsl */ `uniform highp sampler2D tA; uniform sampler2D tB; uniform vec2 uNearFar; uniform int uMode; uniform vec2 uStep; uniform vec4 uK;
-vec3 lit(vec2 uv) { vec4 f = textureLod(tB, uv, 0.0); return rudDecode(textureLod(tA, uv, 0.0).rgb) * (1.0 - min(f.a, 1.0)) + f.rgb; }
+vec3 lit(vec2 uv) { vec4 f = sane(textureLod(tB, uv, 0.0)); return rudDecode(textureLod(tA, uv, 0.0).rgb) * (1.0 - min(f.a, 1.0)) + f.rgb; }
 void main() {
   if (uMode == 0) { // blur along uStep, but not across the edge of a thing: tB.g is the distance
     float z = textureLod(tB, vUv, 0.0).g, sum = 1.0; vec4 c = textureLod(tA, vUv, 0.0); for (int i = -3; i <= 3; i++) { if (i == 0) continue; vec2 uv = vUv + uStep * float(i); float w = exp(-float(i * i) * 0.16) * max(0.0, 1.0 - abs(textureLod(tB, uv, 0.0).g - z) / (z * 0.02 + 0.15)); c += textureLod(tA, uv, 0.0) * w; sum += w; }
@@ -132,7 +134,7 @@ void main() {
   if (uMode == 5) { oColor = vec4(1.0, uNearFar.x * uNearFar.y / (uNearFar.y - textureLod(tA, vUv, 0.0).r * (uNearFar.y - uNearFar.x)), 0.0, 1.0); return; } // nothing but the distance
   // exposure: mean of the logarithms, the middle counts more, moving slowly
   float s = 0.0, ws = 0.0; for (int y = 0; y < 5; y++) for (int x = 0; x < 8; x++) { vec2 uv = (vec2(x, y) + 0.5) / vec2(8.0, 5.0), q = uv - 0.5; float w = exp(-dot(q, q) * 3.0); s += textureLod(tA, uv, 0.0).a * w; ws += w; }
-  oColor = vec4(mix(textureLod(tB, vec2(0.5), 0.0).r, s / ws, uK.x));
+  oColor = vec4(mix(sane(textureLod(tB, vec2(0.5), 0.0)).r, s / ws, uK.x));
 }`;
 
 const FINAL_VERT = /* glsl */ `precision highp float; in vec3 position; out vec2 vUv; flat out vec2 vEv; uniform highp sampler2D tExposure; uniform vec4 uExpose;
@@ -174,11 +176,11 @@ void main() {
   c += glass.rgb;
 #endif
 #ifdef FX_FULL
-  vec4 fx = textureLod(tFx, uv, 0.0);
+  vec4 fx = sane(textureLod(tFx, uv, 0.0));
 #else
-  vec4 fx = UP(tFx);
+  vec4 fx = sane(UP(tFx));
 #endif
-  c = c * (1.0 - clamp(fx.a, 0.0, 1.0)) + fx.rgb; c = c.r + c.g + c.b < 1e5 ? max(c, 0.0) : vec3(0.0); // one bad pixel must not poison the picture
+  c = max(sane(vec4(c, 0.0)).rgb * (1.0 - clamp(fx.a, 0.0, 1.0)) + fx.rgb, 0.0);
   // An eye looks into the shade and sees what is there, a lens does not: parts of the picture that are darker than the whole get up to half a stop more. own keeps the sky beside a roof from joining in, so nothing has a halo.
   vec4 wide = textureLod(tBloom, uv, 0.0); float own = log2(luma(c) + 0.002), gain = exp2(clamp((vEv.y - own - clamp(wide.a - own, -1.2, 1.2)) * 0.20, -0.2, 0.7) * uLocal);
   c = c * gain + wide.rgb * uGlow;

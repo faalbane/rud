@@ -112,15 +112,18 @@ export async function createSky(): Promise<PlaceModule> {
   };
 }
 
-/** All three from one picture: 32 floors of cumulus in four rows of eight, below them the cirrus and 32 small floors of fine noise. Taken apart strip by strip with a breath in between, because somebody may be flying meanwhile. */
+/** All three from one picture: 32 floors of cumulus in four rows of eight, below them the cirrus and 32 small floors of fine noise. Taken apart in sixteen strips with a breath after each, because somebody is flying meanwhile. */
 async function pictures(): Promise<{ shape: Uint8Array<ArrayBuffer>; small: Uint8Array<ArrayBuffer>; cirrus: Uint8Array<ArrayBuffer> }> {
-  const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), g = new OffscreenCanvas(1024, 128).getContext('2d', { willReadFrequently: true })!, shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512);
-  for (let s = 0; s < 8; s++) {
-    await new Promise((go) => { setTimeout(go); }); g.drawImage(b, 0, -128 * s); const p = g.getImageData(0, 0, 1024, 128).data;
-    for (let y = 0; y < 128; y++) for (let x = 0; x < 1024; x++) {
-      const v = p[(y * 1024 + x) * 4];
-      if (s < 4) shape[((s * 8 + (x >> 7)) * 128 + y) * 128 + (x & 127)] = v; else if (x < 512) cirrus[((s - 4) * 128 + y) * 512 + x] = v; else if (s === 4 && x < 768) small[(((y >> 5) * 8 + ((x - 512) >> 5)) * 32 + (y & 31)) * 32 + (x & 31)] = v;
-    }
+  const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), g = new OffscreenCanvas(1024, 64).getContext('2d', { willReadFrequently: true })!, shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512); let strip: Uint32Array | null = null;
+  for (let r = 0; r < 1024; r++) {
+    if (r % 64 === 0) { await new Promise((go) => { setTimeout(go); }); g.drawImage(b, 0, -r); strip = new Uint32Array(g.getImageData(0, 0, 1024, 64).data.buffer); }
+    cut(r, strip!, (r % 64) * 1024, shape, small, cirrus);
   }
   b.close(); return { shape, small, cirrus };
+}
+/** Row r of the picture; what is stored is the lowest byte of a pixel, red. */
+function cut(r: number, p: Uint32Array, at: number, shape: Uint8Array, small: Uint8Array, cirrus: Uint8Array): void {
+  if (r < 512) { for (let k = 0; k < 8; k++, at += 128) { const to = (((r >> 7) * 8 + k) * 128 + (r & 127)) * 128; for (let i = 0; i < 128; i++) shape[to + i] = p[at + i]; } return; }
+  const q = r - 512; for (let i = 0; i < 512; i++) cirrus[q * 512 + i] = p[at + i]; if (q > 127) return; at += 512;
+  for (let k = 0; k < 8; k++, at += 32) { const to = (((q >> 5) * 8 + k) * 32 + (q & 31)) * 32; for (let i = 0; i < 32; i++) small[to + i] = p[at + i]; }
 }

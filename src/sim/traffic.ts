@@ -25,7 +25,8 @@ export class Driver {
   /** Across the lane: where it is and where it wants to be. */ side = 0; aim = 0; braking = 0; seen = -1; calm = 0;
   constructor(public v: number, public axis: 0 | 2, public dir: number, /** Steps between seeing and doing. */ public react: number, /** Which wave it belongs to, -1 = none. */ public wave = -1) {}
 }
-interface Wave { at: number; lead: Body; all: Body[]; axis: 0 | 2; dir: number; told: boolean; /** Along the axis: where it ends. */ goal: number; /** How often another one had to be sent. */ tries: number }
+interface Way { axis: 0 | 2; line: number; dir: 1 | -1; goal: number; off: number; room: number; used: number }
+interface Wave { at: number; lead: Body; all: Body[]; axis: 0 | 2; dir: number; told: boolean; /** Along the axis: where it ends, and what stands in its way before that. */ goal: number; stop: number; /** How often another one had to be sent. */ tries: number }
 
 export class Traffic {
   readonly waves: Wave[] = [];
@@ -47,8 +48,8 @@ export class Traffic {
   private speed(b: Body): void { const D = b.driver!; b.vel[0] = b.lx = D.axis === 0 ? D.v * D.dir : 0; b.vel[2] = b.lz = D.axis === 2 ? D.v * D.dir : 0; b.vel[1] = b.ly = 0; }
 
   // ───────────── waves ─────────────
-  /** Which streets lead here: where it was hit, and at what distances something is parked in the lane (the first entry = the hit itself, the last = the end of the street). */
-  private ways: { axis: 0 | 2; line: number; dir: 1 | -1; goal: number; off: number; stops: number[]; used: number }[] = []; private hit: [number, number] = [0, 0];
+  /** Which streets lead here, how long they are, and how often a wave has been sent down each. */
+  private ways: Way[] = []; private hit: [number, number] = [0, 0];
   /** Three convoys, taken from streets far away and put on those that lead here, on the way in already. */
   private muster(x: number, z: number): void {
     const { layout: L } = this.sim; this.hit = [x, z]; this.ways.length = 0;
@@ -58,8 +59,7 @@ export class Traffic {
       for (const s of streetsOf(L)) {
         const across = s.axis === 0 ? z : x, along = clamp(s.axis === 0 ? x : z, s.lo, s.hi), a = (s.axis === 0 ? x : z) - along, b = s.line - across, off = Math.sqrt(a * a + b * b); if (off > near) continue;
         for (const dir of [1, -1] as const) {
-          const room = dir > 0 ? along - s.lo : s.hi - along; if (room < 75) continue; const stops = [0], c = s.line + lane(s.axis, dir, L.def.traffic.left, 0);
-          for (let d = 14; d < Math.min(room, REACH); d += Q) if (this.parked(s.axis, c, along - dir * d)) stops.push(d); stops.push(room + 40); this.ways.push({ axis: s.axis, line: s.line, dir, goal: along, off, stops, used: 0 });
+          const room = dir > 0 ? along - s.lo : s.hi - along; if (room >= 75) this.ways.push({ axis: s.axis, line: s.line, dir, goal: along, off, room, used: 0 });
         }
       }
     }
@@ -68,22 +68,36 @@ export class Traffic {
   /** Puts a convoy together on the street with the most open road nearest to the hit: `run` metres of it before the first thing in its way, `left` seconds of the player before it is due. */
   private raise(k: number, at: number, run: number): Wave | null {
     const { sim, phys } = this, { layout: L, rng } = sim, V = L.vehicles, [x, z] = this.hit, busy: Body[] = phys.bodies.filter((b) => b.driver !== null || b.kind === 'vehicle');
-    let way = null as (typeof this.ways)[number] | null, open = 0, best = 1e9;
-    for (const w of this.ways) for (let i = 0; i + 1 < w.stops.length; i++) { const free = w.stops[i + 1] - w.stops[i] - 14, cost = w.stops[i] + w.off * 0.6 + w.used * 60 + Math.max(0, run - free) * 1.5; if (free > 20 && w.stops[i] < 200 && cost < best) { best = cost; way = w; open = w.stops[i]; } }
-    if (!way) return null; const w = way; w.used++; const free = w.stops[w.stops.indexOf(open) + 1] - open - 14, D = open + Math.min(run, free);
+    const roads: { way: Way; open: number; free: number; cost: number }[] = [];
+    for (const w of this.ways) {
+      const c = w.line + lane(w.axis, w.dir, L.def.traffic.left, 0); let from = 0;
+      for (let d = 14; ; d += Q) {
+        const end = d >= Math.min(w.room + 40, REACH); if (!end && !(d < w.room && this.parked(w.axis, c, w.goal - w.dir * d))) continue;
+        const f = d - from - 14, cost = from + w.off * 0.6 + w.used * 60 + Math.max(0, run - f) * 1.5; if (f > 20 && from < 200) roads.push({ way: w, open: from, free: f, cost }); from = d; if (end) break;
+      }
+    }
+    if (!roads.length) return null; roads.sort((a, b) => a.cost - b.cost); let w = roads[0].way, open = 0, D = 0;
     const far = (i: number, r: number) => { const d = V[i]; if (phys.awake[i] || d.y > 1 || sim.vehicleGlass[i]) return false; const a = d.mode ? laneX(d, sim.time) : 0, dx = (d.mode && d.axis === 0 ? a : d.x) - x, dz = (d.mode && d.axis === 2 ? a : d.z) - z; return dx * dx + dz * dz > r * r && !(d.mode && inTunnel(L, d, a)); };
     const take = (ok: (t: VehicleType) => boolean, r: number): number => { let q = rng.int(0, V.length - 1); for (let n = 0; n < V.length; n++, q = q + 1 < V.length ? q + 1 : 0) if (ok(V[q].type) && V[q].type !== 'forklift' && far(q, r)) return q; return -1; };
     const n = rng.int(6, 12), first = take((t) => t === LEADERS[(k + rng.int(0, 1)) % LEADERS.length], 200), leader = first >= 0 ? first : take((t) => LEADERS.includes(t), 160); if (leader < 0) return null;
-    const all: Body[] = []; let back0 = D; const place = (i: number, back: number, lane2: number): Body | null => {
+    const all: Body[] = []; let back0 = 0; const place = (i: number, back: number, lane2: number): Body | null => {
       const p = w.goal - w.dir * back, c = w.line + lane(w.axis, w.dir, L.def.traffic.left, lane2), px = w.axis === 0 ? p : c, pz = w.axis === 0 ? c : p; if (sim.land.wet(px, pz)) return null; const l = this.specs[i].l;
       for (const o of busy) if (Math.abs(o.pos[0] - px) < 4 + (w.axis === 0 ? l / 2 + o.hz : 0) && Math.abs(o.pos[2] - pz) < 4 + (w.axis === 2 ? l / 2 + o.hz : 0) && Math.abs(w.axis === 0 ? o.pos[2] - pz : o.pos[0] - px) < 2.4) return null;
       const b = phys.make(i, px, 0, pz, heading(w.axis, w.dir)); b.driver = new Driver(15, w.axis, w.dir, rng.int(18, 40), k); this.speed(b); busy.push(b); all.push(b); return b;
     };
-    let lead: Body | null = null; for (let q = 0; q < 6 && !lead; q++, back0 += 12) lead = place(leader, back0, 0); if (!lead) return null; back0 += lead.hz;
+    let lead: Body | null = null; const c = L.def.traffic.left;
+    for (let r = 0; r < roads.length && r < 8 && !lead; r++) {
+      const R = roads[r]; w = R.way; open = R.open; D = open + Math.min(run, R.free);
+      for (back0 = D; back0 <= open + R.free + 1 && !lead; back0 += 12) { const p = w.goal - w.dir * back0, q = w.line + lane(w.axis, w.dir, c, 0), g = this.gap(w.axis === 0 ? p : q, w.axis === 0 ? q : p, 0, w.axis, w.dir, this.specs[leader], -1, 60); if (g.far > 12 || g.v > 5) lead = place(leader, back0, 0); }
+    }
+    if (!lead) return null; w.used++; back0 += lead.hz;
     for (let q = 1, tries = 0; q < n && tries < 40; tries++) { const i = take((t) => q === 3 ? LEADERS.includes(t) : !LEADERS.includes(t) || rng.next() < 0.12, 240); if (i < 0) break; if (place(i, back0 + rng.range(-2, 2), q % 2)) q++; back0 += q % 2 ? 6 : 9; }
-    return { at, lead, all, axis: w.axis, dir: w.dir, told: false, goal: w.goal - w.dir * open, tries: 0 };
+    // whoever is on the same road ahead of them is swept along instead of standing in the way
+    for (const b of phys.bodies) { const o = b.driver; if (!o || o.wave >= 0 || o.axis !== w.axis || o.dir !== w.dir || b.pos[1] > 6 || Math.abs(b.pos[2 - w.axis] - w.line) > 8) continue; const back = (w.goal - b.pos[w.axis]) * w.dir; if (back > open && back < D) { o.wave = k; o.braking = 0; o.seen = -1; all.push(b); } }
+    return { at, lead, all, axis: w.axis, dir: w.dir, told: false, goal: w.goal - w.dir * open, stop: w.goal - w.dir * open, tries: 0 };
   }
-  private parked(axis: 0 | 2, across: number, along: number): boolean { const S = this.tiles.standing, t = axis === 0 ? this.tiles.at(along, across) : this.tiles.at(across, along); if (t < 0) return false; for (let k = S.head[t]; k >= 0; k = S.next[k]) if (!this.phys.awake[S.id[k]]) return true; return false; }
+  /** Does something stand there that is not going anywhere? */
+  private parked(axis: 0 | 2, across: number, along: number): boolean { const T = this.tiles, S = T.standing, t = axis === 0 ? T.at(along, across) : T.at(across, along); if (t < 0) return false; if (T.when[t] >= FOREVER) return true; for (let k = S.head[t]; k >= 0; k = S.next[k]) if (!this.phys.awake[S.id[k]]) return true; return false; }
   /** They arrive on the player's clock, however slowly the world is running. */
   private conduct(): void {
     const sim = this.sim, c = sim.crashSeconds, rate = clamp(sim.timeScale * 0.6 + 0.25, 0.3, 1);
@@ -91,10 +105,11 @@ export class Traffic {
       // Knocked out before anybody has heard of it (a taxi at 500 km/h does that): another one sets out while there is time, or whoever is next in line leads
       let w = this.waves[k];
       if (!w.told && !w.lead.driver) {
-        const left = w.at - c, w2 = left > 1.4 && w.tries < 3 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
+        const left = w.at - c, w2 = left > 1.4 && w.tries < 4 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
         else { const up = w.all.filter((b) => b.driver && !b.driver.braking), next = up.find((b) => LEADERS.includes(sim.layout.vehicles[b.ref].type)) ?? up[0]; if (next) w.lead = next; else { w.told = true; continue; } }
       }
-      const p = w.axis === 0 ? w.lead.pos[0] : w.lead.pos[2], gap = Math.max(0, (w.goal - p) * w.dir), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), 9, 29), eta = Math.max(0.2, gap / v / rate);
+      const b0 = w.lead, p = b0.pos[w.axis]; if ((sim.step + k * 2) % 6 === 0 && b0.driver) { const g = this.gap(b0.pos[0], b0.pos[2], b0.pos[1] - b0.hy, w.axis, w.dir, b0.spec!, this.phys.bodies.indexOf(b0), 220); w.stop = g.far < 1e8 && g.v < 3 && !this.light(b0) ? p + w.dir * g.far : w.goal; }
+      const gap = Math.max(0, Math.min((w.goal - p) * w.dir, (w.stop - p) * w.dir)), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), gap < 50 ? 2.5 : 9, 29), eta = Math.max(0.2, gap / v / rate);
       for (const b of w.all) if (b.driver && !b.driver.braking && b.driver.wave >= 0) b.driver.v += clamp(v - b.driver.v, -6 * SIM_DT, 14 * SIM_DT);
       if (!w.told && (c > w.at - CRASH.WAVE_NOTICE || eta < CRASH.WAVE_NOTICE)) { w.told = true; const q = w.lead.pos, n = w.all.length; sim.emit({ t: 'wave', lead: w.lead.ref, n, pos: [q[0], q[1], q[2]], eta, label: `${w.lead.spec!.label} + ${n - 1}` }); }
     }
@@ -115,7 +130,7 @@ export class Traffic {
     const { sim, phys, tiles } = this, D = b.driver!, s = b.spec!, p = b.pos, k = D.axis, o = 2 - k; b.prev[0] = p[0]; b.prev[1] = p[1]; b.prev[2] = p[2]; for (let q = 0; q < 4; q++) b.prevQuat[q] = b.quat[q];
     const t = tiles.at(p[0], p[2]); if (t >= 0 && p[1] < 6 && tiles.crush[t] >= sim.step - 1 && tiles.crush[t] > 0) { phys.buried(phys.solid(b)); return; }
     if ((sim.step + b.ref) % 3 === 0 && D.v > 0) {
-      const g = this.gap(p[0], p[2], p[1] - b.hy, k, D.dir, s, i), rel = D.v - g.v, stop = rel > 0 ? rel * rel / (2 * BRAKE) : 0, held = g.body ? (g.body.kind === 'vehicle' ? g.body.mass : 1e9) : g.parked >= 0 ? this.specs[g.parked].mass : 1e9, through = D.wave >= 0 && D.v > 5 && held < b.mass * 0.55;
+      const g = this.gap(p[0], p[2], p[1] - b.hy, k, D.dir, s, i), rel = D.v - g.v, stop = rel > 0 ? rel * rel / (2 * BRAKE) : 0, through = D.wave >= 0 && D.v > 5 && this.light(b);
       if (g.far < 0.35 + rel * SIM_DT * 3) { if (!through) { this.meet(b, g.body, g.parked); return; } this.shove(b, D, g.body ?? phys.wake(g.parked, 0, 0, 0, 0, 0, 0)); }
       else if (!through && g.far < stop + (D.wave >= 0 ? 3 : 9)) { if (D.seen < 0) D.seen = sim.step + D.react; else if (sim.step >= D.seen) { D.braking = Math.max(D.braking, g.far < stop ? HARD : BRAKE); if (g.far < stop * 0.8 && !D.aim && D.v > 8 && s.l < 10) D.aim = this.dodge(b, k, o); } }
       else if (D.braking && g.far > stop + 24 && D.v < 3 && D.wave < 0) { D.braking = 0; D.seen = -1; }
@@ -134,6 +149,8 @@ export class Traffic {
     const D = b.driver!, p = b.pos, look = (side: number) => { let n = 0; for (let d = 4; d < 28; d += 4) { const x = k === 0 ? p[0] + D.dir * d : p[0] + side * 3.4, z = k === 0 ? p[2] + side * 3.4 : p[2] + D.dir * d, t = this.tiles.at(x, z); if (t >= 0 && (this.tiles.when[t] >= this.sim.step - 4 && this.tiles.when[t] > 0)) n++; if (this.parked(k, k === 0 ? z : x, k === 0 ? x : z)) n++; } return n; }, l = look(-1), r = look(1); void o;
     return (l === r ? (this.sim.rng.next() < 0.5 ? -1 : 1) : l < r ? -1 : 1) * this.sim.rng.range(2.4, 4.2);
   }
+  /** Is what gap() has just found so light that this one would not stop for it? */
+  private light(b: Body): boolean { const { body, parked } = this.view; return (body ? (body.kind === 'vehicle' ? body.mass : 1e9) : parked >= 0 ? this.specs[parked].mass : 1e9) < b.mass * 0.55; }
   /** A convoy is expected. What leads it weighs ten tonnes and more, and shoves aside what does not. */
   shove(b: Body, D: Driver, o: Body): void {
     const { phys, sim } = this, k = D.axis, w = 2 - k; if (sim.step - o.ramAt < 12) return; o.ramAt = sim.step; const side = o.pos[w] >= b.pos[w] ? 1 : -1, v = [0, 2.4, 0]; phys.solid(o); v[k] = Math.max(0, D.v * 1.15 - o.vel[k] * D.dir) * D.dir; v[w] = side * (4 + D.v * 0.3); phys.push(o, v[0], v[1], v[2], 1.6);
@@ -145,9 +162,9 @@ export class Traffic {
 
   private view = { far: 0, v: 0, body: null as Body | null, parked: -1 };
   /** Free road ahead of the front bumper, how fast the thing at the end of it is going the same way, and what it is. self = own index in bodies. */
-  private gap(x: number, z: number, y: number, axis: 0 | 2, dir: number, s: VehicleSpec, self: number): { far: number; v: number; body: Body | null; parked: number } {
+  private gap(x: number, z: number, y: number, axis: 0 | 2, dir: number, s: VehicleSpec, self: number, sight = SIGHT): { far: number; v: number; body: Body | null; parked: number } {
     const { tiles: T, phys, view: g, sim } = this, S = T.standing, up = y > 5 ? T.N : 0, step = sim.step; g.far = 1e9; g.v = 0; g.body = null; g.parked = -1;
-    for (let d = s.l / 2 - 0.5; d < s.l / 2 + SIGHT; d += Q) {
+    for (let d = s.l / 2 - 0.5; d < s.l / 2 + sight; d += Q) {
       const t = axis === 0 ? T.at(x + dir * d, z) : T.at(x, z + dir * d); if (t < 0) break;
       const w = T.when[up + t] >= step - 4 && T.when[up + t] > 0 ? T.who[up + t] : 0;
       if (w === RUBBLE) { g.far = Math.max(0, d - s.l / 2 - 1); return g; }
