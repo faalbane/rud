@@ -1,7 +1,7 @@
 /** Where streets, plots and the ground are, as they are drawn. Pure, no three.js: for everybody who puts something on the ground. */
 import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { streetsOf } from '../../sim/places/streets.ts';
-import { COVER, type BlockKind, type PlaceLayout } from '../../types.ts';
+import { COVER, type BlockKind, type PlaceLayout, type StructureDef } from '../../types.ts';
 import { hash } from './waves.ts';
 export { hash };
 
@@ -66,8 +66,21 @@ export class Plots {
 /** Decks of bridges whose top lies as high as the street (y = 0). They reach a few metres onto the land at both ends: middle and half sizes. */
 export const lowDecks = (l: PlaceLayout): { x: number; z: number; w: number; d: number }[] => l.structures.filter((s) => s.style === 'deck' && Math.abs(s.y + s.ny * s.sy) < 0.3).map((s) => ({ x: s.x, z: s.z, w: (s.nx * s.sx) / 2, d: (s.nz * s.sz) / 2 }));
 
-/** Within m metres of a runway? Grass is all that may grow there. */
-export const airfield = (l: PlaceLayout, x: number, z: number, m: number): boolean => l.roads.some((r) => { const a = r.axis === 0 ? x : z; return r.kind === 'runway' && Math.abs((r.axis === 0 ? z : x) - r.line) < r.width / 2 + m && a > r.lo - m && a < r.hi + m; });
+/** Concrete where aircraft stand and around hangars: each group of them in one rectangle, which stops at a runway. */
+export interface Apron { x0: number; z0: number; x1: number; z1: number; /** The aircraft on it. */ jets: StructureDef[] }
+const parked = new WeakMap<PlaceLayout, Apron[]>();
+export function aprons(l: PlaceLayout): Apron[] {
+  let out = parked.get(l); if (out) return out; out = []; const rest = l.structures.filter((s) => Math.abs(s.y) < 1 && (s.look === 'jet' || s.look === 'hangar'));
+  while (rest.length) {
+    const row = [rest.pop()!]; for (let i = 0; i < row.length; i++) for (let k = rest.length - 1; k >= 0; k--) if (Math.hypot(rest[k].x - row[i].x, rest[k].z - row[i].z) < 68) row.push(...rest.splice(k, 1));
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of row) { const r = s.look === 'jet' ? 13 : Math.max(s.nx * s.sx, s.nz * s.sz) / 2 + 9; x0 = Math.min(x0, s.x - r); x1 = Math.max(x1, s.x + r); z0 = Math.min(z0, s.z - r); z1 = Math.max(z1, s.z + r); }
+    for (const r of l.roads) if (r.kind === 'runway') { const a = r.line - r.width / 2, b = r.line + r.width / 2; if (r.axis === 0 ? a < z1 && b > z0 && r.lo < x1 && r.hi > x0 : a < x1 && b > x0 && r.lo < z1 && r.hi > z0) { if (r.axis === 0) { if (r.line < (z0 + z1) / 2) z0 = b; else z1 = a; } else if (r.line < (x0 + x1) / 2) x0 = b; else x1 = a; } }
+    out.push({ x0, z0, x1, z1, jets: row.filter((s) => s.look === 'jet') });
+  }
+  parked.set(l, out); return out;
+}
+/** Within m metres of a runway, or a third of that of parked aircraft? Grass is all that may grow there. */
+export const airfield = (l: PlaceLayout, x: number, z: number, m: number): boolean => l.roads.some((r) => { const a = r.axis === 0 ? x : z; return r.kind === 'runway' && Math.abs((r.axis === 0 ? z : x) - r.line) < r.width / 2 + m && a > r.lo - m && a < r.hi + m; }) || aprons(l).some((a) => x > a.x0 - m * 0.3 && x < a.x1 + m * 0.3 && z > a.z0 - m * 0.3 && z < a.z1 + m * 0.3);
 const grown = new WeakMap<PlaceLayout, Uint8Array>();
 /** The cover of the land as it is drawn. On the open squares inside the plan nobody lives, whatever the map of the land says: gardens without houses give the game away. So there is a meadow, with a wood in it here and there. */
 export function coverOf(l: PlaceLayout): Uint8Array {
