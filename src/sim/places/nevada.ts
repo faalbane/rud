@@ -1,7 +1,7 @@
 /** Nevada: a white dry lake, a runway that is on no map, hangars that are only about the weather, bunkers in a line, and a diner. */
 import { PI } from '../dmath.ts';
 import type { Vec3 } from '../../types.ts';
-import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
+import type { Builder, Place, Recipe } from './builder.ts';
 import { bunker, fuse, gas, hangar, jet, saucer, sphere, tank } from './kits.ts';
 
 const SAND: Vec3[] = [[0.62, 0.55, 0.43], [0.56, 0.5, 0.4], [0.66, 0.6, 0.5]];

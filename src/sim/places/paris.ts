@@ -1,7 +1,7 @@
 /** Paris: stone blocks of one height for miles, a river with a bend, and one iron exception, which falls in one piece and in the direction you push. */
 import { PI } from '../dmath.ts';
 import type { StructureDef, Vec3 } from '../../types.ts';
-import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
+import type { Builder, Place, Recipe } from './builder.ts';
 import { fuse, gas, lattice, tank } from './kits.ts';
 
 const STONE: Vec3[] = [[0.7, 0.65, 0.55], [0.74, 0.7, 0.61], [0.66, 0.6, 0.5], [0.72, 0.68, 0.62]];

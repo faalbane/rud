@@ -39,7 +39,7 @@ function dress(b: Builder): void {
   b.add('ship', 40, quay + 30, 22, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 18 }); for (let i = 0; i < 6; i++) b.car('forklift', -26 + i * 24, 26, b.rng.range(0, 6)); b.zone('port', 'PORT', 'Free shipping', 0, 0, 70, 0.55, 'port');
   b.at(0, 0).zone('freeway', 'FREEWAY', 'Rush hour', 40, CITY.FREEWAY_Z, 60, 0.7, 'car'); for (let k = 0; k < 46; k++) b.prop('palm', -540 + k * 24, CITY.SHORE_Z - 13, 0, 0.9 + 0.3 * ((k * 7) % 5) / 5);
   // somebody lives in the wooded hills west of town and would like to be left alone
-  b.at(0, 0); b.biped = { x: -1168, y: b.ground(-1168, -446), z: -446, yaw: 0.7, r: 60, value: 1_250, label: 'Blurry Photograph, Sold to Tabloid', note: 'Unconfirmed large biped. Annoyed.' };
+  b.at(0, 0); b.biped = { x: -1060, y: b.ground(-1060, -420), z: -420, yaw: 0.7, r: 60, value: 1_250, label: 'Blurry Photograph, Sold to Tabloid', note: 'Unconfirmed large biped. Annoyed.' };
   // up in the air, on the way in from the desert
   b.air('weatherballoon', 1010, 860, -330); b.air('weatherballoon', 760, 660, -180); b.air('blimp', 330, 400, -40, 0.5); b.air('banner', 470, 330, -210, 1.2); for (let k = 0; k < 9; k++) b.air('drone', 420 - (k % 2) * 40, 230 + (k % 3) * 18, -200 + k * 36);
 }

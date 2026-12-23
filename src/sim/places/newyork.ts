@@ -1,6 +1,6 @@
 /** New York: a long island between two rivers, tower canyons around one needle, bridges that hang from cables, a green lady in the harbour. The southern tip is a park and old stone, on purpose. */
 import { PI } from '../dmath.ts';
-import { type Builder, COMMUTER, type Place, type Recipe, setback } from './builder.ts';
+import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
 import { sphere, statue, tank } from './kits.ts';
 
 const STONE: [number, number, number][] = [[0.62, 0.56, 0.46], [0.55, 0.5, 0.43], [0.47, 0.36, 0.27], [0.66, 0.62, 0.55]], BRICK: [number, number, number][] = [[0.42, 0.18, 0.12], [0.36, 0.2, 0.15], [0.5, 0.31, 0.2], [0.3, 0.17, 0.13], [0.57, 0.45, 0.34]];
