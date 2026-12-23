@@ -43,6 +43,8 @@ class Model:
     def grid(s, f, nu, nv, mat, col, uv=None, facets=False):
         """Curved surface f(u, v) -> point, u and v from 0 to 1, with smooth normals."""
         P = np.array([[f(i / nu, j / nv) for i in range(nu + 1)] for j in range(nv + 1)], np.float32); du = np.gradient(P, axis=1); dv = np.gradient(P, axis=0); N = np.cross(du, dv); N /= np.linalg.norm(N, axis=2, keepdims=True) + 1e-9
+        for j, near in ((0, 1), (nv, nv - 1)):   # where a whole row meets in one point: its axis. A normal of no length is a black hole in the picture
+            if np.abs(P[j] - P[j, :1]).max() < 1e-6: a = N[near, :nu].mean(0); N[j] = a / (np.linalg.norm(a) + 1e-9)
         if uv is None: L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=1), axis=2).mean(0))]); H = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1))]); uv = lambda u, v: (L[round(u * nu)], H[round(v * nv)])   # metres along the surface: a texture frame per corner would swirl
         for j in range(nv):
             for i in range(nu): k = [(j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)]; s.quad([P[a] for a in k], mat, col, ns=[N[a] for a in k] if not facets else [np.cross(P[k[1]] - P[k[0]], P[k[2]] - P[k[0]]) + np.cross(P[k[2]] - P[k[0]], P[k[3]] - P[k[0]])] * 4, uv=[uv(a[1] / nu, a[0] / nv) for a in k] if uv else None)

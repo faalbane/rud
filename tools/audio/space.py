@@ -1,6 +1,6 @@
 """Where there is no air: the docking and its organ, the Moon, what lives on the far side of it, and the end of the world."""
 from dsp import *
-from sfx import sfx, shard, bell
+from sfx import sfx, bell
 from hazards import whole, flutter, crumbs, takes
 from real import pile, rec
 
@@ -26,17 +26,6 @@ def valve(seed):
 
 
 takes('valve', valve, (2021, 2032, 2043), db=-6)
-
-
-@sfx('clamps', stereo=True, db=0)
-def clamps():
-    """Contact. Then twelve latches in four groups, all the way round, and the hiss of two pressures becoming one."""
-    n = secs(2.3); r = rng(2051); out = np.zeros((2, n)); k = secs(0.55)
-    for t, g, p, f0 in ((0.0, 0.55, 0.5, 150), (0.13, 0.8, 0.2, 112), (0.25, 0.85, 0.8, 121), (0.36, 0.9, 0.3, 104), (0.47, 1.0, 0.7, 116), (0.66, 1.15, 0.5, 74)):
-        e = np.zeros(k); add(e, r.standard_normal(k) * exp_env(k, 0.002), 0); add(e, r.standard_normal(k) * exp_env(k, 0.0015), 0.022, 0.6)
-        x = norm(modes(e, f0 * np.array([1, 1.83, 2.9, 4.4, 6.7, 10.3, 15]), 0.15 / (1 + 0.35 * np.arange(7)), 1 / (1 + 0.2 * np.arange(7)))) + 0.75 * sub(k, f0 * 1.3, f0 * 0.45, 0.03, 0.1, 2.4) + 0.25 * lp(e, 3500); add(out[0], x, t, g * (1.2 - p)); add(out[1], x, t + 0.0004, g * (0.2 + p))
-    for c in range(2): add(out[c], svf(noise(secs(1.5), 2052 + c), expseg(secs(1.5), [(0, 5200), (0.5, 2600), (1.5, 700)]), 1.1, 'bp') * expseg(secs(1.5), [(0, 0.05), (0.06, 1), (0.5, 0.35), (1.5, 0.005)]), 0.7, 0.4)
-    return fade(np.tanh(reverb(out, ir(0.7, 2055, 1400), 0.22)[:, :n] * 1.1), 0, 0.2)
 
 
 # ───────────────────────────── the organ ─────────────────────────────

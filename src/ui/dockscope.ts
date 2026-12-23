@@ -85,7 +85,7 @@ export class DockScope {
     else if (!still && (slow || this.d > 26)) { t = `Roll ${this.e > 0 ? 'right' : 'left'} until it holds still`; key = this.e > 0 ? 'D' : 'A'; } else if (!slow) { t = this.d < 26 ? 'Slower. Much slower.' : 'Now slow down'; key = 'S'; }
     else t = this.d < 14 ? 'Touch nothing.' : 'Hold that.';
     if (t !== this.next) { this.next = t; this.nextAt = st.now; } if (!this.line || st.now - this.nextAt > 0.16) { this.line = t; this.key = key; }
-    const y = this.cy + R * 1.2 + s * 1.75, z = s * 1.25, cap = z * 1.6, hint = this.key && o.coach, tw = text(c, this.line, 0, -99, z), w = tw + (hint ? cap * 1.35 : 0); let x = this.cx - w / 2; scrim(c, this.cx, y - z * 0.34, w * 0.72 + z * 2, 0.6, 0.2);
+    const under = this.cy + R * 1.2 + s * 1.75, y = st.tall ? under : Math.max(under, st.H * 0.9) /* on a wide picture the ship itself is under the scope */, z = s * 1.25, cap = z * 1.6, hint = this.key && o.coach, tw = text(c, this.line, 0, -99, z), w = tw + (hint ? cap * 1.35 : 0); let x = this.cx - w / 2; scrim(c, this.cx, y - z * 0.34, w * 0.72 + z * 2, 0.6, 0.2);
     if (hint) { if (o.touch) { const r = cap * 0.5, dx = this.key === 'D' ? 1 : this.key === 'A' ? -1 : 0, dy = this.key === 'S' ? 1 : 0, b = 0.3 + 0.25 * Math.sin(st.now * 6); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.4; c.beginPath(); c.arc(x + r, y - z * 0.34, r, 0, TAU); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(x + r + dx * r * b, y - z * 0.34 + dy * r * b, r * 0.42, 0, TAU); c.fill(); } else keycap(c, this.key, x, y - z * 0.34 - cap / 2, cap, cap, false); x += cap * 1.35; }
     text(c, this.line, x, y, z);
   }

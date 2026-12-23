@@ -1,9 +1,9 @@
 """Everything around the crash that has to sound like a thing instead of like a computer: the launch, the crashbreaker, the heart, the counting and the paperwork."""
 import numpy as np
-from dsp import SR, TAU, circ, crack, curve, db, echoes, exp_env, expseg, fade, grains, hp, lp, noise, norm, osc, rng, sat, secs, seg, sub, svf, tline
+from dsp import SR, TAU, circ, crack, curve, db, fade, grains, hp, lp, noise, rng, secs, seg, tline
 from crash import street, takes, two, warm
 from real import air, body, pile, rec, shape
-from sfx import SFX, sfx
+from sfx import sfx
 
 
 def crackle(n, seed, rate, fall):
@@ -78,15 +78,6 @@ def key(seed, a, q, at): return fade(rec(a, q, at, 0.055, hp=500, tau=0.02, hold
 
 # One digit further: three keys of a real machine, so that forty of them in a row are a counter and not a cricket.
 takes('tick', [lambda: key(1, 'typewriter3', 1.25, 0.0), lambda: key(2, 'typewriter6', 1.15, 0.0), lambda: key(3, 'typewriter8', 1.35, 0.0)], db=-6, pack='fx')
-
-
-@sfx('cash', db=-1, pack='fx')
-def cash():
-    """The drawer opens, the bell says so."""
-    n = secs(1.05); return fade(pile(n, (rec('metal_open_01', 1.25, tau=0.05, hold=0.03), 0, -3), (rec('bell_ding2', 1.12, tau=0.32), 0.045, 1), (rec('bell_ding4', 1.5, tau=0.22), 0.05, -6), (rec('coin_10', 0.5, tau=0.12), 0.09, -7), (rec('coin_drop', 0.9, tau=0.2), 0.14, -9), (rec('coin_12', 0.46, tau=0.12), 0.2, -10)), 0, 0.25)
-
-
-takes('coin', [lambda: fade(pile(secs(0.45), (rec('coin_drop', 0.95, tau=0.12), 0, 0), (rec('coin_5', 0.5, tau=0.08), 0.02, -4)), 0, 0.1), lambda: fade(pile(secs(0.45), (rec('coin_10', 0.48, tau=0.13), 0, 0), (rec('coin_drop', 1.1, tau=0.1), 0.03, -4)), 0, 0.1), lambda: fade(pile(secs(0.45), (rec('coin_12', 0.44, tau=0.13), 0, 0), (rec('coin_8', 0.55, tau=0.1), 0.04, -2)), 0, 0.1)], db=-4, pack='fx')
 
 
 @sfx('printer', db=-4, pack='fx')

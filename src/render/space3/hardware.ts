@@ -17,7 +17,7 @@ void main() {
     float far = distance(aPiece.xyz, uFrom.xyz), t = max(uHit.x - far * uFrom.w, 0.0), s = fract(aPiece.w), size = floor(aPiece.w) * 0.1; vec3 r = h31(s * 97.3 + uHit.y), q = h31(s * 41.9 + uHit.y + 7.0), ax = normalize(r - 0.5 + 1e-3);
     float a = t * (0.6 + 6.0 * q.x) / (0.6 + 0.18 * size), c = cos(a), i = sin(a), go = (1.0 - exp(-0.18 * t)) / 0.18; vec3 dir = normalize((aPiece.xyz - uFrom.xyz) * 0.14 + aPiece.xyz * 0.05 + (q - 0.5) * 2.0);
     #define ROT(v) ((v) * c + cross(ax, (v)) * i + ax * dot(ax, (v)) * (1.0 - c))
-    n = ROT(n); p = aPiece.xyz + ROT(p - aPiece.xyz) * (1.0 - smoothstep(uHit.w * 0.75, uHit.w, uHit.x)) + dir * uHit.z * (0.12 + r.y * r.y * 1.2) * (0.55 + 1.5 * exp(-far * 0.09)) / (1.0 + 0.1 * size) * go; vHot = vec2(t, step(t, 0.0) + exp(-far * 0.10));
+    n = ROT(n); p = aPiece.xyz + ROT(p - aPiece.xyz) * (1.0 - smoothstep(uHit.w * 0.75, uHit.w, uHit.x)) + dir * uHit.z * (0.12 + r.y * r.y * 1.2) * (0.55 + 1.5 * exp(-far * 0.09)) / (1.0 + 0.1 * size) * go; vHot = mix(vec2(t, 0.22 + 0.9 * exp(-far * 0.10)), vec2(9.0, 0.0), step(t, 0.0)); /* what the damage has not reached yet is whole */
   }
   vO = position; vNo = normal; vC = color; vS = aSurf; vN = mat3(modelMatrix) * n; vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
 }`;
@@ -44,7 +44,7 @@ void main() {
     float p = fract(sin(dot(floor(q * vec2(0.62, 0.9)), vec2(39.34, 11.13))) * 24634.6); al *= (0.86 + 0.20 * p) * (0.78 + 0.44 * grain.r) * (1.0 - 0.45 * edge(q * vec2(0.62, 0.9), 0.012)); rough = clamp(rough + (p - 0.5) * 0.18, 0.12, 1.0); n = normalize(n + (A * (grain.g - 0.5) + B * (grain.b - 0.5)) * 0.10);
   }
   if (vHot.x < 8.5) { // torn (whole things carry a 9, give or take what interpolation makes of it): burnt edges, a glow that dies in a second
-    float s = smoothstep(0.40, 0.68, grain.r + 0.25 * min(vHot.y, 1.0)); al = mix(al, vec3(0.018, 0.016, 0.015), s * 0.85); rough = mix(rough, 0.9, s); emit *= 0.15; float k = s * min(vHot.y, 1.4) * exp(-vHot.x * 1.6); emit += vec3(1.0, 0.24, 0.04) * k * 7.0 + vec3(1.0, 0.6, 0.25) * k * k * 14.0 * exp(-vHot.x * 3.0);
+    float off = distance(cameraPosition, vW), s = smoothstep(0.42, 0.60, 0.45 * grain.r + 0.55 * textureLod(tBillow, q * 0.15 + 0.4, clamp(log2(off * 0.025), 0.0, 6.0)).r + 0.20 * min(vHot.y, 1.0)); al = mix(al, vec3(0.018, 0.016, 0.015), s * 0.85); rough = mix(rough, 0.9, s); emit *= 0.15; float k = (0.16 * s + 3.0 * s * (1.0 - s)) * vHot.y * exp(-vHot.x * 1.8) * mix(0.05, 1.0, smoothstep(12.0, 100.0, off)); emit += vec3(1.0, 0.24, 0.04) * k * 4.5 + vec3(1.0, 0.6, 0.25) * k * k * 9.0 * exp(-vHot.x * 3.0); // it burns along the edge of what is burnt, like paper; what flies past the lens is dark
   }
   vec3 l = uSunDir, h = normalize(v + l), F0 = mix(vec3(0.04), al, metal), r = reflect(-v, n); float nl = max(dot(n, l), 0.0), nv = clamp(dot(n, v), 0.04, 1.0), nh = max(dot(n, h), 0.0), a = max(rough * rough, 0.012), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, fr = pow(1.0 - nv, 5.0) * (1.0 - rough * 0.7), direct = mix(1.0, smoothstep(0.15, 0.7, ao), 0.65);
   vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * fr, spec = (F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0)) * min(a2 / (3.14159 * d * d) * 0.25 / max(mix(nl * nv, 0.5 * (nl + nv), a), 0.02), 60.0);
