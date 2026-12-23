@@ -78,5 +78,5 @@ export class Messages {
     const m = this.got; if (!m) return; const age = now - m.at, { W, q, dpr } = st, z = Math.min((st.tall ? 5.6 : 5.2) * q, (x === null ? W - st.ml - st.mr : W - st.mr - x) / slamWidth(m.big)); if (age > m.hold + 0.2) { this.got = null; return; } if (x !== null) st.take(x - 4, y - z, slamWidth(m.big) * z + 8, z * 1.25);
     c.save(); c.globalAlpha *= a * Math.min(1, age * 12) * (1 - smooth((age - m.hold) / 0.2)); slam(c, dpr, m.big, x ?? W / 2, y + (1 - easeOut(age / 0.16)) * z * 0.7, z, m.style, { align: x === null ? 'center' : 'left' }); c.restore();
   }
-  get busy(): boolean { return !!this.cur && this.now - this.cur.at < this.cur.hold; }
+  /** Until the last of it has faded: nothing else may stand there before. */ get busy(): boolean { return !!this.cur && this.now - this.cur.at < this.cur.hold + 0.2; }
 }

@@ -16,7 +16,7 @@ export const WAY = {
   /** The little globe goes. */ globe: [540 * KM, 320 * KM],
   /** The bar no longer says how far it is but what is left in the tank. */ range: [400 * KM, 190 * KM],
   /** The ship unfolds its fins. */ fins: [240 * KM, 95 * KM],
-  /** From orbital speed to that of a rocket falling on a town. */ speed: [150 * KM, 12 * KM],
+  /** From orbital speed to that of a rocket falling on a town. */ speed: [230 * KM, 8 * KM],
   /** The lines that a burn draws through space thin out. */ lines: [560 * KM, 250 * KM],
   /** Where the air is thick enough it becomes lines itself, */ streaks: [46 * KM, 13 * KM],
   /** and here shreds of cloud fly at the lens. */ shreds: [21 * KM, 12.5 * KM],
@@ -35,9 +35,9 @@ export const airAt = (h: number): number => past(h, [140 * KM, 9 * KM]);
 export const glowAt = (h: number): number => past(h, [105 * KM, 62 * KM]) * (1 - past(h, [48 * KM, 26 * KM]));
 
 /** What the air sounds like, one after the other and each into the next: a thin hiss that nobody is sure of, */
-export const hissAt = (h: number): number => past(h, [135 * KM, 80 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
+export const hissAt = (h: number): number => past(h, [260 * KM, 84 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
 /** the roar of a hull that is in its way, */
-export const roarAt = (h: number): number => past(h, [112 * KM, 50 * KM]) * (1 - past(h, [37 * KM, 4 * KM]));
+export const roarAt = (h: number): number => past(h, [112 * KM, 48 * KM]) * (1 - past(h, [34 * KM, 3.6 * KM]));
 /** and wind, as one knows it. */
 export const windAt = (h: number): number => past(h, [72 * KM, 10.5 * KM]);
 /** How much of what is heard aboard, pumps and jets and a cooling hull, is still louder than all that. */
