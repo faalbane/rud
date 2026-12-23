@@ -54,7 +54,7 @@ export class Messages {
         if (e.kind === 'reactor' || (e.kind === 'tnt' && e.power > 4)) this.tremor(3.4 + Math.log10(e.power) * 2.9, e.kind === 'reactor' ? 'Clean energy. Briefly.' : 'Everything in there worked as advertised.'); break; }
       case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (PILE[this.pile]) this.say(`PILE-UP ×${this.pile}`, PILE[this.pile], { rank: 2, k: 0.85, hold: 1.3 }); } break;
       case 'impact': this.clear(); break;
-      case 'phase': if (e.phase === 'settled') this.clear(); break;
+      case 'phase': if (e.phase === 'settled') this.clear(); else if (e.phase === 'entry') this.next = null; /* whoever still waits for his turn up there is too late now */ break;
     }
   }
   private view(sim: HudFrame['sim']): boolean { if (sim.sinceImpact >= 0 || sim.world === 'moon') return false; const h = realHeight(sim); return h < QUIET[0] && h > QUIET[1]; }
