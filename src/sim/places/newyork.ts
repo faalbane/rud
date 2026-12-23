@@ -72,7 +72,7 @@ export const NEW_YORK: Place = {
     kits: [{ kit: 'substation', col: 7, row: 7 }, { kit: 'stadium', col: 9, row: 2, name: 'Baseball Stadium', note: 'Rained out' }, { kit: 'port', col: 8, row: 11, turn: 3 }],
     roads: [{ kind: 'bridge', axis: 0, line: 336, lo: 292, hi: 572, y: 26, width: 24, lanes: 6, name: 'The Hanging Bridge' }, { kind: 'bridge', axis: 0, line: 528, lo: 100, hi: 384, y: 24, width: 22, lanes: 6, name: 'The Other Bridge' }],
   },
-  x0: -432, z0: -432, flow: { 0: [2, 6, 11], 2: 'all' }, queues: [[0, 4, 2, 5, 0.84], [0, 4, 9, 10, 0.5], [0, 5, 2, 6, 0.84], [0, 3, 2, 4, 0.55], [0, 8, 4, 6, 0.75], [0, 10, 4, 5, 0.8]],
+  x0: -432, z0: -432, flow: { 0: [2, 6, 11], 2: 'all' }, queues: [[0, 4, 2, 5, 0.84], [0, 4, 9, 10, 0.5], [0, 5, 2, 6, 0.84], [0, 3, 2, 4, 0.55], [0, 8, 4, 6, 0.75], [0, 10, 4, 5, 0.8], [2, 4, 3, 5, 0.85]],
   signs: { course: 245, cash: [[-96, 8, 48], [-48, 8, -64]], x2: [-144, 8, 48], x4: [-48, 8, 112], heartbreaker: [-48, 8, 82], crashbreaker: [96, 8, 48] },
   dress,
 };

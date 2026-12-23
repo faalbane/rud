@@ -25,7 +25,7 @@ function dress(b: Builder): void {
   // market halls: iron, glass, eleven hundred cheeses
   b.claim(10, 5, 'lot'); for (let i = 0; i < 4; i++) b.bldg('greenhouse', i % 2 ? 18 : -18, i < 2 ? -17 : 17, 30, 27, 13, { name: ['Hall of Cheese', 'Hall of Butter', 'Hall of Other Cheese', 'Hall of Regret'][i], note: i ? undefined : 'Ripe', look: 'hall', yaw: 0, hero: i === 0, worth: 4, tint: [0.4, 0.5, 0.44] }, 10); b.lot([['van', 4], ['boxtruck', 3]], 0, 0, 2, 8, 3.2, 8.6, 1); b.zone('market', 'MARKET HALLS', 'Fresh until now', 0, 0, 45, 0.6, 'grain');
   // the one tower everybody agrees about
-  b.claim(8, 9, 'plaza').add('brutalist', 0, 0, 4, 28, 6, 8, 7.4, 8.4, { name: 'The Tower Nobody Likes', note: 'The view has improved', hero: true, tint: [0.2, 0.17, 0.14], worth: 1.8, hp: 0.9 }); b.zone('ugly', 'THE TOWER NOBODY LIKES', 'Petition: 2.1 M signatures', 0, 0, 60, 0.75, 'tower');
+  b.claim(8, 9, 'plaza').add('brutalist', 0, 0, 4, 28, 6, 8, 7.4, 8.4, { name: 'The Tower Nobody Likes', note: 'The view has improved', hero: true, tint: [0.2, 0.17, 0.14], worth: 1.8, hp: 0.9 }); for (const s of [-1, 1]) b.lot([['taxi', 2], ['hatch', 3], ['van', 1]], s * 27, 0, 2, 7, 5.4, 9, 0.95); b.zone('ugly', 'THE TOWER NOBODY LIKES', 'Petition: 2.1 M signatures', 0, 0, 60, 0.75, 'tower');
   // one gas main, seven ovens
   const line: StructureDef[] = []; for (let c = 5; c < 12; c++) { b.claim(c, 8); oven(b, line, c); }
   fuse(line, 0.62, true); b.at(0, 0).zone('ovens', 'RUE DE LA BOULANGERIE', 'Seven ovens, one gas main', 288, 144, 90, 0.85, 'boom');
