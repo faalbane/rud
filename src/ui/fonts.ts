@@ -14,11 +14,15 @@ export const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
  *  outline, soft shadow, blend) builds a pipeline first, 0.2 to 0.6 s on a Mac, on the thread that also shows the picture. */
 export const PAINT: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
-const FACES: [family: string, url: string, weight: string, style: string][] = [
+export type Face = readonly [family: string, url: string, weight: string, style: string];
+const FACES: readonly Face[] = [
   ['Barlow', barlow300, '300', 'normal'], ['Barlow', barlow500, '500', 'normal'],
   ['Barlow Condensed', cond600, '600', 'normal'], ['Barlow Condensed', cond700i, '700', 'italic'], ['Barlow Condensed', cond900i, '900', 'italic'],
   ['IBM Plex Mono', plex400, '400', 'normal'], ['IBM Plex Mono', plex600, '600', 'normal'],
 ];
+
+/** The faces of a family, for a worker: it does not have what the page has loaded, and an address there starts from somewhere else. */
+export const faces = (family: string): Face[] => FACES.filter((f) => f[0] === family).map(([f, url, w, s]) => [f, new URL(url, location.href).href, w, s]);
 
 let loading: Promise<void> | undefined;
 /** Await once before the first HUD draw. Never rejects: a missing font falls back instead of blocking the game. */

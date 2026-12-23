@@ -6,8 +6,8 @@ import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from '
 import { buildLayout, placeOf } from './sim/places/index.ts';
 import { landsOn } from './landing.ts';
 import { dive } from './sim/dive.ts';
-import { crates } from './sim/physics.ts';
-import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
+import { crates, loadEngine } from './boot/engine.ts';
+import { createSim, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
@@ -100,7 +100,7 @@ export class Game implements GameHost, ReplayHost {
     if (this.frozen) return; const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
-  private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
+  private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', loadEngine).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
   /**
    * A small crash nobody sees, a tick per slice: browsers compile code when it is used, and first use would be the moment of impact. One second of it is enough in all three engines
    * (tools/lab/rehearse.mjs: no tick over 8 ms in the first real one, and four seconds are no better). What happens in it is what the display is drawn with for the first time.

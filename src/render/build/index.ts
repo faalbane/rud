@@ -14,7 +14,7 @@ import { fetchAssets } from './assets.ts';
 import { accents } from './dress.ts';
 import { Town } from './fill.ts';
 import { KIT_FRAGMENT, selfShaded, VERTEX, WALL_FRAGMENT } from './glsl.ts';
-import { heroSigns } from './signs.ts';
+import { heroSigns, named } from './signs.ts';
 import type { Store } from './store.ts';
 
 export { steamVents } from './steam.ts';
@@ -48,6 +48,7 @@ export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
   let q = c.quality; const mid = new THREE.Vector2(), half = new THREE.Vector2();
   return {
     object: root,
+    there: () => named,
     *load(l: PlaceLayout) { root.visible = false; yield* town.load(l, heroSigns); const g = l.grid; half.set((g.cols * g.pitch) / 2, (g.rows * g.pitch) / 2); mid.set(g.x0, g.z0).add(half); half.subScalar(160); root.visible = true; },
     update(f: FrameCtx) { const p = f.camera.position; edge = Math.abs(p.x - mid.x) > half.x || Math.abs(p.z - mid.y) > half.y; town.live.update(f); town.view.update(f.camera, q); town.relief.update(f.camera, uSink.value, town.live.version); },
     onEvents(e: readonly SimEvent[], f: FrameCtx) { town.live.events(e, f); },

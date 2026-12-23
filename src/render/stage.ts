@@ -14,7 +14,7 @@ import type { PinView } from '../contracts.ts';
 import type { QualityTier, SimEvent, SimView, World } from '../types.ts';
 import { layoutOf } from '../sim/places/index.ts';
 import { sure } from '../boot/net.ts';
-import { Backlog, Warmer, type Work } from '../boot/warm.ts';
+import { Backlog, breath, Warmer, type Work } from '../boot/warm.ts';
 import type { Director } from './director.ts';
 import { Engine } from './engine.ts';
 import { LIGHT, type LightPreset, PRESETS, setLight, sunVector } from './light/index.ts';
@@ -32,7 +32,7 @@ export interface StageModule extends PlaceModule {
   shows?(f: FrameCtx): boolean;
   /** space: signs for the HUD, CSS pixels; light on the globe; "this place is probably next". */
   /** space: a picture of the Moon that bears being looked at from close by. */ sharp?: THREE.Texture | null;
-  pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void; /** The close-ups of the Earth around this place are in the picture. */ there?(place: number): Promise<void>;
+  pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void;
   /** fx: what blasts do to the lens. ship: the hot air behind it. */
   readonly flash?: number; readonly shake?: number; readonly distortions?: readonly Distortion[]; readonly shimmer?: Distortion;
 }
@@ -90,11 +90,13 @@ export class Stage {
       this.line.shift(); this.past.add(p); this.inside.add(p); void p.here.then(() => { this.inside.delete(p); this.admit(); }); go();
     }
   }
+  /** One module per frame: each of them makes its materials and empty buffers in one go, and from the cache they all arrive at once. */
+  private births: Promise<void> = Promise.resolve();
   /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; p.lost = false; if (!p.made) p.here = new Promise((ok) => { p.come = ok; }); return (p.made ??= (async () => {
       const c: StageCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => this.warm.want(o, slot, p.rank), files: () => this.gate(p) };
-      const m: StageModule = await (await sure(`render${file.slice(1)}`, FILES[file]))[name](c);
+      const create = (await sure(`render${file.slice(1)}`, FILES[file]))[name]; if (this.work.pace !== 'blank') await (this.births = this.births.then(breath)); const m: StageModule = await create(c);
       p.m = m; this.warm.want(m.object, slot, p.rank); m.object.name ||= slot; m.object.visible = false; this.engine.add(m); p.come(); performance.mark(`rud:made ${slot}`); await this.fill(p); performance.mark(`rud:full ${slot}`);
     })().catch((e: unknown) => { p.come(); if (!p.m) { p.made = null; p.lost = true; } console.warn(`[stage] ${slot}`, e); throw e; }));
   }
@@ -127,7 +129,7 @@ export class Stage {
   get ready(): number { return Object.values(this.parts).every((p) => p.lost || (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
   /** Enough of it to come down on: a sky, the ground, and something standing on it. What will not come is not waited for. */
   stands(n: number): boolean { return (['sky', 'land', 'buildings'] as const).every((s) => { const p = this.parts[s]; return p.lost || p.lame === n || (p.built && p.place === n) || (!!this.only && !p.made); }); }
-  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } await this.parts.space.m?.there?.(n); }
+  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } await Promise.all(Object.values(this.parts).map((p) => p.m?.there?.(n))); }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
   /** The Moon and the end of the world. They hold as much as all towns together and hardly any run gets to see them, so they come when one could: see foresee(). */

@@ -114,7 +114,7 @@ export class Terrain {
         const c = Math.floor((i + i0) / 4) - P.c0, r = Math.floor((j + j0) / 4) - P.r0; if (c >= 0 && r >= 0 && c < P.nc && r < P.nr && P.kind[c + P.nc * r] >= 0) { if (!this.wet && shoreAt(l.land, X(i), Z(j)) < 0) this.wet = true; continue; }
         const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1), a = shoreAt(l.land, x0, z0), b = shoreAt(l.land, x1, z0), d = shoreAt(l.land, x0, z1), e = shoreAt(l.land, x1, z1), hi = Math.max(a, b, d, e), lo = Math.min(a, b, d, e); if (lo < 0) this.wet = true; if (hi < -30) continue; sort[i + ni * j] = lo < 18 ? 2 : 1; hilly = Math.max(hilly, heightAt(l.land, x0, z0));
       }
-      if (j % 16 === 15) yield;
+      if (j % 8 === 7) yield;
     }
     const point = (x: number, z: number, h: number) => { const e = 9; return L.put(x, h, z, y(x - e, z) - y(x + e, z), 2 * e, y(x, z - e) - y(x, z + e)); };
     const corner = (i: number, j: number) => { const k = i + (ni + 1) * j; if (node[k] < 0) node[k] = point(X(i), Z(j), y(X(i), Z(j))); return node[k]; }, coarse = (i: number, j: number) => i >= 0 && j >= 0 && i < ni && j < nj && sort[i + ni * j] === 1, N = 4;
@@ -130,9 +130,8 @@ export class Terrain {
     for (let J = 0; J < nj; J += BLOCK) {
       for (let I = 0; I < ni; I += BLOCK) {
         const from = L.i, i1 = Math.min(ni, I + BLOCK), j1 = Math.min(nj, J + BLOCK); for (let j = J; j < j1; j++) for (let i = I; i < i1; i++) cell(i, j); if (L.i === from) continue;
-        let lo = 1e9, hi = -1e9; for (let k = from; k < L.i; k++) { const h = L.pos[L.idx[k] * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } const w = X(i1) - X(I), d = Z(j1) - Z(J); this.land.block(from, L.i - from, X(I) + w / 2, (lo + hi) / 2, Z(J) + d / 2, Math.sqrt(w * w + d * d + (hi - lo) * (hi - lo)) / 2);
+        let lo = 1e9, hi = -1e9; for (let k = from; k < L.i; k++) { const h = L.pos[L.idx[k] * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } const w = X(i1) - X(I), d = Z(j1) - Z(J); this.land.block(from, L.i - from, X(I) + w / 2, (lo + hi) / 2, Z(J) + d / 2, Math.sqrt(w * w + d * d + (hi - lo) * (hi - lo)) / 2); yield;
       }
-      yield;
     }
     yield; yield* this.quays(l); this.runway(l); P.on.forEach((r, i) => this.uRoad.value[i].set(r.axis === 0 ? 0 : 1, r.line, r.from, r.dir)); this.uRoads.value = P.on.length;
     this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();

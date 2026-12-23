@@ -29,7 +29,7 @@ export class Site {
   }
   *load(l: PlaceLayout): Generator<void> {
     const g = l.grid, N = this.fine, wall = new Uint8Array(N * N * 2), feat = this.feat = new Uint8Array(FEAT * FEAT * 4), best = this.best = new Uint8Array(FEAT * FEAT), S = FEAT * CELL, x0 = Math.round((g.x0 + (g.cols * g.pitch) / 2 - S / 2) / 1.5) * 1.5, z0 = Math.round((g.z0 + (g.rows * g.pitch) / 2 - S / 2) / 1.5) * 1.5; this.uSite.value.set(x0, z0, 1 / S, CELL);
-    for (let i = 0; i < wall.length; i += 2) { wall[i] = 255; wall[i + 1] = 0; } yield; best.fill(255); yield;
+    new Uint16Array(wall.buffer).fill(255); best.fill(255); yield; // far from every wall, no light
     const w = (FEAT * CELL) / N; let n = 0;
     for (const s of l.structures) {
       if (s.y > 2 || s.style === 'deck' || s.style === 'ship' || s.style === 'canopy') continue;
