@@ -4,6 +4,7 @@ import type { PlaceLayout, SimView } from '../../types.ts';
 import { VEHICLES } from '../../sim/catalog.ts';
 import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
+import { Squares } from './squares.ts';
 import { crowns } from './trees.ts';
 
 /** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
@@ -19,8 +20,15 @@ export class Street {
       const q = b.quat, fx = 2 * (q[0] * q[2] + q[1] * q[3]), fz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]), l = Math.hypot(fx, fz), flat = l > 0.5, big = Math.max(b.hx, b.hz); // on its wheels or on its roof: a box along its length; standing on end: whatever fits
       const hy = flat ? b.hy + (1 - l) * b.hz : Math.max(b.hy, b.hz); this.put(b.pos[0], b.pos[2], flat ? fz / l : 1, flat ? fx / l : 0, flat ? b.hx : big * 0.7, flat ? b.hz : big * 0.7, b.pos[1] - hy, b.pos[1] + hy);
     }
-    for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
-    const grown = crowns(L, x, z, R, this.crown); for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
+    if (this.of !== L) this.learn(L); const { cars, props } = this;
+    for (let e = 0, n = cars!.near(x, z, x, z, R); e < n; e++) { const v = L.vehicles[cars!.list[e]]; if (sim.vehicleAwake[v.id]) continue; const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
+    const grown = crowns(L, x, z, R, this.crown); for (let e = 0, n = props!.near(x, z, x, z, R); e < n; e++) { const p = L.props[props!.list[e]]; if (sim.propGone[p.id] || !near(p.x, p.z)) continue; const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
+  }
+  /** Who may be where: parked cars and things on the pavement at their place, traffic all along its lane. */
+  private of: PlaceLayout | null = null; private cars: Squares | null = null; private props: Squares | null = null;
+  private learn(L: PlaceLayout): void {
+    this.of = L; this.cars = new Squares(L.vehicles.length, (i, b) => { const v = L.vehicles[i], x = v.mode && v.axis === 0, z = v.mode && v.axis === 2; b[0] = x ? v.lo : v.x; b[2] = x ? v.hi : v.x; b[1] = z ? v.lo : v.z; b[3] = z ? v.hi : v.z; });
+    this.props = new Squares(L.props.length, (i, b) => { const p = L.props[i]; b[0] = b[2] = p.x; b[1] = b[3] = p.z; });
   }
   /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {
