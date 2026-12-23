@@ -11,7 +11,7 @@ import { heightAt, shoreAt } from './land.ts';
 
 /** How a block is filled. towers: one or two high ones. quad: four, back to back. rows: two terraces. ring: closed front around a court. sheds: a hall or two and a yard. houses: single ones with gardens. trees, bare: nothing to insure. */
 export type Plan = 'towers' | 'quad' | 'rows' | 'ring' | 'sheds' | 'houses' | 'trees' | 'bare';
-export interface Recipe extends BlockRecipe { plan: Plan; /** Share of kerb with a car at it. */ parked?: number; }
+export interface Recipe extends BlockRecipe { plan: Plan; /** Share of kerb with a car at it. */ parked?: number; /** Metres per bay, 7.5 unless said otherwise. */ bay?: number; }
 /** The eight signs, where they stand. `course`: the heading of the straight dive, degrees clockwise from local -Z; the two in the sky lie on it. */
 export interface Signs { course: number; cash: readonly [Vec3, Vec3]; x2: Vec3; x4: Vec3; heartbreaker: Vec3; crashbreaker: Vec3; }
 /** What a person writes for one place: the description everybody can read, and what only exists here. */
