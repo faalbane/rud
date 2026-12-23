@@ -34,7 +34,8 @@ going to tell you what they are.
   them is invented: generic architecture with invented names, assembled by code from the real street plan's proportions.
 - **Rendering** is three.js / WebGL2 with a small shading library of its own instead of a pile of patched standard materials, which is why it starts in a moment: the browser builds
   about a dozen short shader programs before you can launch, and the rest while you fly. Models are scripted in Blender (`tools/models`, `tools/build`, `tools/cars`), fire and smoke come from
-  a small fluid solver (`tools/fxbake`), and the soundtrack is synthesised (`tools/audio`).
+  a small fluid solver (`tools/fxbake`), and the soundtrack is baked by a script (`tools/audio`): music, engines and signals are
+  synthesised, the crash is layered from synthesis and public domain recordings.
 
 ## Privacy
 
@@ -67,5 +68,8 @@ Made with Natural Earth. None of them endorses this, understandably.
 Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman tables are the standard's, taken in numeric form from FFmpeg. The edge-following upscaler follows
 [AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence). Pictures are read by the decoder of
 [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.5.0, compiled to WebAssembly (Copyright (c) 2010, Google Inc., [BSD licence](src/boot/webp/LICENSE.txt); recipe in `tools/webp`).
+
+Sound: our own, apart from recordings in the crash, all of them CC0 (public domain) from OpenGameArt: by rubberduck, qubodup, EZduzziteh, GGBotNet, IgnasD, themightyglider, Joth, Kutejnikov,
+Spring Spring, StarNinjas, Thimras, TinyWorlds, AntumDeluge and Black Lodge Games. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed. Every last one of them was at a mandatory company picnic.
