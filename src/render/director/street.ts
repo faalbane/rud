@@ -5,11 +5,11 @@ import { VEHICLES } from '../../sim/catalog.ts';
 import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
 
-/** x, z, cos, sin of the yaw, half width, half length, bottom, top. */
-const W = 8, MOST = 420;
+/** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
+const W = 9, MOST = 420;
 export class Street {
   private a = new Float64Array(W * MOST); /** Boxes in the list. */ n = 0;
-  private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; }
+  private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number, tree = 0): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; A[k + 8] = tree; }
   /** Everything within R metres. except = body that is the subject of the picture. */
   survey(L: PlaceLayout, sim: SimView, x: number, z: number, R: number, except = -1): void {
     this.n = 0; const near = (a: number, b: number) => Math.abs(a - x) < R && Math.abs(b - z) < R;
@@ -18,7 +18,7 @@ export class Street {
       const hy = flat ? b.hy + (1 - l) * b.hz : Math.max(b.hy, b.hz); this.put(b.pos[0], b.pos[2], flat ? fz / l : 1, flat ? fx / l : 0, flat ? b.hx : big * 0.7, flat ? b.hz : big * 0.7, b.pos[1] - hy, b.pos[1] + hy);
     }
     for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
-    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm', r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6)); }
+    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm', r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
   }
   /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {
@@ -26,10 +26,14 @@ export class Street {
     for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m || y < A[k + 6] - m) continue; const dx = x - A[k], dz = z - A[k + 1], c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
     return top;
   }
+  /** Is the point in the crown of a tree? */
+  leaves(x: number, y: number, z: number, m: number): boolean {
+    const A = this.a; for (let i = 0, k = 0; i < this.n; i++, k += W) if (A[k + 8] && y < A[k + 7] + m && y > A[k + 6] - m && Math.abs(x - A[k]) < A[k + 4] + m && Math.abs(z - A[k + 1]) < A[k + 5] + m) return true; return false;
+  }
   /** Adds to `out` the shortest way out of every box the point is in (grown by m): over the roof if that is low, else sideways. */
   push(p: THREE.Vector3, m: number, out: THREE.Vector3): void {
     const A = this.a; for (let i = 0, k = 0; i < this.n; i++, k += W) {
-      if (p.y > A[k + 7] + m || p.y < A[k + 6] - m) continue; const dx = p.x - A[k], dz = p.z - A[k + 1], c = A[k + 2], s = A[k + 3], x = dx * c - dz * s, z = dx * s + dz * c, ex = A[k + 4] + m - Math.abs(x), ez = A[k + 5] + m - Math.abs(z); if (ex <= 0 || ez <= 0) continue;
+      if (A[k + 8] || p.y > A[k + 7] + m || p.y < A[k + 6] - m) continue; const dx = p.x - A[k], dz = p.z - A[k + 1], c = A[k + 2], s = A[k + 3], x = dx * c - dz * s, z = dx * s + dz * c, ex = A[k + 4] + m - Math.abs(x), ez = A[k + 5] + m - Math.abs(z); if (ex <= 0 || ez <= 0) continue;
       const up = A[k + 7] + m - p.y; if (up < Math.min(ex, ez) * 2.2) out.y += up; else if (ex < ez) { const g = x < 0 ? -ex : ex; out.x += g * c; out.z -= g * s; } else { const g = z < 0 ? -ez : ez; out.x += g * s; out.z += g * c; }
     }
   }
