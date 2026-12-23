@@ -16,6 +16,7 @@
 //     --steady             hold the resolution: the game's own lowering of it is switched off (fair comparisons, best pictures)
 //     --canvas-pictures    also read every picture back from the canvas (happens by itself where the browser's own pictures are empty)
 //     --try look           say which call the page hangs in; with soft, keep, nostroke, nohud also change how its 2D canvases are used
+//     --clip               film the first crash, wide and tall, load the files into a <video> and keep a few of their pictures
 //     --log-pictures       print the pictures into the log as text, for whoever can read the log but not download the artifact
 //   node mac-probe.mjs --unpack job.log --out dir     ... and get them back out of it
 //   node mac-probe.mjs --compare dir                  one table from every report.json below dir
@@ -30,7 +31,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync, inflateSync } from 'node:zlib';
 
-const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'places', 'runs', 'pictures', 'limit', 'mbit', 'ping', 'angle', 'title', 'unpack', 'compare', 'try'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures'].map((k) => [k, { type: 'boolean' }]))) });
+const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'places', 'runs', 'pictures', 'limit', 'mbit', 'ping', 'angle', 'title', 'unpack', 'compare', 'try'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures', 'clip'].map((k) => [k, { type: 'boolean' }]))) });
 const opt = { dist: 'dist', out: 'mac-probe', browser: 'chrome', query: '', as: '', width: '1440', height: '789', dpr: '2', zone: 'refinery', places: '2,1', runs: '3', pictures: '1,3', limit: '540', mbit: '50', ping: '30', angle: platform() === 'darwin' ? 'metal' : '', title: '', ...O };
 const W = +opt.width, H = +opt.height, DPR = +opt.dpr, RUNS = +opt.runs, PLACES = opt.places.split(',').map(Number), SAFARI = opt.browser === 'safari' || opt.browser === 'stp', DIST = resolve(opt.dist), OUT = resolve(opt.out), photograph = new Set(opt.pictures.split(',').map(Number));
 mkdirSync(OUT, { recursive: true });
@@ -286,6 +287,16 @@ const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
 async function follow(done, shoot) { let was = '', top = 0; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.run < top) for (const l of (await ask(`sessionStorage.getItem('probe.hung')`).catch(() => ''))?.split('\n') ?? []) if (l) say(l.slice(0, 900)); if (s.run < top) throw new Error('the page started over: the browser threw it away, or the game reloaded itself'); top = s.run; if (s.label !== was) { was0 = `${s.run} ${s.label}`; since0 = secs(); if (opt.browser !== 'chrome') await collect(); say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
 
+/** The clip a player would post: made by the game, opened by the browser's own player, four moments of it kept. */
+async function film() {
+  for (const format of ['wide', 'tall']) try {
+    say(`filming ${format}`); const r = JSON.parse(await ask(`(async()=>{const g=window.__rud.game,t=performance.now(),steps=[];const b=await g.makeClip({code:g.s.code,name:'MAVIS',format:'${format}',onProgress(p){steps.push(p)},signal:new AbortController().signal}),made=performance.now()-t,v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=URL.createObjectURL(b);
+      const until=(e,ms)=>new Promise((ok,no)=>{v.addEventListener(e,()=>ok(),{once:true});v.addEventListener('error',()=>no(new Error('the player says '+(v.error&&v.error.message||v.error&&v.error.code))),{once:true});setTimeout(()=>no(new Error('no '+e)),ms)});await until('loadeddata',20000);
+      const c=document.createElement('canvas'),k=480/Math.max(v.videoWidth,v.videoHeight),x=c.getContext('2d',{willReadFrequently:true}),pics=[];c.width=v.videoWidth*k;c.height=v.videoHeight*k;for(const f of [.04,.3,.55,.97]){const seen=until('seeked',15000);v.currentTime=v.duration*f;await seen;await new Promise(r=>setTimeout(r,150));x.drawImage(v,0,0,c.width,c.height);pics.push(c.toDataURL('image/jpeg',.85))}
+      return JSON.stringify({type:b.type,MB:+(b.size/1e6).toFixed(2),notes:b.notes,made:Math.round(made),duration:v.duration,w:v.videoWidth,h:v.videoHeight,steps:steps.length,sound:v.webkitAudioDecodedByteCount??(v.audioTracks&&v.audioTracks.length)??null,pics})})()`, 240000));
+    r.pics.forEach((u, i) => { const file = `clip-${format}-${i + 1}.jpg`; writeFileSync(join(OUT, file), Buffer.from(u.split(',')[1], 'base64')); R.pictures.push({ name: `clip-${format}-${i + 1}`, file }); }); delete r.pics; (R.clips ??= {})[format] = r; say(`clip ${format}: ${JSON.stringify(r)}`);
+  } catch (e) { note(`clip ${format}: ${e.message}`); }
+}
 const untrace = async () => { const t = D?.trace; if (!t) return; D.trace = null; await within(t.stop(), 60000, 'trace').then(() => say('trace.json written'), (e) => note(e.message)); };
 async function visit() {
   D = SAFARI ? await openSafari() : await openPlaywright(base); R.browser = { name: D.name, args: D.args, gpu: D.gpu }; say(D.name, D.gpu?.devices?.[0]?.deviceString ?? '');
@@ -298,7 +309,7 @@ async function visit() {
   if (opt['load-only']) { for (;;) { s = await peek().catch(() => s); if (s.built) break; if (secs() > +opt.limit) throw new Error('the world was never complete'); await sleep(250); } await sleep(1500); await picture('home'); await collect(); await untrace(); finished = true; return; }
   // 1: whoever is quick. LAUNCH the moment it works, with everything else still being built behind the picture.
   const fly = (place) => ask(`void (window.__rud.game.autopilot=window.__rud.pilot(${JSON.stringify(opt.zone)},{burn:true,place:${place}}))`), toTheEnd = async (run) => { const load = loadavg()[0]; await follow((x) => x.run === run && x.label === 'invoice', photograph.has(run)); const seen = secs(); await follow(() => secs() - seen > 2.5, photograph.has(run)); await collect(); say(`run ${run} is over: ${last?.crash?.total?.toLocaleString('en')} dollars at place ${last?.crash?.place}, load average ${load.toFixed(1)} -> ${loadavg()[0].toFixed(1)}`); };
-  await fly(PLACES[0]); const pressed = secs(); await key('Space', 'start', (x) => x.state === 'flight'); R.start.flying = +(secs() - pressed).toFixed(2); await toTheEnd(1); await untrace();
+  await fly(PLACES[0]); const pressed = secs(); await key('Space', 'start', (x) => x.state === 'flight'); R.start.flying = +(secs() - pressed).toFixed(2); await toTheEnd(1); await untrace(); if (opt.clip) await film();
   // 2: R on the invoice, R in the middle of the crash
   const retry = async (run) => { await key('KeyR', 'retry', (x) => x.run === run); await sleep(300); (R.retries ??= []).push(Math.round(await ask('window.__rud.game.times.retry'))); };
   if (RUNS > 1) { await retry(2); await follow((x) => x.hit > 120 || x.label === 'invoice', false); await retry(3); await toTheEnd(3); }
