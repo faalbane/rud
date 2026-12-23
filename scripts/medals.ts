@@ -4,7 +4,7 @@
  * Four players from measure.ts fly: the hunter at everything with a sign on it, straight in and from either side; at the obvious target also the collector, who gets the multipliers first, a beginner, and nobody at all.
  *   good     what the better quarter of the hunter's runs bring, nearly always without a multiplier
  *   skilled  what the collector usually gets
- * Gold lies half way between the two: it takes a good hit and a multiplier. Silver is 55 % of it, bronze 16 %: a first attempt nearly always gets that one. Rounded to something one can say aloud.
+ * Gold lies half way between the two (and at least a third above what a beginner usually gets at the obvious target): it takes a good hit and a multiplier. Silver is 55 % of it, bronze 16 %: a first attempt nearly always gets that one. Rounded to something one can say aloud.
  * --write puts them into the place. The list says which chains went off, and the last lines whether one place would own the board.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ function study(n: number) {
 
 await initPhysics(); const out: string[] = [];
 for (const p of [...PLACES, ...NOWHERES]) {
-  if (list.length && !list.includes(p.n)) continue; console.log(`${p.n} ${p.name}`); const r = study(p.n), all = r.hunts.map((t) => t.total), good = at(all, 0.75), skilled = at(r.signs, 0.5), gold = Math.sqrt(good * Math.max(good, skilled)), goals = [0.16, 0.55, 1].map((q) => round(gold * q));
+  if (list.length && !list.includes(p.n)) continue; console.log(`${p.n} ${p.name}`); const r = study(p.n), all = r.hunts.map((t) => t.total), good = at(all, 0.75), skilled = at(r.signs, 0.5), gold = Math.max(Math.sqrt(good * Math.max(good, skilled)), 1.3 * at(r.first, 0.5)), goals = [0.16, 0.55, 1].map((q) => round(gold * q));
   const signs = new Map<string, number>(); for (const t of r.hunts) signs.set(t.sign, Math.max(signs.get(t.sign) ?? 0, t.total)); const rank = [...signs].sort((a, b) => b[1] - a[1]), won = (runs: readonly number[]) => goals.map((g) => `${runs.filter((t) => t >= g).length}`).join('/');
   out.push(`${p.name.padEnd(12)} prices ${String(p.prices).padEnd(4)}  hunter ${cash(at(all, 0.5))} .. ${cash(good)} .. ${cash(Math.max(...all))}  collector ${cash(skilled)}  beginner ${cash(at(r.first, 0.5))}  nobody ${cash(at(r.off, 0.5))}  goals ${goals.map((g) => cash(g).trim()).join(' / ')}  (now ${p.medals.map((g) => cash(g).trim()).join(' / ')})`
     + `\n${' '.repeat(14)}medals: hunter ${won(all)} of ${all.length}, collector ${won(r.signs)} of ${r.signs.length}, beginner ${won(r.first)}, nobody ${won(r.off)}; best at ${rank.slice(0, 4).map(([a, b]) => `${a} ${cash(b).trim()}`).join(', ')}`); console.log(out[out.length - 1]);
