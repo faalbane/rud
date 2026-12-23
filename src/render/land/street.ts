@@ -181,7 +181,8 @@ void main() {
     la = old ? M_asphaltOld : M_asphaltNew; ta = vec3((old ? 0.94 : 1.22) + 0.22 * (s3 - 0.5)); if (cls == 4 && old) ta *= 1.14;
     // laid again here and there: trenches along the street, squares, a seam of tar around each
     lb = old ? M_asphaltNew : M_asphaltOld; tb = vec3(old ? 1.08 : 0.80); float dp;
-    if (cross_) { vec2 c = 48.0 - a; dp = seed > 0.5 ? box(c, vec2(4.0 + 5.0 * s2, 9.0)) : 9.0; }
+    vec2 cx = b - 48.0 * sg; vec4 hx = h24(floor(P - cx + 0.5)); // from the middle of the crossing; each has been dug up in its own places
+    if (cross_) { dp = hx.x > 0.35 ? box(cx - (hx.yz - 0.5) * 11.0, vec2(1.1 + 4.2 * hx.w * hx.w, 1.0 + 3.6 * fract(hx.x * 7.3))) : 9.0; if (hx.w > 0.4) dp = min(dp, box((hx.z > 0.5 ? cx : cx.yx) - vec2((fract(hx.y * 5.7) - 0.5) * 13.0, 0.0), vec2(0.38, 10.5))); }
     else { float len = 8.0 + 34.0 * s3, c0 = (s4 - 0.5) * 40.0; dp = min(box(vec2(lat - (s2 - 0.5) * 13.0, t - c0), vec2(0.42 + 0.4 * s4, len)), box(vec2(lat - (s4 > 0.5 ? 1.75 : -5.1), t + 28.0 * (s2 - 0.5) - 12.0 * end), vec2(1.6, 2.2 + 5.0 * s3))); if (s3 > 0.45) dp = min(dp, box(vec2(lat + 4.0, t - c0 - len), vec2(6.0 * s2 + 3.0, 0.55))); }
     kb = inside(dp + (nA.g - 0.5) * 0.02, f); float seal = bar(dp + 0.01, 0.022 + 0.018 * nA.r, f) * (old ? 1.0 : 0.55);
     if (cls == 2 && !cross_ && uStyle != 1) { lb = M_plates; tb = vec3(1.12); kb = 0.86 * smoothstep(0.56, 0.68, nB.g * 0.62 + nA.r * 0.22 + 0.14 * exp(-lx * lx)); seal = 0.0; }
@@ -197,7 +198,7 @@ void main() {
     // seams between the lanes, cracks, tar
     if (!sett && !snow) { vec3 k = bars(vec3(ax - 3.62, lat - 0.36, ax - 7.05), vec3(0.011, 0.009, 0.012), vec3(fa.x)); if (!cross_ && cls != 3) dark *= 1.0 - (old ? 0.55 : 0.30) * (k.x + k.y + k.z) * (0.35 + 0.65 * nA.g); dark *= 1.0 - (old ? 0.80 : 0.56 * smoothstep(0.55, 0.7, nB.r)) * crack; if (cls == 0 || cls == 4) seal = max(seal, smoothstep(0.35, 0.5, nB.r) * bar(nA.b * 0.2, 0.026, f) * 0.9); }
     // manholes and gullies
-    if ((body || cross_) && !open_) { iron = 1; pm = cross_ ? 48.0 - a - vec2(2.6 + 3.0 * s2, 3.4) : vec2(lat - (s3 > 0.5 ? 1.75 : -1.7), abs(t - 7.0) - 14.0 - 9.0 * s2); }
+    if ((body || cross_) && !open_) { iron = 1; pm = cross_ ? vec2(abs(cx.x - (hx.x - 0.5) * 3.0) - 2.6 - 3.0 * hx.y, cx.y - (hx.z - 0.5) * 9.0) : vec2(lat - (s3 > 0.5 ? 1.75 : -1.7), abs(t - 7.0) - 14.0 - 9.0 * s2); }
     float gut = uStyle == 1 ? 0.30 : 0.46; if (kd < gut && kind != 9) { if (uStyle == 1) { la = M_cobble; two = 0.0; ta = vec3(0.8); ra = mat2(1.0); pa = P; dax = dx; day = dy; } else { la = M_concrete; ta = vec3(0.60, 0.585, 0.555); dark *= 1.0 - 0.5 * dash((ns ? b.y : b.x) + 60.0, 3.0, 0.012, fa.y); } kb = 0.0; seal = 0.0; slab = 0.0; }
     dark *= 1.0 - 0.5 * bar(kd - gut, 0.010, f); dark *= 1.0 - (0.30 + 0.35 * nA.r) * exp(-kd * 5.0); ao *= 1.0 - 0.45 * exp(-kd * 14.0); damp += 0.32 * exp(-kd * 2.4);
     if (!cross_ && kind != 9 && kd < 0.60) { iron = 2; pm = vec2(kd - 0.27, abs(abs(t) - 16.6 - 6.0 * s2)); ph = vec2(0.21, 0.36); }

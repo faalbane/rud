@@ -81,6 +81,8 @@ export interface GameHost {
   makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob>;
   setTier(t: QualityTier | 'auto'): void; tier(): { chosen: QualityTier | 'auto'; actual: QualityTier };
   setMuted(m: boolean): void; muted(): boolean;
+  /** How the pictures came, as a short text for whoever asks why it was slow (boot/pulse.ts); '' = nothing yet. It is for the clipboard: nothing is sent. */
+  report(): string;
   name(): string; setName(n: string): void;
   board: Leaderboard;
 }

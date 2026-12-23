@@ -62,7 +62,7 @@ const LISTED = 200;
 type Board = 'top' | 'doom' | 'recent' | number;
 export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): GameScreens {
   const ui = el('div', { class: 'rud-ui' }), S = new Map<ScreenId, HTMLElement>();
-  let current: ScreenId = 'none', back: ScreenId = 'menu', shownAt = 0, summary: RunSummary | null = null, challenge: Challenge | null = null, stampTimer = 0;
+  let current: ScreenId = 'none', back: ScreenId = 'menu', shownAt = 0, /** When a run ended in its bill. */ landed = -1e4, summary: RunSummary | null = null, challenge: Challenge | null = null, stampTimer = 0;
   /** The run whose replay was asked for on its own invoice, and every run flown here so far. */
   let rewatching: RunSummary | null = null; const flown = new Set<string>();
   root.append(ui); void loadFonts();
@@ -87,7 +87,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
-  const again = () => { if (current === 'invoice' && performance.now() - shownAt < 450) return; /* the thumb was still after the crashbreaker */ if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
+  const again = () => { if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => soon(() => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); });
   /** The picture for a post, made once per run and name, and which of the words go with it. */
@@ -119,7 +119,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       : lost ? 'You missed. All of it.' : record ? (here ? `Your best here, up from ${moneyShort(here)}` : 'Your first claim here') : here > s.total ? `Your best here is ${moneyShort(here)}` : s.isBest ? 'Your best so far' : 'Claim assessed');
     const form = ours(s) && s.total > 0 && (s.mine || !prefs.filed(s.code)) ? submitForm(s) : null, /** On phones the form is below the fold: this says that there is something to sign, and goes there. */ stand = btn('txt stand', () => { if (form && nameBox && !nameBox.disabled) { nameBox.focus({ preventScroll: true }); form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else go('board'); }); stand.hidden = true;
     const side = el('div', { class: 'inv-side' }, el('div', { class: 'head' }, el('div', { class: 'top' }, flag, stand), ...goals(s)), el('p', { class: 'rank' }, el('b', {}, r.title), el('span', {}, lost ? 'There are no medals for open country.' : r.quip)),
-      el('div', { class: 'acts' }, btn('slab big', again, s.mine ? 'Retry' : 'Beat it', el('kbd', {}, s.mine ? 'R' : 'Space')),
+      el('div', { class: 'acts' }, btn('slab big', () => { if (performance.now() - landed > 450) again(); /* else the thumb was still after the crashbreaker */ }, s.mine ? 'Retry' : 'Beat it', el('kbd', {}, s.mine ? 'R' : 'Space')),
         btn('slab line away2', () => { if (phase === 'loading') launch(); else host.start(); }, 'Fly somewhere else'), el('div', { class: 'two' }, btn('slab line film', rewatch, 'Watch the replay'), btn('slab line clip', () => { posting = false; go('clip'); }, 'Make a clip')),
         btn('slab white post', () => { posting = true; go('clip'); }, el('span', {}, 'Post on'), xMark())),
       el('div', { class: 'links' }, btn('txt', () => void copyLink(), 'Copy the link'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', homeward, 'Home')),
@@ -316,7 +316,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       if (id === 'clip') { format = innerHeight > innerWidth ? 'tall' : 'wide'; if (!posting) filming(); } else if (current === 'clip') clipIn.replaceChildren();
       const a = document.activeElement; if (a instanceof HTMLElement && (ui.contains(a) || home.el.contains(a)) && id !== current) a.blur(); // a hidden button must not eat the next SPACE
       for (const [k, s] of S) { const on = k === id; if (k === 'menu') s.classList.toggle('away', !on); else s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
-      if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
+      if (id !== current) shownAt = performance.now(); if (id === 'invoice' && current === 'run') landed = shownAt; current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
       if (id === 'invoice') invoice.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true }); // Retry is what Enter does
       if (id === 'clip' && posting) postPanel(); if (id === 'menu' || id === 'run') drawer.empty(); else if (id === 'invoice') drawer.keep(summary!); if (id !== 'boot') trail.at(level()); /* a page about to start over stays where it is in the history: the count of falls lies there */
     },

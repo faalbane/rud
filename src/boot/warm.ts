@@ -19,27 +19,30 @@ import { LAYER_FX } from '../render/passes.ts';
 
 export type Step = void | Promise<unknown> | 'card' | 'program';
 export type Work = Generator<Step, void, unknown>;
-/** blank: nobody sees a picture yet, or nobody is looking. held: the picture waits for this very work. menu, flight, dive, crash, tour: what the player is doing. still: he reads his invoice. */
-export type Pace = 'blank' | 'held' | 'menu' | 'flight' | 'dive' | 'crash' | 'tour' | 'still';
+/** blank: nobody sees a picture yet, or nobody is looking. held: the picture waits for this very work. menu, flight, dive, crash, tour: what the player is doing. still: he reads his invoice. quiet: he is falling onto a town that stands, or has just hit it, and nothing but that is to be done. */
+export type Pace = 'blank' | 'held' | 'menu' | 'flight' | 'dive' | 'crash' | 'tour' | 'still' | 'quiet';
 /**
  * least, most: ms of the main thread per sixtieth of a second; in between, whatever the game itself leaves free (on a slow card a frame takes longer, and the main thread idles: more). gap: pause between two first draws, ms.
  * rank: what may be worked on, up to this one (nobody flies through a hitch for a Moon he may never see). What is above VITAL may cost a hitch and nobody is waiting for it: never on the way down and in the crash, in the tour only with a cut, which hides it.
  */
 const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number }> = {
   blank: { least: 10, most: 10, gap: 0, rank: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 10 },
-  dive: { least: 3, most: 8, gap: 100, rank: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 12 }, still: { least: 3, most: 7, gap: 60, rank: 99 },
+  dive: { least: 3, most: 8, gap: 100, rank: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 12 }, still: { least: 3, most: 7, gap: 60, rank: 99 }, quiet: { least: 0, most: 0, gap: 0, rank: -1 },
 };
+/** Of the time a picture leaves free the work gets this much at first. Whenever a picture comes late after one with work in it, a quarter less; with every one that comes in time a little more. So a slow phone finds out by itself how much is too much. */
+const LESS = 0.75, MORE = 0.02, FLOOR = 0.2;
 /** Of every frame, ms the browser wants for itself. Deliveries the card may still be chewing on when the next one is sent. */
 const SELF = 5.5, OPEN = 3;
 const CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
 /** Programs the driver may be working on at the same time while somebody is looking: it has threads of its own, but so have the browser, the physics and whoever unpacks our files. */
 const MANY = Math.max(3, Math.min(6, CORES - 2));
-/** The same for Direct3D, whose compilers have precedence over everything else in the machine: left to themselves they take all cores but one for as long as they are at it, and then no file gets through to the page. */
-const FEW = Math.max(1, Math.min(8, CORES - 2));
+/** The same for Direct3D, whose compilers have precedence over everything else in the machine: left to themselves they take all cores but one for as long as they are at it, and then no file gets through to the page, and no picture is asked for.
+ * Longest standstill with four cores: two at a time 0.15 s, three 0.4, four 1.3, six 2.2 to 3. So half as many as there are cores. (More than four cores: never measured, there is no such machine to be had.) */
+const FEW = Math.max(1, Math.min(8, CORES >> 1));
 /** The driver hears of the programs before anything else is done for them. What shadows are drawn with can wait until everything one looks at has been asked for. */
 const ASK = 0.4, SHADE = 10;
-/** When the full edition of a surface has its turn, unless its material says when (userData.plain): at once where there are cores for the rest as well, else when the whole town stands. */
-const FULL = CORES >= 8 ? 1 : 19;
+/** When the full edition of a surface has its turn, unless its material says when (userData.plain): after everything a first dive needs. With eight cores that is still in orbit, with fewer not before the whole town stands (when). */
+const FULL = 19;
 /** From this rank on nothing is urgent, unless the picture waits for it: pause between two first draws, ms. */
 const IDLE = 20, CALM = 350;
 /** Seconds to go from which on the town matters more than the smoothest flight. */
@@ -55,8 +58,9 @@ const channel = new MessageChannel(), turns: (() => void)[] = []; channel.port1.
 /** Let the browser breathe. Unlike a timer this is not slowed down in a background tab. */
 export const turn = () => new Promise<void>((ok) => { turns.push(ok); channel.port2.postMessage(0); });
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
-/** For those who send pictures to the card by themselves, a megabyte at a time: the next one with the next frame; and where frames are slow, still about sixty a second. */
-export const breath = () => new Promise<void>((ok) => { if (document.hidden) return void setTimeout(ok, 0); const go = (): void => { clearTimeout(t); cancelAnimationFrame(f); ok(); }, f = requestAnimationFrame(go), t = setTimeout(go, 20); });
+/** For those who send pictures to the card by themselves, a megabyte at a time: the next one with the next frame; and where frames are slow, still about sixty a second. While somebody falls onto a town that stands: when he has had his crash (Pace, quiet). */
+export const breath = () => new Promise<void>((ok) => { if (hushed) return void waiting.push(ok); if (document.hidden) return void setTimeout(ok, 0); const go = (): void => { clearTimeout(t); cancelAnimationFrame(f); ok(); }, f = requestAnimationFrame(go), t = setTimeout(go, 20); });
+let hushed = false; const waiting: (() => void)[] = [];
 let go: () => void;
 /** LAUNCH works (game.ts says so): what the first picture can do without, like the sharp version of something it shows already, is fetched and sent to the card from now on. On pages without a LAUNCH it comes by itself. */
 export const launched = new Promise<void>((ok) => { go = ok; setTimeout(ok, 12_000); });
@@ -81,9 +85,11 @@ export class Backlog {
   constructor(private gl: WebGL2RenderingContext) {}
 
   get pace(): Pace { return this.pace_; }
-  set pace(p: Pace) { this.pace_ = p; if (p === 'blank') this.kick(); }
+  set pace(p: Pace) { this.pace_ = p; if (hushed !== (p === 'quiet')) { hushed = !hushed; if (!hushed) for (const f of waiting.splice(0)) f(); } if (p === 'blank') this.kick(); }
   /** Frames are not what they were: something is being built between them, or the card is still busy with it. */
   get busy(): boolean { return this.spent > 0.6 || this.open_.length > 0 || performance.now() - this.drew < 120; }
+  /** Something is still missing that the town or the crash cannot do without. */
+  get vital(): boolean { for (const j of this.jobs) if (j.rank <= VITAL && j.rank !== ASK) return true; return false; }
   /** Names of what is still to be done, for the curious. */
   get open(): string[] { return this.jobs.map((j) => j.name); }
 
@@ -91,12 +97,15 @@ export class Backlog {
     const done = new Promise<void>((ok, bad) => { this.jobs.push({ name, rank, seq: this.seq++, work, asleep: false, next: undefined, oops: null, ok, bad }); });
     this.jobs.sort((a, b) => a.rank - b.rank || a.seq - b.seq); this.kick(); return done;
   }
-  /** Once per frame, after it has been drawn, which took the main thread `own` ms. beat: ms from frame to frame, as a rule. */
-  tick(own: number, beat = 16.7): void {
-    this.spent = 0; this.did = ''; this.look(); if (this.pace_ === 'blank' || !this.jobs.length) return;
-    // slow frames leave time for more, but whoever only sails round the globe shall get his sixty back; and where the card is what is slow, half of the time in which the page would only wait for it
-    const t = performance.now(), P = PACES[this.pace_], calm = this.pace_ === 'flight' && this.due > HURRY, k = calm ? 1 : Math.max(1, Math.min(3, beat / 16.7)), idle = beat - SELF - own;
-    this.slice(Math.max(P.least * k, Math.min(P.most * k, idle), beat > 28 ? Math.min(idle * 0.5, 100) : 0), Math.max(OPEN, Math.min(12, Math.round(beat / 8)))); this.spent = performance.now() - t;
+  /** How much of the free time it takes, 0 to 1 (LESS, MORE). */
+  share = 0.7; private owned = 0; private skipped = 0;
+  /** Once per frame, after it has been drawn, which took the main thread `own` ms. beat: ms from frame to frame, as a rule. ms: how long it was since the last one. */
+  tick(own: number, beat = 16.7, ms = beat): void {
+    if (this.spent > 1 && this.owned < beat * 0.7) this.share = ms > beat * 1.4 ? Math.max(FLOOR, this.share * LESS) : Math.min(1, this.share + MORE); // whoever was late by himself says nothing about the work
+    this.spent = 0; this.did = ''; this.owned = own; const P = PACES[this.pace_]; this.look(); if (P.rank < 0 || this.pace_ === 'blank' || !this.jobs.length) return;
+    // where pictures are slow there are fewer of them, and each has to take more. In orbit nobody waits for the town yet: there the work takes what is free and no more, and a little of every third picture where nothing is
+    const t = performance.now(), calm = this.pace_ === 'flight' && this.due > HURRY, k = calm ? 1 : Math.max(1, Math.min(3, beat / 16.7)), idle = (beat - SELF - own) * this.share, free = beat > 28 ? Math.min(idle, 100) : Math.min(P.most * k, idle);
+    if (calm && free < P.least && ++this.skipped % 3) return; this.slice(Math.max(P.least * k, free), Math.max(OPEN, Math.min(12, Math.round(beat / 8)))); this.spent = performance.now() - t;
   }
 
   /** Nobody draws frames: turn by turn, as fast as the page allows. */
@@ -107,9 +116,11 @@ export class Backlog {
     const { rank } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
     if (this.pace_ === 'flight' && this.due < 60) gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left())));
     const wait = (r: number): number => (r > VITAL && this.pace_ === 'tour' ? (this.cut ? 0 : Infinity) : gap && r >= IDLE ? Math.max(gap, CALM) : gap);
-    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, wait(x.rank), open)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
+    for (let spent = 0; spent < ms; spent = performance.now() - from) { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, wait(x.rank), open)); if (!j || (did && spent + this.guess(j) > ms * 1.2)) break; did = true; this.step(j); }
     return did;
   }
+  /** ms its next step will probably take: what those before it took as a rule. */
+  private guess(j: Job): number { const b = this.bill.get(j.name); return b ? b[0] / b[2] : 1; }
   private may(s: Step, gap: number, open: number): boolean { return typeof s !== 'string' || (s === 'card' ? this.open_.length < open : !this.open_.some((f) => f.first) && performance.now() - this.drew >= gap); }
   private step(j: Job): void {
     const heavy = j.next, what = typeof heavy === 'string' ? `${j.name} (${heavy})` : j.name; j.next = undefined; let r: IteratorResult<Step, void>; if (this.pace_ !== 'blank' && !this.did.includes(what)) this.did += `${this.did && ', '}${what}`;
