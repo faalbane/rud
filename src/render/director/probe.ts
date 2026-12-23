@@ -92,7 +92,7 @@ export class PlaceProbe implements Probe {
       for (let j = j0; j <= j1 && !hit; j++) for (let w = k0; w <= k1 && !hit; w++) for (let u = i0; u <= i1; u++) { const g = d.cell0 + u + d.nx * (w + d.nz * j); if (sim.cellAlive[g] === 1 && sim.cellCluster[g] === 0) { hit = true; break; } }
       if (!hit) continue; const cx = clamp(lx, -hx + 0.1, hx - 0.1), cz = clamp(lz, -hz + 0.1, hz - 0.1); let t = d.y + (j1 + 1) * d.sy; for (let iy = d.ny - 1; iy > j1; iy--) if (this.holds(sim, d, cx, (iy + 0.5) * d.sy, cz, 0)) { t = d.y + (iy + 1) * d.sy; break; } top = Math.max(top, t);
     }
-    if (!this.inside(x, z)) { const g = heightAt(this.layout.land, x, z); if (g > 0.5 && y < g + m) top = Math.max(top, g); const h = this.sprawl(x, z); if (h > 0 && y < h + m) top = Math.max(top, h); }
+    if (!this.inside(x, z)) { const g = heightAt(this.layout.land, x, z); if (g > 0.5 && y < g + m) top = Math.max(top, g); const h = m > 0.2 ? Math.max(this.sprawl(x - m, z - m), this.sprawl(x + m, z - m), this.sprawl(x - m, z + m), this.sprawl(x + m, z + m)) : this.sprawl(x, z); if (h > 0 && y < h + m) top = Math.max(top, h); }
     return top;
   }
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): number {
