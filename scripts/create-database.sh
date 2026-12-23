@@ -10,6 +10,7 @@ RULES_URL=https://raw.githubusercontent.com/faalbane/rud/main/database.rules.jso
 FIREBASE=https://firebase.googleapis.com/v1beta1
 DATABASE=https://firebasedatabase.googleapis.com/v1beta
 WAIT=${WAIT:-8}
+NAMED=1
 
 say() { printf '%s\n' "$*"; }
 stop() { printf '\nStopped: %s\nNothing is broken. Copy the lines above to Claude, or run the same command again.\n' "$*"; exit 1; }
@@ -23,19 +24,27 @@ print(v if isinstance(v, str) else json.dumps(v))' "$1" "$2"; }
 call() {
   local out args=(-sS --max-time 60 -X "$1" -H @- -H 'Content-Type: application/json' -w '\n%{http_code}')
   [ $# -ge 3 ] && args+=(--data-binary "$3")
-  out=$(printf 'Authorization: Bearer %s\nx-goog-user-project: %s\n' "$TOKEN" "$PROJECT" | curl "${args[@]}" "$2" 2>&1)
+  # Google wants to know which project asks. Only its own APIs do; the database itself does not care.
+  local who=; case $2 in https://*.googleapis.com/*) [ "$NAMED" = 1 ] && who="x-goog-user-project: $PROJECT";; esac
+  out=$(printf 'Authorization: Bearer %s\n%s\n' "$TOKEN" "$who" | curl "${args[@]}" "$2" 2>&1)
   STATUS=${out##*$'\n'}; REPLY=${out%$'\n'*}
 }
-# Fresh projects take a moment to be known everywhere: ask again while Google says "not yet".
+# Google needs a few minutes until all of it knows that a fresh project is yours ("does not have required permission"): keep asking
+# for up to six of them, now and then without naming the project. Anything else gets a minute and a half.
 patiently() {
-  local i
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    call "$@"
-    case $STATUS in 2*|409) return 0;; esac
-    case $REPLY in *"Tos Not Accepted"*|*"Terms of Service"*) return 1;; esac
-    [ "$i" = 12 ] || sleep "$WAIT"
+  local i=0 max dots=
+  while :; do
+    i=$((i + 1)); call "$@"
+    case $STATUS in 2*|409) break;; esac
+    case $REPLY in *"Tos Not Accepted"*|*"Terms of Service"*) i=999;; esac
+    case $REPLY in *USER_PROJECT_DENIED*|*"quota project"*|*SERVICE_DISABLED*|*"has not been used"*) max=45;; *) max=12;; esac
+    [ "$i" -lt "$max" ] || break
+    [ "$i" = 2 ] && printf '    Google is still getting the new project ready. This can take a few minutes '
+    [ "$i" -ge 2 ] && { printf .; dots=1; }
+    NAMED=$(( i % 4 == 3 ? 0 : 1 )); sleep "$WAIT"
   done
-  return 1
+  NAMED=1; [ -z "$dots" ] || echo
+  case $STATUS in 2*|409) return 0;; esac; return 1
 }
 
 main() {
