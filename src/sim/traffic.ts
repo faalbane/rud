@@ -91,7 +91,7 @@ export class Traffic {
       // Knocked out before anybody has heard of it (a taxi at 500 km/h does that): another one sets out while there is time, or whoever is next in line leads
       let w = this.waves[k];
       if (!w.told && !w.lead.driver) {
-        const left = w.at - c, w2 = left > 1.4 && w.tries < 2 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
+        const left = w.at - c, w2 = left > 1.4 && w.tries < 3 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
         else { const up = w.all.filter((b) => b.driver && !b.driver.braking), next = up.find((b) => LEADERS.includes(sim.layout.vehicles[b.ref].type)) ?? up[0]; if (next) w.lead = next; else { w.told = true; continue; } }
       }
       const p = w.axis === 0 ? w.lead.pos[0] : w.lead.pos[2], gap = Math.max(0, (w.goal - p) * w.dir), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), 9, 29), eta = Math.max(0.2, gap / v / rate);
@@ -115,9 +115,9 @@ export class Traffic {
     const { sim, phys, tiles } = this, D = b.driver!, s = b.spec!, p = b.pos, k = D.axis, o = 2 - k; b.prev[0] = p[0]; b.prev[1] = p[1]; b.prev[2] = p[2]; for (let q = 0; q < 4; q++) b.prevQuat[q] = b.quat[q];
     const t = tiles.at(p[0], p[2]); if (t >= 0 && p[1] < 6 && tiles.crush[t] >= sim.step - 1 && tiles.crush[t] > 0) { phys.buried(phys.solid(b)); return; }
     if ((sim.step + b.ref) % 3 === 0 && D.v > 0) {
-      const g = this.gap(p[0], p[2], p[1] - b.hy, k, D.dir, s, i), rel = D.v - g.v, stop = rel > 0 ? rel * rel / (2 * BRAKE) : 0;
-      if (g.far < 0.35 + rel * SIM_DT * 3) { this.meet(b, g.body, g.parked); return; }
-      if (g.far < stop + (D.wave >= 0 ? 3 : 9)) { if (D.seen < 0) D.seen = sim.step + D.react; else if (sim.step >= D.seen) { D.braking = Math.max(D.braking, g.far < stop ? HARD : BRAKE); if (g.far < stop * 0.8 && !D.aim && D.v > 8 && s.l < 10) D.aim = this.dodge(b, k, o); } }
+      const g = this.gap(p[0], p[2], p[1] - b.hy, k, D.dir, s, i), rel = D.v - g.v, stop = rel > 0 ? rel * rel / (2 * BRAKE) : 0, held = g.body ? (g.body.kind === 'vehicle' ? g.body.mass : 1e9) : g.parked >= 0 ? this.specs[g.parked].mass : 1e9, through = D.wave >= 0 && D.v > 5 && held < b.mass * 0.55;
+      if (g.far < 0.35 + rel * SIM_DT * 3) { if (!through) { this.meet(b, g.body, g.parked); return; } this.shove(b, D, g.body ?? phys.wake(g.parked, 0, 0, 0, 0, 0, 0)); }
+      else if (!through && g.far < stop + (D.wave >= 0 ? 3 : 9)) { if (D.seen < 0) D.seen = sim.step + D.react; else if (sim.step >= D.seen) { D.braking = Math.max(D.braking, g.far < stop ? HARD : BRAKE); if (g.far < stop * 0.8 && !D.aim && D.v > 8 && s.l < 10) D.aim = this.dodge(b, k, o); } }
       else if (D.braking && g.far > stop + 24 && D.v < 3 && D.wave < 0) { D.braking = 0; D.seen = -1; }
     }
     if (D.braking && sim.step >= D.seen) D.v = Math.max(0, D.v - D.braking * SIM_DT);
@@ -133,6 +133,12 @@ export class Traffic {
   private dodge(b: Body, k: 0 | 2, o: number): number {
     const D = b.driver!, p = b.pos, look = (side: number) => { let n = 0; for (let d = 4; d < 28; d += 4) { const x = k === 0 ? p[0] + D.dir * d : p[0] + side * 3.4, z = k === 0 ? p[2] + side * 3.4 : p[2] + D.dir * d, t = this.tiles.at(x, z); if (t >= 0 && (this.tiles.when[t] >= this.sim.step - 4 && this.tiles.when[t] > 0)) n++; if (this.parked(k, k === 0 ? z : x, k === 0 ? x : z)) n++; } return n; }, l = look(-1), r = look(1); void o;
     return (l === r ? (this.sim.rng.next() < 0.5 ? -1 : 1) : l < r ? -1 : 1) * this.sim.rng.range(2.4, 4.2);
+  }
+  /** A convoy is expected. What leads it weighs ten tonnes and more, and shoves aside what does not. */
+  shove(b: Body, D: Driver, o: Body): void {
+    const { phys, sim } = this, k = D.axis, w = 2 - k; if (sim.step - o.ramAt < 12) return; o.ramAt = sim.step; const side = o.pos[w] >= b.pos[w] ? 1 : -1, v = [0, 2.4, 0]; phys.solid(o); v[k] = Math.max(0, D.v * 1.15 - o.vel[k] * D.dir) * D.dir; v[w] = side * (4 + D.v * 0.3); phys.push(o, v[0], v[1], v[2], 1.6);
+    if (o.spec) phys.damage(o, 0.75, 30, 'crash'); phys.damage(b, 0.08, 10, 'crash'); D.v *= 1 - 0.45 * o.mass / b.mass; if (!sim.over) sim.stats.rams++;
+    sim.emit({ t: 'contact', pos: [(b.pos[0] + o.pos[0]) / 2, 1, (b.pos[2] + o.pos[2]) / 2], strength: Math.min(1, D.v * Math.sqrt(o.mass) / 60), mat: 'metal', a: 'steel', b: 'steel', ram: true });
   }
   /** Bumper to bumper: the rest is for the engine to work out. */
   private meet(b: Body, other: Body | null, parked: number): void { const { phys } = this; phys.solid(b); if (other?.driver) phys.solid(other); if (parked >= 0) phys.wake(parked, 0, 0, 0, 0, 0, 0); }
