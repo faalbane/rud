@@ -10,6 +10,7 @@ import type { Probe } from '../render/director.ts';
 import { SUN_DIR } from '../render/env.ts';
 import { VEHICLES } from '../sim/catalog.ts';
 import { laneX } from '../sim/city.ts';
+import { inDryHills, inWoods } from '../sim/ground.ts';
 import { satelliteAt } from '../sim/orbital.ts';
 import { type Moment, type MomentKind, Scout, worldOf } from './scout.ts';
 
@@ -25,12 +26,28 @@ interface Take { kind: ShotKind; score: number; p: THREE.Vector3; /** Metres per
 /** Which shots suit what. The first one with a clean view wins, unless it was just used. */
 const SUITS: Record<MomentKind, readonly ShotKind[]> = {
   visitor: ['side', 'flyby', 'drone'], satellite: ['sat'], dock: ['dock'], flyby: ['flyby', 'wing'], impact: ['nose', 'side'], boom: ['street', 'side', 'drone'], blast: ['perch', 'side', 'long', 'drone'], fall: ['tower', 'perch', 'drone', 'long'],
-  crush: ['roof', 'street'], pileup: ['kerb', 'street', 'drone'], ram: ['kerb', 'roof', 'street'], orbital: ['side', 'perch', 'long', 'drone'], ring: ['wheel', 'perch', 'drone'], slam: ['street', 'side', 'drone'], launch: ['perch', 'drone', 'long'], moon: ['side', 'drone'], core: ['crane'],
+  crush: ['kerb', 'roof', 'street'], pileup: ['kerb', 'street', 'drone'], ram: ['kerb', 'roof', 'street'], orbital: ['side', 'perch', 'long', 'drone'], ring: ['wheel', 'perch', 'drone'], slam: ['street', 'side', 'drone'], launch: ['perch', 'drone', 'long'], moon: ['side', 'drone'], core: ['crane'],
 };
 /** Seconds of sim before and after the hit, slowest rate, cruising rate. */
 const PACE: Record<MomentKind, [pre: number, post: number, lo: number, hi: number]> = {
   visitor: [0.6, 0.8, 0.09, 1], satellite: [0.42, 0.42, 0.10, 1], dock: [1.0, 0.9, 0.6, 1], flyby: [0.7, 0.9, 0.5, 1], impact: [0.30, 0.95, 0.07, 0.9], boom: [0.24, 0.95, 0.09, 1], blast: [0.28, 0.95, 0.10, 1], fall: [1.15, 0.75, 0.20, 1],
-  crush: [0.42, 0.45, 0.08, 1], pileup: [0.5, 0.75, 0.16, 1], ram: [0.34, 0.5, 0.07, 1], orbital: [0.7, 0.9, 0.11, 1], ring: [0.6, 1.2, 0.24, 1], slam: [0.35, 0.8, 0.14, 1], launch: [0.4, 1.4, 0.6, 1], moon: [0.4, 1.3, 0.10, 0.8], core: [0.1, 3, 0.12, 0.8],
+  crush: [0.34, 0.42, 0.16, 1], pileup: [0.5, 0.75, 0.16, 1], ram: [0.34, 0.5, 0.07, 1], orbital: [0.7, 0.9, 0.11, 1], ring: [0.6, 1.2, 0.24, 1], slam: [0.35, 0.8, 0.14, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.10, 0.8], core: [0.1, 3, 0.12, 0.8],
+};
+const mod96 = (v: number) => ((v % 96) + 96) % 96, street = (x: number, z: number, w: number) => { const u = mod96(x + 480), v = mod96(z + 384); return u < w || u > 96 - w || v < w || v > 96 - w; };
+/** Where terrain.ts draws houses nothing collides with: outside the grid, not in the woods or the dry hills. */
+const offGrid = (x: number, z: number) => z < 394 && z > -1440 && Math.abs(x) < 1248 && (Math.abs(x) > 480 || z < -384) && !inWoods(x, z) && !inDryHills(x, z);
+/** Do those houses stand between a camera at a and its subject b? */
+export function behindSprawl(a: THREE.Vector3, b: THREE.Vector3): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz), home = offGrid(b.x, b.z) && !street(b.x, b.z, 9);
+  if (a.y < 14 && offGrid(a.x, a.z) && (!offGrid(b.x, b.z) || !street(a.x, a.z, 5))) return true;
+  for (let s = 0, n = d - (home ? 22 : 4); s < n; s += 4) { const t = s / d, x = a.x + dx * t, z = a.z + dz * t; if (a.y + dy * t < 26 && offGrid(x, z) && !street(x, z, 9)) return true; }
+  return false;
+}
+/** Is a loose body (container, wreck) in the picture's way? */
+const bodyInWay = (sim: SimView, a: THREE.Vector3, b: THREE.Vector3, id: number) => {
+  const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.hypot(x, y, z) || 1;
+  for (const q of sim.bodies) { if (q.hidden || q.id === id || q.kind === 'rocket') continue; const u = q.pos[0] - a.x, v = q.pos[1] - a.y, w = q.pos[2] - a.z, r = Math.max(q.hx, q.hy, q.hz), n = u * u + v * v + w * w; if (n < (r + 1.5) ** 2) return true; const t = (u * x + v * y + w * z) / l; if (t < 0 || t > l * 0.72 || r / t < 0.12) continue; if (n - t * t < (r * 0.6) ** 2) return true; }
+  return false;
 };
 /** Seconds of the closing shot: the total slams, then the end card. */
 const TAIL = 3.7;
@@ -63,13 +80,13 @@ export class Film {
     const strikes = up.slice(0, clip ? 1 : 6).filter((m) => m.weight > (clip ? 4.5 : 2.5)).sort((a, b) => a.step - b.step); for (const m of strikes) { const c = of(m, undefined, clip ? 0.8 : 1), l = cuts[cuts.length - 1]; if (l && c.from < l.to) c.from = l.to; if (c.to - c.from > 15) cuts.push(c); }
     // The way down: something rushes past the camera, then the last seconds from behind the rocket.
     const dive = Math.max(S.start(S.lunar >= 0 ? 'lunar' : 'approach') + (S.lunar >= 0 ? 200 : 45), 0), flat: Moment = { kind: 'flyby', step: Math.max(dive + 50, hit - (clip ? 118 : 200)), pos: [...S.ship(Math.max(dive + 50, hit - (clip ? 118 : 200)), [0, 0, 0])] as Vec3, world: first.world, size: 30, weight: 5, id: -1 };
-    const strike = of(first), dash = clip ? 0.62 : 1.6; if (flat.step < strike.from - 30 && !(clip && strikes.length)) { const c = of(flat, undefined, clip ? 0.75 : 1); c.to = Math.min(c.to, strike.from - Math.round(dash / SIM_DT / 2)); cuts.push(c); } if (strike.from - Math.round(dash / SIM_DT) > (cuts[cuts.length - 1]?.to ?? 0) || !clip) cuts.push(live(Math.max(strike.from - Math.round(dash / SIM_DT), cuts[cuts.length - 1]?.to ?? 0), strike.from));
+    const strike = of(first), dash = clip ? 0.62 : 1.6; if (flat.step < strike.from - 30 && !(clip && strikes.length)) { const c = of(flat, undefined, clip ? 0.75 : 1); if (clip) c.from = flat.step + 2; c.to = Math.min(c.to, strike.from - Math.round(dash / SIM_DT / 2)); cuts.push(c); } if (strike.from - Math.round(dash / SIM_DT) > (cuts[cuts.length - 1]?.to ?? 0) || !clip) cuts.push(live(Math.max(strike.from - Math.round(dash / SIM_DT), cuts[cuts.length - 1]?.to ?? 0), strike.from));
     // First contact: the nose at a crawl, then the same bang from where one can see what it did.
     const split = hit + 6, core = down.find((m) => m.kind === 'core' && m.step < hit + 60); cuts.push({ ...strike, to: split }, { from: split, to: strike.to, hit: hit + 14, kinds: core ? ['crane', 'drone'] : first.world === 'moon' ? ['side', 'drone'] : ['side', 'street', 'drone', 'long'], m: core ?? first, lo: 0.17, hi: strike.hi });
 
     // Then the best of the rest.
     const end = S.doom >= 0 ? S.doom : S.done ? n : hit + 120; if (S.done) {
-      const picks: Cut[] = [], used = new Map<MomentKind, number>(), room = clip ? (S.doom >= 0 ? 1 : 5) : 14, cap: Partial<Record<MomentKind, number>> = { crush: 2, pileup: 1, ram: clip ? 1 : 3, fall: clip ? 2 : 4, slam: 1, blast: clip ? 2 : 4, orbital: clip ? 2 : 3, ring: 2, boom: clip ? 1 : 3 }, rest = down.filter((m) => m !== first && m !== core);
+      const picks: Cut[] = [], used = new Map<MomentKind, number>(), room = clip ? (S.doom >= 0 ? 1 : 5) : 14, cap: Partial<Record<MomentKind, number>> = { crush: clip ? 1 : 2, pileup: 1, ram: clip ? 1 : 3, fall: clip ? 2 : 4, slam: 1, blast: clip ? 2 : 4, orbital: clip ? 2 : 3, ring: 2, boom: clip ? 1 : 3 }, rest = down.filter((m) => m !== first && m !== core);
       const spend = () => picks.reduce((t, c) => t + this.length(c), 0), budget = clip ? (S.doom >= 0 ? 3.2 : 8.6) : 1e9;
       while (picks.length < room && rest.length) { // repeats of the same kind of picture are worth less and less
         let bi = -1, bs = 0.8; rest.forEach((m, i) => { const u = used.get(m.kind) ?? 0; if (u >= (cap[m.kind] ?? 9)) return; const s = m.weight * 0.72 ** u; if (s > bs) { bs = s; bi = i; } }); if (bi < 0) break;
@@ -103,6 +120,7 @@ export class Film {
 
   /** Sim seconds per real second at a fractional step. */
   speed(step: number): number { const i = Math.max(0, Math.min(this.rate.length - 2, Math.floor(step))); return lerp(this.rate[i], this.rate[i + 1], clamp(step - i, 0, 1)); }
+  private left(a: number, b: number): number { let t = 0; for (let s = Math.floor(a); s < b; s++) t += SIM_DT / this.speed(s); return t; }
   /** Clips only: the step to jump to when nothing worth showing happens now, else -1. */
   skipTo(step: number): number { if (!this.clip) return -1; for (const c of this.cuts) { if (step < c.from) return c.from; if (step < c.to) return -1; } return this.scout.doom >= 0 ? (step < this.scout.doom ? this.scout.doom : -1) : this.scout.n; }
   /** Length of the finished clip in seconds. */
@@ -117,8 +135,8 @@ export class Film {
     if (!this.fresh) { T.p.addScaledVector(T.drift, dt); if (T.orbit) { const dx = T.p.x - R.look.x, dz = T.p.z - R.look.z, c = Math.cos(T.orbit * dt), s = Math.sin(T.orbit * dt); T.p.x = R.look.x + dx * c - dz * s; T.p.z = R.look.z + dx * s + dz * c; } }
     T.at(step, sim, this.s); if (this.fresh) R.look.copy(this.s); else R.look.lerp(this.s, 1 - Math.exp(-T.chase * dt)); R.p.copy(T.p); R.shake = T.shake; R.aperture = T.aperture; R.focus = R.p.distanceTo(this.s); R.fov = T.kind === 'flyby' || (T.kind === 'nose' && step < C[i].hit) ? clamp((2 * Math.atan(46 / R.focus) * 180) / Math.PI, 9, T.fov) : T.fov; // the long end first: a clip must not open on an empty sky
     // Something moved into the picture: look for a better place, but not every other frame.
-    const d = R.focus, seen = probe.ray(sim, R.p.x, R.p.y, R.p.z, this.s.x, this.s.y, this.s.z) * d > d - (C[i].m?.size ?? 40) - 14, inside = probe.roof(sim, R.p.x, R.p.y, R.p.z, 1) > -Infinity; this.blind = seen && !inside && haze.along(R.p, this.s) < 1.25 ? 0 : this.blind + dt; /* smoke that rolls in counts as a wall */ this.stale -= dt;
-    if ((inside || (this.blind > 0.45 && (C[i].to - step) * SIM_DT > 0.7 * this.speed(step))) && this.stale <= 0 && this.redone < 2) { this.compose(C[i], sim, step, probe, haze, aspect, T.kind); this.stale = 0.9; this.blind = 0; this.redone++; const N = this.take as Take | null; if (!N || (!inside && N.p.distanceTo(T.p) < 25)) this.take = T; /* nowhere better: a cut to the same place is only a stutter */ else { this.fresh = true; N.at(step, sim, this.s); R.look.copy(this.s); R.p.copy(N.p); R.fov = N.fov; R.aperture = N.aperture; R.focus = R.p.distanceTo(this.s); R.shake = N.shake; } }
+    const d = R.focus, seen = probe.ray(sim, R.p.x, R.p.y, R.p.z, this.s.x, this.s.y, this.s.z) * d > d - (C[i].m?.size ?? 40) - 14 && !(worldOf(sim) === 'city' && behindSprawl(R.p, this.s)) && !bodyInWay(sim, R.p, this.s, C[i].m?.id ?? -1), inside = probe.roof(sim, R.p.x, R.p.y, R.p.z, 1) > -Infinity; this.blind = seen && !inside && haze.along(R.p, this.s) < 1.25 ? 0 : this.blind + dt; /* smoke that rolls in counts as a wall */ this.stale -= dt;
+    if ((inside || (this.blind > 0.45 && this.left(step, C[i].to) > 1.1)) && this.stale <= 0 && this.redone < 2) { this.compose(C[i], sim, step, probe, haze, aspect, T.kind); this.stale = 0.9; this.blind = 0; this.redone++; const N = this.take as Take | null; if (!N || (!inside && N.p.distanceTo(T.p) < 25)) this.take = T; /* nowhere better: a cut to the same place is only a stutter */ else { this.fresh = true; N.at(step, sim, this.s); R.look.copy(this.s); R.p.copy(N.p); R.fov = N.fov; R.aperture = N.aperture; R.focus = R.p.distanceTo(this.s); R.shake = N.shake; } }
     return R;
   }
 
@@ -132,6 +150,7 @@ export class Film {
     if (k === 'orbital') { const p = sim.orbital.find((q) => q.id === m.id), v = p ? p.vel : ([0, -200, 0] as Vec3), a: Vec3 = [...m.pos], w: Vec3 = [...v]; return (s, o) => { const t = Math.min(0, (s - m.step) * SIM_DT) * 0.45; o.set(a[0] + w[0] * t, a[1] + w[1] * t + 6, a[2] + w[2] * t); }; }
     if (k === 'satellite') { const d = this.layout.satellites[m.id]; return (s, o) => { satelliteAt(d, Math.min(s, m.step) * SIM_DT, v3); o.fromArray(v3); S.ship(s, v3); this.w.fromArray(v3); o.lerp(this.w, 0.35 * smooth(o.distanceTo(this.w), 260, 60)); }; }
     if (k === 'blast' || k === 'pileup' || k === 'ram' || k === 'launch' || k === 'core' || k === 'dock') return (s, o) => { o.fromArray(m.pos); if (k === 'blast') o.y += m.size * 0.22 * smooth(s, m.step, m.step + 40); };
+    if (k === 'impact' && c.from > m.step) return (s, o) => { o.fromArray(S.ship(s, v3)).lerp(this.w.fromArray(m.pos), 0.55); }; // after the bang: what is left of the ship, but not without the place it hit
     return (s, o) => { o.fromArray(S.ship(s, v3)); }; // impact, boom, slam, flyby, moon
   }
 
@@ -144,9 +163,9 @@ export class Film {
     /** Vertical field of view that holds `w` metres across and `h` up at distance d. */
     const lens = (h: number, w: number, d: number) => clamp((2 * Math.atan(Math.max(h / 2, w / 2 / aspect) / d) * 180) / Math.PI, 7, 82);
     const offer = (kind: ShotKind, p: THREE.Vector3, o: { fov: number; like: number; drift?: THREE.Vector3; orbit?: number; aperture?: number; shake?: number; chase?: number; near?: number; margin?: number }) => {
-      const margin = o.margin ?? size * 0.6 + 10, near = o.near ?? 5; let s = o.like - (kind === not ? 1.5 : 0); const r = this.recent.lastIndexOf(kind); if (r >= 0) s -= 0.75 * 0.6 ** (this.recent.length - 1 - r); if (s + 0.43 <= best.s) return; // cannot win: spare the ray casts
+      const margin = o.margin ?? Math.min(size * 0.6 + 10, 32), near = o.near ?? 5; let s = o.like - (kind === not ? 1.5 : 0); const r = this.recent.lastIndexOf(kind); if (r >= 0) s -= 0.75 * 0.6 ** (this.recent.length - 1 - r); if (s + 0.43 <= best.s) return; // cannot win: spare the ray casts
       if (!space) {
-        if (p.y < 1.2) return; if (p.y < 9 && world === 'city') { const b = this.clutter.inTheWay(p, H); if (b > 2) return; s -= b; } if (probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return;
+        if (p.y < 1.2 || (world === 'city' && behindSprawl(p, H)) || bodyInWay(sim, p, H, m?.id ?? -1)) return; if (p.y < 9 && world === 'city') { const b = this.clutter.inTheWay(p, H); if (b > 2) return; s -= b; } if (probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return;
         const from = this.w; for (const [q, w] of [[H, 1.6], [A, 0.8], [Z, 0.8]] as const) { const d = p.distanceTo(q); from.copy(q); const free = probe.ray(sim, p.x, p.y, p.z, from.x, from.y, from.z) * d; if (free < d - margin) { if (q === H) return; s -= w; } s -= haze.along(p, q) * 1.5; }
         for (let i = 0; i < dirt.length; i += 5) { const when = dirt[i + 4]; if (when < step || when > c.to) continue; const d = Math.hypot(p.x - dirt[i], p.y - dirt[i + 1], p.z - dirt[i + 2]), r = dirt[i + 3]; if (d < r * 1.05 + 3) { s -= kind === 'roof' || kind === 'nose' ? 0.25 : when < hitStep + 8 ? 1.6 : 0.7; } }
         for (const f of S.falls.values()) if (f.cells > 40 && f.to >= step && f.from <= c.to) { const l = f.path.length - 3, d = Math.hypot(p.x - f.path[l], p.z - f.path[l + 2]); if (d < f.half * 0.8 + 14 && p.y < 60) s -= 1.6; }
@@ -163,7 +182,7 @@ export class Film {
       case 'street': ring([180, 170, 188, 150, 205, 25], [46, 72, 104, 34], (a, d, i) => { around(H, a, d, 2.1); offer('street', cam, { fov: lens(size + 34, size * 1.5 + 40, d), like: like + 0.7 - i * 0.08, drift: creep(0.8, 1.2), aperture: 0.25, shake: 1, near: 3, margin: 16 }); }); break;
       case 'tower': { const f = m ? S.falls.get(m.id) : undefined, h = f ? f.half : size; const base = f ? this.layout.structures[f.s] : null, foot = this.v.set(base?.x ?? H.x, 0, base?.z ?? H.z).clone(), top = A.y + h * 0.5; ring([72, 104, 50, 130, 158], [Math.max(38, top * 0.75), Math.max(56, top * 1.15), Math.max(80, top * 1.6)], (a, d, i) => { around(foot, a, d, 2.4); if (cam.distanceTo(Z) < h * 0.9 + 10) return; const reach = cam.distanceTo(A); offer('tower', cam, { fov: clamp(lens(h * 2.5, h * 2.1, reach * 0.9), 34, 78), like: like + 1.0 - i * 0.1, drift: creep(1.2, 0.6), shake: 1, near: 3, margin: h + 12, chase: 5 }); }); break; }
       case 'roof': ring([20, 65, 110, 160], [6.5, 9, 13], (a, d, i) => { around(H, a, d, H.y + 0.6 + d * 0.12); offer('roof', cam, { fov: 48, like: like + 1.1 - i * 0.05 - d * 0.03, drift: creep(0.35, 0.3), aperture: 1, shake: 1, near: 1.6, margin: 5 }); }); break;
-      case 'kerb': ring([100, 72, 130, 48, 160], [11, 15, 21, 28], (a, d, i) => { around(H, a, d, Math.max(1.5, Math.min(H.y, 3) + 0.4)); offer('kerb', cam, { fov: lens(9, 15, d), like: like + 1.15 - i * 0.06 - Math.abs(d - 15) * 0.02, drift: creep(0.5, 0.25), aperture: 0.7, shake: 1, near: 2.2, margin: 7 }); }); break; // two cars, eye level, long lens
+      case 'kerb': ring([100, 72, 130, 48, 160], [11, 15, 21, 28], (a, d, i) => { around(H, a, d, H.y > 6 ? H.y + 2 : Math.max(1.5, Math.min(H.y, 3) + 0.4)); offer('kerb', cam, { fov: lens(9, 15, d), like: like + 1.15 - i * 0.06 - Math.abs(d - 15) * 0.02, drift: creep(0.5, 0.25), aperture: 0.7, shake: 1, near: 2.2, margin: 7 }); }); break; // two cars, eye level, long lens
       case 'wheel': ring([172, 160, 190, 90, 60], [150, 110, 200], (a, d, i) => { for (const y of [2.4, 26, 60]) { around(H, a, d, y); offer('wheel', cam, { fov: lens(108, 120, d), like: like + 1 - i * 0.12 - y * 0.004, drift: creep(2, 1), shake: 0.9, chase: 5, margin: STACK.RADIUS + 12 }); } }); break;
       case 'drone': { const d0 = Math.max(96, size * 2.1 + 40) * (tall ? 1.25 : 1); ring([40, 75, 110, 150, 10], [d0, d0 * 1.35], (a, d, i) => { for (const e of [0.42, 0.62, 0.85]) { around(H, a, d * Math.cos(e), H.y * 0.6 + Math.sin(e) * d); offer('drone', cam, { fov: 42, like: like + 0.5 - i * 0.07 - Math.abs(e - 0.5) * 0.8, orbit: 0.055 * this.side, shake: 0.4, chase: 3 }); } }); break; }
       case 'long': for (const x of [-420, -260, -120, 0, 120, 260, 420]) for (const z of [560, 700, 860]) for (const y of [12, 34, 70]) { if (world !== 'city') return; cam.set(x + H.x * 0.4, y, z); const d = cam.distanceTo(H); offer('long', cam, { fov: lens(size * 2.4 + 24, size * 2.8 + 30, d), like: like + 0.5 - Math.abs(x) * 0.0006 - y * 0.003, drift: creep(5), shake: 0.12, chase: 6, aperture: 0.3 }); } break;

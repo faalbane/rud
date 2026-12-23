@@ -71,7 +71,7 @@ export class DockScope {
     c.lineWidth = 1.2; c.strokeStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.arc(cx, cy, r, -h, h); c.stroke(); c.lineWidth = 3.4 * k; c.strokeStyle = ICE; c.beginPath(); c.arc(cx, cy, r, 0, h - (DOCK.CLOSING_MIN / (2 * this.vMax)) * 2 * h); c.stroke();
     c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx + r - 5 * k, cy); c.lineTo(cx + r + 6 * k, cy); c.stroke();
     const x = Math.cos(a), y = Math.sin(a), n = 11 * k, r1 = r - 4 * k; c.fillStyle = col; c.strokeStyle = 'rgba(4,8,18,.6)'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + x * r1, cy + y * r1); c.lineTo(cx + x * (r1 - n) - y * n * 0.6, cy + y * (r1 - n) + x * n * 0.6); c.lineTo(cx + x * (r1 - n) + y * n * 0.6, cy + y * (r1 - n) - x * n * 0.6); c.closePath(); c.stroke(); c.fill();
-    this.side(c, st, R, s, 1, 'CLOSING', this.v.toFixed(1), 'm/s', `limit ${this.vMax}`, col);
+    this.side(c, st, R, s, 1, 'CLOSING', this.v.toFixed(this.v < 100 ? 1 : 0), 'm/s', `limit ${this.vMax}`, col);
   }
   /** Port in the middle, our nose as a cross, and a circle that shrinks onto the port as the metres run out. */
   private port(c: Ctx, R: number, k: number): void {

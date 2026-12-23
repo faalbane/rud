@@ -58,10 +58,10 @@ export class Flight {
     if (orbit) {
       r.altKm = lerp(ORBIT.ALT_START_KM, ORBIT.ALT_END_KM, clamp(this.s / ORBIT.LENGTH, 0, 1)); r.heat = 0.12 * smooth(0.9, 1, this.s / ORBIT.LENGTH);
       this.sweepOrbit(); if (this.dock) return;
-      const push = r.burning && this.s < TLI_LATEST && p[0] > ORBIT.HALF_W * 0.68 && p[1] > ORBIT.HALF_H * 0.62;
+      const push = r.burning && (this.s < TLI_LATEST || (stack && sim.tli > 0)) && p[0] > ORBIT.HALF_W * 0.68 && p[1] > ORBIT.HALF_H * 0.62;
       if (push && !stack && this.begging >= 0) { this.begging += SIM_DT; if (this.begging > TLI) { this.begging = -1; sim.emit({ t: 'tliDenied' }); } }
       sim.tli = clamp(sim.tli + (push && stack ? SIM_DT / TLI : -SIM_DT / 0.8), 0, 1); if (sim.tli >= 1) { sim.toTheMoon(); return; }
-      if (this.s >= ORBIT.LENGTH) { sim.tli = 0; sim.setPhase('entry'); }
+      if (this.s >= ORBIT.LENGTH && !(push && stack)) { sim.tli = 0; sim.setPhase('entry'); }
     } else {
       const u = sim.phaseTime / ENTRY.DURATION;
       r.altKm = lerp(ENTRY.ALT_START_KM, ENTRY.ALT_END_KM, u * (2 - u)); r.heat = Math.max(0.12, smooth(0, 0.35, u) * (1 - 0.65 * smooth(0.72, 1, u)));

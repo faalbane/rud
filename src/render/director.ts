@@ -9,7 +9,7 @@ import { APPROACH, ENTRY, LUNAR, MACH1, ORBIT, ROCKET } from '../config.ts';
 import { cellCenter } from '../sim/city.ts';
 import { groundHeight } from '../sim/ground.ts';
 import { lunarHeight } from '../sim/moon.ts';
-import { Clutter, type Film, Haze } from '../clip/film.ts';
+import { behindSprawl, Clutter, type Film, Haze } from '../clip/film.ts';
 import { SUN_DIR } from './env.ts';
 import { SUBJECT } from './fx/sprites.ts';
 import { whiteoutAmount } from './space/util.ts';
@@ -21,6 +21,8 @@ const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * M
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const ease = (t: number) => { const x = clamp(t, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
 
+/** So far out that nothing around the wreck is worth a picture, and too far from it to share one. */
+const remote = (p: THREE.Vector3): boolean => Math.abs(p.x) > 760 || p.z > 600 || p.z < -640, FAR = 450;
 /** The hills out of town; 0 in the city, at sea and on the Moon (which has its own probe). */
 const land = (x: number, z: number): number => (x > 900 || x < -890 ? groundHeight(x, z) : 0);
 
@@ -149,7 +151,7 @@ export class Director {
   private glance: Glance | null = null; private rested = 9; private glances = 0; private queued: { at: THREE.Vector3; size: number; dur: number; weight: number; id: number; until: number } | null = null; private sinceBoom = 9; private melt = new THREE.Vector3(); private clutter = new Clutter();
   /** 0..1: how far into slow motion the picture is. */
   private hush = 0;
-  private haze = new Haze(); private punch = 0; private lag = 0; private stack = 0; private lastSpeed = 0; private lens = { focus: 100, aperture: 0 };
+  private haze = new Haze(); private hot = new THREE.Vector3(); private hotN = 0; private punch = 0; private lag = 0; private stack = 0; private lastSpeed = 0; private lens = { focus: 100, aperture: 0 };
 
   private probe!: Probe; private cityProbe!: CityProbe; private moonProbe!: LunarProbe; private layout: CityLayout | null = null;
   private p = new THREE.Vector3(); private look = new THREE.Vector3(); private roll = 0; private fov = 58;
@@ -157,7 +159,7 @@ export class Director {
   private trauma = 0; private rumble = 0; private kick = 0; private clock = 0;
   // crash state: camera in spherical coordinates about a moving anchor; az = 0 is behind the impact heading
   private anchor = new THREE.Vector3(); private heading = 0; private az = 0; private el = 0.4; private r = 110; private view_ = VIEWS[0]; private aside = false; private tripod = false; private blind = 0; private cutAge = 9; private perched = false; private over = false; private reach = 110; private side = 1; private since = 0; private waiting = 0; private dead = 0; private probeIn = 0; private wide = 0; private wideAt = new THREE.Vector3();
-  private centre = new THREE.Vector3(); private weight = 0;
+  private centre = new THREE.Vector3(); private weight = 0; /** The wreck lies dead out of town and the damage is being done in the city: that is where we are now. */ private gone = false;
   private legs: Leg[] = []; private wideFrom = 0; private reveals: { item: LedgerItem; t: number }[] = []; private slamAt = 0; private damage = 0; private orbitAz = 0; private restR = 300; private restH = 150; private restLook = 50;
   private menuT = 0; private menuI = 0; private dip = 1;
   private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private fwd = new THREE.Vector3(); private up = new THREE.Vector3(); private rp = new THREE.Vector3(); private q = new THREE.Quaternion(); private e = new THREE.Euler();
@@ -167,7 +169,7 @@ export class Director {
   /** New run: back to the chase camera with no memory of the last crash. */
   reset(mode: CameraMode = 'chase'): void {
     this.mode = mode; this.cut = true; this.layout = null; this.tour = this.planning = null; this.planned = false; this.glance = this.queued = null; this.rested = this.sinceBoom = 9; this.glances = this.hush = 0; this.legs = []; this.reveals = [];
-    this.core = this.trauma = this.rumble = this.kick = this.since = this.waiting = this.dead = this.weight = this.wide = this.latX = this.latY = this.burn = 0; this.aside = this.tripod = this.perched = false; this.r = 110; this.dist = 84; this.film = null; this.haze.reset(); this.rush = this.punch = this.lag = this.stack = this.lens.aperture = 0; this.menuT = 0; this.menuI = 0; this.roll = 0; this.fov = 58; this.near = 0;
+    this.gone = false; this.hotN = this.core = this.trauma = this.rumble = this.kick = this.since = this.waiting = this.dead = this.weight = this.wide = this.latX = this.latY = this.burn = 0; this.aside = this.tripod = this.perched = false; this.r = 110; this.dist = 84; this.film = null; this.haze.reset(); this.rush = this.punch = this.lag = this.stack = this.lens.aperture = 0; this.menuT = 0; this.menuI = 0; this.roll = 0; this.fov = 58; this.near = 0;
   }
   /** Peaks win, repeats only nudge: a chain of blasts must not turn into a permanent earthquake. */
   addTrauma(x: number): void { this.trauma = Math.min(1, Math.max(this.trauma, x) + Math.min(this.trauma, x) * 0.25); }
@@ -230,7 +232,10 @@ export class Director {
       case 'meltdown': this.melt.fromArray(e.pos); break;
       case 'silo': if (e.state === 'launch') this.notice(f, e.pos, 62, 1.9, 8); break;
       case 'cluster': if (e.cells >= 90 && f.sim.sinceImpact >= 0 && Math.hypot(e.pos[0] - f.sim.rocket.pos[0], e.pos[2] - f.sim.rocket.pos[2]) > 170) this.notice(f, e.pos, clamp(20 + e.cells * 0.16, 40, 85), 1.7, 4, e.id); else if (e.cells >= 24 && f.sim.sinceImpact >= 0) { this.wide = Math.max(this.wide, clamp(1.6 + e.cells / 90, 1.8, 3.4)); this.wideAt.fromArray(e.pos); } break;
-      case 'damage': if (f.sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
+      case 'damage': if (f.sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); if (!this.gone && e.add > 1e7 && !f.sim.rocket.live && f.sim.world === 'city' && remote(this.rp) && Math.hypot(e.pos[0] - this.rp.x, e.pos[2] - this.rp.z) > FAR) { this.gone = true; this.weight = 0; }
+        const ship = f.sim.rocket.pos; if (!this.gone && f.sim.world === 'city' && e.add > 1e6 && Math.hypot(e.pos[0] - ship[0], e.pos[2] - ship[2]) > 150) { // a fortune burning somewhere else deserves a look
+          this.hotN += e.add; this.hot.lerp(this.a.fromArray(e.pos), e.add / this.hotN); if (this.hotN > 2.5e8 && !this.glance) { this.notice(f, this.hot, 95, 1.9, 5); this.hotN = 0; } }
+        this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
     }
   }
 
@@ -244,22 +249,22 @@ export class Director {
   private notice(f: FrameCtx, pos: Vec3 | THREE.Vector3, size: number, dur: number, weight: number, id = -1): void {
     const { sim } = f; if (this.film || this.mode === 'tour' || this.mode === 'menu' || sim.world !== 'city' || sim.sinceImpact < 0 || sim.doom || sim.phase === 'settled') return;
     if (weight >= 8 && (this.glance ? weight <= this.glance.weight : this.sinceBoom < 1)) { this.queued = { at: pos instanceof THREE.Vector3 ? pos.clone() : new THREE.Vector3().fromArray(pos), size, dur, weight, id, until: sim.time + 1.5 }; return; } // one thing at a time: it gets its look in a moment
-    if (this.glance ? weight <= this.glance.weight : weight < 8 && (this.rested < 2.8 || this.since < 1.4 || this.glances >= 4)) return;
+    if (this.glance ? weight <= this.glance.weight : weight < 8 && (this.rested < 2.8 || this.since < 1.4 || this.glances >= 6)) return;
     const at = pos instanceof THREE.Vector3 ? pos.clone() : new THREE.Vector3().fromArray(pos), aim = at.clone().setY(clamp(at.y, 8, 90) + (id < 0 ? size * 0.3 : 0)); if (!this.glance && this.inFrame(sim, aim, size)) return;
     const W = this.rp, home = Math.atan2(W.x - at.x, W.z - at.z), away = Math.hypot(W.x - at.x, W.z - at.z), p = new THREE.Vector3(), best = { s: -1.6, p: new THREE.Vector3(), share: false };
     const offer = (like: number, share: boolean) => {
-      if (like <= best.s || p.y < 5 || this.probe.roof(sim, p.x, p.y, p.z, 9) > -Infinity) return; const d = p.distanceTo(aim); if (d < size * 1.15 + 30 || this.probe.ray(sim, p.x, p.y, p.z, aim.x, aim.y, aim.z) * d < d - size * 0.55 - 10) return;
+      if (like <= best.s || p.y < 5 || (sim.world === 'city' && behindSprawl(p, aim)) || this.probe.roof(sim, p.x, p.y, p.z, 9) > -Infinity) return; const d = p.distanceTo(aim); if (d < size * 1.15 + 30 || this.probe.ray(sim, p.x, p.y, p.z, aim.x, aim.y, aim.z) * d < d - size * 0.55 - 10) return;
       let s = like - Math.min(1.5, this.haze.along(p, aim)); if (share && this.probe.ray(sim, p.x, p.y, p.z, W.x, W.y + 4, W.z) < 0.93) s -= 0.7; if (s > best.s) { best.s = s; best.p.copy(p); best.share = share; }
     };
     const tall = 0.7 + 0.3 * this.tall;
-    if (away > size * 0.8 && away < 560) for (const el of [0.3, 0.46, 0.66, 0.92]) for (const az of [0.4, -0.4, 0.6, -0.6, 0.85, -0.85]) for (const D of [62, 95, 140]) { const a = home + az; p.set(W.x + Math.sin(a) * Math.cos(el) * D * tall, Math.max(W.y, 3) + 5 + Math.sin(el) * D * tall, W.z + Math.cos(a) * Math.cos(el) * D * tall); offer(1.1 - Math.abs(Math.abs(az) - 0.4) * 0.6 - Math.abs(el - 0.42) * 0.6 - D * 0.001, true); }
+    if (away > size * 0.8 && away < (weight === 8 ? 250 : 560)) for (const el of [0.3, 0.46, 0.66, 0.92]) for (const az of [0.4, -0.4, 0.6, -0.6, 0.85, -0.85]) for (const D of [62, 95, 140]) { const a = home + az; p.set(W.x + Math.sin(a) * Math.cos(el) * D * tall, Math.max(W.y, 3) + 5 + Math.sin(el) * D * tall, W.z + Math.cos(a) * Math.cos(el) * D * tall); offer(1.1 - Math.abs(Math.abs(az) - 0.4) * 0.6 - Math.abs(el - 0.42) * 0.6 - D * 0.001, true); }
     for (const R of [size * 2 + 60, size * 2.8 + 90]) for (const el of [0.22, 0.38, 0.6, 0.85]) for (let k = 0; k < 14; k++) { const a = home + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.44, d = R * tall; p.set(at.x + Math.sin(a) * Math.cos(el) * d, 8 + Math.sin(el) * d, at.z + Math.cos(a) * Math.cos(el) * d); offer(0.45 - Math.abs(wrap(a - home)) * 0.22 - Math.abs(el - 0.38) * 0.5 - (R > size * 2 + 61 ? 0.15 : 0), false); }
     if (best.s <= -1.6) return; const d = best.p.distanceTo(aim), back = this.glance ? this.glance.back : { p: this.p.clone(), look: this.look.clone(), fov: this.fov, roll: this.roll };
     this.glance = { t: 0, dur, weight, at: aim, size, id, p: best.p, look: aim.clone(), fov: clamp(((2 * Math.atan((size * (best.share ? 1.15 : 1.05)) / d) * 180) / Math.PI) * (this.camera.aspect < 1 ? 1.4 : 1), 22, 60), back }; this.glances++; this.snap(); this.near = 1;
   }
   /** The crash camera, and whatever briefly deserves the picture more. */
   private crashing(f: FrameCtx): void {
-    const { sim, realDt: dt } = f; this.sinceBoom += dt; const Q = this.queued; if (Q && !this.glance && this.sinceBoom >= 1) { this.queued = null; if (sim.time < Q.until) this.notice(f, Q.at, Q.size, Q.dur, Q.weight, Q.id); }
+    const { sim, realDt: dt } = f; this.sinceBoom += dt; this.hotN *= Math.exp(-0.9 * dt); const Q = this.queued; if (Q && !this.glance && this.sinceBoom >= 1) { this.queued = null; if (sim.time < Q.until) this.notice(f, Q.at, Q.size, Q.dur, Q.weight, Q.id); }
     let G = this.glance; if (!G) this.rested += dt; else { this.p.copy(G.back.p); this.look.copy(G.back.look); this.fov = G.back.fov; this.roll = G.back.roll; }
     const cut = this.cut; this.crash(f); if (sim.meltdownIn >= 0 && sim.meltdownIn < 0.4 * Math.max(0.16, sim.timeScale) && !(G && G.weight >= 9)) { this.notice(f, this.melt, 150, 2.6, 9); G = this.glance; } if (!G) return;
     if (G.t > G.dur || sim.phase === 'settled' || sim.doom) { this.glance = null; this.rested = 0; this.snap(); this.near = 1; return; } // the picture underneath never stopped
@@ -321,7 +326,7 @@ export class Director {
     const hit = n.addScaledVector(v, t * T), yaw = Math.atan2(-v.x, -v.z); let best = -1e9; this.clutter.survey(sim.layout, sim, hit); const back = v.multiplyScalar(-1 / sp).clone(), cam = new THREE.Vector3(), pick = new THREE.Vector3();
     for (const s of [-1, 1]) for (const az of [62, 82, 44, 104]) for (const d of [88, 120, 64]) {
       const a = yaw + s * rad(az), dd = d * (0.6 + 0.4 * this.tall); cam.set(hit.x + Math.sin(a) * dd, 0, hit.z + Math.cos(a) * dd); cam.y = Math.max(5 + land(cam.x, cam.z), hit.y * 0.72 + 5);
-      if (this.probe.roof(sim, cam.x, cam.y, cam.z, 4) > -Infinity) continue;
+      if ((sim.world === 'city' && behindSprawl(cam, hit)) || this.probe.roof(sim, cam.x, cam.y, cam.z, 4) > -Infinity) continue;
       if (this.probe.ray(sim, cam.x, cam.y, cam.z, hit.x + back.x * 9, hit.y + back.y * 9 + 1, hit.z + back.z * 9) < 0.97) continue;
       if (this.probe.ray(sim, cam.x, cam.y, cam.z, hit.x + back.x * 55, hit.y + back.y * 55, hit.z + back.z * 55) < 0.99) continue;
       const wide = Math.tan(rad(26)) * this.camera.aspect; let junk = cam.y < 11 ? this.clutter.inTheWay(cam, hit) : 0; if (junk > 2.5) continue; // no hedges, no lamp posts, no buses in the first few metres
@@ -337,7 +342,7 @@ export class Director {
   // ── Crash ────────────────────────────────────────────────────────────────────────────────────
   private beginImpact(pos: Vec3, vel: Vec3): void {
     const h = Math.hypot(vel[0], vel[2]); this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : this.yaw;
-    this.anchor.fromArray(pos); this.centre.copy(this.anchor); this.weight = 1; this.since = 0; this.dead = 0; this.probeIn = 0; this.view_ = VIEWS[0]; this.kick = 0.35;
+    this.anchor.fromArray(pos); this.centre.copy(this.anchor); this.weight = 1; this.gone = false; this.since = 0; this.dead = 0; this.probeIn = 0; this.view_ = VIEWS[0]; this.kick = 0.35;
     this.tripod = this.aside; this.aside = false; this.blind = 0; this.cutAge = 0; this.mode = 'impact';
     if (!this.tripod) { this.p.copy(this.camera.position); this.reach = 110; } this.toBoom();
   }
@@ -354,8 +359,9 @@ export class Director {
     if (wheel) this.rp.set(lerp(wheel.prev[0], wheel.pos[0], f.alpha), Math.max(18, lerp(wheel.prev[1], wheel.pos[1], f.alpha) * 0.8), lerp(wheel.prev[2], wheel.pos[2], f.alpha));
     const slow = sim.timeScale < 0.6, v = this.a.fromArray(wheel ? wheel.vel : R.vel), speed = v.length(); this.dead = R.live || wheel ? 0 : this.dead + dt;
     // Anchor: the live wreck, then the centre of the damage. During slow-mo hold on the hit point so the blast is the subject.
+    if (this.gone && !wheel) { this.rp.copy(this.centre); if (!this.tripod && this.anchor.distanceTo(this.rp) > FAR) { this.anchor.copy(this.rp); this.pickView(sim, 156, true); this.snap(); this.near = 1; } }
     const target = this.b.copy(this.rp).addScaledVector(v, R.live || wheel ? 0.02 + 0.2 * Math.min(1, sim.timeScale) ** 2 : 0); target.y = Math.max(3, target.y + 3);
-    if (this.dead > 0.4) target.lerp(this.centre, smooth(this.dead, 0.4, 2.2) * 0.65);
+    if (this.dead > 0.4 && Math.hypot(this.centre.x - this.rp.x, this.centre.z - this.rp.z) < FAR) target.lerp(this.centre, smooth(this.dead, 0.4, 2.2) * 0.65);
     let radius = (wheel ? 128 : 86) * (1 - 0.1 * this.hush) + Math.min(70, speed * 0.7) + this.kick * 60 + smooth(this.dead, 0.3, 3) * 70, rate = slow ? 1.4 : 5;
     if (this.wide > 0 && !wheel) { // a tower is going over: step back and share the frame with it
       this.wide -= dt; const w = smooth(this.wide, 0, 0.9); let big: SimView['clusters'][number] | null = null; for (const c of sim.clusters) if (!c.done && (!big || c.cells.length > big.cells.length)) big = c;
@@ -546,7 +552,7 @@ export class Director {
     if (!this.film && sim.sinceImpact >= 0 && this.mode !== 'tour' && (f.quality.tier === 'high' || f.quality.tier === 'ultra') && this.hush > 0.05 && !this.glance) { this.lens.focus = this.p.distanceTo(this.look); this.lens.aperture = 0.34 * this.hush; } // slow motion looks like a long, fast lens
     p.rush = this.mode === 'chase' ? Math.min(1.3, this.rush + this.punch * 0.35) : damp(p.rush, 0, 12, dt); p.aperture = this.lens.aperture; p.focusAt = this.lens.focus;
     const barsOn = this.glance ? 1 : this.mode === 'tour' ? (this.tour?.active ? 1 : 0) : this.mode === 'impact' ? 1 : this.mode === 'cinematic' && !R.live ? 1 : 0;
-    p.bars = this.cut && (this.mode === 'impact' || this.glance) ? 1 : damp(p.bars, barsOn, 5, dt); p.focus = damp(p.focus, slow * (0.35 + 0.65 * this.hush), slow ? 9 : 4, dt); p.fade = this.mode === 'menu' ? this.dip : damp(p.fade, 0, 8, dt);
+    p.bars = (this.film?.clip && this.mode !== 'tour') || (this.cut && (this.mode === 'impact' || this.glance)) ? 1 : damp(p.bars, barsOn, 5, dt); p.focus = damp(p.focus, slow * (0.35 + 0.65 * this.hush), slow ? 9 : 4, dt); p.fade = this.mode === 'menu' ? this.dip : damp(p.fade, 0, 8, dt);
     p.sharpWithin = this.mode === 'chase' && this.view !== 2 ? this.dist + this.lag + 40 + this.stack * 60 : 8;
   }
 }

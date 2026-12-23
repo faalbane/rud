@@ -172,7 +172,8 @@ if (vCar.x > 0.0) {
     vec2 q = vRObj.xz + eye.xz * 0.22 + 7.0, id = floor(q * vec2(3.1, 3.9)), f = fract(q * vec2(3.1, 3.9)); float h = rudH1(vec3(id, 3.0)), e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
     diffuseColor.rgb = mix(vec3(0.012), mix(vec3(0.05), vec3(0.23, 0.225, 0.22), step(0.62, h)), smoothstep(0.03, 0.10, e) * step(0.25, h)) * (0.4 + 0.8 * n3); rMetal = step(0.62, h) * 0.8; rRough = 0.5 + 0.3 * h;
   } else if (vRSurf.x > 0.5) { // paint cracks off where the metal bends: primer first, then steel
-    float k = min(hurt, 1.05) * 0.50 - mix(sk, n3, 0.42), clean = 1.0 - smoothstep(0.08, 0.45, rBurn); diffuseColor.rgb *= 1.0 - 0.42 * min(hurt, 1.0) * smoothstep(0.3, 0.8, rN);
+    if (abs(up) > 0.6) sk = rudN1(vRObj * vec3(21.0, 2.6, 1.3) + rPhase * 5.0);
+    float k = min(hurt, 1.05) * 0.44 - mix(sk, n3, 0.30), clean = 1.0 - smoothstep(0.08, 0.45, rBurn); diffuseColor.rgb *= 1.0 - 0.42 * min(hurt, 1.0) * smoothstep(0.3, 0.8, rN);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.195, 0.19), smoothstep(0.03, 0.09, k) * 0.85 * clean); float bare = smoothstep(0.09, 0.17, k) * clean; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.42, 0.40) * (0.5 + 0.7 * sk), bare); rMetal = mix(rMetal, 0.8, bare); rRough = mix(rRough, 0.46, bare);
   } else if (rGlass) {
     float gone = vWear.y * smoothstep(0.30, 0.33, rudN1(vRObj * 2.3 + rPhase * 9.0) * 0.72 + rudN1(vRObj * 13.0 + rPhase) * 0.28);

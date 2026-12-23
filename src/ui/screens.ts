@@ -10,6 +10,7 @@
  * Until setReady() neither host.start() nor host.watch() is ever called. Whoever presses LAUNCH or WATCH before that sees the button
  * fill up with the real progress, and gets the call the moment setReady() comes in. Without setLoading() everything is ready from the start.
  */
+import { outdated } from '../boot/link.ts';
 import './styles.css';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
 import type { BoardEntry, QualityTier } from '../types.ts';
@@ -118,13 +119,13 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** Whatever leaves the house carries the name the player goes by now, not the one from before the launch. */
   const signed = (s: RunSummary, name = tidyName(nameBox?.value ?? '').trim()): RunSummary => {
     if (!ours(s) || !name || isRude(name) || name === s.name) return s;
-    const code = host.sign?.(s.code, name) ?? s.code; if (code !== s.code) { prefs.renamed(s.code, code); flown.add(code); s.code = code; } s.name = name; s.replay = { ...s.replay, name }; return s;
+    const code = host.sign?.(s.code, name) ?? s.code; if (code !== s.code) { prefs.renamed(s.code, code); flown.add(code); s.code = code; } s.name = name; s.replay = { ...s.replay, name }; const dd = invoice.querySelector('.paper dl dd'); if (dd && s === summary) dd.textContent = name; return s;
   };
   const ours = (s: RunSummary) => s.mine || flown.has(s.code) || prefs.own(classOf(s.total))?.code === s.code; let nameBox: HTMLInputElement | null = null;
   const buildInvoice = (s: RunSummary) => {
     nameBox = null;
-    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? 7 : innerHeight <= 480 ? 4 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
-    const rival = s.mine && challenge && challenge.code !== s.code ? challenge : null, gap = rival ? s.total - rival.score : 0, gold = s.mine && (rival ? gap > 0 : s.isBest);
+    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 900 ? 5 : 7) : innerHeight <= 480 ? 4 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
+    const rival = s.mine && challenge && challenge.code !== s.code && !outdated(challenge.code) ? challenge : null, gap = rival ? s.total - rival.score : 0, gold = s.mine && (rival ? gap > 0 : s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, !s.mine ? (ours(s) ? 'Your crash, once more' : `Filed by ${who}`) : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`) : s.isBest ? 'New personal best' : (s.best ?? 0) > s.total ? `Your best: ${tally(s.best!)}` : 'Claim assessed');
     const side = el('div', { class: 'inv-side' }, flag, el('h2', { class: `rank${r.title.length > 22 ? ' long' : ''}` }, r.title), el('p', { class: 'quip' }, r.quip),
       el('div', { class: 'acts' }, btn('slab big dock', again, s.mine ? 'Retry' : 'Beat this', el('kbd', {}, s.mine ? 'R' : 'Space')),
@@ -147,7 +148,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       host.setName(name); input.value = name; signed(s, name); input.blur(); send.disabled = input.disabled = true; say('Filing with the authorities…');
       try {
         const r = await host.board.submit(s.replay, s.code); top.refresh(true); /* this browser's own list has it either way */ if (!r.ok) throw new Error('rejected');
-        const n = await host.board.rank(s.total).catch(() => 0); sfx('cash'); say(`Filed${n > LISTED ? `. The top ${LISTED} remain calm` : n ? `. You are #${commas(n)} worldwide` : ''}. The referee re-flies it before it is official.`, 'good'); send.textContent = 'Filed';
+        const n = await host.board.rank(s.total).catch(() => 0); sfx('cash'); say(`Filed${n > LISTED ? `. The top ${LISTED} remain calm` : n ? `. You are #${commas(n)} worldwide` : ''}. The referee re-flies it before it is official.`, 'good'); send.textContent = 'Filed'; label.textContent = 'On the public leaderboard';
       } catch { send.disabled = input.disabled = false; say('Nobody picked up. Kept on this device. Try again.', 'bad'); }
     } }, label, el('div', {}, input, send), msg);
   };

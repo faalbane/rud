@@ -44,7 +44,7 @@ export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): Inv
   const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed;
   return {
     claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
-    holder: s.name.trim() || 'Uninsured driver', place: doom ? 'Classified' : cap(publicPlace(s.stats.impactPlace || 'Unknown')), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : cap(publicPlace(s.stats.impactPlace || 'Unknown')), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
   };
@@ -72,7 +72,7 @@ export function invoicePaper(m: InvoiceModel): HTMLElement {
     el('h2', {}, 'STATEMENT OF DAMAGES'),
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
     el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
-    el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} items)`, qty: 1, value: m.rest.value }) : null),
+    el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }) : null),
     el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
     el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),
@@ -91,7 +91,7 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
   const rule = (a = 0.85, h = 1.5) => { if (!measureOnly) { c.globalAlpha = a; c.fillStyle = ink; c.fillRect(L, y, R - L, h); c.globalAlpha = 1; } };
   const fit = (str: string, max: number, size: number) => { if (measureOnly) return str; c.font = `400 ${size}px ${MONO}`; let o = str; while (o.length > 4 && c.measureText(o).width > max) o = o.slice(0, -2).trimEnd() + '…'; return o; };
   const leader = (k: string, v: string, size: number, b = false) => {
-    const kk = fit(k, (R - L) * 0.64, size); t(kk, L, size, { b }); t(v, R, size, { r: true, b });
+    const kk = fit(k, Math.max((R - L) * 0.64, R - L - v.length * size * 0.6 - size * 1.25), size); t(kk, L, size, { b }); t(v, R, size, { r: true, b });
     if (!measureOnly) { c.font = `400 ${size}px ${MONO}`; const a = L + c.measureText(kk).width + size * 0.6, z = R - c.measureText(v).width - size * 0.6; c.globalAlpha = 0.4; for (let x = a; x < z; x += size * 0.55) c.fillRect(x, y - size * 0.05, 1.3, 1.3); c.globalAlpha = 1; }
   };
   y += s * 0.9; t('R.U.D. MUTUAL', L, s * 1.15, { b: true }); if (!measureOnly) { let x = R; bars(m.hash).forEach((bw, i) => { x -= bw * 1.5; if (!(i % 2)) c.fillRect(x, y - s, bw * 1.5, s * 1.9); }); }
@@ -101,7 +101,7 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
   y += s * 0.7; for (const [k, v] of FACTS(m).slice(2)) { y += s * 1.3; t(k, L, s * 0.86, { a: 0.62 }); t(fit(v, (R - L) * 0.66, s * 0.86), L + (R - L) * 0.34, s * 0.86); }
   y += s * 0.85; rule(0.3, 1); y += s * 0.35;
   for (const r of m.rows) { y += s * 1.55; leader(`${r.qty > 1 ? commas(r.qty) + '× ' : ''}${r.label}`, money(r.value), s * 0.98); if (r.note) { y += s * 1.12; t(fit(r.note, (R - L) * 0.8, s * 0.76), L + s, s * 0.76, { a: 0.62 }); } }
-  if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} items)`, money(m.rest.value), s * 0.98); }
+  if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, money(m.rest.value), s * 0.98); }
   y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', subtotal(m), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
   if (isDoom(m.total)) { y += s * 1.45; leader('Planet lasted', formatDoom(m.total), s * 0.98); }
   y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(grand(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (grand(m.total).length * 0.6)), { r: true, b: true });

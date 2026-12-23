@@ -75,7 +75,7 @@ export class Flags {
     for (const l of L) { // text goes over every line, never under one
       const age = now - l.born; if (!l.alpha || age < 0.03) continue; const pop = 1 + 0.35 * (1 - easeOut(age / 0.2)), right = l.side < 0, x = right ? l.bx + l.tw : l.bx, align = right ? 'right' as const : 'left' as const;
       c.save(); c.globalAlpha *= l.alpha; slam(c, st.dpr, this.title(l), x, l.top + l.nsz * 0.86, l.nsz * pop, l.again ? 'red' : 'white', { weight: 700, align }); slam(c, st.dpr, money(l.shown), x, l.top + l.nsz + l.vs * 0.84, l.vs * pop, 'gold', { align, tabular: true });
-      if (l === L[0] && l.tour && l.note) text(c, l.note, x + (right ? -2 : 2), l.top + l.nsz + l.vs + 15 * l.k, 15 * l.k, { align, a: clamp((age - 0.25) * 4) }); c.restore();
+      if (l === L[0] && l.tour && l.note) { let z = 15 * l.k, w = text(c, l.note, 0, -99, z); if (w > W - 20) { z *= (W - 20) / w; w = W - 20; } text(c, l.note, clamp(right ? x - 2 - w : x + 2, 10, W - 10 - w), l.top + l.nsz + l.vs + 15 * l.k, z, { a: clamp((age - 0.25) * 4) }); } c.restore();
     }
   }
   private title(l: Flag): string { return l.count > 1 ? `${l.count}× ${l.name}` : l.name; }

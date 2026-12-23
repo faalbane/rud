@@ -36,7 +36,7 @@ export function shareText(s: RunSummary, n = 0): string {
   if (scale) lines.push(`I crashed one rocket and did ${$} in damage. That is ${scale}. Beat it.`, `${$} in damages, which is ${scale}. My premium is going up.`);
   if (abroad) lines.push(`I had one rocket and one city to land on, and I missed the city by quite a lot. ${$}.`);
   if (v > 20) lines.push(`${commas(v)} vehicles, one rocket, ${$} in damages. Technically a landing.`);
-  if (place && !abroad && place.length < 34) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
+  if (place && !abroad && place.length < 48) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
   if (s.stats.donutMetres > 60) lines.push(`${$} in damages and I made a giant donut roll ${commas(s.stats.donutMetres)} metres. Beat it.`);
   return lines[(h + n) % lines.length];
 }

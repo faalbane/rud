@@ -40,7 +40,7 @@ export function openLobby(ui: HTMLElement): Lobby {
     progress: (p, label) => screens.setLoading(p, label),
     attach(g) { game = g; },
     ready() { for (const g of gestures) removeEventListener(g, wake, { capture: true }); screens.setReady(); },
-    menu(c) { ui.classList.toggle('bygone', !!c && outdated(c.code)); screens.show('menu', { challenge: c ?? undefined }); }, // index.html says why there is nothing to watch
+    menu(c) { ui.classList.toggle('bygone', !!c && outdated(c.code)); ui.classList.toggle('torn', !c && location.hash.startsWith('#r=')); screens.show('menu', { challenge: c ?? undefined }); }, // index.html says why there is nothing to watch
   };
   screens.setLoading(0, 'Fuelling'); lobby.menu(link); if (location.hash === '#board') screens.show('board');
   return lobby;

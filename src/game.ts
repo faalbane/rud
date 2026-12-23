@@ -179,9 +179,9 @@ class Game implements GameHost, ReplayHost {
   loadExtras(): Promise<void> {
     return (this.extras ??= (async () => {
       const { layout: L, engine: E } = this, [M, D] = await Promise.all([again(() => import('./render/moon/index.ts')), again(() => import('./render/doom/index.ts'))]); await this.city;
-      const moon = M.createMoon(L, E.quality, this.models); moon.showDoom = false; await moon.preload(); moon.envMaps(E.renderer); await breathe(); moon.update({ ...this.ctx }); void this.warm.submit(moon.object); await this.warm.draw(moon.object); this.install(moon, ['moon']); this.moon = moon; moon.setQuality?.(E.quality);
-      await breathe(); const doom = D.createDoom(L, E.quality); await doom.preload(); void this.warm.submit(doom.object); await this.warm.draw(doom.object); this.install(doom, ['orbit', 'city', 'moon']); this.doom = doom; doom.setQuality?.(E.quality);
-    })().catch((e: unknown) => { console.warn('[game] extras', e); this.stranded = true; }));
+      if (!this.moon) { const moon = M.createMoon(L, E.quality, this.models); moon.showDoom = false; await moon.preload(); moon.envMaps(E.renderer); await breathe(); moon.update({ ...this.ctx }); void this.warm.submit(moon.object); await this.warm.draw(moon.object); this.install(moon, ['moon']); this.moon = moon; moon.setQuality?.(E.quality); }
+      if (this.doom) return; await breathe(); const doom = D.createDoom(L, E.quality); await doom.preload(); void this.warm.submit(doom.object); await this.warm.draw(doom.object); this.install(doom, ['orbit', 'city', 'moon']); this.doom = doom; doom.setQuality?.(E.quality);
+    })().catch((e: unknown) => { console.warn('[game] extras', e); this.stranded = true; this.extras = null; }));
   }
   /** The extras will not come (offline, say): never wait for them. */
   private stranded = false;
@@ -199,7 +199,7 @@ class Game implements GameHost, ReplayHost {
   /** #r=<code> plays that crash, #board opens the leaderboard. */
   private route(): boolean {
     const h = location.hash; if (h === '#board') { this.menu(); this.screens.show('board'); return true; }
-    const link = readLink(h); if (!link) return false; this.linked = link; this.watch(link); return true;
+    const link = readLink(h); if (!link) { if (h.startsWith('#r=')) { if (this.state === 'menu' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(null, '', location.pathname + location.search); } return false; } this.linked = link; this.watch(link); return true;
   }
 
   private lost(): void { cancelAnimationFrame(this.raf); this.raf = 0; try { sessionStorage.setItem('rud.lost', '1'); } catch { /* fine */ } this.screens.fatal('The graphics driver took the rest of the day off. Reloading.'); setTimeout(() => location.reload(), 4000); }
@@ -230,6 +230,7 @@ class Game implements GameHost, ReplayHost {
   }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
+    if (this.stranded) { this.stranded = false; void this.loadExtras(); } // the line was dead last time: ask again
     this.drop(); this.s = s; this.dawn = 9; this.resetWorld('chase'); this.pace('flight'); poster.hide(0.25); if (s.film) { s.film.open(); this.director.film = s.film; } this.state = 'run'; this.hudOn = true; this.input.read(); this.input.setEnabled(!s.feed);
     if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
   }
@@ -298,7 +299,7 @@ class Game implements GameHost, ReplayHost {
   /** Re-entry takes as long as it takes. */
   private blackout(): void {
     const c = this.hudCtx, w = this.cssW, h = this.cssH, u = Math.min(w, h) / 100; c.save(); c.globalAlpha = Math.min(1, (this.waited - 0.5) * 2); c.textAlign = 'center'; c.fillStyle = '#2b1a14'; this.hudDirty = true;
-    c.font = `italic 900 ${6.4 * u}px "Barlow Condensed", "Arial Narrow", sans-serif`; c.fillText('COMMS BLACKOUT', w / 2, h * 0.52); c.font = `500 ${2.4 * u}px "Barlow", Arial, sans-serif`; c.fillText('Normal during re-entry. The city is still being insured.', w / 2, h * 0.52 + 4.6 * u); c.restore();
+    c.font = `italic 900 ${6.4 * u}px "Barlow Condensed", "Arial Narrow", sans-serif`; c.fillText('COMMS BLACKOUT', w / 2, h * 0.52); c.font = `500 ${Math.max(12, 2.4 * u)}px "Barlow", Arial, sans-serif`; c.fillText('Normal during re-entry. The city is still being insured.', w / 2, h * 0.52 + 4.6 * u); c.restore();
   }
   private hudDirty = false;
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
@@ -354,12 +355,17 @@ class Game implements GameHost, ReplayHost {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour }, now);
   }
 
+  /** How much of what happens at q is in the picture: 0 = nothing, 1 = close by. */
+  private inView(q: readonly number[]): number {
+    const c = this.engine.camera, m = c.matrixWorldInverse.elements, P = c.projectionMatrix.elements, d = -(m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14]); if (d < 1) return 0;
+    const x = (m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12]) * P[0] / d, y = (m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13]) * P[5] / d; return Math.abs(x) < 0.85 && Math.abs(y) < 0.85 ? Math.min(1, 250 / d) : 0;
+  }
   /** Keep the most violent frame of the run for the invoice and the share card. */
   private grabStill(sim: SimView, events: readonly SimEvent[], dt: number): void {
     if (this.clip || sim.sinceImpact < 0 || this.state !== 'run') return; const S = this.still; S.at -= dt; this.heat *= Math.exp(-dt * 1.6);
-    for (const e of events) this.heat += e.t === 'explosion' ? e.power * 1.2 : e.t === 'cell' ? 0.12 : e.t === 'cluster' ? Math.min(3, e.cells / 40) : e.t === 'impact' || e.t === 'boom' ? 4 : 0;
+    for (const e of events) this.heat += e.t === 'explosion' ? e.power * 1.2 * this.inView(e.pos) : e.t === 'cell' ? 0.12 * this.inView(e.pos) : e.t === 'cluster' ? Math.min(3, e.cells / 40) * this.inView(e.pos) : e.t === 'boom' ? 4 * this.inView(e.pos) : e.t === 'impact' ? 4 : 0;
     if (S.at > 0 || this.heat < Math.max(1.5, S.score * 1.15)) return;
-    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, k = Math.max(w / this.view.width, h / this.view.height); if (c.width !== w) { c.width = w; c.height = h; }
+    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, asp = this.view.width / this.view.height, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / this.view.width, h / (this.view.height * lit)); if (c.width !== w) { c.width = w; c.height = h; }
     c.getContext('2d')!.drawImage(this.view, (w - this.view.width * k) / 2, (h - this.view.height * k) / 2, this.view.width * k, this.view.height * k);
   }
 
@@ -414,12 +420,12 @@ class Game implements GameHost, ReplayHost {
     if (film.scout.lunar >= 0 || film.scout.doom >= 0) { this.pace('hold'); await this.loadExtras(); this.pace('flight'); } return film;
   }
   /** Fast-forward to a step, hidden by a cut. The modules still see every event, so holes, wrecks and smoke are where they should be. */
-  private leap(c: ClipRig, to: number): void { const { sim } = c.s; while (sim.step < to && !settled(sim)) { let k = 0; for (; k < 5 && sim.step < to && !settled(sim); k++) tick(c.s, null); this.settle(c, k * SIM_DT); } c.s.acc = c.s.alpha = 0; this.engine.post.cut = true; }
+  private leap(c: ClipRig, to: number): void { const { sim } = c.s; if (to - sim.step > 30) c.hud.skip((to - sim.step) * SIM_DT); while (sim.step < to && !settled(sim)) { let k = 0; for (; k < 5 && sim.step < to && !settled(sim); k++) tick(c.s, null); this.settle(c, k * SIM_DT); } c.s.acc = c.s.alpha = 0; this.engine.post.cut = true; }
 
   private clipFrame(c: ClipRig, t: number, dt: number): void {
     const { sim } = c.s, over = () => settled(sim) && !sim.doom; this.clock += dt; let scale = 1;
     if (!c.dir.tour) {
-      const to = sim.doom || settled(sim) ? -1 : c.film.skipTo(sim.step); if (to > sim.step) this.leap(c, to); if (over()) c.dir.startTour(sim, true); else { scale = sim.doom ? 1 : c.film.speed(sim.step + c.s.alpha); advance(c.s, dt * scale, null, 60); }
+      const to = sim.doom || settled(sim) ? -1 : c.film.skipTo(sim.step); if (to > sim.step) this.leap(c, to); if (over()) c.dir.startTour(sim, true); else { scale = sim.doom ? 1 : c.film.speed(sim.step + c.s.alpha); advance(c.s, dt * scale, null, 60); if (over()) c.dir.startTour(sim, true); }
     } else advance(c.s, dt, null, 60);
     this.events = sim.drain(); this.present(sim, this.events, c.s.alpha, dt, dt * Math.min(scale, 1.5), c.dir);
     this.drawHud(c.hudCtx, c.hud, sim, dt, c.canvas.width / c.k, c.canvas.height / c.k, c.dir, true, c.s.name);

@@ -7,8 +7,8 @@ import { prefs } from './prefs.ts';
 
 /** Runs with the full sentence under the marker. After that the marker alone, until the first docking. */
 const LESSONS = 4;
-/** The way out of orbit: upper right corner of the corridor, engine on for 1.5 s, before LAST metres. Same numbers as space() in src/sim/flight.ts. */
-export const EXIT = { X: ORBIT.HALF_W * 0.68, Y: ORBIT.HALF_H * 0.62, LAST: 6900, /** Metres covered in those 1.5 s, engine from cold. */ RUN: 2550 };
+/** The way out of orbit: upper right corner of the corridor, engine on before LAST metres and kept on for 1.5 s. Same numbers as space() in src/sim/flight.ts. */
+export const EXIT = { X: ORBIT.HALF_W * 0.68, Y: ORBIT.HALF_H * 0.62, LAST: 6900 };
 const far = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m / 10) * 10)} m`);
 
 export class Guide {
@@ -62,8 +62,8 @@ export class Guide {
   /** A borrowed ship with ten tanks: two ways to go from here. In films only the progress ring, once somebody is actually leaving. */
   exits(c: Ctx, st: Stage, f: HudFrame, live: boolean): void {
     const { sim } = f, { W, H, u, p: q, tall, small, now } = st, tli = sim.tli ?? 0, r = sim.rocket, s = -r.pos[2]; if (!sim.docked || sim.phase !== 'orbit') { this.exitAt = -1; return; } if (this.exitAt < 0) this.exitAt = now;
-    const moonR = this.moon(st, f, tli); if (!moonR) return; const left = EXIT.LAST - s - EXIT.RUN * (1 - tli), missed = left < 0 && tli < 0.02; if (missed && this.missedAt < 0) this.missedAt = now; else if (!missed) this.missedAt = -1;
-    const teach = live && !this.moonKnown, a = easeOut((now - this.exitAt - 0.35) / 0.4) * (missed ? 1 - smooth((now - this.missedAt - 1.6) / 0.5) : 1), show = teach || tli > 0.03 ? a : a * 0.75; if (show <= 0.01 || (!live && tli < 0.03)) return;
+    const moonR = this.moon(st, f, tli); if (!moonR) return; const slide = (d: number, v: number, top: number) => (d > 0 ? d / top + 0.385 * (1 - v / top) : 0), left = EXIT.LAST - s - r.speed * Math.max(slide(EXIT.X - r.pos[0], r.vel[0], 68), slide(EXIT.Y - r.pos[1], r.vel[1], 53)) /* the way into the corner takes time too */, missed = left < 0 && tli < 0.02; if (missed && this.missedAt < 0) this.missedAt = now; else if (!missed) this.missedAt = -1;
+    const teach = live && !this.moonKnown, a = easeOut((now - this.exitAt - 0.05) / 0.2) * (missed ? 1 - smooth((now - this.missedAt - 1.6) / 0.5) : 1), show = teach || tli > 0.03 ? a : a * 0.75; if (show <= 0.01 || (!live && tli < 0.03)) return;
     const high = r.pos[1] > EXIT.Y, wide = r.pos[0] > EXIT.X, there = high && wide, leaving = there && r.burning && tli > 0.02; this.push += ((leaving ? 1 : 0) - this.push) * Math.min(1, st.dt * 10);
     const x = this.mx, y = this.my, R = small ? Math.max(moonR * 1.15, 18) : Math.max(moonR * 1.55, tall ? 26 * q : 40 * u), col = there ? GOLD : ICE; c.save(); c.globalAlpha *= show;
     if (missed) c.globalAlpha *= 0.7; c.beginPath(); corners(c, x, y, R * lerp(1.22, 1, easeOut((now - this.exitAt - 0.35) / 0.5)), R * 0.36); cased(c, missed ? 'rgba(255,255,255,.6)' : col, 2); if (tli > 0.01) { c.beginPath(); c.arc(x, y, R * 0.94, -TAU / 4, -TAU / 4 + TAU * clamp(tli)); cased(c, GOLD, small ? 3 : 4 * u + 0.6); }

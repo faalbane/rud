@@ -89,7 +89,7 @@ const wall = (ny: number) => (ny > 0.5 ? 1 : 0), foliage = () => 2;
 const tree = (x: number, z: number, r: number, h: number, level: number) => {
   const g = level ? new THREE.IcosahedronGeometry(1, level - 1) : new THREE.OctahedronGeometry(1.15, 0).rotateY(x), p = g.getAttribute('position');
   if (level > 1) { for (let i = 0; i < p.count; i++) { const k = 0.80 + 0.42 * hash2(Math.round(p.getX(i) * 50) + Math.round(x * 7), Math.round(p.getY(i) * 50) * 31 + Math.round(p.getZ(i) * 50)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals(); }
-  return g.scale(r, h * 0.42, r).translate(x, h * 0.62, z);
+  g.scale(r, h * 0.42, r).translate(x, h * 0.62, z); if (!level) return g; g.deleteAttribute('uv'); return mergeGeometries([g, boxTop(0.45, 0.45, x, z, false).scale(1, h * 0.3, 1)])!;
 };
 const BLDG: [number, number, number, number][] = [[27, 25, -18, -19], [25, 30, 19, -17], [22, 24, -22, 18], [18, 26, 2, 19], [17, 20, 25, 22], [9, 12, -1, -26]];
 function urbanKit(n: number, level = 0) {

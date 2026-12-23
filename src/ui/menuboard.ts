@@ -38,7 +38,7 @@ export function createMenuBoard(d: Deps): MenuBoard {
   const draw = () => {
     const s = state[tab], rows = s.rows ?? [], none = !!s.rows && !rows.length, waiting = !s.rows && !s.failed; for (const c of ['top', 'doom'] as const) tabs[c].setAttribute('aria-selected', String(c === tab)); sub.textContent = SUBS[tab]; list.setAttribute('aria-busy', String(waiting));
     slots.forEach((q, i) => {
-      const e = rows[i], cls = `mb-row${e ? (e.mine ? ' mine' : '') : waiting ? ' ghost' : ' vacant'}`; if (q.li.className !== cls) q.li.className = cls; q.b.disabled = !e; q.who.textContent = e ? safeName(e.name) : waiting ? '' : 'Vacant'; q.sum.textContent = e ? tally(e.score) : ''; if (e) q.b.setAttribute('aria-label', `${i + 1}. ${safeName(e.name)}, ${tally(e.score)}. Watch`); else q.b.removeAttribute('aria-label');
+      const e = rows[i], cls = `mb-row${e ? (e.mine ? ' mine' : '') : waiting ? ' ghost' : ' vacant'}`; if (q.li.className !== cls) q.li.className = cls; q.b.disabled = !e; q.who.textContent = e ? safeName(e.name) : waiting || s.failed ? '' : 'Vacant'; q.sum.textContent = e ? tally(e.score) : ''; if (e) q.b.setAttribute('aria-label', `${i + 1}. ${safeName(e.name)}, ${tally(e.score)}. Watch`); else q.b.removeAttribute('aria-label');
     });
     const off = navigator.onLine === false; root.classList.toggle('none', none || s.failed);
     if (none || s.failed) say.replaceChildren(...(s.failed || off ? [el('b', {}, off ? 'No signal.' : 'No answer.'), off ? ' The damage still counts.' : ' The claims department is not picking up.'] : [el('b', {}, NOBODY[tab][0]), ` ${NOBODY[tab][1]}`]));
@@ -47,7 +47,7 @@ export function createMenuBoard(d: Deps): MenuBoard {
   const you = () => {
     const s = state[tab], own = prefs.own(tab), score = own?.score ?? 0; youBtn.disabled = !own; youBtn.classList.toggle('blank', !score);
     if (!score) { youRank.replaceChildren(el('em', {}, 'You: '), NOTHING[tab]); youSum.textContent = ''; return; }
-    youRank.replaceChildren(...(s.ranked === score ? [el('em', {}, 'You: '), s.rank > 100 ? '#100+' : `#${commas(s.rank)}`] : [el('em', {}, 'Your best')])); youSum.textContent = tally(score); youBtn.setAttribute('aria-label', `Your best: ${tally(score)}${s.ranked === score ? `, number ${s.rank}` : ''}. Watch`);
+    youRank.replaceChildren(...(!prefs.filed(own!.code) ? [el('em', {}, 'Unfiled')] : s.ranked === score ? [el('em', {}, 'You: '), s.rank > 100 ? '#100+' : `#${commas(s.rank)}`] : [el('em', {}, 'Your best')])); youSum.textContent = tally(score); youBtn.setAttribute('aria-label', `Your best: ${tally(score)}${s.ranked === score ? `, number ${s.rank}` : ''}. Watch`);
     if ((s.ranked !== score || s.stale) && s.at) { const c = tab; s.stale = false; d.board.rank(score).then((n) => { if (n > 0) { state[c].rank = n; state[c].ranked = score; if (c === tab) you(); } }).catch(() => undefined); }
   };
   const load = async (c: Class, force: boolean) => {
@@ -57,7 +57,7 @@ export function createMenuBoard(d: Deps): MenuBoard {
   };
   const pick = (c: Class) => { tab = c; root.classList.remove('swap'); void root.offsetWidth; root.classList.add('swap'); draw(); void load(c, false); };
   draw(); setTimeout(() => { late = 1; if (!state[tab].rows) draw(); }, PATIENCE);
-  const watchful = () => { if (root.isConnected && !document.hidden && root.checkVisibility()) void load(tab, true); setTimeout(watchful, AGAIN); }; setTimeout(watchful, SOON);
+  const watchful = () => { if (root.isConnected && !document.hidden && (root.checkVisibility?.() ?? true)) void load(tab, true); setTimeout(watchful, AGAIN); }; setTimeout(watchful, SOON);
   return { el: root, get tab() { return tab; }, refresh(force = false) { void load('top', force).then(() => load('doom', force)); draw(); }, you };
 }
 function blank(c: Class) { const seen = prefs.seen(c); return { rows: seen.length ? (seen as Row[]) : null, at: 0, run: 0, busy: false, failed: false, rank: 0, ranked: 0, stale: false }; }

@@ -371,7 +371,7 @@ export function buildCity(seed: number = CITY.SEED): CityLayout {
   // ── Orbit corridor (z negative = ahead) ──────────────────────────────────────────────────
   const satellites: SatelliteDef[] = [];
   const sat = (type: SatelliteType, x: number, y: number, z: number, own: Partial<SatelliteDef> = {}) => { const d = SATELLITES[type]; satellites.push({ id: satellites.length, type, x, y, z, r: d.r, spin: [rng.range(-0.4, 0.4), rng.range(-0.5, 0.5), rng.range(-0.3, 0.3)], value: d.value, label: d.label, note: d.note, ...own }); };
-  sat('comsat', -34, 12, -1100); sat('toolbag', 40, -20, -1350); pick('orbit', 'x2', 62, 18, -1750, 26, '+1 MULTIPLIER', 1);
+  sat('comsat', -34, 12, -1100); sat('toolbag', 40, -20, -1350); pick('orbit', 'x2', 30, 44, -1500, 26, '+1 MULTIPLIER', 1);
   sat('dish', -90, -30, -1950); sat('dish', -58, -4, -2200); sat('dish', -26, 22, -2450); sat('dish', 6, 48, -2700); // a train of relays: follow the line
   sat('cubesat', 80, -45, -2300); sat('spy', 104, 46, -3150); pick('orbit', 'fuel', -70, -40, -3300, 24, '+15% FUEL', 0.15);
   sat('roadster', -20, -10, -3650); sat('station', -112, 40, -4250); sat('comsat', 70, -30, -4300);

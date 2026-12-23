@@ -24,7 +24,7 @@ export interface HudFrame {
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
 }
-export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; }
+export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; /** Time passed that nobody saw (a jump in a clip). */ skip(seconds: number): void; }
 
 // ── Input (src/ui/input.ts): keyboard, touch, gamepad ──
 export interface Input {

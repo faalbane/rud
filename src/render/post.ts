@@ -47,7 +47,7 @@ export interface PostState {
 export const defaultPostState = (): PostState => ({ flash: 0, aberration: 0, whiteout: 0, bars: 0, fade: 0, exposure: 1, space: 0, focus: 0, sharpWithin: 60, rush: 0, focusAt: 100, aperture: 0, wet: 1, mist: 0, cut: true, waves: [] });
 
 const VERT = /* glsl */ `in vec3 position; out vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-const HEAD = /* glsl */ `precision highp float; precision highp sampler2D; in vec2 vUv; out vec4 oColor;
+const HEAD = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D; in vec2 vUv; out vec4 oColor;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 /** NaN and Inf to black: one bad pixel would otherwise poison every blur behind it. */

@@ -62,11 +62,11 @@ export class Wreck {
   private place(kind: string, x: number, z: number, cell: number): string {
     const L = this.sim.layout;
     if (kind === 'water') return 'the harbour'; if (inDryHills(x, z)) return kind === 'hill' ? 'the dry hills' : cell < 0 ? `the ${L.base.label}` : L.structures[this.sim.st.cs[cell]].name.replace(/^Cloud/, 'the Cloud'); if (kind === 'hill') return inWoods(x, z) ? 'the woods' : 'the outskirts';
-    if (cell >= 0) { const n = L.structures[this.sim.st.cs[cell]].name; return /^(AI|First|Management|Members|The |.*’s)/.test(n) ? n : `the ${n}`; }
+    const the = (n: string) => (/^(AI|First|Management|Members|The |.*’s)/.test(n) ? n : `the ${n}`); if (cell >= 0) return the(L.structures[this.sim.st.cs[cell]].name);
     const col = Math.floor((x - CITY.X0) / CITY.PITCH), row = Math.floor((z - CITY.Z0) / CITY.PITCH), b = col >= 0 && row >= 0 && col < CITY.COLS && row < CITY.ROWS ? L.blocks[col + CITY.COLS * row] : null;
     if (Math.abs(z - CITY.FREEWAY_Z) < 16) return 'the freeway'; if (b === 'park') return 'the park'; if (!b) return 'the outskirts';
     let name = '', d = 60 * 60; for (const s of L.structures) { const q = (s.x - x) * (s.x - x) + (s.z - z) * (s.z - z) - (s.hero ? 900 : 0); if (q < d) { d = q; name = s.name; } }
-    return name ? `the street outside ${name}` : 'an intersection';
+    return name ? `the street outside ${the(name)}` : 'an intersection';
   }
 
   step(i: SampledInput): void {

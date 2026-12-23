@@ -7,8 +7,8 @@ import type { SatelliteDef, SimView, World } from '../../types.ts';
 import { ENTRY } from '../../config.ts';
 
 const pending: Promise<unknown>[] = [];
-/** Resolves when every texture requested so far by the space modules is decoded. Await before warm-up. */
-export const spaceReady = (): Promise<void> => Promise.all(pending).then(() => undefined);
+/** Resolves when every texture requested so far by the space modules is decoded, or has failed twice: a missing cloud must not cost the Moon. Await before warm-up. */
+export const spaceReady = (): Promise<void> => Promise.allSettled(pending).then(() => undefined);
 
 const maps = new Map<string, THREE.Texture>();
 /** Bitmap texture holding data, not colour: no premultiply, no colour management. */
@@ -18,7 +18,8 @@ export function loadMap(url: string, o: { r8?: boolean; wrap?: boolean; aniso?: 
   if (o.r8 !== false) t.format = THREE.RedFormat;
   t.wrapS = t.wrapT = o.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = o.aniso ?? 1; maps.set(url, t);
-  pending.push(fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.blob(); })
+  const get = () => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.blob(); });
+  pending.push(get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get))
     .then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
     .then((img) => { t.image = img; t.needsUpdate = true; }));
   return t;

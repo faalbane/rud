@@ -29,13 +29,13 @@ const plain = (s: string) => s.replace(/ \(.*/, '');
 
 export function createHud(): Hud {
   const st = new Stage(), radar = createRadar(), captions = new Captions(), flags = new Flags(), marks = new Markers(st, radar), dock = new DockScope(), gauges = new Gauges(), guide = new Guide();
-  let solid: Rect[] = [], now = 0, warmed = 0, callout: Callout | null = null, /** Waits for its turn. */ queued: Callout | null = null, shookAt = -9, shownDamage = 0, bump = 0, flash = 0, lastTotal = 0, crashAt = -1, multAt = -9, lastMult = 1, readyAt = -9;
-  let hintAt = 0, steered = 0, burnT = 0, hot = 0, hudPhase = '', slamAt = -1, slamFrom = 0, endAt = -1, tourA = 0, watching = false, machAt = -9, machN = 0, againAt = -9, bangAt = -99, down = 0, quiet = 0, doomAt = -1, docked = 0, nudged = 0, tabEnd = 0, hintA = 0, cityAt = -1, aboard = false;
+  let solid: Rect[] = [], now = 0, warmed = 0, callout: Callout | null = null, /** Waits for its turn. */ queued: Callout | null = null, shookAt = -9, shownDamage = 0, bump = 0, flash = 0, lastTotal = 0, crashAt = -1, multAt = -9, lastMult = 1, readyAt = -9, /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false;
+  let hintAt = 0, steered = 0, burnT = 0, hot = 0, hudPhase = '', slamAt = -1, slamFrom = 0, endAt = -1, tourA = 0, watching = false, machAt = -9, machN = 0, againAt = -9, bangAt = -99, down = 0, quiet = 0, doomAt = -1, last: DoomCause = 'silo', docked = 0, nudged = 0, tabEnd = 0, hintA = 0, cityAt = -1, aboard = false;
   const combo: Record<'pile' | 'ram' | 'chain', Combo> = { pile: { word: 'PILE-UP', n: 0, at: -9, pop: 0, min: 3 }, ram: { word: 'RAM', n: 0, at: -9, pop: 0, min: 4 }, chain: { word: 'CHAIN REACTION', n: 0, at: -9, pop: 0, min: 3 } }, order = Object.values(combo);
 
   const reset = () => {
     radar.reset(); captions.clear(); flags.clear(); marks.reset(); dock.reset(); gauges.reset(); guide.reset(); callout = queued = null; shookAt = -9; now = 0; shownDamage = bump = flash = lastTotal = 0; crashAt = -1; multAt = readyAt = machAt = againAt = -9; bangAt = -99;
-    lastMult = 1; for (const o of order) { o.n = o.pop = 0; o.at = -9; } hintAt = steered = burnT = hot = down = quiet = docked = nudged = machN = 0; hintA = 0; cityAt = -1; hudPhase = ''; slamAt = endAt = doomAt = -1; tourA = 0; pad.crashed = pad.docking = false;
+    lastMult = 1; for (const o of order) { o.n = o.pop = 0; o.at = -9; } hintAt = steered = burnT = hot = down = quiet = docked = nudged = machN = 0; hintA = 0; cityAt = -1; hudPhase = ''; slamAt = endAt = doomAt = -1; tourA = 0; stuck = pad.crashed = pad.docking = false;
   };
 
   // ── Events ────────────────────────────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ export function createHud(): Hud {
       case 'silo': if (e.state === 'dented') { call('silo', 0, 'GRAIN SILO', e.failsafes ? 'It beeped.' : 'Unusually robust grain.', { big: 'DENTED', style: 'white', rank: 3, scale: 0.85 }); captions.say(e.failsafes ? 'siloStir' : 'siloCalm', now, 4); } break;
       case 'vehicle': if (e.first) { const n = link(combo.pile, 1.7); if (n === 12 || n === 40) captions.say('pileup', now, 2, { n }); } break;
       case 'contact': if (e.ram && e.strength > 0.15) link(combo.ram, 1.5); break;
-      case 'boomReady': readyAt = now; captions.say('ready', now, 2); break;
+      case 'boomReady': readyAt = now; stuck = pad.burn; captions.say('ready', now, 2); break;
       case 'boom': flash = 1; radar.mark(e.pos[0], e.pos[2]); captions.say('boom', now, 4); call('boom', 0, e.left ? 'CRASHBREAKER' : 'FINAL CRASHBREAKER', '', { big: 'BOOM', rank: 5, hold: 0.75 }); break;
       case 'damage':
         if (sim.sinceImpact < 0 || f.tour) break; flags.damage(now, e.key, e.label, e.add, e.value, e.pos, !!sim.ledger.get(e.key)?.hero); if (e.add > 2e5 && sim.world === 'city') radar.mark(e.pos[0], e.pos[2]);
@@ -201,7 +201,7 @@ export function createHud(): Hud {
     if (ready && !f.clip && !watching && !f.touch) { // the one prompt nobody may miss
       const q = 1 + 0.045 * Math.sin(now * 9), inn = easeOut((now - readyAt) / 0.2), sz = 50 * k * q, cap = 46 * k, tw = slamWidth('CRASHBREAKER') * 50 * k, cw = cap * 2.5, tot = cw + 14 * k + tw, cx = W / 2 - tot / 2, cy = H * 0.76;
       c.save(); c.globalAlpha *= inn; scrim(c, W / 2, cy, tot * 0.7, 0.4, 0.3); c.translate(W / 2, cy); c.scale(lerp(1.8, 1, inn), lerp(1.8, 1, inn)); c.translate(-W / 2, -cy);
-      keycap(c, 'SPACE', cx, cy - cap * 0.72, cw, cap, pad.burn, true); slam(c, dpr, 'CRASHBREAKER', cx + cw + 14 * k + tw / 2, cy + 6 * k, sz, 'gold', { align: 'center' }); c.restore(); st.take(cx - 10, cy - cap, tot + 20, cap * 1.6);
+      if (stuck) text(c, 'Let go, then press', cx + cw / 2, cy - cap * 0.72 - 9 * k, Math.max(14, 21 * k), { align: 'center' }); keycap(c, 'SPACE', cx, cy - cap * 0.72, cw, cap, pad.burn && !stuck, !stuck || now % 0.4 < 0.2); slam(c, dpr, 'CRASHBREAKER', cx + cw + 14 * k + tw / 2, cy + 6 * k, sz, 'gold', { align: 'center' }); c.restore(); st.take(cx - 10, cy - cap * (stuck ? 1.5 : 1), tot + 20, cap * (stuck ? 2.1 : 1.6));
     }
   };
 
@@ -210,12 +210,12 @@ export function createHud(): Hud {
     if (crashed) a = clamp((now - crashAt - 0.25) * 4) * clamp((7 - (now - crashAt)) * 2) * clamp((1.6 - steered) * 2) * (sim.boomReady ? 0 : 1); else { hintA += ((sim.phase === 'entry' ? 0.3 : lerp(1, 0.55, clamp((age - 5) / 1.5))) - hintA) * Math.min(1, st.dt * 6); a = hintA; } if (a <= 0.01) return;
     let x = crashed ? W - mr - 184 * u - 26 * u - s * 9.1 : ml, y = H - mb - s * 2 - g; if (crashed && x < tabEnd + 12) { x = W - mr - s * 9.1; y -= 118; } const close = pad.docking; c.save(); c.globalAlpha *= a; scrim(c, x + s * 3, y + s, s * 7, 0.38, 0.42);
     keycap(c, 'W', x + s + g, y, s, s, held.up); keycap(c, 'A', x, y + s + g, s, s, held.left); keycap(c, 'S', x + s + g, y + s + g, s, s, held.down); keycap(c, 'D', x + (s + g) * 2, y + s + g, s, s, held.right);
-    const tx = x + (s + g) * 3 + s * 0.3, big = s * 0.6, sub = s * 0.42, y1 = y + s + g + big * 0.92, y2 = y + s * 2 + g - 1;
+    const tx = x + (s + g) * 3 + s * 0.3, big = s * 0.6, sub = s * 0.48, y1 = y + s + g + big * 0.92, y2 = y + s * 2 + g - 1;
     if (crashed) { slam(c, dpr, 'AFTERTOUCH', tx, y + s * 1.5, s * 1.12, 'white'); text(c, 'Shove the burning wreck', tx + 3, y + s * 2.12, sub); }
     else if (close) { text(c, 'A D  roll', tx, y1, big); text(c, 'W closer   S slower', tx, y2, sub, { a: 0.72 }); }
     else {
-      text(c, 'Steer', tx, y1, big); text(c, prefs.invert ? 'W down   S up' : 'W up   S down', tx, y2, sub, { a: 0.72 }); const bx = tx + s * 4.1; keycap(c, 'Space', bx, y + s + g, s * 2.7, s, pad.burn, pad.burn); text(c, 'Burn', bx + s * 3, y1, big);
-      text(c, sim.phase === 'lunar' ? 'Mind the rocks' : docked ? 'Plenty more where that came from' : sim.phase === 'orbit' ? 'Faster. Save some for later' : 'Fuel is speed now, boom later', bx + s * 3, y2, sub, { a: 0.72 });
+      text(c, 'Steer', tx, y1, big); text(c, prefs.invert ? 'W down   S up' : 'W up   S down', tx, y2, sub, { a: 0.95 }); const bx = tx + s * 4.1; scrim(c, bx + s * 5, y + s * 1.6, s * 6, 0.42, 0.3); keycap(c, 'Space', bx, y + s + g, s * 2.7, s, pad.burn, pad.burn); text(c, 'Burn', bx + s * 3, y1, big);
+      text(c, sim.phase === 'lunar' ? 'Mind the rocks' : docked ? 'Plenty more where that came from' : sim.phase === 'orbit' ? 'Faster. Save some for later' : 'Fuel is speed now, boom later', bx + s * 3, y2, sub, { a: 0.95 });
     }
     c.restore();
   };
@@ -232,7 +232,7 @@ export function createHud(): Hud {
     if (lit) { const g = c.createRadialGradient(b.x, b.y, r * 0.7, b.x, b.y, r * 1.6); g.addColorStop(0, 'rgba(255,140,30,.6)'); g.addColorStop(1, 'rgba(255,90,10,0)'); c.fillStyle = g; c.fillRect(b.x - r * 1.6, b.y - r * 1.6, r * 3.2, r * 3.2); }
     const g = c.createLinearGradient(0, b.y - r, 0, b.y + r); if (lit) { g.addColorStop(0, '#ffd34d'); g.addColorStop(0.5, '#ff9a14'); g.addColorStop(1, '#ee3d0c'); } else { g.addColorStop(0, 'rgba(34,24,20,.62)'); g.addColorStop(1, 'rgba(12,10,16,.62)'); }
     c.fillStyle = g; c.beginPath(); c.arc(b.x, b.y, r - 7, 0, TAU); c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,.24)'; c.beginPath(); c.arc(b.x, b.y, r - 2, 0, TAU); c.stroke();
-    c.strokeStyle = v < 0.15 && !crashed ? RED : '#ffb12b'; c.beginPath(); c.arc(b.x, b.y, r - 2, -TAU / 4, -TAU / 4 + TAU * clamp(v)); c.stroke(); slam(c, dpr, crashed ? 'BOOM' : 'BURN', b.x - 1, b.y + r * 0.2, r * 0.56, 'white', { align: 'center' }); c.restore();
+    c.strokeStyle = v < 0.15 && !crashed ? RED : '#ffb12b'; c.beginPath(); c.arc(b.x, b.y, r - 2, -TAU / 4, -TAU / 4 + TAU * clamp(v)); c.stroke(); slam(c, dpr, crashed ? (stuck && ready ? 'LET GO' : 'BOOM') : 'BURN', b.x - 1, b.y + r * 0.2, r * (stuck && ready ? 0.42 : 0.56), 'white', { align: 'center' }); c.restore();
   };
 
   /** The planet is gone. No labels, no dollars: how long it lasted, and what that is called. */
@@ -255,6 +255,7 @@ export function createHud(): Hud {
   // ── Frame ─────────────────────────────────────────────────────────────────────────────────
   return {
     reset,
+    skip(s: number) { now += s; callout = queued = null; },
     draw(c, f) {
       const { sim, tour, inset } = f, dt = Math.min(f.realDt, 0.1), W = (st.W = f.w), H = (st.H = f.h); now += dt; st.now = now; st.dt = dt; const dpr = (st.dpr = c.getTransform().a || 1), tall = (st.tall = H > W * 1.05), small = (st.small = Math.min(W, H) < 520), p = (st.p = W / 390);
       const u = (st.u = tall ? p * 0.72 : clamp(Math.min(W / 1280, H / 720), 0.6, 2.4)), pad0 = tall ? 16 * p : 30 * u, ml = (st.ml = Math.max(pad0, inset.l + 12)), mr = (st.mr = Math.max(pad0, inset.r + 12)), mt = (st.mt = Math.max(pad0 * 0.9, inset.t + 8)), mb = (st.mb = Math.max(pad0, inset.b + 12));
@@ -264,8 +265,8 @@ export function createHud(): Hud {
       const end = !!tour && isDoom(tour.final), over = end || !!sim.doom || sim.phase === 'doom' || (sim.launchIn ?? -1) >= 0;
       const lost = end || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9))); if (lost && !end && slamAt < 0) { slamAt = now; flash = 1; } // a planet needs no tour
       if (sim.sinceImpact >= 0 && crashAt < 0) crashAt = now; // joined mid-crash (replay scrub)
-      if (sim.docked && crashAt < 0) docked = 1; aboard = !!sim.docked && sim.phase === 'orbit'; if (over) { if (doomAt < 0) { doomAt = now; captions.hush(now); callout = queued = null; } } else onEvents(f); if (cityAt >= 0 && now >= cityAt) { cityAt = -1; if (sim.phase === 'approach' && !over) captions.say('approach', now, 2); } captions.tick(now); quiet += ((over ? 1 : 0) - quiet) * Math.min(1, dt * 9); if (over && quiet > 0.98) quiet = 1;
-      const crashed = crashAt >= 0; watching = !!f.replay || pad.watching; guide.watch(f, !f.clip && !watching); if (!f.clip && !watching) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; }
+      if (sim.docked && crashAt < 0) docked = 1; aboard = !!sim.docked && sim.phase === 'orbit'; if (over) { if (doomAt < 0) { doomAt = now; captions.hush(now); callout = queued = null; const S = sim.layout.structures.find((q) => q.style === 'silo'), D = sim.bodies.find((q) => q.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else onEvents(f); if (cityAt >= 0 && now >= cityAt) { cityAt = -1; if (sim.phase === 'approach' && !over) captions.say('approach', now, 2); } captions.tick(now); quiet += ((over ? 1 : 0) - quiet) * Math.min(1, dt * 9); if (over && quiet > 0.98) quiet = 1;
+      if (!pad.burn) stuck = false; const crashed = crashAt >= 0; watching = !!f.replay || pad.watching; guide.watch(f, !f.clip && !watching); if (!f.clip && !watching) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; }
       if (sim.damage > lastTotal) { bump = Math.min(1, bump + clamp((sim.damage - lastTotal) / 3e7, 0.12, 1)); lastTotal = sim.damage; } if (sim.multiplier !== lastMult) { lastMult = sim.multiplier; multAt = now; }
       shownDamage += (sim.damage - shownDamage) * Math.min(1, dt * 7); if (sim.damage - shownDamage < Math.max(1, sim.damage * 4e-4)) shownDamage = sim.damage; bump *= Math.exp(-dt * 9); flash *= Math.exp(-dt * 7); for (const o of order) o.pop *= Math.exp(-dt * 12);
       const burning = sim.rocket.burning && !crashed; hot += ((burning ? 1 : 0) - hot) * Math.min(1, dt * 8); burnT = burning ? burnT + dt : 0; if (burnT > 0.6 && burnT - dt <= 0.6 && sim.phase === 'approach') captions.say(sim.rocket.fuel < 0.02 ? 'dry' : 'burn', now, 1);
@@ -292,11 +293,12 @@ export function createHud(): Hud {
         if (ra > 0.02) radar.draw(c, sim, rx, ry, rr, marks.target, marks.ok ? { x: marks.impact[0], z: marks.impact[2] } : null, dt, ra * (crashed ? 0.85 : 1), small || tall);
         const landed = crashed && sim.orbital ? sim.orbital.reduce((n, o) => n + (o.landed ? 1 : 0), 0) : 0, many = sim.orbital?.length ?? 0; if (crashed && !tour && many && sim.world === 'city') gauges.inbound(c, st, rx, topRight ? ry + rr + 24 : ry - rr - 30 * u - 6, many, landed, landed === many ? clamp(1 - (now - crashAt - 9)) : 1);
         gauges.source(c, st); const edge = st.taken.length; counter(c, f); solid = st.taken.slice(edge); if (ra > 0.5) solid.push({ x: rx - rr, y: ry - rr, w: rr * 2, h: rr * 2 });
+        if (f.clip && !tall) { const s = 34 * u, w = s * 5.4 + mr; st.take(W - w, 0, w, mt + s * 1.7); }
         if (watching && !f.clip) for (const q of pad.cover) { st.take(q.x - 6, q.y - 6, q.w + 12, q.h + 12); solid.push(q); }
         if (f.touch && crashed && !tour && !f.clip && !watching) { const b = burnButton(W, H, inset), q = stickHome(W, H, inset); solid.push({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 }); st.take(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); st.take(q.x - q.r, q.y - q.r, q.r * 2, q.r * 2 + 20); }
         if (crashed && !tour) { gauges.countdown(c, st, sim); marks.falling(c, f); }
         const slowmo = crashed && !tour && sim.timeScale < 0.55 && !gauges.alarm, iu = Math.max(u, 0.62); if (slowmo) st.take(W / 2 - 170 * iu, 0, 340 * iu, (tall ? H * 0.2 : mt + 30 * u) + 14);
-        if (crashed && small && !f.touch && !f.clip && !watching && now - crashAt < 7) st.take(W - mr - 190, H - mb - 190, 190, 72); // where the aftertouch hint goes on a tiny window
+        if (crashed && !tour && !f.touch && !f.clip && !watching && !sim.boomReady && steered < 1.6 && now - crashAt < 7) { const s = 27 * Math.max(u, 0.72); let x = W - mr - 210 * u - s * 9.1, y = H - mb - s * 2.16; if (x < tabEnd + 12) { x = W - mr - s * 9.1; y -= 118; } st.take(x - 8, y - 8, s * 9.1 + 16, s * 2.16 + 16); } // where hints() puts the aftertouch hint
         if (crashed && (slamAt < 0 || now - slamAt < 0.4)) { const g = c.globalAlpha; c.globalAlpha = g * (slamAt >= 0 ? 1 - (now - slamAt) / 0.4 : 1); flags.draw(c, st, solid, shout); c.globalAlpha = g; }
         if (slowmo) { const s = 30 * iu, a = clamp((0.6 - sim.timeScale) * 6) * clamp((now - crashAt) * 5), tw = slamWidth('IMPACT TIME') * s, yy = tall ? H * 0.2 : mt + s * 0.8, ln = 90 * u; c.save(); c.globalAlpha *= a; slam(c, dpr, 'IMPACT TIME', W / 2, yy, s, 'white', { align: 'center' }); c.fillStyle = '#fff'; c.fillRect(W / 2 - tw / 2 - 14 - ln, yy - s * 0.36, ln, 1.5); c.fillRect(W / 2 + tw / 2 + 14, yy - s * 0.36, ln, 1.5); c.restore(); }
         if (inDock > 0 || sim.phase === 'docking') dock.draw(c, st, sim, { touch: f.touch, coach: !f.clip && !watching }); drawCallout(c, sim.world === 'moon');
@@ -306,7 +308,7 @@ export function createHud(): Hud {
       }
       if (cut < 1) gauges.cut(c, st, sim.phaseTime / LUNAR.TRANSFER);
       if (over && !tour) { // silence, one line, more silence
-        const t = now - doomAt - 1.3, a = smooth(t / 0.7) * (1 - smooth((t - 3) / 0.8)) * (slamAt < 0 ? 1 : 1 - clamp((now - slamAt) * 5)), z = tall ? 19 * p : 25 * Math.max(u, 0.66), tag = watching && !f.clip && !tall ? pad.cover.reduce((m, q) => Math.min(m, q.y), H) : H, y = Math.min(H * (tall ? 0.7 : 0.953), tag < H ? tag - z * 1.1 : H); if (a > 0) { if (tall || tag < H) scrim(c, W / 2, y - z * 0.3, W * 0.5, 0.8 * a, 0.2); text(c, LAST[sim.doom?.cause ?? 'silo'], W / 2, y + z * 0.34, z, { align: 'center', a, track: 0.03 }); } // like a subtitle, in the black bar; over a replay the tag lives there, so one line up
+        const t = now - doomAt - 1.3, a = smooth(t / 0.7) * (1 - smooth((t - 3) / 0.8)) * (slamAt < 0 ? 1 : 1 - clamp((now - slamAt) * 5)), z = tall ? 19 * p : 25 * Math.max(u, 0.66), tag = watching && !f.clip && !tall ? pad.cover.reduce((m, q) => Math.min(m, q.y), H) : H, y = Math.min(H * (tall ? 0.7 : 0.953), tag < H ? tag - z * 1.1 : H); if (a > 0) { if (tall || tag < H) scrim(c, W / 2, y - z * 0.3, W * 0.5, 0.8 * a, 0.2); text(c, LAST[sim.doom?.cause ?? last], W / 2, y + z * 0.34, z, { align: 'center', a, track: 0.03 }); } // like a subtitle, in the black bar; over a replay the tag lives there, so one line up
       }
       if (lost && slamAt >= 0 && ended < 1) { c.save(); c.globalAlpha = 1 - ended; verdict(c, tour ? tour.final : sim.total); c.restore(); }
       if (f.clip && ended < 1) { c.save(); c.globalAlpha = 1 - ended; const s = tall ? 25 * p : 34 * u; if (tall) { const y1 = H - mb * 0.9, tw = slamWidth('R.U.D.') * s; text(c, SITE, ml + tw + s * 0.5, y1, s * 0.6, { a: 0.95 }); slam(c, dpr, 'R.U.D.', ml, y1, s, 'white'); } else { slam(c, dpr, 'R.U.D.', W - mr, mt + s * 0.8, s, 'white', { align: 'right' }); text(c, SITE, W - mr, mt + s * 1.42, s * 0.46, { align: 'right', a: 0.92 }); } c.restore(); }
