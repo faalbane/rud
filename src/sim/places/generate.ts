@@ -11,24 +11,24 @@ const YARD: readonly (readonly [VehicleType, number])[] = [['boxtruck', 5], ['se
 
 /** One ordinary block. Everything it uses comes from its own random stream. */
 function fill(b: Builder, r: Recipe, col: number, row: number): void {
-  const rng = b.luck(col + 1, row + 1), [x, z] = b.centre(col, row), I = 34, [lo, hi] = r.floors, tall = () => rng.range(lo, hi) * 3.7, tint = () => (r.tints.length ? rng.pick(r.tints) : undefined);
+  const rng = b.luck(col + 1, row + 1), [x, z] = b.centre(col, row), I = 34, bay = r.bay ?? 7.5, [lo, hi] = r.floors, tall = () => rng.range(lo, hi) * 3.7, tint = () => (r.tints.length ? rng.pick(r.tints) : undefined);
   const kind = (): Pick_ => { const m = rng.weighted(r.mix.map((q) => [q, q[1]] as const)); return [m[0], m[2]]; }, low = (s: StructStyle, h: number) => (s === 'retail' ? 7.4 : s === 'warehouse' ? Math.min(h, 13) : h); b.at(x, z);
   const cars = (dx: number, dz: number, nx: number, nz: number, full = 0.75) => b.lot(COMMUTER, dx, dz, nx, nz, 3.1, 7, full);
   switch (r.plan) {
     case 'towers': {
-      if (rng.chance(0.6)) for (const s of [-1, 1]) { const [st, look] = kind(), h = tall(), w = rng.range(25, 31), d = rng.range(36, 64) * r.cover, nx = Math.round(w / 7.5), nz = Math.round(d / 7.5), ny = Math.max(2, Math.round(h / 7.4)), step = ny > 9 && nx > 3 && nz > 3 && rng.chance(0.5); b.add(st, s * 18.5, rng.range(-1, 1) * (I - d / 2) * 0.7, nx, ny, nz, w / nx, 7.4, d / nz, { look, tint: tint(), mask: step ? setback(nx, ny, nz, [[rng.range(0.55, 0.8), 1]]) : undefined }); }
-      else { const [st, look] = kind(), ny = Math.max(3, Math.round((tall() * 1.12) / 7.4)), n = r.cover > 0.8 ? 7 : 6; b.add(st, 0, 0, n, ny, 6, 7.6, 7.4, 7.6, { look, tint: tint(), mask: rng.chance(0.75) ? setback(n, ny, 6, [[rng.range(0.35, 0.55), 1], [rng.range(0.75, 0.9), 2]]) : undefined }); }
+      if (rng.chance(0.6)) for (const s of [-1, 1]) { const [st, look] = kind(), h = tall(), w = rng.range(25, 31), d = rng.range(36, 64) * r.cover, nx = Math.round(w / bay), nz = Math.round(d / bay), ny = Math.max(2, Math.round(h / 7.4)), step = ny > 9 && nx > 3 && nz > 3 && rng.chance(0.5); b.add(st, s * 18.5, rng.range(-1, 1) * (I - d / 2) * 0.7, nx, ny, nz, w / nx, 7.4, d / nz, { look, tint: tint(), mask: step ? setback(nx, ny, nz, [[rng.range(0.55, 0.8), 1]]) : undefined }); }
+      else { const [st, look] = kind(), ny = Math.max(3, Math.round((tall() * 1.12) / 7.4)), n = Math.round((r.cover > 0.8 ? 53 : 46) / bay), m = Math.round(46 / bay); b.add(st, 0, 0, n, ny, m, 7.6 * (bay / 7.5), 7.4, 7.6 * (bay / 7.5), { look, tint: tint(), mask: rng.chance(0.75) ? setback(n, ny, m, [[rng.range(0.35, 0.55), 1], [rng.range(0.75, 0.9), m > 5 ? 2 : 1]]) : undefined }); }
       break;
     }
     case 'quad': for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       if (rng.chance(1 - r.cover)) { cars(sx * 17, sz * 17, 6, 2); continue; }
-      const [st, look] = kind(), w = rng.range(26, 32), d = rng.range(26, 32); b.bldg(st, sx * (I - w / 2), sz * (I - d / 2), w, d, low(st, tall()), { look, tint: tint() });
+      const [st, look] = kind(), w = rng.range(26, 32), d = rng.range(26, 32); b.bldg(st, sx * (I - w / 2), sz * (I - d / 2), w, d, low(st, tall()), { look, tint: tint() }, bay);
     } break;
     case 'rows': for (const s of [-1, 1]) {
       const [st, look] = kind(), d = rng.range(20, 26), whole = rng.chance(r.cover), w = whole ? 68 : rng.range(36, 48), side = rng.chance(0.5) ? 1 : -1;
       b.bldg(st, whole ? 0 : side * (I - w / 2), s * (I - d / 2), w, d, low(st, tall()), { look, tint: tint() }, 11); if (!whole) cars(-side * (I - (68 - w) / 2), s * 21, Math.max(1, Math.floor((64 - w) / 3.4)), 1);
     } break;
-    case 'ring': for (const s of [-1, 1]) { const [st, look] = kind(), ny = Math.max(1, Math.round(tall() / 7.4)); b.add(st, 0, s * 18, 7, ny, 3, 9.9, 7.4, 10.6, { look, tint: tint(), mask: (ix, _iy, iz) => (s > 0 ? iz === 2 : iz === 0) || ix === 0 || ix === 6 }); } break;
+    case 'ring': for (const s of [-1, 1]) { const [st, look] = kind(), ny = Math.max(1, Math.round(tall() / 7.4)); b.add(st, 0, s * 18, 6, ny, 3, 11.4, 7.4, 10.6, { look, tint: tint(), mask: (ix, _iy, iz) => (s > 0 ? iz === 2 : iz === 0) || ix === 0 || ix === 5 }); } break;
     case 'sheds': {
       const n = rng.int(1, 2), s = rng.chance(0.5) ? 1 : -1;
       for (let i = 0; i < n; i++) { const [st, look] = kind(), w = 66 / n - 4, d = rng.range(28, 44); b.bldg(st, -33 + (i + 0.5) * (66 / n), s * (I - d / 2), w, d, low(st, tall()), { look, tint: tint() }, 9); }
