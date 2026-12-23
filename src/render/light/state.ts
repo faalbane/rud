@@ -19,6 +19,7 @@ export const LIGHT = {
   uSH: { value: Array.from({ length: 9 }, () => v()) },
   /** x haze per metre at sea level, y its height scale (m), z 0..1 lamps and windows, w 0..1 wet streets. */
   uAir: { value: v4(0.0002, 500, 0, 0) },
+  uVeil: { value: v4(0, 0, 0, 0) },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */
   tEnv: { value: null as THREE.CubeTexture | THREE.Texture | null }, uEnv: { value: new THREE.Vector2(1, 6) },
   /** The street around the camera's subject as a mirror standing there sees it; uStreet = where that is, w = 0 none .. 1. */
@@ -39,7 +40,7 @@ export const LIGHT = {
   uTime: { value: 0 },
 };
 /** The part of it AIR_GLSL reads. */
-export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir };
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uVeil: LIGHT.uVeil };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
@@ -101,10 +102,10 @@ export function setLight(p: LightPreset, sun?: THREE.Vector3): void {
 export function setPlanet(dip: number | null): void {
   const P = LIGHT.uPlanet.value, on = dip === null ? 0 : 1; if (P.x === on && (!on || Math.abs(P.y - dip!) < 0.01)) return; P.x = on; P.y = dip ?? 0; project(light.now, LIGHT.uSunDir.value); for (const f of onLight) f(light.now);
 }
-/** Halfway between two times of day; the sun takes the short way round. */
+/** Halfway between two times of day; the sun takes the short way round. Whoever comes from space falls into the air at once: a town under a black sky is the one thing nobody may see. */
 export function mixPreset(a: LightPreset, b: LightPreset, k: number): LightPreset {
-  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180;
-  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, k), horizon: mix3(a.horizon, b.horizon, k), under: mix3(a.under, b.under, k), glow: mix3(a.glow, b.glow, k), ground: mix3(a.ground, b.ground, k), haze: m(a.haze, b.haze), hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
+  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180, air = a.haze === 0 && b.haze > 0 ? 1 - 0.5 * (1 - k) ** 3 : k;
+  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, air), horizon: mix3(a.horizon, b.horizon, air), under: mix3(a.under, b.under, air), glow: mix3(a.glow, b.glow, air), ground: mix3(a.ground, b.ground, k), haze: a.haze + (b.haze - a.haze) * air, hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
 }
 export const preset = (n: LightName): LightPreset => PRESETS[n];
 setLight(PRESETS.dusk);

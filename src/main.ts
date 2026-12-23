@@ -4,11 +4,16 @@ import { openLobby } from './boot/lobby.ts';
 import { detectTier, lowerTier } from './render/quality.ts';
 
 const flags = window as unknown as { __menu?: boolean }, get = (id: string) => document.getElementById(id)!;
-const painted = () => Promise.race([new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok))), new Promise<void>((ok) => setTimeout(ok, 250))]);
+const later = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+/** The still picture is on the screen, not just ordered: the browser paints pages with the same graphics process that is about to build our shaders, and whoever comes first is served first. */
+const painted = async (): Promise<void> => {
+  if (document.hidden) return; const shown = new Promise<void>((ok) => { try { new PerformanceObserver((l, o) => { if (l.getEntriesByName('first-contentful-paint').length) { o.disconnect(); ok(); } }).observe({ type: 'paint', buffered: true }); } catch { requestAnimationFrame(() => setTimeout(ok)); } });
+  const still = document.querySelector<HTMLImageElement>('#poster img')?.decode().catch(() => {}); await Promise.race([Promise.all([shown, still]).then(() => new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok)))), later(1400)]);
+};
 
 async function main(): Promise<void> {
   secondChance();
-  const lobby = openLobby(get('ui')); get('boot').remove(); await painted(); flags.__menu = true; performance.mark('rud:menu');
+  const lobby = openLobby(get('ui')); get('boot').remove(); flags.__menu = true; performance.mark('rud:menu'); await painted(); performance.mark('rud:still');
   try {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});

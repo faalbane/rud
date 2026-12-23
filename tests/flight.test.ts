@@ -8,11 +8,10 @@ import { angleOf, arrival, ballOf, bearingOf, cityToBall, cross3, dot3, earthPos
 import type { Host, SampledInput, Spot } from '../src/sim/orbit.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
 import { layoutOf, nowhereAt, PLACES, spaceLayout, streetsOf } from '../src/sim/places/index.ts';
-import { lanes } from '../src/sim/places/space.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { initPhysics, RudSim } from '../src/sim/sim.ts';
 import { visitorAt } from '../src/sim/visitors.ts';
-import type { InputFrame, Quat, SimEvent, SimView, SpaceLayout, Start, Vec3 } from '../src/types.ts';
+import type { InputFrame, PickupDef, Quat, SatelliteDef, SimEvent, SimView, SpaceLayout, Start, Vec3 } from '../src/types.ts';
 
 await initPhysics();
 const DEG = Math.PI / 180, IDLE: SampledInput = { sx: 0, sy: 0, burn: false, boom: false }, BURN = { ...IDLE, burn: true };
@@ -189,12 +188,14 @@ function over(place: number, x: number, y: number, z: number, yaw: number, pitch
   const s = new RudSim({ drop: true, place }); while (s.phase !== 'approach') s.tick(IDLE); const f = flightOf(s), r = s.rocket; r.pos[0] = r.prev[0] = x; r.pos[1] = r.prev[1] = y; r.pos[2] = r.prev[2] = z; f.yaw = yaw; f.pitch = pitch; f.speed = speed; f.helm.still(); s.drain(); return s;
 }
 test('coasting 230 up to 330 down, burning up to 800, and what a tank is good for', () => {
-  const s = diving(330); s.flight.pitch = -0.5; s.rocket.pos[1] = 9e5; for (let k = 0; k < 120; k++) s.tick(IDLE); near(s.flight.speed, DIVE.SPEED, 8, 'downhill'); s.flight.pitch = 0.6; s.run(IDLE, 6); near(s.flight.speed, DIVE.SLOW, 25, 'uphill'); assert.equal(s.rocket.fuel, 1);
-  const b = diving(330); b.rocket.pos[1] = 9e5; b.flight.pitch = -0.5; let t = 0; while (b.flight.speed < DIVE.BURN_SPEED - 8 && t < 12) { b.tick(BURN); t += SIM_DT; } near(t, 7, 0.8, 'seconds from 330 to 800'); b.run(BURN, 11 - t + 0.2); assert.equal(b.rocket.fuel, 0);
+  const fly = (s: Stand, i: InputFrame, seconds: number) => { for (let k = 0; k < seconds * 60; k++) { s.rocket.pos[1] = 1_000; s.tick(i); } };
+  const s = diving(330); s.flight.pitch = -0.5; fly(s, IDLE, 2); near(s.flight.speed, DIVE.SPEED, 8, 'downhill'); s.flight.pitch = 0.6; fly(s, IDLE, 6); near(s.flight.speed, DIVE.SLOW, 25, 'uphill'); assert.equal(s.rocket.fuel, 1);
+  const b = diving(330); b.flight.pitch = -0.5; let t = 0; while (b.flight.speed < DIVE.BURN_SPEED - 8 && t < 12) { fly(b, BURN, SIM_DT); t += SIM_DT; } near(t, 7, 0.8, 'seconds from 330 to 800'); fly(b, BURN, 11 - t + 0.2); assert.equal(b.rocket.fuel, 0);
 });
 test('it cannot stay up for ever: after twenty seconds the tank leaks, then the nose sinks; and whoever leaves is turned back', () => {
   const s = new RudSim({ drop: true, place: 2 }), e = until(s, 'impact', (q) => ({ ...IDLE, sy: q.phase === 'approach' && q.rocket.pitch < 0.1 ? 7 : 0 }), 70); assert.ok(e && s.time > 20 && s.time < 55, `down after ${s.time.toFixed(0)} s`); s.free();
   const a = new RudSim({ drop: true, place: 2 }); let far = 0, back = false; const B = layoutOf(2).bounds; while (a.sinceImpact < 0 && a.time < 60) { a.tick({ ...IDLE, sy: a.phase === 'approach' && a.rocket.pitch < 0.02 ? 5 : 0, burn: a.time > 1.5 && a.time < 9 }); const p = a.rocket.pos, d = Math.max(p[0] - B.x1, B.x0 - p[0], p[2] - B.z1, B.z0 - p[2]); if (d > far) far = d; else if (d < far - 200) back = true; } assert.ok(far < 6_000 && (back || far < 700), `strayed ${far.toFixed(0)} m`); a.free();
+  for (const burn of [false, true]) { const u = new RudSim({ drop: true, place: 2 }); let top = 0; while (u.sinceImpact < 0 && u.time < 14) { u.tick({ ...IDLE, burn, sy: u.phase === 'approach' ? 7 : 0 }); top = Math.max(top, u.rocket.pos[1]); } assert.ok(top > 1_500 && top < (burn ? 2_600 : 1_950), `as high as ${top.toFixed(0)} m over a place`); u.free(); }
 });
 
 // ───────────── an ordinary person at the keyboard ─────────────
@@ -232,16 +233,14 @@ test('over a street the ship levels out by itself once you pull, never below ten
 const DIVE_TURN = 60 * DEG;
 
 // ───────────── what flies up there ─────────────
-test('about sixty things on five lines, one every second or so, fuel two thirds of the way, the ring ship and the Moon in plain sight', () => {
-  const L = spaceLayout(), all = [...L.satellites, ...L.pickups]; assert.ok(all.length >= 55 && all.length <= 70, `${all.length} things`); assert.equal(spaceLayout(), L); L.satellites.forEach((s, i) => assert.equal(s.id, i)); L.pickups.forEach((p, i) => assert.equal(p.id, i));
+test('about seventy things up there, where ordinary people fly: on every way something comes close more than once in two seconds, and fuel on the long ones; the ring ship and the Moon in plain sight', () => {
+  const L = spaceLayout(), all = [...L.satellites, ...L.pickups]; assert.ok(all.length >= 55 && all.length <= 72, `${all.length} things`); assert.equal(spaceLayout(), L); L.satellites.forEach((s, i) => assert.equal(s.id, i)); L.pickups.forEach((p, i) => assert.equal(p.id, i));
   for (const s of L.satellites) if (s.orbit) near(Math.hypot(...s.orbit.axis), 1, 1e-9, 'axis');
-  lanes().forEach((lane, k) => { // along each line: what lies within 100 m of it, in order
-    const p = lane.map(([lat, lon]) => ballOf(lat, lon)), from = p[0], n = unit3(cross3(from, p[Math.min(p.length - 1, 12)])), east = cross3(n, from), length = angleOf(p[0], p[p.length - 1]) / DEG;
-    const along = (q: Vec3) => (Math.atan2(dot3(q, east), dot3(q, from)) / DEG + 360) % 360, on = (o: { x: number; y: number; z: number }) => Math.abs(dot3([o.x, o.y, o.z], n)) < 100;
-    const stops = all.filter(on).map((o) => along(unit3([o.x, o.y, o.z]))).filter((a) => a < length + 1).sort((a, b) => a - b), gaps = stops.map((a, i) => a - (i ? stops[i - 1] : 0)), burning = (GLOBE.BURN_SPEED / (GLOBE.R + GLOBE.START[2])) / DEG;
-    assert.ok(stops.length >= 7, `line ${k}: ${stops.length}`); assert.ok(gaps.reduce((a, b) => a + b, 0) / gaps.length / burning < 1.05, `line ${k}: one every ${(gaps.reduce((a, b) => a + b, 0) / gaps.length / burning).toFixed(2)} s`); if (k !== 1) assert.ok(Math.max(...gaps) / burning < 1.4, `line ${k}: longest wait ${(Math.max(...gaps) / burning).toFixed(2)} s`);
-    if (length > 70) { const f = L.pickups.filter((q) => q.type === 'fuel' && on(q)).map((q) => along(unit3([q.x, q.y, q.z])) / length); assert.ok(f.some((a) => a > 0.42 && a < 0.7), `line ${k}: fuel at ${f}`); }
-  });
+  for (const p of PLACES) for (const seed of [1, 2]) {
+    const s = new RudSim({ drop: false, place: 2 }), him = new Pilot(s, seed), way = to(p.n, p.lat, p.lon), met = new Set<object>(), q: Vec3 = [0, 0, 0];
+    while (s.phase === 'orbit' && s.time < 30) { him.tick(way); s.drain(); const g = s.globe, me = s.rocket.pos; if (g) for (const o of all) { if ('orbit' in o || 'spin' in o) satelliteAt(o as SatelliteDef, s.time, q); else { q[0] = o.x; q[1] = o.y; q[2] = o.z; } toLevel(g, me, q, q); if (Math.hypot(q[0] - me[0], q[1] - me[1], q[2] - me[2]) < 150) met.add(o); } }
+    assert.ok(met.size / s.time > 0.55, `to ${p.name}: ${met.size} in ${s.time.toFixed(1)} s`); if ([1, 4, 7].includes(p.n)) assert.ok([...met].some((o) => (o as PickupDef).type === 'fuel'), `fuel on the way to ${p.name}`); s.free();
+  }
   const s = new RudSim({ drop: false, place: 2 }), g = orbitOf(s), r = s.rocket, ring = toLevel(g, r.pos, g.ring!.at), dx = ring[0] - r.pos[0], dy = ring[1] - r.pos[1], dz = ring[2] - r.pos[2], b = Math.atan2(dx * Math.cos(r.yaw) - dz * Math.sin(r.yaw), -dx * Math.sin(r.yaw) - dz * Math.cos(r.yaw)) / DEG; near(b, 12, 3, 'ring ship to the right'); assert.ok(Math.hypot(dx, dy, dz) < 2_500);
   const m = turnBack(g.frame, L.moon); near(Math.asin(m[1]) / DEG, 5, 1, 'the Moon above the horizon'); near(wrap(Math.atan2(-m[0], -m[2]) - r.yaw) / DEG, 20, 2, 'the Moon to the left');
 });
