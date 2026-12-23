@@ -30,7 +30,7 @@ vec3 rudLamps(vec2 p, vec2 dx, vec2 dy) {
   p += vec2(64.0, 52.0) * sin(p.yx / vec2(270.0, 340.0) + vec2(1.3, 4.1)); vec2 c = p / vec2(760.0, 540.0); c.x += 0.5 * mod(floor(c.y), 2.0);
   vec2 e = (0.5 - abs(fract(c) - 0.5)) * vec2(760.0, 540.0); float h = rudDice(floor(c)), a = h * 1.5708, k = fract(h * 57.31), w = mix(46.0, 82.0, k); mat2 m = mat2(cos(a), sin(a), -sin(a), cos(a));
   vec2 q = m * p, f = abs(m * dx) + abs(m * dy), b = clamp(f, vec2(3.5), vec2(w * 0.5)), i = floor(q / w), j = floor(q / w + 0.5), on = 3.5 / b * smoothstep(b, vec2(0.0), (0.5 - abs(fract(q / w) - 0.5)) * w) * (0.15 + 1.7 * vec2(rudDice(vec2(j.x, i.y) + h * 9.0), rudDice(vec2(i.x, j.y) + h * 23.0))); float g = max(f.x, f.y), far_ = smoothstep(0.35, 0.9, g / w), r = clamp(g, 5.0, 270.0);
-  return 0.48 * (vec3(1.0, 0.58, 0.25) * mix(on.x + on.y, 7.0 / w, far_) * (0.5 + 0.9 * k) + vec3(1.0, 0.68, 0.36) * mix(5.0 / r * smoothstep(r, 0.0, min(e.x, e.y)), 0.016, smoothstep(100.0, 270.0, g)) + vec3(1.0, 0.82, 0.58) * mix(0.03 + 0.34 * smoothstep(0.80, 1.0, rudDice(i + h * 40.0)), 0.064, far_));
+  return 0.16 * (vec3(1.0, 0.58, 0.25) * mix(on.x + on.y, 7.0 / w, far_) * (0.5 + 0.9 * k) + vec3(1.0, 0.68, 0.36) * mix(5.0 / r * smoothstep(r, 0.0, min(e.x, e.y)), 0.016, smoothstep(100.0, 270.0, g)) + vec3(1.0, 0.82, 0.58) * mix(0.03 + 0.34 * smoothstep(0.80, 1.0, rudDice(i + h * 40.0)), 0.064, far_));
 }
 `;
 export const GROUND_GLSL = /* glsl */ `

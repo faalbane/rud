@@ -58,7 +58,7 @@ export class Space implements PlaceModule {
     this.veil(f, up);
     this.axes(maps.close[0].of || maps.close[1].of || maps.close[2].of, u.uQ.value, u.uAxes.value, u.uLat.value); this.axes(maps.close[3].of, u.uQo.value, u.uAxesO.value, u.uLatO.value);
     if (eye.home.on && s.step === 0) maps.home(); const [w, m, near, old] = maps.close; u.uGrain.value = old.of === STRAIT ? 2.4 : 0.8; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
-    if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.layout.def.squeeze, o.turn, o.lat, o.lon); }
+    if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.place, s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
   /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. */
   private veil(f: FrameCtx, sun: number): void {
@@ -74,10 +74,10 @@ export class Space implements PlaceModule {
     q.set(e[0] * gx + e[1] * gy + e[2] * gz + high * d(e, U), N[0] * gx + N[1] * gy + N[2] * gz + high * d(N, U), h + high * (1 + h));
     axes.set(d(e, E.x), d(e, E.y), d(e, E.z), d(N, E.x), d(N, E.y), d(N, E.z), d(Up, E.x), d(Up, E.y), d(Up, E.z)); lat.set(Math.sin(s.lat * DEG), Math.cos(s.lat * DEG));
   }
-  private ground(squeeze: number, turn: number, lat: number, lon: number): void {
+  private ground(n: number, squeeze: number, turn: number, lat: number, lon: number): void {
     const [w, m, near] = this.maps.close, t = turn * DEG, k = squeeze / EARTH, G = GROUND; G.uGroundAt.value.set(Math.cos(t) * k, Math.sin(t) * k, Math.sin(lat * DEG), Math.cos(lat * DEG));
-    const wide = m.on > 0 ? m : w.on > 0 ? w : null; if (wide) { G.tGroundWide.value = wide.sheet.tex; G.uGroundWide.value.copy(wide.map); } else { G.tGroundWide.value = this.maps.day.tex; G.uGroundWide.value.set(0.5 / Math.PI, (lon * DEG + Math.PI) / (2 * Math.PI), -1 / Math.PI, 0.5 - lat * DEG / Math.PI); }
-    G.tGroundNear.value = near.sheet.tex; G.uGroundNear.value.copy(near.map); G.uGroundK.value.set(fade(near.on), 1.25 / squeeze, 0, (wide ? wide === m ? 6.25 : 31.25 : 610) / squeeze);
+    const on = (c: { of: number; on: number }): number => (c.of === n ? c.on : 0), wide = on(m) > 0 ? m : on(w) > 0 ? w : null; if (wide) { G.tGroundWide.value = wide.sheet.tex; G.uGroundWide.value.copy(wide.map); } else { G.tGroundWide.value = this.maps.day.tex; G.uGroundWide.value.set(0.5 / Math.PI, (lon * DEG + Math.PI) / (2 * Math.PI), -1 / Math.PI, 0.5 - lat * DEG / Math.PI); }
+    G.tGroundNear.value = near.sheet.tex; G.uGroundNear.value.copy(near.map); G.uGroundK.value.set(fade(on(near)), 1.25 / squeeze, 0, (wide ? wide === m ? 6.25 : 31.25 : 610) / squeeze);
   }
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
