@@ -235,7 +235,14 @@ m = model('terrace', 32)   # somebody's roof garden, 8 x 8 m: deck, beds, a perg
 m.box(-3.2, 0, -2.4, 3.2, .14, 2.6, 'timber', 'wood', 'xXYzZ'); [m.box(x0, 0, z0, x1, .55, z1, 'timber', 'plywood', 'xXzZ') for x0, z0, x1, z1 in ((-3.6, -3.4, 3.4, -2.6), (-3.9, -2.4, -3.3, 2.4))]; [m.box(x0 + .05, .4, z0 + .05, x1 - .05, h, z1 - .05, 'grass', 'green', 'xXYzZ') for x0, z0, x1, z1, h in ((-3.6, -3.4, -.4, -2.6, 1.15), (.2, -3.4, 3.4, -2.6, .85), (-3.9, -2.4, -3.3, 2.4, 1.0))]
 m.quad([(-1.1 + 2.0, 2.35, 1.9), (1.1 + 1.6, 2.35, 1.9), (1.1 + 1.6, 2.35, .1), (-1.1 + 2.0, 2.35, .1)], 'awning', 'white'); m.beam((1.8, .14, 1), (1.8, 2.3, 1), .07, 'steel', 'galv', faces=2)
 m = model('girder', 32, ground=False, ao=False)   # a steel beam torn out of a frame: H section along z, end plates, stumps of what was bolted on
-m.box(-.5, -.5, -.5, .5, -.40, .5, 'steel', 'steel'); m.box(-.5, .40, -.5, .5, .5, .47, 'steel', 'steel'); m.box(-.06, -.40, -.5, .06, .40, .48, 'steel', 'rust', 'xXzZ'); m.box(-.5, -.5, .30, .5, .5, .315, 'plate', 'rust', 'zZxX'); m.box(-1.5, -.2, -.22, 1.1, .2, -.19, 'steel', 'rust', 'zZyY'); m.beam((.3, .45, -.1), (2.2, .9, .02), .22, 'steel', 'steel', faces=4)
+m.box(-.5, -.5, -.5, .5, -.40, .5, 'steel', TINT); m.box(-.5, .40, -.5, .5, .5, .47, 'steel', TINT); m.box(-.06, -.40, -.5, .06, .40, .48, 'steel', TINT, 'xXzZ'); m.box(-.5, -.5, .30, .5, .5, .315, 'plate', TINT, 'zZxX'); m.box(-1.5, -.2, -.22, 1.1, .2, -.19, 'steel', 'lead', 'zZyY'); m.beam((.3, .45, -.1), (2.2, .9, .02), .22, 'steel', 'lead', faces=4)
+m = model('column', 32, ground=False, ao=False); r = random.Random(77)   # a broken concrete column: the ends are gone down to the bars
+L = [(z, [np.array([x * k + r.uniform(-.09, .09) * (k < .99), y * k + r.uniform(-.09, .09) * (k < .99), z + r.uniform(-.012, .012) * (k < .99)]) for x, y in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]) for z, k in ((-.47, .5), (-.42, 1), (.41, 1), (.45, .62))]
+for (z0, A), (z1, C) in zip(L, L[1:]): [m.quad([A[i], A[(i + 1) % 4], C[(i + 1) % 4], C[i]], *(('concrete', 'concrete') if z1 - z0 > .2 else ('broken', 'rubble'))) for i in range(4)]
+m.quad(L[0][1][::-1], 'broken', 'rubble'); m.quad(L[-1][1], 'broken', 'rubble')
+for z, k in ((-.45, -1), (.43, 1)):
+    for x, y in ((-.3, -.3), (.3, -.28), (.28, .3), (-.3, .28))[:4 if k > 0 else 5]: m.beam((x, y, z), (x + r.uniform(-.35, .35), y + r.uniform(-.35, .35), z + k * r.uniform(.05, .09)), .07, 'steel', 'rebar', faces=2)
+
 def torn(name, seed, kind):
     """What stands on the open side of a cell (7.5 m wide, 7.4 m high) when its neighbour is gone: ragged slab ends with bent reinforcement, stumps of wall, something hanging. z = 0 is the plane of the tear."""
     r = random.Random(seed); m = model(name, 32, ground=False); n = model(name + '_b', 32, ground=False)

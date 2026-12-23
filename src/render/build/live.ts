@@ -95,7 +95,7 @@ export class Live {
     const x = b.hx * 2, y = b.hy * 2, z = b.hz * 2, tint = containerTint(b.cell * 4 + (h & 1));
     if (b.kind === 'container' || s.style === 'container') { const n = x > 4 ? 2 : 1; for (let i = 0; i < n; i++) { const o = (i + 0.5 - n / 2) * (x / n), t = i ? containerTint(b.cell * 4 + 1 - (h & 1)) : tint; pen.part('box_corrugated', cell, o, 0, 0, Math.min(2.44, x / n), y, z, { tint: t }); pen.part('cont_detail', cell, o, -b.hy, 0, Math.min(1, x / n / 2.44), y / 2.6, z / 12.2, { tint: t }); } }
     else if (b.mat === 'glass') pen.part(`chunk_glass_${h & 1}`, cell, 0, 0, 0, x, z, 0.55, { tint: hue, q: [H, 0, 0, H] }); // a pane lies flat in its body
-    else if (b.mat === 'steel') pen.part('girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: own.walled ? (h & 2 ? 0x353433 : 0x343a5c) : hue }); // painted steel keeps its colour, what was inside a wall is grey or primed
+    else if (b.mat === 'steel') pen.part(own.walled && s.style !== 'warehouse' && h & 1 ? 'column' : 'girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: own.walled ? (h & 2 ? 0x353433 : 0x33394a) : hue }); // out of a house come concrete columns and dark steel; a crane keeps its paint
     else pen.part(`chunk_${b.mat === 'brick' ? 'brick' : b.mat === 'wood' ? 'wood' : 'slab'}_${h & 1}`, cell, 0, 0, 0, x, y, z, { tint: hue });
     pen.live = false;
   }
