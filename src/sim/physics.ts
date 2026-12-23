@@ -352,13 +352,13 @@ export class Physics {
     if (!b.spec) return; if (s > 9) strip(b, this.sim.rng, Math.min(0.7, s * 0.022)); this.damage(b, power * f * 2, s * b.mass, 'blast');
   }
   /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. */
-  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number): number {
+  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number, steered: boolean): number {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, sp = len3(vx, vy, vz) + 0.01, rng = sim.rng; let mass = 0;
     if (Math.min(ay, by) < 48) for (let i = 0; i < V.length; i++) {
       const c = this.car[i], d = V[i], s = this.specs[i]; let x: number, y: number, z: number, a = 0;
       if (c) { if (c.hidden || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
       const q = r + s.w * 0.5 + s.l * 0.22, h = segDist2(x, y, z, ax, ay, az, bx, by, bz); if (h > q * q || (!c && d.mode === 1 && inTunnel(L, d, a))) continue;
-      const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
+      if (steered) sim.onPurpose(i, x, z); const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
       this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; const hard = Math.min(28, sp * 0.3); blow(b, vx / sp * hard, 0, vz / sp * hard, hard, 1, rng); if (sp > 14) this.total(b, sp * s.mass, 'wreck'); else this.damage(b, sp / 14, sp * s.mass, 'wreck');
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
