@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 type Row = { n: string; s: number; t: number; c: string; p: string };
 const legal = (r: Record<string, unknown>): boolean => Object.keys(r).sort().join() === 'c,n,p,s,t' && typeof r.n === 'string' && /^[A-Za-z0-9_ .-]{1,16}$/.test(r.n) && typeof r.s === 'number' && r.s > 0 && r.s < 1e15
-  && JSON.stringify(r.t) === '{".sv":"timestamp"}' && typeof r.c === 'string' && /^[A-Za-z0-9_-]{12,6000}$/.test(r.c) && typeof r.p === 'string' && /^[0-9a-f]{24}$/.test(r.p);
+  && JSON.stringify(r.t) === '{".sv":"timestamp"}' && typeof r.c === 'string' && /^[A-Za-z0-9_-]{12,3200}$/.test(r.c) && typeof r.p === 'string' && /^[0-9a-f]{24}$/.test(r.p);
 
 export async function startDatabase(o: { silent?: boolean; down?: boolean } = {}) {
   const db = new Map<string, Row>(); let clock = Date.now(), reads = 0;
@@ -18,6 +18,7 @@ export async function startDatabase(o: { silent?: boolean; down?: boolean } = {}
     }
     if (q.method !== 'GET') return send(401, { error: 'Permission denied' });
     if (m[2]) return send(200, db.get(m[2]) ?? null);
+    const last = +(u.searchParams.get('limitToLast') ?? NaN), first = +(u.searchParams.get('limitToFirst') ?? NaN); if (!(last <= 50 || first <= 500)) return send(401, { error: 'Permission denied' }); // no bulk reads
     reads++; const P = u.searchParams, key = JSON.parse(P.get('orderBy') ?? '"t"') as 's' | 't', num = (k: string, d: number) => (P.has(k) ? +P.get(k)! : d);
     let rows = [...db].filter(([, r]) => r[key] >= num('startAt', -Infinity) && r[key] <= num('endAt', Infinity)).sort((x, y) => x[1][key] - y[1][key]);
     if (P.has('limitToFirst')) rows = rows.slice(0, num('limitToFirst', 0)); if (P.has('limitToLast')) rows = rows.slice(-num('limitToLast', 0));
