@@ -222,7 +222,7 @@ export class Game implements GameHost, ReplayHost {
   private loop = (): void => {
     if (this.frozen || this.raf || document.hidden) return; this.then = performance.now();
     const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then; this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
-      if (this.state === 'flight' || this.state === 'crash' || this.state === 'tour') this.engine.adapt(ms, this.own); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
+      this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour'); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
     this.raf = requestAnimationFrame(f);
   };
   /** How much may be done behind this picture. */
