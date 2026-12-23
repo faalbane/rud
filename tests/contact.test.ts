@@ -1,0 +1,21 @@
+/** The crash core on its own: a sim that arrives at a place, a ship that touches something there, inputs, and nothing else that could matter. (Bit for bit the same as version 2's crash up to commit b7d5d6b; since then different on purpose.) */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CRASH } from '../src/config.ts';
+import { dive } from '../src/sim/dive.ts';
+import { initPhysics, RudSim } from '../src/sim/sim.ts';
+
+await initPhysics();
+
+test('arriving puts a whole place there, and nothing has happened to it yet', () => {
+  const s = new RudSim(); s.drain(); s.arrive(1, [1, 2, 3], [4, 5, 6], 0.5); const e = s.drain(), L = s.layout;
+  assert.deepEqual(e, [{ t: 'arrive', place: 1, from: [1, 2, 3], to: [4, 5, 6], yaw: 0.5 }, { t: 'phase', phase: 'entry' }]); assert.equal(s.place, 1); assert.ok(L.structures.length > 100);
+  assert.equal(s.cellAlive.length, L.totalCells); assert.equal(s.vehicleAwake.length, L.vehicles.length); assert.equal(s.damage, 0); assert.equal(s.sinceImpact, -1); s.free();
+});
+test('the crash clock: fifteen seconds of the player, slow at first, slow while somebody steers', () => {
+  const s = dive({ place: 1, at: [0, 30, 0] }), idle = { sx: 0, sy: 0, burn: false, boom: false }; assert.equal(s.crashLeft, CRASH.SECONDS);
+  while (s.sinceImpact < 24) s.tick(idle); assert.ok(s.crashSeconds > 1.9 && s.crashSeconds < 2.4, String(s.crashSeconds)); // 0.35 s of the world take two
+  const run = (sx: number) => { const c = s.crashSeconds, n = s.step; while (s.crashSeconds < c + 1.5) s.tick({ ...idle, sx }); return (s.step - n) / 60 / 1.5; };
+  assert.ok(run(0) > 0.7); run(7); const slow = run(7); assert.ok(slow > 0.3 && slow < 0.37, String(slow));
+  let n = 0; while (s.settledStep < 0 && n++ < 3000) s.tick({ ...idle, sx: 3 }); assert.ok(s.crashSeconds >= CRASH.SECONDS && s.crashSeconds <= CRASH.SECONDS + CRASH.GRACE + 0.3, String(s.crashSeconds)); assert.equal(s.crashLeft, -1); s.free();
+});

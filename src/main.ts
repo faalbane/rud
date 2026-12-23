@@ -1,9 +1,7 @@
 /** First chunk: put up the opening screen, then fetch the game behind it. index.html has painted the city already. */
-import { atlasUrls, preload, secondChance } from './boot/net.ts';
+import { secondChance } from './boot/net.ts';
 import { openLobby } from './boot/lobby.ts';
-import { settings } from './boot/settings.ts';
 import { detectTier, lowerTier } from './render/quality.ts';
-import type { QualityTier } from './types.ts';
 
 const flags = window as unknown as { __menu?: boolean }, get = (id: string) => document.getElementById(id)!;
 const painted = () => Promise.race([new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok))), new Promise<void>((ok) => setTimeout(ok, 250))]);
@@ -14,10 +12,8 @@ async function main(): Promise<void> {
   try {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});
-    const forced = new URLSearchParams(location.search).get('q') as QualityTier | null; let tier = detectTier();
+    let tier = detectTier();
     try { if (sessionStorage.getItem('rud.lost')) { tier = lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }
-    // The big pictures of fire and smoke come in two sizes, so index.html cannot ask for them.
-    for (const u of atlasUrls(forced ?? (settings.tier === 'auto' ? tier : settings.tier))) preload(u, 'fetch');
     const { createGame } = await code; try { sessionStorage.removeItem('rud.again'); } catch { /* no storage */ }
     await createGame(get('app'), get('view') as HTMLCanvasElement, get('hud') as HTMLCanvasElement, lobby, tier);
   } catch (e) {

@@ -1,8 +1,9 @@
-"""Run one fluid scene and cache its frames. Usage: sim.py <fireball|dust|plume|puff> [--n 192] [--out dir]
+"""Run one fluid scene and cache its frames. Usage: sim.py <fireball|dust|plume|puff|mushroom|water> [--n 192] [--out dir]
 Each cached frame holds soot and temperature (uint8, scaled) plus the coarse screen-space velocity for motion vectors."""
-import argparse, os, sys, time
-os.environ.setdefault('NUMBA_NUM_THREADS', '2')
+import argparse, os, pickle, sys, time
+os.environ.setdefault('NUMBA_NUM_THREADS', '1')
 import numpy as np
+from scipy.ndimage import gaussian_filter
 from fluid import Fluid, gauss_noise, curl_noise, T, F, S
 
 FRAMES = 64
@@ -113,7 +114,60 @@ class Puff:
         s.frame_v += (float((q * vy).sum() / (q.sum() + 1e-6)) - s.frame_v) * min(1, dt * 12)
 
 
-SCENES = dict(fireball=Fireball, dust=Dust, plume=Plume, puff=Puff)
+class Mushroom:
+    """Fuel going up from the ground: a hot bubble that rolls itself into a ring, climbs, and drags a stem of fire and dirt up behind it."""
+    T_END, POW, FLOOR = 5.6, 1.45, True
+    def init(self, s):
+        n = s.n; x, y, z = s.grid(); fuel, vel = lumps(s, 71, 60, .092, .022, .056, .085, .8)
+        tn = gauss_noise(n, 72, 3.6, 3)
+        skirt = np.exp(-((np.sqrt((x - .5) ** 2 + (z - .5) ** 2) - .10) / .07) ** 2) * np.clip(1 - y / .035, 0, 1) * (.6 + .5 * gauss_noise(n, 76, 3.2, 4)).clip(0, 1.6)
+        s.q[..., F] = fuel * (1.25 + .5 * gauss_noise(n, 73, 3.6, 3)).clip(.2, 2.6)
+        s.q[..., T] = np.clip(.62 + .3 * tn, .2, 1.2) * (fuel > .01)
+        s.q[..., S] = fuel * .5 + skirt * 1.1
+        cn = curl_noise(n, 74, 5.0, 3) * (fuel > .005)
+        s.add_velocity(vel[0] * .42 + cn[0] * .35, np.abs(vel[1]) * .5 + cn[1] * .35 + .35 * (fuel > .005), vel[2] * .42 + cn[2] * .35)
+        self.cn = curl_noise(n, 75, 4.4, 5); self.t = 0
+    def params(self, t):
+        return dict(eps=.5 if t < 1 else .38, gt=1.55, gs=.02, burn=4.2 if t < .8 else 2.6, heat=1.15, yield_=6.5, cool4=.30, cool1=.16, kdiv=6.0, tign=.09, dilute=1., soot_decay=.015, drag=.16, kappa=.0004)
+    def force(self, s, dt):
+        x, y, z = s.grid(); r2 = (x - .5) ** 2 + (z - .5) ** 2
+        if self.t < 1.6:
+            m = np.clip(s.q[..., T], 0, 1) * (1.6 - self.t) * dt * 1.2
+            s.add_velocity(*(self.cn[a] * m for a in range(3)))
+        if self.t < 3.4:  # the ground keeps feeding the stem
+            k = max(0., 1 - self.t / 3.4); src = np.exp(-r2 / .0035) * np.clip(1 - y / .05, 0, 1) * dt * k
+            s.q[..., S] += src * 5; s.q[..., T] += src * 3.4; s.q[..., F] += src * 1.6
+        self.t += dt
+
+
+class Water:
+    """A column of water: drops thrown up in strings and falling back, splatted into the grid. No pressure solve, water is heavy."""
+    T_END, POW, FLOOR, KINEMATIC = 3.6, 1.15, True, True
+    def init(self, s):
+        # 34 jets, each made of strings of drops that share a velocity: strings are what the eye knows water by
+        rng = np.random.default_rng(81); N, C = 520000, 1500; f = 23; a = rng.uniform(0, 2 * np.pi, f); up = rng.uniform(.45, 1., f); out = rng.uniform(.03, .42, f) * (1.3 - up)
+        j = rng.integers(0, f, C); u = rng.random(C) ** .6; wob = rng.standard_normal((C, 3)) * [.045, .05, .045] * (1.15 - u)[:, None]
+        cv = np.stack([np.cos(a[j]) * out[j] * u, up[j] * 1.62 * u, np.sin(a[j]) * out[j] * u], 1) + wob
+        k = rng.integers(0, C, N); along = rng.random(N) * .10; self.v = cv[k] * (1 - along)[:, None] + rng.standard_normal((N, 3)) * .0075
+        ring = rng.random(N) < .2; m = 90; b = np.sort(rng.uniform(0, 2 * np.pi, m)); r = rng.integers(0, m, N); w = rng.uniform(.35, 1, N) * (.6 + .5 * rng.random(m))[r]; b = b[r] + rng.standard_normal(N) * .018
+        self.v[ring] = np.stack([np.cos(b) * .60 * w, .50 * w, np.sin(b) * .60 * w], 1)[ring] + rng.standard_normal((int(ring.sum()), 3)) * .008
+        self.p = rng.standard_normal((N, 3)) * [.022, .004, .022] + [.5, .008, .5]; self.size = rng.random(N); self.t = 0; self.cn = curl_noise(s.n, 82, 4.2, 4)
+    def params(self, t): return {}
+    def advance(self, s, dt):
+        n = s.n; i = np.clip((self.p * n).astype(int), 0, n - 1); mist = self.size ** 5; drag = (.25 + 3.2 * mist)[:, None]
+        self.v += dt * (np.stack([self.cn[a][i[:, 0], i[:, 1], i[:, 2]] for a in range(3)], 1) * .11 * drag - self.v * drag); self.v[:, 1] -= 1.45 * dt * (1 - .8 * mist); self.p += self.v * dt
+        ok = (self.p[:, 1] > .002) & (np.abs(self.p[:, 0] - .5) < .49) & (np.abs(self.p[:, 2] - .5) < .49) & (self.p[:, 1] < .995); self.p, self.v, self.size = self.p[ok], self.v[ok], self.size[ok]; self.t += dt
+    def splat(self, s):
+        n = s.n; g = self.p * n - .5; c = np.floor(g).astype(int); f = g - c; q = np.zeros(n ** 3)
+        for d in range(8):
+            o = np.array([d & 1, d >> 1 & 1, d >> 2]); w = np.prod(np.where(o, f, 1 - f), 1); e = np.clip(c + o, 0, n - 1); id = e[:, 0] * n * n + e[:, 1] * n + e[:, 2]; q += np.bincount(id, w, n ** 3)
+            if d == 0: q2 = np.stack([np.bincount(id, self.v[:, a], n ** 3) for a in range(3)]); cnt = np.bincount(id, None, n ** 3)
+        q = q.reshape(n, n, n) * (n / 144) ** 3; q = gaussian_filter(q, .6, truncate=3) * .8 + gaussian_filter(q, 2.2, truncate=2.5) * .3; s.q[..., S] = np.minimum(q * .10, 3.2)
+        sm = gaussian_filter(cnt.reshape(n, n, n).astype(np.float32), 2) + 1e-6; v = [gaussian_filter(q2[a].reshape(n, n, n).astype(np.float32), 2) / sm for a in range(3)]  # only the picture's motion vectors need it
+        s.u[:] = 0; s.v[:] = 0; s.w[:] = 0; s.u[:n], s.v[:, :n], s.w[:, :, :n] = v
+
+
+SCENES = dict(fireball=Fireball, dust=Dust, plume=Plume, puff=Puff, mushroom=Mushroom, water=Water)
 
 
 def save(s, d, i, dt_next):
@@ -129,19 +183,28 @@ def save(s, d, i, dt_next):
 def main():
     p = argparse.ArgumentParser(); p.add_argument('scene'); p.add_argument('--n', type=int, default=192); p.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../.cache/fx'))
     p.add_argument('--every', type=int, default=1, help='only save every k-th frame (preview)')
-    a = p.parse_args(); sc = SCENES[a.scene](); s = Fluid(a.n, sc.FLOOR); d = f'{a.out}/{a.scene}_{a.n}'; os.makedirs(d, exist_ok=True)
-    sc.init(s); s.project()
-    warm, extra = getattr(sc, 'WARM', 0), getattr(sc, 'EXTRA', 0)
+    p.add_argument('--budget', type=float, default=1e9, help='seconds; then the state is saved and the exit code is 75: call again to go on (several cores are only ours for short pieces)')
+    a = p.parse_args(); d = f'{a.out}/{a.scene}_{a.n}'; os.makedirs(d, exist_ok=True); state = f'{d}/state.pkl'; t0 = time.time()
+    if os.path.exists(state): s, sc, t, steps, first = pickle.load(open(state, 'rb'))
+    else:
+        sc = SCENES[a.scene](); s = Fluid(a.n, sc.FLOOR); sc.init(s); t, steps, first = 0., 0, 0
+        if not getattr(sc, 'KINEMATIC', False): s.project()
+    warm, extra, particles = getattr(sc, 'WARM', 0), getattr(sc, 'EXTRA', 0), getattr(sc, 'KINEMATIC', False)
     times = [warm + sc.T_END * ((i + 1) / FRAMES) ** sc.POW for i in range(FRAMES + extra)]
-    t, t0, steps = 0., time.time(), 0
-    for i, tf in enumerate(times):
+    for i in range(first, len(times)):
+        tf = times[i]
         while t < tf - 1e-6:
-            dt = min(.03, 4.5 / a.n / max(s.vmax(), .05), tf - t)
+            if time.time() - t0 > a.budget: pickle.dump((s, sc, t, steps, i), open(state, 'wb'), 4); print(f'[{a.scene}] paused in frame {i}', flush=True); sys.exit(75)
+            dt = min(.03, 4.5 / a.n / max(1.5 if particles else s.vmax(), .05), tf - t)
             if tf - t < 1.6 * dt and tf - t > dt: dt = (tf - t) / 2
-            s.step(dt, force=sc.force, **sc.params(t)); t += dt; steps += 1
+            if particles: sc.advance(s, dt)
+            else: s.step(dt, force=sc.force, **sc.params(t))
+            t += dt; steps += 1
         nxt = (times[i + 1] if i + 1 < len(times) else tf + (tf - times[i - 1])) - tf
+        if particles: sc.splat(s)
         if i % a.every == 0: save(s, d, i, nxt)
         print(f'[{a.scene}] frame {i} t={t:.3f} steps={steps} vmax={s.vmax():.2f} S={s.q[..., S].max():.2f}/{s.q[..., S].sum() / a.n ** 3:.4f} T={s.q[..., T].max():.2f} {time.time() - t0:.0f}s', flush=True)
+    if os.path.exists(state): os.remove(state)
 
 
 if __name__ == '__main__': main()

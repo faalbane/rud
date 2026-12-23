@@ -1,0 +1,112 @@
+/**
+ * Shadows of the sun, and the town as seen from above. Three's own shadow pass draws one box per light with a colour buffer nobody reads; this one
+ * draws depth only, two boxes that share one direction (crisp around the subject, wide around that), each no more often than it has to.
+ *   A mesh is in it if it is visible, in layer 0 and has castShadow. Both of its faces count. mesh.customDepthMaterial is honoured.
+ */
+import * as THREE from 'three';
+import { LIGHT } from './state.ts';
+
+const PLAIN = /* glsl */ `#include <batching_pars_vertex>
+void main() { vec4 p = vec4(position, 1.0);
+#ifdef USE_BATCHING
+  p = getBatchingMatrix(getIndirectIndex(gl_DrawID)) * p;
+#endif
+#ifdef USE_INSTANCING
+  p = instanceMatrix * p;
+#endif
+  gl_Position = projectionMatrix * modelViewMatrix * p; }`;
+/** There is no colour buffer to write to, but with an empty shader some drivers draw nothing at all (seen with ANGLE's software renderer). */
+export const NO_COLOR = 'void main() { gl_FragColor = vec4(1.0); }';
+type Caster = THREE.Mesh & { count?: number; boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
+interface Props { get(o: object): { __webglTexture?: WebGLTexture } }
+
+const GHOST: PropertyDescriptorMap = { children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, material: { value: new THREE.MeshBasicMaterial({ visible: false }) }, boundingSphere: { value: new THREE.Sphere(), writable: true }, onBeforeRender: { value: () => {} } };
+
+/** Half sizes (m) a map may have; discrete, so that the edges of shadows do not crawl while the camera breathes. */
+const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
+const pick = (want: number, now: number): number => { const s = SIZES.find((x) => x >= want) ?? SIZES[SIZES.length - 1]; return s > now || want < now * 0.68 ? s : now; };
+
+export class Shadows {
+  /** Everything that casts, collected once per frame by the engine. */
+  readonly casters: Caster[] = [];
+  readonly plain = new THREE.ShaderMaterial({ name: 'depth', vertexShader: PLAIN, fragmentShader: NO_COLOR, side: THREE.DoubleSide });
+  /** Draws and triangles of the last pass. */
+  calls = 0; private size = 0; private maps: WebGLFramebuffer[] = []; private raw: WebGLTexture | null = null;
+  private readonly gl: WebGL2RenderingContext; private readonly cut = new WeakMap<THREE.Material, THREE.MeshDepthMaterial>();
+  private readonly ghosts = new WeakMap<THREE.Mesh, THREE.Mesh>(); private readonly rig = new THREE.Scene(); private readonly hook: THREE.Mesh; private work: (() => void) | null = null; private readonly none = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+  private readonly cam = [0, 1].map(() => { const c = new THREE.OrthographicCamera(); c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; return c; });
+  private readonly half = [0, 0]; private readonly at = [new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0)]; private readonly age = [1e9, 1e9];
+  private readonly sun = new THREE.Vector3(); private readonly X = new THREE.Vector3(); private readonly Y = new THREE.Vector3(); private readonly Z = new THREE.Vector3(); private readonly t = new THREE.Vector3(); private readonly ball = new THREE.Sphere(); private readonly v4 = new THREE.Vector4();
+
+  constructor(private readonly r: THREE.WebGLRenderer) {
+    this.gl = r.getContext() as WebGL2RenderingContext;
+    // Drawing outside of render() is not something three allows; so the passes run while it believes it is drawing this one empty triangle.
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0); this.hook = new THREE.Mesh(g, this.plain); this.hook.frustumCulled = false; this.hook.onBeforeRender = () => { const w = this.work; this.work = null; w?.(); }; this.rig.add(this.hook); this.rig.matrixWorldAutoUpdate = false;
+  }
+
+  /** Edge of one map in texels; 0 = no shadows. */
+  configure(size: number): void {
+    if (size === this.size) return; const { gl, r } = this; for (const f of this.maps) gl.deleteFramebuffer(f); if (this.raw) gl.deleteTexture(this.raw); this.maps = []; this.raw = null; this.size = size; this.age.fill(1e9); LIGHT.uShadowD.value.forEach((d) => (d.z = 0)); LIGHT.tShadow.value = null; if (!size) return;
+    const tex = (this.raw = gl.createTexture()!), T = gl.TEXTURE_2D_ARRAY; r.state.activeTexture(gl.TEXTURE0); r.state.bindTexture(T, tex); gl.texStorage3D(T, 1, gl.DEPTH_COMPONENT24, size, size, 2);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(T, k, v); r.state.unbindTexture();
+    this.maps = [0, 1].map((layer) => this.frame((F) => gl.framebufferTextureLayer(F, gl.DEPTH_ATTACHMENT, tex, 0, layer)));
+    LIGHT.tShadow.value = new THREE.ExternalTexture(tex);
+  }
+  /** A frame buffer that is nothing but depth. */
+  frame(attach: (target: number) => void): WebGLFramebuffer { const { gl, r } = this, f = gl.createFramebuffer()!; r.state.bindFramebuffer(gl.FRAMEBUFFER, f); attach(gl.FRAMEBUFFER); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); r.state.bindFramebuffer(gl.FRAMEBUFFER, null); return f; }
+  /** Same, onto a depth texture of three's. */
+  frameFor(t: THREE.DepthTexture): WebGLFramebuffer { t.needsUpdate = true; this.r.initTexture(t); const h = (this.r.properties as unknown as Props).get(t).__webglTexture!; return this.frame((F) => this.gl.framebufferTexture2D(F, this.gl.DEPTH_ATTACHMENT, this.gl.TEXTURE_2D, h, 0)); }
+
+  /** Everything old is worth nothing: the light has turned, or half the town has come down. */
+  forget(): void { this.age.fill(1e9); }
+
+  /**
+   * Two boxes for this frame. near: centre and half size of what must be crisp; far: same for the rest, half size 0 = not needed. every: redraw the far one after that many frames.
+   * A box that is still good (the light has not moved, its centre is close enough) is left alone together with its matrix, so nothing swims.
+   */
+  update(near: { at: THREE.Vector3; r: number }, far: { at: THREE.Vector3; r: number }, everyNear: number, everyFar: number, moved: boolean): void {
+    if (!this.size) return; const { X, Y, Z, t } = this; Z.copy(LIGHT.uSunDir.value); if (Z.y < 0.03) { Z.y = 0.03; Z.normalize(); } X.crossVectors(t.set(0, 1, 0), Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(Z, X); if (this.sun.distanceToSquared(Z) > 1e-9) { this.sun.copy(Z); this.forget(); } LIGHT.uShadowM.value.set(X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z);
+    const todo: number[] = []; [near, far].forEach((b, i) => {
+      const D = LIGHT.uShadowD.value[i], C = LIGHT.uShadowC.value[i]; if (b.r <= 0) { D.z = 0; this.age[i] = 1e9; return; }
+      const r = pick(b.r, this.half[i]), texel = (2 * r) / this.size, step = texel * Math.max(1, Math.round((r * 0.08) / texel)), x = Math.round(b.at.dot(X) / step) * step, y = Math.round(b.at.dot(Y) / step) * step, z = b.at.dot(Z), a = this.at[i], out = Math.max(Math.abs(x - a.x), Math.abs(y - a.y), Math.abs(z - a.z) * 0.25) > r * 0.1;
+      this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? 3 : 1)))) return;
+      this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
+      // Up-sun as far as the tallest tower can throw a shadow, down-sun as far as the ground can fall away.
+      const top = z + r * 1.5 + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - r * 1.5 - 60, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
+      cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
+    });
+    if (todo.length) this.run(() => { for (const i of todo) this.draw(this.cam[i], this.maps[i], this.size, i ? (this.half[1] / this.size) * 2 : 0); });
+  }
+
+  /**
+   * Lets work happen while three has a render state open. Three also only sends buffers to the card for what it is about to draw itself, so everything `work` wants to draw
+   * is put in front of it first: as a shadow of itself (same geometry, same instances, a material that is not visible), so that nothing is drawn and nothing of the mesh is touched.
+   */
+  run(work: () => void, what: readonly Caster[] = this.casters): void {
+    const { r, gl, rig } = this, was = r.getRenderTarget(), clear = r.autoClear; rig.children.length = 1; for (const m of what) { let g = this.ghosts.get(m); if (!g) { g = Object.create(m, GHOST) as THREE.Mesh; this.ghosts.set(m, g); } rig.children.push(g); }
+    r.autoClear = false; r.setRenderTarget(this.none); this.work = work; r.render(rig, this.cam[0]); r.autoClear = clear; r.state.bindFramebuffer(gl.FRAMEBUFFER, null); r.setRenderTarget(was); }
+
+  /** Draws meshes into a depth map, all casters unless told otherwise. Things smaller than `least` metres are left out. Only inside run(). */
+  draw(cam: THREE.OrthographicCamera, into: WebGLFramebuffer, size: number, least = 0, what: readonly Caster[] = this.casters): void {
+    const { r, gl, ball, t } = this, S = r.state, w = cam.right, h = cam.top, e = cam.matrixWorldInverse.elements;
+    S.bindFramebuffer(gl.FRAMEBUFFER, into); S.viewport(this.v4.set(0, 0, size, size)); S.setScissorTest(false); S.buffers.depth.setMask(true); S.buffers.depth.setClear(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.calls = 0;
+    for (const m of what) {
+      if (m.frustumCulled) {
+        const g = m.geometry; if (m.boundingSphere !== undefined) { if (m.boundingSphere === null) m.computeBoundingSphere!(); ball.copy(m.boundingSphere!); } else { if (g.boundingSphere === null) g.computeBoundingSphere(); ball.copy(g.boundingSphere!); }
+        ball.applyMatrix4(m.matrixWorld); if (ball.radius < least) continue; t.copy(ball.center); const x = e[0] * t.x + e[4] * t.y + e[8] * t.z + e[12], y = e[1] * t.x + e[5] * t.y + e[9] * t.z + e[13]; if (Math.abs(x) - ball.radius > w || Math.abs(y) - ball.radius > h) continue;
+      }
+      m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld);
+      if (Array.isArray(m.material)) { for (const g of m.geometry.groups) { const mat = m.material[g.materialIndex ?? 0]; if (mat?.visible) this.one(cam, m, mat, g); } } else if (m.material.visible) this.one(cam, m, m.material, null);
+    }
+  }
+  private one(cam: THREE.OrthographicCamera, m: Caster, mat: THREE.Material, group: THREE.GeometryGroup | null): void {
+    const d = m.customDepthMaterial ?? this.depthOf(m, mat); (m.onBeforeShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group); this.r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup); this.calls++;
+  }
+  /** Holes cut by a picture, bones and morphs: three's depth material knows how. Everything else is a plain triangle. */
+  private depthOf(m: Caster, mat: THREE.Material): THREE.Material {
+    const s = mat as THREE.MeshStandardMaterial, holes = s.alphaTest > 0 && (s.map || s.alphaMap), bends = (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences?.length; if (!holes && !bends) return this.plain;
+    let d = this.cut.get(mat); if (!d) { d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (holes) { d.map = s.map; d.alphaMap = s.alphaMap; d.alphaTest = s.alphaTest; } this.cut.set(mat, d); } return d;
+  }
+  dispose(): void { this.configure(0); this.none.dispose(); this.plain.dispose(); }
+}

@@ -1,7 +1,6 @@
 /** The ring ship, downtown: eighty metres of wheel, looking for somewhere to park. Moves on rails of its own rather than in the physics engine, so it always looks deliberate. */
-import { CITY, GRAVITY, SIM_DT, STACK, WATER_Y } from '../config.ts';
+import { GRAVITY, SIM_DT, STACK, WATER_Y } from '../config.ts';
 import { clamp, datan2, dcos, dsin, PI, quatYPR, TAU } from './dmath.ts';
-import { groundHeight, outOfTown } from './ground.ts';
 import type { Body } from './physics.ts';
 import type { RudSim, SampledInput } from './sim.ts';
 import { copy3, copy4 } from './vec.ts';
@@ -27,11 +26,11 @@ export class Ring {
     if (sim.rocket.live && !this.lean) this.heading -= i.sx / 7 * 0.4 * SIM_DT; // it leans the way you lean
     this.hx = -dsin(this.heading); this.hz = -dcos(this.heading);
     this.yaw += clamp(this.heading + HALF_PI - this.yaw, -4.2 * SIM_DT, 4.2 * SIM_DT); // the axle swings round until it rolls instead of sliding
-    const far = outOfTown(p[0], p[2]), high = groundHeight(p[0], p[2]) + (this.lean ? R * dcos(this.lean) + 5 * dsin(this.lean) : R), wet = p[2] > CITY.SHORE_Z + 12;
+    const land = sim.land, edge = sim.layout.bounds, far = land.out(p[0], p[2]), high = land.height(p[0], p[2]) + (this.lean ? R * dcos(this.lean) + 5 * dsin(this.lean) : R), wet = land.shore(p[0], p[2]) < -12;
     v[1] -= GRAVITY * 2 * SIM_DT; p[1] += v[1] * SIM_DT;
     if (!wet && p[1] < high) { p[1] = high; if (v[1] < -9) { this.thud(-v[1] / 50); v[1] *= -0.3; } else v[1] = 0; }
     this.speed = Math.max(0, this.speed - (this.lean ? 14 : far ? 30 : 3.2) * SIM_DT); v[0] = this.hx * this.speed; v[2] = this.hz * this.speed; p[0] += v[0] * SIM_DT; p[2] += v[2] * SIM_DT; this.spin = (this.spin + this.speed / R * SIM_DT) % TAU;
-    if (!this.lean && (this.speed < TIRED || Math.abs(p[0]) > 700 || p[2] < -640)) { this.lean = 0.03; this.leanRate = 0.25; }
+    if (!this.lean && (this.speed < TIRED || p[0] < edge.x0 + 200 || p[0] > edge.x1 - 200 || p[2] < edge.z0 - 120)) { this.lean = 0.03; this.leanRate = 0.25; }
     if (this.lean) { this.leanRate += (1.4 * dsin(this.lean) + 0.1) * SIM_DT; this.lean += this.leanRate * SIM_DT; }
     quatYPR(this.yaw, -this.lean * this.side, -this.spin, b.quat);
     if (wet) {
@@ -60,7 +59,7 @@ export class Ring {
   }
   /** Down it goes, flat, on whatever is there. */
   private flop(): void {
-    const sim = this.sim, b = this.body!, p = b.pos; this.down = b.asleep = true; b.vel[0] = b.vel[1] = b.vel[2] = 0; this.lean = HALF_PI; quatYPR(this.yaw, -HALF_PI * this.side, -this.spin, b.quat); p[1] = 5 + groundHeight(p[0], p[2]); this.slamAt = -100; this.thud(1);
+    const sim = this.sim, b = this.body!, p = b.pos; this.down = b.asleep = true; b.vel[0] = b.vel[1] = b.vel[2] = 0; this.lean = HALF_PI; quatYPR(this.yaw, -HALF_PI * this.side, -this.spin, b.quat); p[1] = 5 + sim.land.height(p[0], p[2]); this.slamAt = -100; this.thud(1);
     for (let k = 0; k < 6; k++) { const a = k * TAU / 6; sim.detonate('orbital', p[0] + dcos(a) * RIM, 3, p[2] + dsin(a) * RIM, 2.6, 24, false); }
     sim.dip(0.3, 0.3);
   }
