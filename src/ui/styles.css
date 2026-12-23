@@ -135,6 +135,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 
 /* ── Phones, portrait ── */
 @media (max-aspect-ratio: 1/1) {
+  .toast { bottom: calc(92px + var(--sb)); } /* clear of the docked buttons */
   .scr-menu { display: flex; flex-direction: column; padding: calc(30px + var(--st)) 20px calc(10px + var(--sb)); } .scr-menu > * { position: relative; } .menu-main { display: contents; } .menu-main > * { position: relative; }
   .scr-menu::before { background: linear-gradient(180deg, rgba(5, 8, 17, .72) 0, rgba(5, 8, 17, .3) 30%, transparent 42%, rgba(5, 8, 17, .5) 57%, rgba(5, 8, 17, .9) 74%, rgba(5, 8, 17, .94) 100%); }
   .menu-main .lockup { font-size: min(45vw, 25vh, 300px); margin-left: -4px; align-self: flex-start; } .menu-main .subtitle { font-size: min(6.33vw, 3.6vh, 42px); margin-top: 14px; } .premise { font-size: clamp(16px, 4.5vw, 26px); margin: 11px 0 0 !important; } .challenge { margin: 12px 0 0; font-size: 17px; } .challenge b { display: block; font-size: 2em; } .challenge .dot { display: none; }
