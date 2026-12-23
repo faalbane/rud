@@ -82,7 +82,12 @@ export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x
   ctx.globalAlpha = prev;
   return width;
 }
-/** Rasterise what a run will need, so the first explosion does not also pay for typography. */
+const ahead: [string, number][] = [];
+/** The amounts a run will need, most urgent size first, so that the first explosion does not also pay for typography. */
 export function warmSlam(dpr: number, sizes: number[]): void {
-  for (const s of sizes) { const px = RASTER.find((r) => r >= s * dpr * 0.96) ?? 240; for (const ch of '0123456789$,+×') glyph(ch, 'gold', 900, px); }
+  ahead.length = 0; for (const s of sizes) { const px = RASTER.find((r) => r >= s * dpr * 0.96) ?? 240; for (const ch of '0123456789$,+×') ahead.push([ch, px]); }
+}
+/** Some of them, once per frame: all at once they take the processor 90 ms. A canvas puts its painting off until somebody looks, so look. */
+export function warmSome(ms = 2): void {
+  for (const t = performance.now(); ahead.length && performance.now() - t < ms; ) { const [ch, px] = ahead.shift()!, g = glyph(ch, 'gold', 900, px); for (const c of [g.edge, g.fill]) c.getContext('2d')!.getImageData(0, 0, 1, 1); }
 }
