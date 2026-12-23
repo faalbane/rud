@@ -6,6 +6,7 @@
  * it, it costs nothing. Two programs, the dome behind everything and the cumulus, because they draw into two formats.
  */
 import * as THREE from 'three';
+import { load } from '../../boot/webp/load.ts';
 import type { PlaceLayout, SimEvent } from '../../types.ts';
 import { AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
 import type { FrameCtx, PlaceModule } from '../module.ts';
@@ -114,12 +115,12 @@ export async function createSky(): Promise<PlaceModule> {
 
 /** All three from one picture: 32 floors of cumulus in four rows of eight, below them the cirrus and 32 small floors of fine noise. Taken apart in sixteen strips with a breath after each, because somebody is flying meanwhile. */
 async function pictures(): Promise<{ shape: Uint8Array<ArrayBuffer>; small: Uint8Array<ArrayBuffer>; cirrus: Uint8Array<ArrayBuffer> }> {
-  const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), g = new OffscreenCanvas(1024, 64).getContext('2d', { willReadFrequently: true })!, shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512); let strip: Uint32Array | null = null;
+  const { data } = await load(url), all = new Uint32Array(data.buffer), shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512);
   for (let r = 0; r < 1024; r++) {
-    if (r % 64 === 0) { await new Promise((go) => { setTimeout(go); }); g.drawImage(b, 0, -r); strip = new Uint32Array(g.getImageData(0, 0, 1024, 64).data.buffer); }
-    cut(r, strip!, (r % 64) * 1024, shape, small, cirrus);
+    if (r % 64 === 0) await new Promise((go) => { setTimeout(go); });
+    cut(r, all, r * 1024, shape, small, cirrus);
   }
-  b.close(); return { shape, small, cirrus };
+  return { shape, small, cirrus };
 }
 /** Row r of the picture; what is stored is the lowest byte of a pixel, red. */
 function cut(r: number, p: Uint32Array, at: number, shape: Uint8Array, small: Uint8Array, cirrus: Uint8Array): void {

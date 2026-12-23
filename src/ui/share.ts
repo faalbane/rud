@@ -1,6 +1,6 @@
 import type { RunSummary } from '../contracts.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
-import { COND, SANS, loadFonts } from './fonts.ts';
+import { COND, PAINT, SANS, loadFonts } from './fonts.ts';
 import { inPlace, isNowhere, placeInfo } from './atlas.ts';
 import { SITE, commas, money, moneyShort, moneyWords, onlyTheShip, rankFor, tally, tidyName } from './format.ts';
 import { invoiceModel, paintInvoice, paintSeal, scaleOf } from './invoice.ts';
@@ -67,11 +67,11 @@ const image = (src: string) => new Promise<HTMLImageElement | null>((ok) => { co
 /** 1200x675 PNG: the money shot, the number, and the paperwork. */
 export async function renderShareImage(s: RunSummary): Promise<Blob> {
   await loadFonts();
-  const W = 1200, H = 675, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!, still = s.still ? await image(s.still) : null, m = invoiceModel(s, 6);
+  const W = 1200, H = 675, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', PAINT)!, still = s.still ? await image(s.still) : null, m = invoiceModel(s, 6);
   const sky = c.createLinearGradient(0, 0, 0, H); for (const [a, b] of [[0, '#0a1633'], [0.5, '#4a3458'], [0.72, '#d9682f'], [0.76, '#241c28'], [1, '#07090f']] as const) sky.addColorStop(a, b); c.fillStyle = sky; c.fillRect(0, 0, W, H);
   if (still) { // how a planet is lost is nobody's business: that photo goes out in 48 px squares
     const k = Math.max(W / still.width, H / still.height), w = still.width * k, h = still.height * k, doom = isDoom(s.total); c.imageSmoothingQuality = 'high';
-    if (!doom) c.drawImage(still, (W - w) / 2, (H - h) / 2, w, h); else { const q = document.createElement('canvas'); q.width = 25; q.height = 14; const t = q.getContext('2d')!; t.imageSmoothingQuality = 'high'; t.filter = 'saturate(1.3)'; t.drawImage(still, 0, 0, 25, 14.0625); c.imageSmoothingEnabled = false; c.drawImage(q, 0, 0, W, H + 3); c.imageSmoothingEnabled = true; }
+    if (!doom) c.drawImage(still, (W - w) / 2, (H - h) / 2, w, h); else { const q = document.createElement('canvas'); q.width = 25; q.height = 14; const t = q.getContext('2d', PAINT)!; t.imageSmoothingQuality = 'high'; t.filter = 'saturate(1.3)'; t.drawImage(still, 0, 0, 25, 14.0625); c.imageSmoothingEnabled = false; c.drawImage(q, 0, 0, W, H + 3); c.imageSmoothingEnabled = true; }
   }
   let g = c.createLinearGradient(0, H * 0.35, 0, H); g.addColorStop(0, 'rgba(5,8,16,0)'); g.addColorStop(1, 'rgba(5,8,16,.86)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
   g = c.createLinearGradient(W * 0.52, 0, W, 0); g.addColorStop(0, 'rgba(5,8,16,0)'); g.addColorStop(1, 'rgba(5,8,16,.55)'); c.fillStyle = g; c.fillRect(0, 0, W, H);

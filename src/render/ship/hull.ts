@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { turn } from '../../boot/warm.ts';
+import { load, sheet } from '../../boot/webp/load.ts';
 import { MOVE } from '../fx3/caster.ts';
 import { rudMaterial } from '../light/index.ts';
 
@@ -23,19 +24,18 @@ export async function loadShapes(name: string, low = false): Promise<THREE.Buffe
 
 /** One grey pixel until the picture is there. */
 export function picture(colour = false): THREE.Texture { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; }
-const bitmap = async (name: string, how: RequestInit = {}): Promise<ImageBitmap> => { const get = (h: RequestInit) => fetch(FILE(name), h).then((r) => { if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return r.blob(); }); return createImageBitmap(await get(how).catch(() => get({ ...how, cache: 'reload' })), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); };
-const dress = (image: unknown, colour: boolean, aniso: number): THREE.Texture => { const t = new THREE.Texture(image as HTMLImageElement); t.flipY = false; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.needsUpdate = true; return t; };
-export async function loadPicture(name: string, colour: boolean, aniso: number): Promise<THREE.Texture> { return dress(await bitmap(name), colour, aniso); }
+const dress = (p: Parameters<typeof sheet>[0], colour: boolean, aniso: number): THREE.Texture => { const t = sheet(p, colour, aniso); t.wrapT = THREE.RepeatWrapping; return t; };
+export async function loadPicture(name: string, colour: boolean, aniso: number): Promise<THREE.Texture> { return dress(await load(FILE(name)), colour, aniso); }
 /** The large version, fetched when nothing else is waiting and sent to the card in strips, so that no frame has to stop for it. */
 export async function sharpen(renderer: THREE.WebGLRenderer, name: string, colour: boolean, aniso: number): Promise<THREE.Texture> {
-  const b = await bitmap(name, { priority: 'low' }), { width: W, height: H } = b, t = dress({ width: W, height: H }, colour, aniso), gl = renderer.getContext() as WebGL2RenderingContext, S = renderer.state, T = gl.TEXTURE_2D; t.source.dataReady = false; await turn(); renderer.initTexture(t);
+  const { data, width: W, height: H } = await load(FILE(name), { how: { priority: 'low' } }), t = dress({ data: null, width: W, height: H }, colour, aniso), gl = renderer.getContext() as WebGL2RenderingContext, S = renderer.state, T = gl.TEXTURE_2D; t.source.dataReady = false; await turn(); renderer.initTexture(t);
   const id = (renderer.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture; // three's own copy asks the card a question for every strip, and the answer waits in line behind everything else
   for (let y = 0; y < H; y += 128) {
-    const h = Math.min(128, H - y), part = await createImageBitmap(b, 0, y, W, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); await new Promise((ok) => setTimeout(ok, 16));
-    S.bindTexture(T, id); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); S.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); S.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-    gl.texSubImage2D(T, 0, 0, y, W, h, gl.RGBA, gl.UNSIGNED_BYTE, part); if (y + h >= H) gl.generateMipmap(T); S.unbindTexture(); part.close();
+    const h = Math.min(128, H - y); await new Promise((ok) => setTimeout(ok, 16));
+    S.bindTexture(T, id); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); S.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); S.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.texSubImage2D(T, 0, 0, y, W, h, gl.RGBA, gl.UNSIGNED_BYTE, data, y * W * 4); if (y + h >= H) gl.generateMipmap(T); S.unbindTexture();
   }
-  b.close(); return t;
+  return t;
 }
 
 const VERTEX = /* glsl */ `attribute vec4 color; attribute vec4 aSurf; varying vec3 vW, vN, vO; varying vec2 vU; varying vec4 vC, vS; ${MOVE}

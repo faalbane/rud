@@ -20,7 +20,7 @@ const K = { tint: 1, lamp: 2, red: 3, green2: 8, beacon: 9, screen: 10, glass: 1
 
 const VERTEX = /* glsl */ `
 precision highp int; precision highp usampler2D;
-uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel; uniform vec3 uSeen;
+uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel; uniform vec3 uSeen; uniform vec2 uSpan;
 attribute uvec2 aPart;
 varying vec3 vW, vN, vL, vO; varying vec4 vU; flat varying vec4 vC, vM, vT, vS; varying vec4 vV;
 #define KIND(k) (abs(kind - float(k)) < 0.5)
@@ -31,8 +31,13 @@ float r1(float n) { return fract(sin(n * 91.345 + 1.7) * 47453.5453); }
 /** Pressure waves of the last explosions: a push that arrives with the sound and swings out. */
 vec3 blast(vec3 p) { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) { float pw = uPush[i].x; if (pw <= 0.0) continue; vec3 d = p - uBlast[i].xyz; float l = length(d) + 1.0, t = uBlast[i].w - l / 340.0; if (t > 0.0 && t < 4.0) s += d / l * pw / (1.0 + l * 0.05) * exp(-t * 1.7) * sin(min(t * 9.0, 1.57) + max(t - 0.17, 0.0) * 6.0); } return s; }
 ${GROW_GLSL}
-/** Nothing that grows stands between the lens and what the picture is about, nor right in front of the lens: 0 = in the way, 1 = not. (uSeen: that point; y = how much this counts now) */
-float room(vec3 at) { vec2 e = at.xz - uEye.xz, s = uSeen.xz - uEye.xz; float d = length(e - s * clamp(dot(e, s) / max(dot(s, s), 1.0), 0.0, 0.94)); return 1.0 - uSeen.y * (1.0 - smoothstep(2.6, 5.2, d)) * smoothstep(22.0, 14.0, uEye.y - at.y); }
+/** Nothing that grows stands between the lens and the wreck, nor right in front of the lens: 0 = in the way, 1 = not. In the plan the view is a triangle, from the eye to nose and tail. (uSeen: the middle of the wreck; y = how much this counts now. uSpan: from there to its nose) */
+float across(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
+float room(vec3 at) {
+  vec2 e = at.xz - uEye.xz, a = uSeen.xz - uSpan - uEye.xz, b = uSeen.xz + uSpan - uEye.xz, c = b - a; float t = across(a, b), d = min(length(e - a * clamp(dot(e, a) / max(dot(a, a), 1.0), 0.0, 0.94)), length(e - b * clamp(dot(e, b) / max(dot(b, b), 1.0), 0.0, 0.94)));
+  if (across(a, e) * t > 0.0 && across(e, b) * t > 0.0 && across(e - a, c) * across(-a, c) > 0.0) d = 0.0;
+  return 1.0 - uSeen.y * (1.0 - smoothstep(2.6, 5.2, d)) * smoothstep(22.0, 14.0, uEye.y - at.y);
+}
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
   int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz; if (!rudThere(T0.xz)) { away(); return; } vec3 g = blast(T0.xyz);

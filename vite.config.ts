@@ -26,7 +26,7 @@ const first = (slot: string): string[] => { try { return JSON.parse(readFileSync
 
 /**
  * What the first scene needs is asked for by index.html itself, all at once and in this order, instead of in waves as one script discovers the
- * next: fonts, code of engine, space and ship, their pictures. Nothing else: whatever comes later is fetched by the game when the first scene stands.
+ * next: fonts, code of engine, space and ship, the picture decoder, their pictures. Nothing else: whatever comes later is fetched by the game when the first scene stands.
  * Styles move to the end of the page: the first picture must not wait for the looks of a button.
  */
 /**
@@ -45,7 +45,7 @@ const headStart = (): Plugin => ({
       const code = (name: string | undefined, what: string) => { const c = name ? bundle[name] : undefined; if (c?.type !== 'chunk') throw new Error(`head-start: no ${what} in this build`); if (done.has(c.fileName)) return; hint(c.fileName, 'modulepreload" crossorigin="'); for (const i of c.imports) code(i, i); };
       const data = 'preload" as="fetch" crossorigin="';
       for (const name of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) { const f = files.find((x) => x.type === 'asset' && x.names.some((n) => n.startsWith(name)))?.fileName; if (f) hint(f, 'preload" as="font" type="font/woff2" crossorigin="'); }
-      code(chunk('/src/game.ts'), 'game'); code(chunk('/render/space3/index.ts'), 'space'); code(chunk('/render/ship/index.ts'), 'ship'); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
+      code(chunk('/src/game.ts'), 'game'); code(chunk('/render/space3/index.ts'), 'space'); code(chunk('/render/ship/index.ts'), 'ship'); const reader = files.find((f) => f.type === 'asset' && f.names.includes('webp.wasm'))?.fileName; if (!reader) throw new Error('head-start: no picture decoder in this build'); hint(reader, data); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
       const styles: string[] = []; html = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (l) => { styles.push(l.trim()); return ''; });
       const view = '<canvas id="view"></canvas>'; if (!html.includes(view)) throw new Error('head-start: where is the canvas?');
       return html.replace(view, () => view + CARD).replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
