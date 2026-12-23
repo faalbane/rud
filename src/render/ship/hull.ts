@@ -10,16 +10,28 @@ export const FILE = (name: string): string => `${import.meta.env.BASE_URL}assets
 /** Where the origin of each piece sits on the whole ship (MIDS in tools/ship/ship.py). */
 export const MIDS = [-7.45, 1, 8.45] as const;
 
+/** Lists of triangles over the same corners, one behind the other in the index: where one begins, how long it is, how far it is from the finest at most, metres (tools/ship/levels.mjs). */
+type Levels = [start: number, count: number, err: number][];
+/** Draws the shortest list that nobody can tell from the finest where `err` metres cannot be seen. */
+export function pick(g: THREE.BufferGeometry, err: number): void { const l = g.userData.levels as Levels | undefined; if (!l) return; let k = l.length - 1; while (k && l[k][2] > err) k--; g.setDrawRange(l[k][0], l[k][1]); }
+/** Puts shorter lists behind what is there: those of the whole ship come with the file of its pieces. */
+export function refine(g: THREE.BufferGeometry, lists: [Uint16Array, number][]): void {
+  const ix = g.index!, levels: Levels = [[0, ix.count, 0]], all = new Uint16Array(lists.reduce((n, l) => n + l[0].length, ix.count)); let at = ix.count; all.set(ix.array as Uint16Array); for (const [l, err] of lists) { all.set(l, at); levels.push([at, l.length, err]); at += l.length; }
+  g.setIndex(new THREE.BufferAttribute(all, 1)); g.userData.levels = levels; pick(g, 0);
+}
+export interface Shapes { shapes: THREE.BufferGeometry[]; /** Shorter lists for the whole ship. */ ship: [Uint16Array, number][] }
+
 /** Meshes of one of our glb files: position, part number, normal, texture coordinate / 2, root of the colour + openness, surface (roughness, metal, 0 plain | .5 bell | 1 hull, near a torn edge). */
-export async function loadShapes(name: string, low = false): Promise<THREE.BufferGeometry[]> {
+export async function loadShapes(name: string, low = false): Promise<Shapes> {
   const get = async (how?: RequestInit): Promise<ArrayBuffer> => { const r = await fetch(FILE(name), how); if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return r.arrayBuffer(); }, how: RequestInit = low ? { priority: 'low' } : {};
   const [buf] = await Promise.all([get(how).catch(() => get({ ...how, cache: 'reload' })), MeshoptDecoder.ready]), n = new DataView(buf).getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n)));
   const views: Uint8Array[] = g.bufferViews.map((v: { extensions: { EXT_meshopt_compression: { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string; filter?: string } } }) => { const e = v.extensions.EXT_meshopt_compression, t = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(t, e.count, e.byteStride, new Uint8Array(buf, 28 + n + e.byteOffset, e.byteLength), e.mode, e.filter); return t; });
-  return g.nodes.map((node: { mesh: number }) => {
-    const p = g.meshes[node.mesh].primitives[0], A = p.attributes, acc = (i: number) => g.accessors[i], count: number = acc(A.POSITION).count, part = (i: number, w: number): ArrayBuffer => { const a = acc(i), v = views[a.bufferView]; return v.buffer.slice(v.byteOffset + (a.byteOffset ?? 0), v.byteOffset + (a.byteOffset ?? 0) + a.count * w) as ArrayBuffer; };
+  const acc = (i: number) => g.accessors[i], part = (i: number, w: number): ArrayBuffer => { const a = acc(i), v = views[a.bufferView]; return v.buffer.slice(v.byteOffset + (a.byteOffset ?? 0), v.byteOffset + (a.byteOffset ?? 0) + a.count * w) as ArrayBuffer; }, lists = (l: [number, number][] = []): [Uint16Array, number][] => l.map(([i, err]) => [new Uint16Array(part(i, 2)), err]);
+  return { ship: lists(g.extras?.ship), shapes: g.nodes.map((node: { mesh: number }) => {
+    const p = g.meshes[node.mesh].primitives[0], A = p.attributes, count: number = acc(A.POSITION).count;
     const o = new THREE.BufferGeometry(); const at = new THREE.InterleavedBuffer(new Int16Array(part(A.POSITION, 8)), 4); o.setAttribute('position', new THREE.InterleavedBufferAttribute(at, 3, 0, true)); o.setAttribute('aPart', new THREE.InterleavedBufferAttribute(at, 1, 3, true)); o.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(part(A.NORMAL, 4)), 4, true)); o.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(part(A.TEXCOORD_0, 4)), 2, true));
-    o.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(part(A.COLOR_0, 4)), 4, true)); o.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(part(A._SURF, 4)), 4, true)); o.setIndex(new THREE.BufferAttribute(new Uint16Array(part(p.indices, 2)), 1)); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(), count ? 14 : 0); return o;
-  });
+    o.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(part(A.COLOR_0, 4)), 4, true)); o.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(part(A._SURF, 4)), 4, true)); o.setIndex(new THREE.BufferAttribute(new Uint16Array(part(p.indices, 2)), 1)); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(), count ? 14 : 0); if (p.extras?.levels) refine(o, lists(p.extras.levels)); return o;
+  }) };
 }
 
 /** One grey pixel until the picture is there. */
