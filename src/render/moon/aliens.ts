@@ -9,6 +9,7 @@
  * Whoever orders it gets it in slices: a yield is a place where the builders may be interrupted, and changes nothing about the building.
  */
 import type { LunarLayout, LunarTargetDef, RockDef } from '../../types.ts';
+import { TOWERS } from '../director/probe.ts';
 import { EARTH_DIR, lcg } from './common.ts';
 import { Geo, M, type P3, type Slices } from './geo.ts';
 import { sign, type SignName } from './signs.ts';
@@ -176,9 +177,9 @@ export function* ribs(g: Geo, L: LunarLayout, hAt: (x: number, z: number) => num
 
 /** Scenery out of reach: hundreds of addresses up the valley walls, and pods low enough to fly over. */
 export function* outskirts(g: Geo, z0: number, z1: number, count: number, hAt: (x: number, z: number) => number, free: (x: number, z: number, r: number) => boolean, seat: (x: number, z: number, R: number) => void): Slices {
-  const r = lcg(2718); let made = 0;
+  const r = lcg(2718); let made = 0; TOWERS.length = 0;
   for (let i = 0; i < count * 6 && made < count; i++) {
-    const end = r() < 0.30, side = r() < 0.5 ? -1 : 1, R = 9 + 15 * r() * r(), x = end ? (r() * 2 - 1) * 600 : side * (300 + R + 290 * r() ** 1.35), z = end ? z0 - 12 - 262 * r() : z0 + (z1 - z0) * r(), y = hAt(x, z), s = r(), hue = r() < 0.62 ? 0 : r() < 0.72 ? 1 : 4, h = (34 + 120 * r() ** 2.1) * (R / 15), kind = r(); if (!end && !free(x, z, R)) continue; made++;
+    const end = r() < 0.30, side = r() < 0.5 ? -1 : 1, R = 9 + 15 * r() * r(), x = end ? (r() * 2 - 1) * 600 : side * (300 + R + 290 * r() ** 1.35), z = end ? z0 - 12 - 262 * r() : z0 + (z1 - z0) * r(), y = hAt(x, z), s = r(), hue = r() < 0.62 ? 0 : r() < 0.72 ? 1 : 4, h = (34 + 120 * r() ** 2.1) * (R / 15), kind = r(); if (!end && !free(x, z, R)) continue; made++; TOWERS.push(x, z, R, y + h);
     seat(x, z, R * 0.75); const seg = 10, foot = -12 - R * 1.3; g.push(x, y, z, r() * TAU);
     if (kind < 0.34) { rooms(g, s, hue, 0.8).lathe([[R * 0.95, foot], [R * 0.9, 0], [R * 0.62, h * 0.12], [R * 0.44, h * 0.45], [R * 0.5, h * 0.68], [R * 0.74, h * 0.84]], seg, (a) => 1 + 0.12 * Math.cos(3 * a)); hull(g, s, hue).lathe([[R * 0.74, h * 0.84], [R * 0.6, h * 0.92], [R * 0.1, h]], seg); neon(g, hue, 0.3, s).lathe([[R * 0.75, h * 0.83], [R * 0.79, h * 0.85]], seg); }
     else if (kind < 0.66) { hull(g, s, hue).lathe([[R * 0.45, foot], [R * 0.4, 0], [R * 0.16, h * 0.3], [R * 0.14, h * 0.9]], 6); const n = 3 + Math.floor(h / 28); for (let k = 0; k < n; k++) { const q = R * (0.62 + 0.36 * r()), yy = (h * (k + 0.4)) / n, a = k * GOLD, d = R * 0.34; g.in(Math.sin(a) * d, yy, Math.cos(a) * d, 0, 0, 0, () => { hull(g, s, hue).lathe([[q * 0.4, -q * 0.22], [q, 0]], seg); rooms(g, s, hue, 0.8).lathe([[q, 0], [q * 0.98, q * 0.34]], seg); hull(g, s, hue).lathe([[q * 0.98, q * 0.34], [0, q * 0.52]], seg); }); } }
