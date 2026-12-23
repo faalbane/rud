@@ -1,6 +1,6 @@
 // Is it still the same picture? Photographs the release (HEAD) and the work in this folder on one machine, with a software renderer (which always gives the same pixels), and compares pixel by pixel.
 //   node tools/lab/pair.mjs tools/lab/ground.json [--part 1/3] [--all] [--first]     .../R/anywhere.sh <worktree> <name> ubuntu-latest "node tools/lab/pair.mjs tools/lab/ground.json" chromium
-// --plain: not the release, but the small editions that Windows shows first (#ifdef PLAIN, src/boot/warm.ts) next to the full ones.
+// --plain: not the release, but the small editions that Windows shows first (#ifdef PLAIN, src/boot/warm.ts) next to the full ones; with --earth that of the Earth instead of those of the ground.
 // --all: print every pair, not only those that differ. --first: only the first shot of every page. A strip = release, work, difference eight times enlarged.
 import { execSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a[i + 1]; }, has = (n) => a.includes('--' + n), base = resolve(root, '../pair-base'), out = resolve(root, 'pair');
 let list = JSON.parse(readFileSync(a[0], 'utf8')); if (opt('part')) { const [i, n] = opt('part').split('/').map(Number); list = list.filter((_, k) => k % n === i - 1); } if (has('first')) list = list.map((p) => ({ ...p, shots: p.shots.slice(0, 1) }));
-const PLAIN = "if (!__rud.shot.plain) { const s = __rud.shot; __rud.shot = Object.assign((...a) => { __rud.game.stage.engine.scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.userData?.plain && !('PLAIN' in m.defines)) { m.defines.PLAIN = 1; m.needsUpdate = true; } }); return s(...a); }, { plain: 1 }); }";
+const PLAIN = `if (!__rud.shot.plain) { const s = __rud.shot; __rud.shot = Object.assign((...a) => { __rud.game.stage.engine.scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.userData?.plain && (m.userData.plain === true) === ${!has('earth')} && !('PLAIN' in m.defines)) { m.defines.PLAIN = 1; m.needsUpdate = true; } }); return s(...a); }, { plain: 1 }); }`;
 if (!has('plain') && !existsSync(base)) { execSync(`git worktree add --detach "${base}" HEAD`, { cwd: root }); symlinkSync(join(root, 'node_modules'), join(base, 'node_modules')); if (existsSync(join(root, 'pw'))) symlinkSync(join(root, 'pw'), join(base, 'pw')); }
 mkdirSync(out, { recursive: true }); writeFileSync(join(out, 'list.json'), JSON.stringify(list));
 const run = (dir, k, before = '') => new Promise((ok) => { const p = spawn('node', [join(root, 'tools/studio.mjs'), '--root', dir, '--before', before, '--shots', join(out, 'list.json'), '--out', join(out, `${k}`), '--browser', 'chromium', '--port', `${5301 + k}`, '--limit', '1300', '--png'], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (b) => process.stdout.write(`${b}`.replace(/^/gm, k ? 'work    ' : 'release ').replace(/(work {4}|release )$/, ''))); p.on('close', ok); });
