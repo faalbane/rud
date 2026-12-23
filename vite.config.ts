@@ -44,12 +44,16 @@ const headStart = (): Plugin => ({
       const files = Object.values(bundle), chunk = (part: string) => files.find((f) => f.type === 'chunk' && !!f.facadeModuleId?.endsWith(part))?.fileName, out: string[] = [], done = new Set<string>();
       const hint = (file: string, rest: string) => { if (!done.has(file) && !html.includes(`"./${file}"`)) out.push(`<link rel="${rest}" href="./${file}">`); done.add(file); };
       const code = (name: string | undefined, what: string) => { const c = name ? bundle[name] : undefined; if (c?.type !== 'chunk') throw new Error(`head-start: no ${what} in this build`); if (done.has(c.fileName)) return; hint(c.fileName, 'modulepreload" crossorigin="'); for (const i of c.imports) code(i, i); };
-      const data = 'preload" as="fetch" crossorigin="';
+      const data = 'preload" as="fetch'; // no crossorigin: Safari would fetch every one of them a second time, see boot/net.ts
       for (const name of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) { const f = files.find((x) => x.type === 'asset' && x.names.some((n) => n.startsWith(name)))?.fileName; if (f) hint(f, 'preload" as="font" type="font/woff2" crossorigin="'); }
       code(chunk('/src/game.ts'), 'game'); code(chunk('/render/space3/index.ts'), 'space'); code(chunk('/render/ship/index.ts'), 'ship'); const reader = files.find((f) => f.type === 'asset' && f.names.includes('webp.wasm'))?.fileName; if (!reader) throw new Error('head-start: no picture decoder in this build'); hint(reader, data); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
+      // What comes later, for boot/net.ts sure(): all files of every other piece of code that the first scene has not asked for already.
+      const crew = files.map((f) => f.fileName).filter((n) => /\.worker-[^/]*\.js$/.test(n) && !/verify/.test(n)); // that one is large and comes when it is needed
+      const all = (name: string, had = new Set<string>()): string[] => { const c = bundle[name]; if (c?.type !== 'chunk' || had.has(name)) return []; had.add(name); return [...(done.has(name) || html.includes(`"./${name}"`) ? [] : [name]), ...crew.filter((w) => !had.has(w) && c.code.includes(w.split('/').pop()!) && had.add(w)), ...c.imports.flatMap((i) => all(i, had))]; };
+      const later = Object.fromEntries(files.flatMap((f) => { const from = f.type === 'chunk' && f.isDynamicEntry ? f.facadeModuleId?.split('/src/')[1] ?? (f.facadeModuleId?.includes('rapier3d') ? 'physics' : '') : ''; return from ? [[from, all(f.fileName).map((n) => `./${n}`)]] : []; }).filter(([, l]) => l.length));
       const styles: string[] = []; html = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (l) => { styles.push(l.trim()); return ''; });
       const view = '<canvas id="view"></canvas>'; if (!html.includes(view)) throw new Error('head-start: where is the canvas?');
-      return html.replace(view, () => view + CARD).replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
+      return html.replace(view, () => view + CARD).replace('</head>', () => `${out.join('\n')}\n<script>window.__code=${JSON.stringify(later)}</script>\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
     },
   },
 });

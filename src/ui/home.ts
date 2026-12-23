@@ -5,7 +5,8 @@
 import type { GameHost } from '../contracts.ts';
 import { isDoom } from '../sim/score.ts';
 import type { BoardEntry, QualityTier } from '../types.ts';
-import { FIRST, placeInfo } from './atlas.ts';
+import { peek } from '../boot/link.ts';
+import { FIRST, inPlace, placeInfo } from './atlas.ts';
 import { el } from './dom.ts';
 import { commas, insured, moneyWords, safeName, tally } from './format.ts';
 import { prefs } from './prefs.ts';
@@ -36,7 +37,7 @@ const SOON = 4000, AGAIN = 21_000;
 export function createHome(d: Deps): Home {
   const root = document.getElementById('home') as HTMLFormElement, q = <E extends HTMLElement>(s: string) => root.querySelector<E>(s)!, flags = window as unknown as { __home?: boolean; __go?: number }; flags.__home = true;
   const launch = q<HTMLButtonElement>('.launch'), drop = q<HTMLButtonElement>('.drop'), to = q('.to'), line = q('.line'), premise = [...line.childNodes], set = q('.set'), board = q('.board'), title = q('.board h2').firstChild!, list = q('.board ol'), radios = [...root.querySelectorAll<HTMLInputElement>('.places input')];
-  let rows: Pick<BoardEntry, 'name' | 'score' | 'code' | 'mine'>[] = prefs.seen('top').slice(0, ROWS), asked = 0, /** The board has said something. */ known = false, rank = 0, ranked = 0;
+  let rows: Pick<BoardEntry, 'name' | 'score' | 'code' | 'mine'>[] = prefs.seen('top').slice(0, ROWS), asked = 0, /** The board has said something. */ known = false, rank = 0, ranked = 0, /** The dare whose place has been chosen already: after that the choice is the player's. */ dared = '';
   const place = () => +(radios.find((r) => r.checked)?.value ?? FIRST), press = (b: HTMLElement, on: () => void) => { b.addEventListener('click', () => { d.click(); on(); }); b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') d.hover(); }); };
   press(launch, () => d.launch(place())); press(drop, () => d.drop(place())); press(q('.all'), () => d.full());
   for (const r of radios) { r.addEventListener('change', () => { d.hover(); choose(); }); r.addEventListener('dblclick', () => d.launch(place())); }
@@ -79,11 +80,12 @@ export function createHome(d: Deps): Home {
     going(on) { root.classList.toggle('going', on); if (on) box.open = false; },
     dare(c, link) {
       if (!c) { line.replaceChildren(...premise, ...(link === 'torn' ? [el('small', {}, 'The link you followed arrived in pieces.')] : [])); return; }
-      line.replaceChildren(`${safeName(c.name)} ${isDoom(c.score) ? 'ended the world in' : 'did'} `, el('b', {}, tally(c.score)), '. Beat it.');
+      const where = isDoom(c.score) ? 0 : peek(c.code)?.place ?? 0, at = inPlace(where); if (c.code !== dared && link === 'fine' && placeInfo(where)) home.place = where; dared = c.code; // LAUNCH leads to where it happened
+      line.replaceChildren(`${safeName(c.name)} ${isDoom(c.score) ? 'ended the world in' : 'did'} `, el('b', {}, tally(c.score)), `${at && ` ${at}`}. Beat it.`);
       if (link === 'outdated') { line.append(el('small', {}, 'That was under older laws of physics. It cannot be shown again.')); return; }
       const b = el('button', { type: 'button' }, 'Watch how it happened'); press(b, () => d.watch(c)); line.append(b);
     },
   };
-  addEventListener('rud:stored', () => home.sync()); // another tab has flown
+  addEventListener('rud:stored', () => home.sync()); addEventListener('rud:board', () => { if (!root.classList.contains('away')) refresh(true); }); // another tab has flown; somebody has just filed a record
   home.sync(); return home;
 }

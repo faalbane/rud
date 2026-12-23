@@ -6,7 +6,7 @@ import { GAME } from '../config.ts';
 import { isDoom } from '../sim/score.ts';
 import type { Leaderboard } from '../contracts.ts';
 import type { BoardEntry, Replay } from '../types.ts';
-import { firebaseFeed, runId, type Feed } from './feed.ts';
+import { firebaseFeed, parseRow, runId, type Feed } from './feed.ts';
 import { copyFinder } from './copies.ts';
 import { ADDRESSES, read, SHORT, type BoardFile } from './list.ts';
 import { inOrder, landed, own, wasSent } from './own.ts';
@@ -15,10 +15,13 @@ import { cleanName, type Submission } from './protocol.ts';
 /** What the screens get: rows without a code can be looked up when somebody wants to see them. */
 export interface FullBoard extends Leaderboard { code(id: string): Promise<string | null>; }
 /** Without rank(): that takes no more than the opening screen has, see src/boot/board.ts. */
-export type DeepBoard = Omit<FullBoard, 'rank'> & { /** Everything that was asked for has been answered and flown. */ quiet(): Promise<void> };
+export type DeepBoard = Omit<FullBoard, 'rank'> & {
+  /** Rows of the database that would belong on the opening screen: those that have been flown here and are what they say. The others are flown now, a few of them, and `changed` follows. */ contenders(rows: Record<string, unknown>): Promise<BoardEntry[]>;
+  /** Everything that was asked for has been answered and flown. */ quiet(): Promise<void>;
+};
 
 /** Flights per look, and per visit. */
-const SHOWN = 100, VERIFY_MAX = 6, VERIFY_ALL = 40;
+const SHOWN = 100, VERIFY_MAX = 6, VERIFY_ALL = 40, /** For the opening screen, where nobody has asked for anything. */ VERIFY_FEW = 3;
 /** What one visitor asks of the database: the newest runs, fewer on a day with more than so many of them, and the best of each class when the referee is late (seconds). A run is about half a kilobyte. */
 const NEWEST = 40, FEWER = 12, BUSY = 2000, BEST = 25, LATE = 3600, /** seconds before the referee's last look: his clock is not the database's */ OVERLAP = 120;
 /** How long the list waits for the database before it is shown without it, ms. */
@@ -57,9 +60,9 @@ export function createLeaderboard(o: LeaderboardOptions = {}): DeepBoard {
   const look = async (): Promise<{ f: BoardFile; p: Submission[] }> => { const f = await snapshot(), asked = ask(); if (listed && f.updated) await Promise.race([asked, new Promise((ok) => setTimeout(ok, BLINK))]); else await asked; if (!listed && !answered && !own.all().length) throw new Error('nobody answered'); /* not the same as an empty board */ return { f, p: pending(f) }; };
 
   /** One flight after the other, in the background. No verdict (too slow, worker gone): some other time. Running is not enough, a run must earn what it claims. In turns the boldest claim and the oldest one, so that fakes cannot crowd out the honest. */
-  const fly = (l: Submission[]): void => {
+  const fly = (l: Submission[], most = VERIFY_MAX): void => {
     const bold = l.filter((s) => !checked.has(s.id) && !waiting.includes(s)), old = [...bold], turns = new Set<Submission>(); bold.sort((a, b) => b.score - a.score); old.forEach((s, i) => { turns.add(bold[i]); turns.add(s); });
-    for (const s of [...turns].slice(0, Math.max(0, VERIFY_MAX - waiting.length))) waiting.push(s);
+    for (const s of [...turns].slice(0, Math.max(0, most - waiting.length))) waiting.push(s);
     flying ??= (async () => { let s: Submission | undefined; while ((s = waiting[0]) && flights < VERIFY_ALL && !o.away?.()) { flights++; const r = await verify(s.code).catch(() => null); if (r && !r.late) checked.set(s.id, { ok: r.ok && r.score === s.score, place: r.place }); waiting.shift(); if (r && !r.late) changed(); } waiting.length = 0; })().finally(() => { flying = null; });
   };
   const entry = (s: Submission): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified: !!checked.get(s.id)?.ok, place: checked.get(s.id)?.place, where: landed(s), pub: s.pub });
@@ -91,6 +94,10 @@ export function createLeaderboard(o: LeaderboardOptions = {}): DeepBoard {
     async submit(r: Replay, code: string) {
       const name = cleanName(r.name), id = await runId(code).catch(() => 'local-' + Date.now()); own.keep({ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, where: r.place });
       const { ok } = feed ? await feed.add({ name, score: r.score, code, player: own.player() }) : { ok: false }; if (ok) own.arrived(code, id); fresh = null; return { ok, accepted: +ok, tried: 1, id };
+    },
+    async contenders(rows) {
+      const l: Submission[] = []; for (const id in rows) { const s = parseRow(id, rows[id]); if (s && (checked.has(id) || (await runId(s.code).catch(() => '')) === id)) l.push(s); }
+      fly(l, VERIFY_FEW); return l.filter((s) => checked.get(s.id)?.ok && !finder.source(s, l)).map(entry);
     },
     async quiet() { do { await sending; await fresh; await flying; } while (flying || sending); },
   };

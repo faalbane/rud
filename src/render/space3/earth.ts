@@ -15,7 +15,7 @@ const VERT = /* glsl */ `uniform mat4 uUnproject; uniform vec3 uLid; varying vec
 
 const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
 varying vec3 vRay; varying float vLid;
-uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoon, uMoonX, uMoonY; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
+uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoonX, uMoonY; uniform vec4 uMoon; uniform vec2 uDisc; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
 uniform float uCity, uFall, uGrain, uDusk; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uDusk: how high the sun (sine) may stand where the lamps go on; uLid.y: how solid the lid over the town is
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
@@ -46,18 +46,19 @@ float lay(sampler2D t, vec4 m, float on, vec2 ll, vec2 lx, vec2 ly, inout vec4 c
 
 // ── what is not the Earth ──
 vec4 airSeen(vec3 D, float c) { vec3 h = D - c * uUp; return textureLod(tAir, airAt(acos(clamp(dot(h, uSunFlat) / max(length(h), 1e-5), -1.0, 1.0)), asin(clamp(c, -1.0, 1.0)) + uEye.y), 0.0); }
+/** A ball as well, uMoon.w of its own radii away (60 from the Earth, 2 at the end of the way there). uDisc: how its picture lies on it, how many of its texels one radius has. */
 vec3 moon(vec3 D, float px) {
-  vec2 q = vec2(dot(D, uMoonX), dot(D, uMoonY)) / 0.0165; float r = length(q); if (r > 1.1 || dot(D, uMoon) < 0.0) return vec3(-1.0);
-  vec3 n = vec3(q, sqrt(max(1.0 - r * r, 0.0))); vec2 uv = clamp(n.xy / sqrt(2.0 + 2.0 * n.z) * 0.6964 + 0.5, 0.004, 0.996); uv.y = 1.0 - uv.y; uv.x /= 3.0;
-  float al = textureLod(tMoon, uv, 0.0).r; vec2 sl = vec2(textureLod(tMoon, uv + vec2(0.3333333, 0.0), 0.0).r, textureLod(tMoon, uv + vec2(0.6666667, 0.0), 0.0).r) * 2.0 - 1.0;
-  vec3 l = vec3(dot(uSun, uMoonX), dot(uSun, uMoonY), -dot(uSun, uMoon)), N = normalize(n - vec3(sl.x, -sl.y, 0.0) * 0.6); float mu = dot(n, l), nl = max(dot(N, l), 0.0) * smoothstep(-0.03, 0.10, mu);
+  vec2 q = vec2(dot(D, uMoonX), dot(D, uMoonY)); float k = uMoon.w, r = length(q) * k, c = dot(D, uMoon.xyz); if (r > 1.1 || c < 0.0) return vec3(-1.0); px *= k;
+  float t = k * c - sqrt(max(1.0 - r * r, 0.0)); vec3 n = vec3(q * t, k - t * c); vec2 uv = clamp(n.xy / sqrt(2.0 + 2.0 * n.z) * uDisc.x + 0.5, 0.004, 0.996); uv.y = 1.0 - uv.y; uv.x /= 3.0;
+  float lod = max(log2(px * uDisc.y), 0.0), al = textureLod(tMoon, uv, lod).r; vec2 sl = vec2(textureLod(tMoon, uv + vec2(0.3333333, 0.0), lod).r, textureLod(tMoon, uv + vec2(0.6666667, 0.0), lod).r) * 2.0 - 1.0;
+  vec3 l = vec3(dot(uSun, uMoonX), dot(uSun, uMoonY), -dot(uSun, uMoon.xyz)), N = normalize(n - vec3(sl.x, -sl.y, 0.0) * 0.6); float mu = dot(n, l), nl = max(dot(N, l), 0.0) * smoothstep(-0.03, 0.10, mu);
   return uSunE * al * al * (nl / max(nl + n.z, 0.08)) * 0.55 * clamp((1.0 - r) / px + 0.5, 0.0, 1.0) + al * al * vec3(0.004, 0.006, 0.010); // dust has no dark rim (Lommel-Seeliger); the rest is earthshine
 }
 vec3 space(vec3 D, float c, float px) {
   vec4 a = airSeen(D, c); vec3 sky = vec3(0.0010, 0.0012, 0.0018);
   float b = dot(D, vec3(-0.0549, 0.4941, -0.8677)), g = dot(D, vec3(-0.8734, -0.4448, -0.1984)); // the Milky Way, faint as it is: its plane and its middle
   if (abs(b) < 0.5) { vec2 q = vec2(g, dot(D, vec3(-0.4839, 0.7470, 0.4560))); float n1 = textureLod(tBillow, q * 1.3 + b * vec2(0.7, -0.5), 2.0).r, n2 = textureLod(tBillow, q * 0.6 + b, 3.0).r; float w = exp(-b * b * mix(110.0, 28.0, smoothstep(0.3, 1.0, g))), dust = smoothstep(0.42, 0.66, n1 * 0.6 + n2 * 0.4 + 0.16 * exp(-b * b * 900.0)); sky += vec3(0.0085, 0.0080, 0.0088) * w * (0.35 + 0.9 * smoothstep(-0.4, 1.0, g)) * (0.4 + n2) * (1.0 - 0.75 * dust); }
-  float s = dot(D, uSun); vec3 m = moon(D, px / 0.0165); if (m.x >= 0.0) sky = m;
+  float s = dot(D, uSun); vec3 m = moon(D, px); if (m.x >= 0.0) sky = m;
   if (s > 0.9) { float r = acos(min(s, 1.0)); sky += uSunE * (14.0 * clamp((0.0052 - r) / px + 0.5, 0.0, 1.0) + 0.0018 / (0.0035 + r * r * 90.0) * 0.12); }
   return sky * mix(vec3(a.a) * vec3(1.0, 0.72, 0.45), vec3(1.0), a.a) + a.rgb * uSunE;
 }
@@ -120,12 +121,14 @@ void main() {
   if (melts && grain() > uLid.y * 3.0 - 2.0 + length(wp.xz) / 1150.0) discard; gl_FragColor = vec4(col, 1.0); // the town comes through from its middle outwards; its rim last, when it has nearly the size of the ground around it: nobody sees that it is a square
 }`;
 
+/** The Moon as it always hangs there: middle of its picture to the edge of the visible half, texels. */
+export const DISC = [0.6964, 90] as const;
 /** Metres: whatever is closer than this belongs to the ship. */
 const LID = 260;
 export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
   const v3 = () => ({ value: new THREE.Vector3() }), v4 = () => ({ value: new THREE.Vector4() }), m3 = () => ({ value: new THREE.Matrix3() }), v2 = () => ({ value: new THREE.Vector2(0.6, 0.8) }), tex = (t: THREE.Texture) => ({ value: t }), [near, mid, wide, old] = [maps.close[2], maps.close[1], maps.close[0], maps.close[3]];
   const u = {
-    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uGrain: { value: 0.8 }, uDusk: { value: 0.03 }, uLid: v3(), uFall: { value: 0 }, uAim: v4(), uOn: v4(),
+    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v4(), uMoonX: v3(), uMoonY: v3(), uDisc: { value: new THREE.Vector2(...DISC) }, uEye: v4(), uCity: { value: 0 }, uGrain: { value: 0.8 }, uDusk: { value: 0.03 }, uLid: v3(), uFall: { value: 0 }, uAim: v4(), uOn: v4(),
     tDay: tex(maps.day.tex), tFacts: tex(maps.facts.tex), tCloud: tex(maps.cloud.tex), tBillow: tex(maps.billow.tex), tLand: tex(maps.ground.tex), tAir: tex(air), tMoon: tex(moon), tNear: tex(near.sheet.tex), tMid: tex(mid.sheet.tex), tWide: tex(wide.sheet.tex), tOld: tex(old.sheet.tex),
     uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
   };

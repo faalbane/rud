@@ -1,17 +1,17 @@
 # The leaderboard referee: flies new submissions again and commits the judged lists (src/net/list.ts) to the `data` branch, where every visitor gets them for nothing.
-# GitHub keeps a schedule of ten minutes only every few hours. So one visit lasts an hour, with a pass every five minutes, and calls the next one itself as long as claims come in. The clock and every release only start it again.
+# One short visit whenever GitHub's clock feels like it, after every release, and by hand. Nobody waits for him: what has come in since, every browser asks the database for and flies itself (src/boot/board.ts).
 name: Leaderboard
 on:
-  schedule: [{ cron: '7,27,47 * * * *' }]
+  schedule: [{ cron: '3,13,23,33,43,53 * * * *' }]
   workflow_dispatch:
   workflow_run: { workflows: [Deploy], types: [completed] }
-permissions: { contents: write, actions: write }
-# One referee at a time. After a release the old one goes at once: it would judge with the old game.
-concurrency: { group: board, cancel-in-progress: "${{ github.event_name == 'workflow_run' }}" }
+permissions: { contents: write }
+concurrency: { group: board, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
 jobs:
   referee:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
@@ -29,23 +29,17 @@ jobs:
           # no such branch yet: begin. No answer: do not begin all over again because of that.
           code=0; git ls-remote --exit-code --heads "$REPO" data >/dev/null || code=$?
           case $code in 0) git clone -q --depth 1 --branch data "$REPO" board;; 2) git init -q -b data board;; *) exit 1;; esac
-      - name: A pass every five minutes, as long as claims come in
-        env: { TOKEN: "${{ github.token }}", GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}" }
+      - name: One pass, and a second one if there was more to fly than time
         run: |
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          quiet() { node -e 'let last = 0; try { last = JSON.parse(require("fs").readFileSync("board/referee.json")).last ?? 0 } catch {} process.exit(Date.now() / 1000 - last > 3600 ? 0 : 1)'; }
-          while :; do
-            env -u TOKEN -u GH_TOKEN npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json
-            cd board; git add -A
-            if ! git diff --cached --quiet; then
-              # keep one commit: this branch is a database, not a history
-              git commit -q --amend -m Leaderboard --reset-author 2>/dev/null || git commit -qm Leaderboard
-              git push -qf "https://x-access-token:$TOKEN@github.com/$REPO.git" data || echo 'not delivered, next time'
-            fi
-            cd ..
-            if quiet; then echo 'nobody has filed anything for an hour'; exit 0; fi
-            if [ "$SECONDS" -gt 3300 ]; then break; fi
-            sleep 300
-          done
-          gh workflow run board.yml -R "$REPO" --ref main
+          pass() { npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json | tee pass.txt; }
+          pass; if grep -q 'deferred [1-9]' pass.txt; then pass; fi
+      - name: Commit if anything changed
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cd board; git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # keep one commit: this branch is a database, not a history
+          git commit -q --amend -m Leaderboard --reset-author 2>/dev/null || git commit -qm Leaderboard
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" data

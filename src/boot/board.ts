@@ -1,30 +1,47 @@
 /**
- * The leaderboard as the opening screen and the invoice need it: a file of a few kilobytes (head.json, see src/net/list.ts) that index.html has asked
- * for already, and the player's own runs. That is all most visitors ever ask of it. Whoever opens the whole board, files a claim or wants to see a tape
- * gets the real one (src/net/leaderboard.ts), which needs the simulation, the whole list and the database.
+ * The leaderboard as the opening screen and the invoice need it: a file of a few kilobytes (head.json, see src/net/list.ts) that index.html has asked for already, the player's own runs, and one small
+ * question to the database: has anybody filed something since that would belong up here? (The referee comes when GitHub's clock feels like it, a record should be there at once.) That is all most
+ * visitors ever ask of it. Whoever opens the whole board, files a claim or wants to see a tape gets the real one (src/net/leaderboard.ts), with the simulation, the whole list and the database.
  */
 import { GAME } from '../config.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
-import { ADDRESSES, read, type HeadFile } from '../net/list.ts';
+import { ADDRESSES, read, SHORT, type HeadFile } from '../net/list.ts';
 import { inOrder, landed, own } from '../net/own.ts';
-import { cleanName } from '../net/protocol.ts';
+import { boardFor, cleanName } from '../net/protocol.ts';
 import type { DeepBoard, FullBoard } from '../net/leaderboard.ts';
+import { sure } from './net.ts';
 
-/** How long the short list is good for, ms: the referee comes round every ten minutes. */
-const FRESH = 120_000, NONE: HeadFile = { v: GAME.SIM_VERSION, updated: 0, top: [], doom: [], ranks: { top: [], doom: [], places: {} } };
-export interface BoardOptions { files?: readonly string[]; /** The real one. */ deep?(changed: () => void, away: () => boolean): Promise<DeepBoard>; /** Is somebody looking at the board? */ open?(): boolean }
+/** How long the short list is good for, ms. */
+const FRESH = 120_000, NONE: HeadFile = { v: GAME.SIM_VERSION, updated: 0, top: [], doom: [], ranks: { top: [], doom: [], places: {} }, ask: { top: [1, 9e11], doom: [5e14, 1e15] } };
+/** Ask for contenders if the referee was here longer ago than this (s), at most every so many ms, a little more seldom each time, and not in the first seconds, when there are better things to do. */
+const LATE = 600, EVERY = 60_000, SETTLED = 3500;
+/** One such question costs about 7 kB, ten gigabytes a month are free, and there are perhaps thirty visitors for every run that is filed. On a day with more runs than this only some of the visitors ask, the others see what the referee has. */
+const CROWD = 800;
+export interface BoardOptions { files?: readonly string[]; db?: string; /** The real one. */ deep?(changed: () => void, away: () => boolean): Promise<DeepBoard>; /** Is somebody looking at the board, or the opening screen? */ open?(): boolean; /** For tests: 0 to 1, whether this visitor asks on a busy day; when he may begin to, ms. */ luck?: number; settled?: number }
 
 export function createBoard(o: BoardOptions = {}): FullBoard {
-  let head: Promise<HeadFile | null> | null = null, at = 0, real: Promise<DeepBoard> | null = null;
+  let head: Promise<HeadFile | null> | null = null, at = 0, real: Promise<DeepBoard> | null = null; const db = o.db ?? GAME.DB_URL, luck = o.luck ?? Math.random();
   /** null: nobody answered. */
   const short = (): Promise<HeadFile | null> => { if (!head || Date.now() - at > FRESH) { const old = head; at = Date.now(); head = read('head', o.files ?? ADDRESSES).then((f) => f ?? NONE, async () => { at = Date.now() - FRESH + 15_000; return (await old) ?? null; }); } return head; };
   const changed = () => { globalThis.window?.dispatchEvent(new Event('rud:board')); }, away = () => o.open?.() === false;
-  const deep = (): Promise<DeepBoard> => (real ??= (o.deep ?? (async (c, a) => (await import('../net/leaderboard.ts')).createLeaderboard({ changed: c, away: a })))(changed, away).catch((e: unknown) => { real = null; throw e; }));
+  const deep = (): Promise<DeepBoard> => (real ??= (o.deep ?? (async (c, a) => (await sure('net/leaderboard.ts', () => import('../net/leaderboard.ts'))).createLeaderboard({ changed: c, away: a })))(changed, away).catch((e: unknown) => { real = null; throw e; }));
+  /** What the database has said last, by class: rows as they stand there that the referee has not seen, and those of them that have been flown here. */
+  const heard = { top: { at: 0, n: 0, rows: {} as Record<string, unknown>, good: [] as BoardEntry[] }, doom: { at: 0, n: 0, rows: {} as Record<string, unknown>, good: [] as BoardEntry[] } };
+  /** Has somebody filed a run that would belong up here? Nobody waits for the answer, which is nearly always no: `changed` tells the screen when there is one more row to show. */
+  const contenders = async (kind: 'top' | 'doom', f: HeadFile): Promise<void> => {
+    const h = heard[kind], range = f.ask?.[kind], now = Date.now(); if (!db || !range || !(range[1] >= range[0]) || now / 1000 - f.updated < LATE || luck > CROWD / Math.max(f.day ?? 0, 1) || globalThis.navigator?.onLine === false) { h.good = []; return; }
+    const known = new Set([...f[kind].map((e) => e.id), ...own.all().map((e) => e.id), ...(f.out ?? [])].map((id) => id.slice(0, SHORT)));
+    if (now - h.at > EVERY * h.n && performance.now() > (o.settled ?? SETTLED)) {
+      h.at = now; h.n++; const q = `orderBy="s"&startAt=${range[0]}&endAt=${range[1]}&limitToLast=${f[kind].length + 6}`;
+      const r = await fetch(`${db.replace(/\/+$/, '')}/runs/${boardFor(globalThis.location?.hostname)}.json?${q}`, { signal: AbortSignal.timeout(6000) }); if (r.ok) h.rows = ((await r.json()) ?? {}) as Record<string, unknown>;
+    }
+    const rows = Object.fromEntries(Object.entries(h.rows).filter(([id]) => !known.has(id.slice(0, SHORT)))), had = h.good.length; h.good = Object.keys(rows).length ? await (await deep()).contenders(rows) : []; if (h.good.length !== had) changed();
+  };
   /** The first few of a class, together with the player's own. */
   const first = async (doom: boolean, n: number): Promise<BoardEntry[]> => {
-    const f = await short(), mine = own.rows().filter((e) => isDoom(e.score) === doom); if (!f && !mine.length) throw new Error('nobody answered');
-    const had = (f ?? NONE)[doom ? 'doom' : 'top'], ids = new Set(mine.map((e) => e.id)), there = new Set(had.map((e) => e.id)); return inOrder([...had.map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), ...mine.filter((e) => !there.has(e.id))]).slice(0, n);
+    const f = await short(), kind = doom ? 'doom' : 'top', mine = own.rows().filter((e) => isDoom(e.score) === doom), late = heard[kind].good; void contenders(kind, f ?? NONE).catch(() => {}); if (!f && !mine.length && !late.length) throw new Error('nobody answered');
+    const ids = new Set(mine.map((e) => e.id)), had = [...new Map([...(f ?? NONE)[kind], ...late].map((e) => [e.id, e])).values()], there = new Set(had.map((e) => e.id)); return inOrder([...had.map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), ...mine.filter((e) => !there.has(e.id))]).slice(0, n);
   };
   /** The real one could not be had (no network, and it was never needed before): what this browser has filed is still there. */
   const alone = (ok: (e: BoardEntry) => boolean) => (e: unknown): BoardEntry[] => { const mine = own.rows().filter(ok); if (!mine.length) throw e; return mine; };
@@ -36,7 +53,7 @@ export function createBoard(o: BoardOptions = {}): FullBoard {
     code: async (id) => own.all().find((e) => e.id === id)?.code ?? (await deep()).code(id),
     async rank(score, place = 0) {
       const f = await short(); if (!f) return 0; const doom = isDoom(score), list = place ? doom ? [] : f.ranks.places[place] ?? [] : f.ranks[doom ? 'doom' : 'top'], known = new Set(list);
-      const n = 1 + list.filter((s) => s > score).length + own.rows().filter((e) => e.score > score && !known.has(e.score) && isDoom(e.score) === doom && (!place || landed(e) === place)).length; return place && n > 25 ? 0 : n;
+      const more = [...new Map([...heard[doom ? 'doom' : 'top'].good, ...own.rows()].map((e) => [e.id, e])).values()], n = 1 + list.filter((s) => s > score).length + more.filter((e) => e.score > score && !known.has(e.score) && isDoom(e.score) === doom && (!place || landed(e) === place)).length; return place && n > 25 ? 0 : n;
     },
     async submit(r, code) {
       const b = await deep().catch(() => null); if (b) return b.submit(r, code);

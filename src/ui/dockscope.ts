@@ -15,7 +15,7 @@ export class DockScope {
   start(now: number): void { this.at = now; this.endAt = -9; this.from = 0; this.cx = 0; this.line = ''; }
   end(now: number, ok: boolean): void { this.endAt = now; this.ok = ok; }
   /** 0..1: how much of the screen this instrument is asking for. */
-  presence(now: number): number { return this.at < 0 ? 0 : clamp((now - this.at) / 0.4) * (this.endAt < 0 ? 1 : 1 - clamp((now - this.endAt - (this.ok ? 1.5 : 0.3)) / 0.5)); }
+  presence(now: number): number { return this.at < 0 ? 0 : clamp((now - this.at - 0.2) / 0.4) * (this.endAt < 0 ? 1 : 1 - clamp((now - this.endAt - (this.ok ? 1.5 : 0.3)) / 0.5)); }
 
   draw(c: Ctx, st: Stage, sim: SimView, o: { touch: boolean; coach: boolean }): void {
     const { now, dt } = st, D = sim.dock, live = this.endAt < 0;

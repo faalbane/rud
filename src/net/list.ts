@@ -1,19 +1,22 @@
 /**
- * The referee's files, written every ten minutes by .github/workflows/board.yml and served by GitHub for nothing, however many people come:
+ * The referee's files, written by .github/workflows/board.yml whenever GitHub's clock starts it (ten minutes or some hours apart) and served by GitHub for nothing, however many people come:
  *   head.json   a few kilobytes that every visitor gets with the opening screen: the first rows of each class, and what a score has to beat
  *   board.json  the whole list, for whoever opens the leaderboard
  *   tapes.json  the replays of all its rows, for whoever wants to watch one of the lower ones
- * The database is not asked for any of this: ten gigabytes a month are free there, and fifty thousand visitors a day would eat them in a week.
+ * The database is only asked for what is newer than them: ten gigabytes a month are free there, and fifty thousand visitors a day would eat them in a week.
  */
 import { GAME } from '../config.ts';
 import type { BoardEntry } from '../types.ts';
 
-/** ranks: scores alone, best first, as far down as the list goes. places by their numbers. */
-export interface HeadFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; ranks: { top: number[]; doom: number[]; places: Record<string, number[]> } }
+export interface HeadFile {
+  v: number; /** Everything before this moment has been judged, unix seconds. */ updated: number; /** Runs filed a day, going by the last hours. */ day?: number; top: BoardEntry[]; doom: BoardEntry[];
+  /** Scores alone, best first, as far down as the list goes. places by their numbers. */ ranks: { top: number[]; doom: number[]; places: Record<string, number[]> };
+  /** Between which claims a run would belong into the first rows, if the referee had seen it already. */ ask?: Record<'top' | 'doom', [from: number, to: number]>; /** How the ids of those begin that he has seen there, and that do not. */ out?: string[];
+}
 /** Rows further down come without their code: it is in tapes.json. */
 export interface BoardFile {
   v: number; /** Everything before this moment has been judged, unix seconds. */ updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** The best that came down at a place, by its number. */ places?: Record<string, BoardEntry[]>;
-  /** Runs filed in the last 24 hours: on a busy day everybody asks the database for less. */ day?: number;
+  /** Runs filed a day, going by the last hours: on a busy day everybody asks the database for less. */ day?: number;
   /** How the ids of runs begin that did not earn what they claimed. */ bad?: string[]; /** Taken off by moderation.json. */ hide?: { runs: string[]; names: string[]; players: string[] };
 }
 export interface TapeFile { v: number; codes: Record<string, string> }

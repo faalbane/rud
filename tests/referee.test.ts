@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HEAD, HERE, READY, READY_HERE, RECENT, referee, SHOWN, TOP, type Memory } from '../scripts/referee.ts';
+import { gap, HEAD, HERE, READY, READY_HERE, RECENT, referee, SHOWN, TOP, type Memory } from '../scripts/referee.ts';
 import { SHORT, type Files } from '../src/net/list.ts';
 import type { Submission } from '../src/net/protocol.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
@@ -64,6 +64,12 @@ test('what everybody downloads is small, what few people need is somewhere else'
   assert.ok(kb(s.head) < 9, `head ${kb(s.head).toFixed(1)} KB`); assert.ok(kb(s.file) < 60, `board ${kb(s.file).toFixed(1)} KB`); assert.equal(s.head.top.length, HEAD); assert.equal(s.head.doom.length, HEAD); assert.deepEqual(s.head.top, s.file.top.slice(0, HEAD)); assert.deepEqual(Object.keys(s.head.ranks.places), ['1', '2', '3', '4', '5', '6', '7']);
   assert.ok(s.file.top.slice(0, READY).every((e) => e.code !== '')); assert.ok(s.file.top.slice(READY).every((e) => e.code === '')); for (const e of [...s.file.top, ...s.file.doom, ...s.file.recent, ...Object.values(s.file.places).flat()]) { assert.ok(s.tapes.codes[e.id], 'every row can be watched'); if (e.code) assert.equal(e.code, s.tapes.codes[e.id]); }
   assert.ok(s.memory.rows.every((e) => e.code !== ''), 'the referee forgets no tape');
+});
+test('where the opening screens look for a new record, and what they need not look at', () => {
+  const s = season(); for (let i = 0; i < 9; i++) s.db.push(run('P' + i, (i + 1) * 1e9, { at: NOW + i, pub: 'q' + i })); s.pass(NOW + 600); assert.deepEqual(s.head.ask!.top, [5e9 + 1, 9e11]); assert.equal(s.head.out!.length, 0);
+  s.db.push(run('P8', 8.5e9, { at: NOW + 700, pub: 'q8' }), run('CHEAT', 7e9, { at: NOW + 700, real: 5 })); s.pass(NOW + 1200); assert.equal(s.head.out!.length, 2, 'a second best and a fake'); assert.ok(s.head.out!.every((x) => x.length === SHORT)); s.pass(NOW + 90_000); s.pass(NOW + 180_000); assert.equal(s.head.out!.length, 2, 'still known when nobody remembers them otherwise');
+  for (let i = 0; i < 40; i++) s.db.push(run('LIAR ' + i, 880e9 + i * 1e6, { at: NOW + 180_100 + i, real: 5 })); s.pass(NOW + 181_000); s.pass(NOW + 182_000); const [from, to] = s.head.ask!.top; assert.equal(from, 5e9 + 1); assert.ok(to > 100e9 && to <= 880.1e9, `${from} to ${to}`); assert.ok(s.head.out!.length <= 3);
+  assert.deepEqual(gap(10, 1000, []), [10, 1000]); assert.deepEqual(gap(10, 1000, [10, 10, 10, 10]), [11, 1000], 'junk right at the entrance'); for (let k = 0; k < 200; k++) { const out = Array.from({ length: k % 23 }, (_, i) => 10 + ((i * 7919 + k * 104729) % 990)), [a, b] = gap(10, 1000, out); assert.ok(a >= 10 && b <= 1000 && out.filter((x) => x >= a && x <= b).length <= 3); }
 });
 test('it knows how busy the day is', () => {
   const s = season(); let t = NOW; for (let k = 0; k < 40; k++) { for (let i = 0; i < 40; i++) s.db.push(run('B' + k + i, 1e6 + i, { at: t + i })); t += 600; s.pass(t); } assert.ok(Math.abs(s.file.day! / 5760 - 1) < 0.1, `${s.file.day} a day`);

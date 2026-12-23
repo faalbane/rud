@@ -6,7 +6,7 @@
 import { GAME } from '../config.ts';
 import { decodeReplay, MAX_CODE } from '../sim/replay.ts';
 import { DOOM_BASE, MAX_DOLLARS, plausible } from '../sim/score.ts';
-import { cleanName, SEASON, type Submission } from './protocol.ts';
+import { boardFor, cleanName, type Submission } from './protocol.ts';
 
 /** What a row looks like in the database. Short keys: every visitor downloads some of these. */
 interface Row { n: string; s: number; t: number; c: string; p: string; }
@@ -36,8 +36,7 @@ export function parseRow(id: string, row: unknown): Submission | null {
   return { id, pub: r.p.slice(0, 32), name: cleanName(String(r.n ?? '')), score: r.s, at: Math.floor(Math.min(r.t, Date.now()) / 1000), code: r.c };
 }
 
-/** Nothing can be taken off the board again, so only the real site writes on the real one. Development, tests in a browser and copies of the game share v0. */
-export const boardFor = (host: string | undefined): string => (host === undefined || host === `${GAME.GITHUB_USER}.github.io` ? SEASON : 'v0');
+export { boardFor };
 
 export function firebaseFeed(base: string, timeout = 6000): Feed {
   const root = `${base.replace(/\/+$/, '')}/runs/${boardFor(globalThis.location?.hostname)}`;

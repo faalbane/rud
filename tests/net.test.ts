@@ -122,6 +122,16 @@ const flown = (seed: number, score: number, name = 'ACE', change?: (f: Replay['f
   change?.(frames); return { ...HEAD, v: 2, name, score, steps: 1200, frames };
 };
 
+test('a record filed a minute ago stands on the opening screen of everybody else, a fake one does not, and nobody waits for it', async () => {
+  mem.clear(); good.db.clear(); const row = (n: number, score: number) => ({ id: n.toString(16).padStart(32, '0'), name: 'P' + n, score, at: n, code: 'c' + n, verified: true, where: 2, pub: 'p' + n }), top = [9e9, 8e9, 7e9, 6e9, 5e9].map((s, i) => row(i, s)), old = Math.floor(Date.now() / 1000) - 4000, before = good.reads();
+  const list = (o: object = {}) => files({ updated: old, top, ask: { top: [5e9 + 1, 9e11], doom: [5e14, 1e15] }, out: [], ...o }), deep = async (changed: () => void) => full({ changed }), opened: ReturnType<typeof createBoard>[] = [], open = (o: object = {}, x: object = {}) => { const b = createBoard({ files: list(o), db: good.url, deep, settled: 0, luck: 0.5, ...x }); opened.push(b); return b; };
+  await add(71, 4e9); assert.equal((await open().top(5)).length, 5); await new Promise((ok) => setTimeout(ok, 60)); assert.equal(good.reads(), before + 1); // too small to be asked for
+  await add(72, 7.5e9, 7.5e9, 'NEW'); await add(73, 800e9, 5, 'FAKE'); const b = open(); assert.deepEqual((await b.top(5)).map((e) => e.name), ['P0', 'P1', 'P2', 'P3', 'P4'], 'the list first'); for (let i = 0; i < 50 && (await b.top(5))[2].name !== 'NEW'; i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.deepEqual((await b.top(5)).map((e) => e.name), ['P0', 'P1', 'NEW', 'P2', 'P3']); assert.equal(await b.rank(7.2e9), 2, 'there are no ranks in this file, but the new one counts');
+  const now = good.reads(); await b.top(5); await b.top(5); assert.equal(good.reads(), now, 'not every time'); await open({ day: 100_000 }).top(5); await open({ updated: Math.floor(Date.now() / 1000) - 60 }).top(5); await open({}, { settled: 1e9 }).top(5); await new Promise((ok) => setTimeout(ok, 60)); assert.equal(good.reads(), now, 'not on a very busy day, not right after the referee, not in the first seconds');
+  const known = open({ out: [...good.db.keys()].map((id) => id.slice(0, SHORT)) }, { deep: async () => { throw new Error('nothing to fly'); } }); await known.top(5); await new Promise((ok) => setTimeout(ok, 60)); assert.equal((await known.top(5)).length, 5); good.db.clear();
+});
+
 test('a copied run is recognised, two honest ones are not', () => {
   const m = (r: Replay) => movesOf(encodeReplay(r)), a = m(flown(1, 9e9));
   const copies = [flown(1, 9e9, 'B', (f) => { f[20].boom = f[21].boom = true; }), flown(1, 91e8, 'B', (f) => { f[390].sx = f[390].sx > 0 ? f[390].sx - 1 : f[390].sx + 1; }), flown(1, 92e8, 'B', (f) => { f.splice(300, 0, f[300]); }), flown(1, 93e8, 'B', (f) => { for (let i = 330; i < 340; i++) f[i] = { ...f[i], sx: 0 }; })];

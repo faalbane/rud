@@ -135,14 +135,17 @@ void main() {
     int feat = int(F.b + 0.5); float deep = -kd;
     // yards of all kinds: mended in rectangles (mend: how plain the seam), spots of oil, a strip of concrete along the walls (as wide as apron), marked bays (counted from pb)
     float mend = 0.0, stain = 0.0, apron = -1.0, bays = 0.0; vec2 pb = P;
-    if (deep < 4.5 && kind != 9) { // the pavement
+    // which plot: -1 the pavement, -2 a parcel beyond the plan, -3 behind the promenade, or its kind. One after the other and not 'else if': eleven levels deep Direct3D's compiler takes a third longer
+    int plot = deep < 4.5 && kind != 9 ? -1 : vInfo.w > 0.5 && (kind == 0 || kind == 5 || kind == 6) ? -2 : kind == 10 ? (coast > 7.5 ? -3 : 0) : kind;
+    if (plot == -1) { // the pavement
       if (uStyle == 0) { la = M_concrete; ta = vec3(0.80, 0.79, 0.765); slab = 1.0; vary = 0.20; }
       else if (uStyle == 1) { la = M_asphaltNew; ta = vec3(1.75, 1.72, 1.72); ro -= 0.04; dark *= 1.0 - 0.35 * bar(deep - 0.17, 0.012, f); }
       else { la = M_pavers; ta = mix(vec3(0.78, 0.77, 0.75), vec3(0.80, 0.68, 0.58), step(0.55, vInfo.y)); two = 0.0; stud = bar(deep - 2.6, 0.15, f); }
       vec2 r0 = 38.0 - a; float side = min(r0.x, r0.y), al = r0.x < r0.y ? a.y : a.x; if (has.x && has.y && al > 32.0 && al < 34.9 && side > 0.18 && side < 0.95 && uStyle != 1) stud = inside(max(abs(al - 33.45) - 1.4, abs(side - 0.565) - 0.36), f); // where the kerb is lowered
       dark *= 1.0 - 0.22 * nA.a - 0.16 * smoothstep(0.5, 0.8, nA.g); damp -= 0.10;
       vec2 id = floor(b / z); vec4 h = h24(id + vInfo.y * 91.0); if (uStyle == 0 && h.x > 0.93) ta *= 1.16; if (h.y > 0.985) { iron = 3; pm = b - (id + 0.5) * z; ph = vec2(0.30, 0.22); } // the odd slab laid later, lids of the water board
-    } else if (vInfo.w > 0.5 && (kind == 0 || kind == 5 || kind == 6)) { // beyond the plan: parcels back to back, each with a floor of its own under and around its house
+    }
+    if (plot == -2) { // beyond the plan: parcels back to back, each with a floor of its own under and around its house
       vec2 c = vInfo.y > 0.5 ? b : b.yx, y = vec2(kind == 6 ? 16.75 : 22.333, 33.5), p = (c + 33.5) / y, id = floor(p); p = (p - id) * y; if (id.y > 0.5) p.y = y.y - p.y; vec4 h = h24(id + vInfo.y * 93.0); float side = min(p.x, y.x - p.x), back = y.y - p.y; // p.y: metres from the pavement
       if (kind == 6) { green = true; la = M_grass; ta = mix(vec3(0.84, 0.86, 0.72), vec3(1.60, 1.24, 0.86), smoothstep(0.25, 0.95, h.y * 0.8 + nB.r * 0.35)); lb = h.z > 0.45 ? M_concrete : M_asphaltOld; tb = h.z > 0.45 ? vec3(0.56, 0.54, 0.50) : vec3(1.2);
         float d = box(p - vec2(h.x > 0.5 ? 3.0 : y.x - 3.0, 4.0 + 5.0 * h.z), vec2(1.5 + 1.2 * step(0.7, h.w), 5.0 + 4.5 * h.z)); if (h.w > 0.35) d = min(d, box(p - vec2(y.x * (0.35 + 0.3 * h.x), 20.0 + 5.0 * h.w), vec2(2.0 + 3.0 * h.z, 1.2 + 2.2 * h.x)));
@@ -150,36 +153,42 @@ void main() {
         if (h.y > 0.70 && uStyle == 0 && uLand.w > 0.5) { d = box(p - vec2(y.x * 0.5, 28.6), vec2(3.3, 1.5)) - 0.8; kb = max(kb, inside(d - 0.9, f)); float k = inside(d, f); tb = mix(tb, vec3(0.16, 0.62, 0.78), k); ro -= 0.6 * k; } } // a pool behind every third house where the sun shines
       else { la = h.x < 0.34 ? M_concrete : h.x < 0.70 ? M_asphaltOld : h.x < 0.84 ? M_gravel : M_pavers; ta = h.x < 0.34 ? vec3(0.70, 0.685, 0.65) : h.x < 0.70 ? vec3(1.05) : h.x < 0.84 ? vec3(1.1, 1.04, 0.96) : vec3(0.92, 0.80, 0.70); lb = M_grass; tb = vec3(1.0, 0.98, 0.85); kb = kind == 0 && h.y > 0.62 ? inside(abs(back - 6.0) - 5.2, f) : 0.0; stain = 0.45; }
       ta *= 0.84 + 0.30 * fract(h.x * 37.0); float line_ = min(side, back), hedge = kind == 6 ? inside(line_ - 0.45 - 0.35 * nA.g, f) * step(6.0, p.y) : 0.0; if (hedge > 0.0) { la = M_meadow; ta = mix(ta, vec3(0.42, 0.58, 0.40), hedge); ao *= 1.0 - 0.3 * hedge; } else dark *= 1.0 - 0.55 * bar(line_, 0.10, f);
-    } else if (kind == 10 && coast > 7.5) { // behind the promenade: stretches of lawn, of parked cars, of works yard
+    }
+    if (plot == -3) { // behind the promenade: stretches of lawn, of parked cars, of works yard
       vec2 y = vec2(32.0, 48.0), p = (P + 9.6) / y, id = floor(p), e = (0.5 - abs(p - id - 0.5)) * y; float h = h21(id + 11.0), edge = min(min(e.x, e.y), coast - 7.5);
       if (h < 0.42) { green = true; la = M_grass; ta = mix(vec3(0.80, 0.88, 0.78), vec3(1.30, 1.10, 0.80), nB.r); lb = M_gravel; tb = vec3(1.25, 1.08, 0.88); kb = inside(abs(edge - 5.0 - 1.4 * sin((P.x + P.y) * 0.13)) - 1.0, f); }
       else if (h < 0.72) { la = M_asphaltOld; stain = 0.5; pb += 900.05; bays = step(2.4, edge); }
       else { ta = vec3(0.68, 0.66, 0.62); slab = 1.0; z = vec2(5.8216, 4.3662); joint = 0.028; dark *= 1.0 - 0.45 * smoothstep(0.50, 0.74, nB.g * 0.6 + nA.r * 0.45); }
       dark *= 1.0 - 0.6 * bar(edge - 0.1, 0.012, f); if (edge < 0.1) { la = M_concrete; ta = vec3(0.85); kb = 0.0; }
-    } else if (kind == 0 || kind == 10) { // between the buildings: paved forecourts, or yards
+    }
+    if (plot == 0) { // between the buildings: paved forecourts, or yards
       if (vInfo.y > 0.42 || kind == 10) { la = uStyle == 1 ? M_granite : uStyle == 2 ? M_pavers : M_concrete; if (uStyle == 2) two = 0.0; else slab = 1.0; z = uStyle == 1 ? vec2(0.8, 0.5) : vec2(1.4554 * 0.5); vary = 0.22; vec3 k = bars(vec3(mod(b + 48.0, 5.8216) - 2.9108, 9.0), vec3(0.36), vec3(f)); ta = mix(vec3(0.78, 0.76, 0.73), vec3(0.70, 0.62, 0.55), step(0.7, fract(vInfo.y * 9.0))) * (1.0 - 0.34 * clamp(k.x + k.y, 0.0, 1.0)); }
       else { la = M_asphaltOld; ta = vec3(1.02); mend = 0.45; stain = 0.5; apron = 1.1; }
       dark *= 1.0 - 0.6 * bar(coast - 0.9, 0.02, f);
-    } else if (kind == 7) { la = M_granite; slab = 1.0; z = vec2(1.4554, 0.7277); ta = vec3(0.92, 0.88, 0.82) * mix(vec3(1.0), vec3(0.50, 0.47, 0.46), dash(max(a.x, a.y) + 1.4, 5.8216, 0.7277, f)); vary = 0.24; ro -= 0.10; if (a.x > a.y) { g2 = b.yx; fj = fw.yx; } }
-    else if (kind == 1) { // park: lawn, gravel paths, beds
+    }
+    if (plot == 7) { la = M_granite; slab = 1.0; z = vec2(1.4554, 0.7277); ta = vec3(0.92, 0.88, 0.82) * mix(vec3(1.0), vec3(0.50, 0.47, 0.46), dash(max(a.x, a.y) + 1.4, 5.8216, 0.7277, f)); vary = 0.24; ro -= 0.10; if (a.x > a.y) { g2 = b.yx; fj = fw.yx; } }
+    if (plot == 1) { // park: lawn, gravel paths, beds
       green = true; la = M_grass; float ph0 = vInfo.y * 40.0; vec2 wob = 3.4 * sin(b.yx * vec2(0.105, 0.12) + ph0 * vec2(1.0, 1.7)) + 1.3 * sin(b.yx * vec2(0.27, 0.24) + ph0 * vec2(2.1, 1.0)), p = b + wob; float ring = length(p * vec2(1.0, 1.1)), r = min(min(abs(ring - 23.0) - 1.55, abs(p.x - p.y) * 0.7071 - 1.35), abs(b.x + wob.y * 0.3) - (vInfo.y > 0.5 ? 1.2 : -9.0)); r = max(r, 0.4 - wall);
       bed = inside(abs(ring - 28.0) - 1.1, f) * smoothstep(0.52, 0.56, nB.r); lb = M_gravel; tb = uStyle == 1 ? vec3(1.65, 1.42, 1.05) : vec3(1.35, 1.15, 0.90); kb = inside(r, f); dark *= 1.0 - 0.5 * bar(r - 0.05, 0.06, f); if (wall < 1.0) { kb = 1.0; tb = vec3(1.1); }
       ta = mix(vec3(0.82, 0.86, 0.80), vec3(1.25, 1.12, 0.85), nB.r) * (0.86 + 0.28 * dash(b.x * 0.94 + b.y * 0.34 + 200.0, 2.8, 1.4, f));
-    } else if (kind == 2) { // sports ground
+    }
+    if (plot == 2) { // sports ground
       vec2 c = P - vGroup.xy, fc = fw; if (vGroup.w > vGroup.z) { c = c.yx; fc = fw.yx; } vec2 hs = vec2(42.0, 26.0) * clamp(min(vGroup.z, vGroup.w) / 96.0, 0.42, 1.0); float el = length(c / (hs + vec2(20.0, 24.0) * hs.x / 42.0)), tk = (1.0 - el) * 46.0, r = length(c);
       if (box(c, hs + 3.0) < 2.0 || tk > 9.9) { green = true; la = M_grass; ta = vec3(0.86, 1.06, 0.84) * (0.80 + 0.40 * dash(c.x + 210.0, 10.5, 5.25, fc.x)); pc = vec3(0.78); vec2 g = vec2(abs(c.x) - hs.x, c.y); // g: from the middle of the goal
         vec3 k = bars(vec3(box(c, hs), box(g + vec2(6.8, 0.0), vec2(6.8, 16.6)), box(g + vec2(2.3, 0.0), vec2(2.3, 7.6))), vec3(0.06), vec3(f)), m = bars(vec3(c.x, r - 7.6, length(g + vec2(9.0, 0.0)) - 7.6), vec3(0.06), vec3(fc.x, f, f)); pk = clamp(k.x + k.y + k.z + m.x * step(abs(c.y), hs.y) + m.y + m.z * step(g.x, -13.6) + inside(r - 0.2, f), 0.0, 1.0) * 0.92; }
       else if (el < 1.0) { la = M_asphaltNew; ta = vec3(3.4, 0.98, 0.72); pk = dash(tk + 40.0, 1.22, 0.06, f); }
       else { ta = vec3(0.72); slab = 1.0; z = vec2(2.9108); }
-    } else if (kind == 3 || kind == 4) { // hard standing: big slabs of concrete, stains, rails
+    }
+    if (plot == 3 || plot == 4) { // hard standing: big slabs of concrete, stains, rails
       float st = smoothstep(0.50, 0.74, nB.g * 0.6 + nA.r * 0.45); ta = (kind == 4 ? vec3(0.56, 0.55, 0.53) : vec3(0.66, 0.645, 0.61)) * mix(vec3(1.0), vec3(1.10, 0.86, 0.66), smoothstep(0.62, 0.8, nB.r)); slab = 1.0; z = vec2(5.8216, 4.3662); joint = 0.028; vary = 0.24; dark *= 1.0 - 0.55 * st; ro -= 0.16 * st; mend = 0.5; stain = 0.45; pc = yellow;
       if (kind == 3) { vec3 k = bars(vec3(wall - 2.6, wall - 2.02, mod(b.x + 48.0, 23.2864) - 11.6432), vec3(0.07, 0.05, 0.16), vec3(f)); pk = k.x; dark *= (1.0 - 0.55 * k.y) * mix(1.0, 0.12 + 0.8 * dash(b.y + 60.0, 0.07, 0.036, fw.y), k.z); metal = 0.7 * k.z; if (wall < 2.0) { mend = 0.0; lb = M_gravel; kb = 1.0; tb = vec3(0.9); } }
       else { vec3 g = dashes(vec3(b + 48.06, 0.0), vec3(18.5, 12.8, 1.0), vec3(0.12, 0.12, 0.0), vec3(fw, 1.0)), k = bars(mod(b.x + 48.0, 18.5) - vec3(9.1, 11.7, 99.0), vec3(0.07), vec3(fw.x)); float w = max(g.x, g.y) * step(1.0, wall), y = k.x + k.y; pk = max(w, y); if (w > y) pc = vec3(0.70, 0.69, 0.66); }
       if (vInfo.z > 0.5) { float r = min(abs(abs(coast - 9.0) - 4.5), 9.0); vec3 k = bars(vec3(r, r, coast - 1.35), vec3(0.036, 0.10, 0.12), vec3(f)); dark *= mix(1.0, 0.25, k.y) * mix(1.0, 7.0, k.x); metal = max(metal, k.x * 0.9); ro -= 0.45 * k.x; pk *= 1.0 - k.y; if (coast < 1.7) { pc = yellow; pk = max(pk, k.z); } } // the crane's rails, a yellow line at the edge
-    } else if (kind == 5) { la = M_asphaltOld; mend = 0.5; stain = 0.55; apron = 1.6; if (feat == 0 && wall > 2.2) { pb = b + vec2(60.05, 48.0); bays = step(max(a.x, a.y), 31.8); } }
-    else if (kind == 6) { green = true; la = M_grass; ta = mix(vec3(0.84, 0.90, 0.80), vec3(1.35, 1.12, 0.80), smoothstep(0.35, 0.8, nB.r)) * (0.9 + 0.2 * dash(b.x + b.y * 0.2 + 100.0, 1.7, 0.85, f)); lb = M_concrete; tb = vec3(0.76, 0.75, 0.72); kb = inside(wall - 1.0, f); float x = mod(b.x + 37.5, 25.0) - 12.5; if (feat == 0) kb = max(kb, inside(box(vec2(x - 0.5, a.y - 30.5), vec2(0.6, 4.0)), f) * step(a.x, 37.5)); dark *= 1.0 - 0.6 * bar(abs(x) - 12.5, 0.16, fw.x) * step(a.y, 33.0) * step(1.0, wall); }
-    else if (kind == 8) { la = M_gravel; ta = vec3(1.05, 1.04, 1.02); lb = M_concrete; tb = vec3(0.78); kb = inside(wall - 0.7, f); }
-    else { green = true; Wild w = wild(P, landAt(P), 0.0, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; soft = w.soft; bool road = verge < 9.0; float k = road ? smoothstep(1.5, 0.7, verge + (nA.g - 0.5) * 0.9) : smoothstep(2.2, 0.4, deep + (nA.g - 0.5) * 1.6); if (k > kb && !(road && uTile.w > 0.5)) { lb = road ? M_gravel : M_dirt; tb = road ? vec3(0.95, 0.88, 0.80) : vec3(1.0, 0.95, 0.88); kb = k; soft = 0.0; } }
+    }
+    if (plot == 5) { la = M_asphaltOld; mend = 0.5; stain = 0.55; apron = 1.6; if (feat == 0 && wall > 2.2) { pb = b + vec2(60.05, 48.0); bays = step(max(a.x, a.y), 31.8); } }
+    if (plot == 6) { green = true; la = M_grass; ta = mix(vec3(0.84, 0.90, 0.80), vec3(1.35, 1.12, 0.80), smoothstep(0.35, 0.8, nB.r)) * (0.9 + 0.2 * dash(b.x + b.y * 0.2 + 100.0, 1.7, 0.85, f)); lb = M_concrete; tb = vec3(0.76, 0.75, 0.72); kb = inside(wall - 1.0, f); float x = mod(b.x + 37.5, 25.0) - 12.5; if (feat == 0) kb = max(kb, inside(box(vec2(x - 0.5, a.y - 30.5), vec2(0.6, 4.0)), f) * step(a.x, 37.5)); dark *= 1.0 - 0.6 * bar(abs(x) - 12.5, 0.16, fw.x) * step(a.y, 33.0) * step(1.0, wall); }
+    if (plot == 8) { la = M_gravel; ta = vec3(1.05, 1.04, 1.02); lb = M_concrete; tb = vec3(0.78); kb = inside(wall - 0.7, f); }
+    if (plot == 9) { green = true; Wild w = wild(P, landAt(P), 0.0, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; soft = w.soft; bool road = verge < 9.0; float k = road ? smoothstep(1.5, 0.7, verge + (nA.g - 0.5) * 0.9) : smoothstep(2.2, 0.4, deep + (nA.g - 0.5) * 1.6); if (k > kb && !(road && uTile.w > 0.5)) { lb = road ? M_gravel : M_dirt; tb = road ? vec3(0.95, 0.88, 0.80) : vec3(1.0, 0.95, 0.88); kb = k; soft = 0.0; } }
     if (mend > 0.0) { vec2 k = relaid(b, kind == 5 ? vec2(24.0, 19.2) : kind == 0 ? vec2(16.0, 12.0) : vec2(11.6432, 13.0986), vInfo.y, 0.27); lb = M_asphaltNew; tb = vec3(1.28); kb = k.x; dark *= 1.0 - mend * bar(k.y, 0.03, f) * (0.3 + 0.7 * k.x); if (la == M_asphaltOld) dark *= 1.0 - 0.72 * crack; }
     if (wall < apron) { la = M_concrete; ta = vec3(0.75); kb = 0.0; dark *= 1.0 - 0.6 * bar(wall - apron + 0.01, 0.012, f); }
     if (bays > 0.0) { float r = mod(pb.y, 17.4) - 8.7; pk = (dash(pb.x, 2.75, 0.10, fw.x) * bar(abs(r) - 2.6, 2.6, fw.y) + bar(r, 0.05, fw.y)) * bays; }
