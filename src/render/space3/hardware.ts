@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { SHIP, SIM_DT } from '../../config.ts';
 import { SATELLITES } from '../../sim/catalog.ts';
 import { satelliteAt } from '../../sim/orbital.ts';
-import type { SatelliteDef, SimEvent, SpaceLayout, Vec3 } from '../../types.ts';
+import type { BodyState, SatelliteDef, SimEvent, SimView, SpaceLayout, Vec3 } from '../../types.ts';
 import { AIR_GLSL, LIGHT } from '../light/index.ts';
 import type { FrameCtx } from '../module.ts';
 import type { Eye } from './eye.ts';
@@ -51,6 +51,8 @@ void main() {
   gl_FragColor = vec4(al * (1.0 - metal) * 0.31831 * (uSunColor * nl * direct + sh(n) * ao) + spec * uSunColor * nl * direct + around(r, rough) * F * ao + emit, 1.0); if (uPlace.y > 0.5) gl_FragColor.rgb = rudFog(gl_FragColor.rgb, vW, cameraPosition, 1.0);
 }`;
 
+/** The ring ship after it has been torn off, rolling through a town. */
+function torn(sim: SimView): BodyState | null { for (const b of sim.bodies) if (b.kind === 'ring' && !b.hidden) return b; return null; }
 /** Metres: beyond this nobody sees more than the glint (glow.ts). */
 const FAR = 6_500, POOL = 4;
 /** What a kind does when it is hit: metres per second outwards, metres between breaks in its big parts, metres per second at which the damage travels. */
@@ -86,8 +88,10 @@ export class Hardware {
     const { sim } = f, on = !!sim.globe, U = this.shared; U.uPlace.value.set(Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
     for (const t of this.things) {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
-      if (show || (ring && sim.docked)) {
-        if (ring && sim.docked) { const r = sim.rocket; this.q.fromArray(r.prevQuat).slerp(this.q2.fromArray(r.quat), f.alpha); this.v.set(0, 0, -(SHIP.LENGTH / 2 + ring.port)).applyQuaternion(this.q); this.v.x += r.prev[0] + (r.pos[0] - r.prev[0]) * f.alpha; this.v.y += r.prev[1] + (r.pos[1] - r.prev[1]) * f.alpha; this.v.z += r.prev[2] + (r.pos[2] - r.prev[2]) * f.alpha; show = true; }
+      const loose = ring && !on && !sim.docked ? torn(sim) : null;
+      if (show || loose || (ring && sim.docked)) {
+        if (loose) { this.q.fromArray(loose.prevQuat).slerp(this.q2.fromArray(loose.quat), f.alpha); this.v.fromArray(loose.prev).lerp(this.one.fromArray(loose.pos), f.alpha); show = true; }
+        else if (ring && sim.docked) { const r = sim.rocket; this.q.fromArray(r.prevQuat).slerp(this.q2.fromArray(r.quat), f.alpha); this.v.set(0, 0, -(SHIP.LENGTH / 2 + ring.port)).applyQuaternion(this.q); this.v.x += r.prev[0] + (r.pos[0] - r.prev[0]) * f.alpha; this.v.y += r.prev[1] + (r.pos[1] - r.prev[1]) * f.alpha; this.v.z += r.prev[2] + (r.pos[2] - r.prev[2]) * f.alpha; show = true; }
         else {
           const g = ring ? (sim.globe as { ring?: { at: Vec3; quat: number[] } | null }).ring : null; if (g) { t.ball[0] = g.at[0]; t.ball[1] = g.at[1]; t.ball[2] = g.at[2]; this.q.fromArray(g.quat); } else { satelliteAt(t.def, T, t.ball); this.q.setFromAxisAngle(t.axis, T * t.spin).multiply(t.start); }
           eye.level(t.ball, this.v); this.q.premultiply(this.q2.copy(eye.turn).invert()); show = this.v.distanceToSquared(c) < FAR * FAR && eye.above(t.ball);
