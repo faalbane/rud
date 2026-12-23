@@ -25,7 +25,7 @@ void main() {
   float y = uY, roof = high(q); vec2 m = vec2(1.0 / uSpan);
   if (roof > y + 1.0) { // inside a house: speak for the nearest spot outside, or the wall would drink the light of its own inside
     vec2 best = q; bool found = false;
-    for (int r = 1; r <= 4 && !found; r++) for (int i = 0; i < 8; i++) { float a = (float(i) + 0.5 * float(r & 1)) * 0.7853982; vec2 p = q + vec2(cos(a), sin(a)) * float(r) * 6.0 * m; if (high(p) < y + 1.0) { best = p; found = true; break; } }
+    for (int r = 1; r <= 4; r++) { if (found) break; for (int i = 0; i < 8; i++) { float a = (float(i) + 0.5 * float(r & 1)) * 0.7853982; vec2 p = q + vec2(cos(a), sin(a)) * float(r) * 6.0 * m; if (high(p) < y + 1.0) { best = p; found = true; break; } } }
     q = best;
   }
   float v0 = 0.0, g = 0.0; vec2 v1 = vec2(0.0), sun = uSun * -1.0; const int AZ = 12;

@@ -9,7 +9,7 @@ export const VERTEX = /* glsl */ `
 ${KINDS}
 uniform highp usampler2D tWho; uniform int uFirst; // which vehicle: the list of this pass, and where in it this draw begins
 attribute vec4 aPos; attribute vec2 aNor, aUv; attribute vec4 aInfo;
-uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;${GROW_GLSL}#ifdef DEPTH
+uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight; uniform int uFive; // 5, from outside: no driver writes the loop out, and Metal sees that it ends${GROW_GLSL}#ifdef DEPTH
 uniform vec3 uSunDir;
 #else
 varying vec3 vW, vN, vO; varying vec4 vS; varying vec2 vUv; flat varying vec4 vA, vB, vC, vL;
@@ -60,7 +60,7 @@ void main() {
   bool rolls = wheel && loose < 0; vec4 hb = wheel ? texelFetch(tType, ivec2(4 + wi, type), 0) : vec4(o, 0.0); vec3 at5[5], h5, g5; int count = 0; float hit = 0.0, fold = tB.w - (tB.w + tA.x * 0.5) * 0.46;
   vec3 t5 = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), s5 = cross(n, t5);
   if (gHurt && !shade) { hinge(part, h5, g5); at5[0] = rolls ? hb.xyz : o; at5[1] = o + t5 * 0.035; at5[2] = o + s5 * 0.035; at5[3] = h5; at5[4] = vec3(0.0, tC.x, fold); count = rolls ? 1 : g5 == vec3(0.0) ? 3 : part == 4 && o.z < fold ? 5 : 4; }
-  for (int i = 0; i < count; i++) {
+  for (int i = 0; i < uFive; i++) { if (i >= count) break;
     #ifdef DEPTH
     if (i == 1 || i == 2) continue;
     #endif

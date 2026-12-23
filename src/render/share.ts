@@ -9,20 +9,24 @@ import type * as THREE from 'three';
 const UNIT = new Map(['tShadow', 'tEnv', 'tStreet', 'tVolume', 'tTown', 'uSceneDepth', 'tNoise', 'tHurt', 'tCover', 'tForm', 'tMask', 'tGroundNear', 'tGroundWide', 'tN', 'tStruct', 'tCell'].map((n, i) => [n, 16 + i]));
 /** Numbers in one entry of a list, by its type in GL: vec2, vec3, vec4. */
 const WIDE: Record<number, number> = { 0x8b50: 2, 0x8b51: 3, 0x8b52: 4 };
-type Units = { allocateTextureUnit: () => number }; type Entry = { x: number; y: number; z: number; w: number; r: number; g: number; b: number; isColor?: boolean };
+/** What three.js calls to hang a texture in, by the type of the sampler. */
+const HANG: Record<number, 'setTexture2D' | 'setTexture3D' | 'setTexture2DArray'> = { 0x8b5e: 'setTexture2D', 0x8b62: 'setTexture2D', 0x8dd2: 'setTexture2D', 0x8dca: 'setTexture2D', 0x8b5f: 'setTexture3D', 0x8dc1: 'setTexture2DArray', 0x8dc4: 'setTexture2DArray' };
+type Units = { allocateTextureUnit: () => number } & Record<(typeof HANG)[number], (t: unknown, unit: number) => void>; type Entry = { x: number; y: number; z: number; w: number; r: number; g: number; b: number; isColor?: boolean };
 type Uniform = { id: string; addr: WebGLUniformLocation; type: number; size?: number; shared?: boolean; setValue(gl: WebGL2RenderingContext, v: unknown, t: Units): void };
-let unit = 0; const fixed = (): number => unit;
 
-/** Writes `v` into `a` and says whether anything was different. */
-function changed(a: Float32Array, v: ArrayLike<number> | readonly Entry[], wide: number): boolean {
-  let c = false; const put = (i: number, x: number): void => { x = Math.fround(x); if (a[i] !== x) { a[i] = x; c = true; } };
-  if (typeof v[0] === 'number') { for (let i = 0; i < a.length; i++) put(i, v[i] as number); return c; }
-  for (let i = 0, o = 0; o < a.length; i++, o += wide) { const e = v[i] as Entry; if (e.isColor) { put(o, e.r); put(o + 1, e.g); put(o + 2, e.b); } else { put(o, e.x); put(o + 1, e.y); if (wide > 2) put(o + 2, e.z); if (wide > 3) put(o + 3, e.w); } } return c;
+/** Writes `v` into `a` and says whether anything was different. `had`: the same numbers, unrounded. */
+function changed(a: Float32Array, had: Float64Array, v: ArrayLike<number> | readonly Entry[], wide: number): boolean {
+  let c = false; const n = a.length; if (typeof v[0] === 'number') { for (let i = 0; i < n; i++) { const x = v[i] as number; if (had[i] !== x) { had[i] = a[i] = x; c = true; } } return c; }
+  for (let i = 0, o = 0; o < n; i++, o += wide) {
+    const e = v[i] as Entry, k = e.isColor, x = k ? e.r : e.x, y = k ? e.g : e.y, z = wide < 3 ? 0 : k ? e.b : e.z, w = wide < 4 ? 0 : e.w;
+    if (had[o] === x && had[o + 1] === y && (wide < 3 || had[o + 2] === z) && (wide < 4 || had[o + 3] === w)) continue; c = true; had[o] = a[o] = x; had[o + 1] = a[o + 1] = y; if (wide > 2) had[o + 2] = a[o + 2] = z; if (wide > 3) had[o + 3] = a[o + 3] = w;
+  }
+  return c;
 }
 function share(u: Uniform): void {
-  if (u.shared) return; u.shared = true; const at = UNIT.get(u.id), wide = WIDE[u.type], was = u.setValue;
-  if (at !== undefined && u.size === undefined) u.setValue = (gl, v, t) => { const deal = t.allocateTextureUnit; unit = at; t.allocateTextureUnit = fixed; was.call(u, gl, v, t); t.allocateTextureUnit = deal; };
-  else if (u.size !== undefined && wide) { const a = new Float32Array(u.size * wide).fill(NaN), send = wide === 2 ? 'uniform2fv' : wide === 3 ? 'uniform3fv' : 'uniform4fv'; u.setValue = (gl, v) => { if (changed(a, v as ArrayLike<number>, wide)) gl[send](u.addr, a); }; }
+  if (u.shared) return; u.shared = true; const at = UNIT.get(u.id), wide = WIDE[u.type], hang = HANG[u.type], was = u.setValue;
+  if (at !== undefined && u.size === undefined && hang) { let told = false; u.setValue = (gl, v, t) => { if (!v) { was.call(u, gl, v, t); told = false; return; } if (!told) { gl.uniform1i(u.addr, at); told = true; } t[hang](v, at); }; }
+  else if (u.size !== undefined && wide) { const n = u.size * wide, a = new Float32Array(n), had = new Float64Array(n).fill(NaN), send = wide === 2 ? 'uniform2fv' : wide === 3 ? 'uniform3fv' : 'uniform4fv'; u.setValue = (gl, v) => { if (changed(a, had, v as ArrayLike<number>, wide)) gl[send](u.addr, a); }; }
 }
 const seen = new WeakSet<object>();
 /** Uniforms that hold pictures our own code writes: tables of cars, of what is broken, lists of what to draw. */
