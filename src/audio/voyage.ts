@@ -64,7 +64,7 @@ export class Voyage {
   visitor(e: Ev<'visitor'>, now: number): void {
     const { d } = this, pan = d.locate(e.pos).pan * 0.6; d.mix.duck(now, 0.6, 0.35, 0.3); d.hero(d.pick('smash'), now, 0.6, { pan, rate: e.type === 'mint' ? 1.35 : 0.9 }); d.hero('cash', now, 0.35, { delay: 0.5, prio: 4 });
     if (e.type === 'mint') d.hero(d.pick('alien'), now, 0.55, { pan, rate: 1.5 }); // smooth, white, and not in any catalogue
-    else { d.hero(d.pick('alien'), now, 0.9, { pan, rate: 0.62, prio: 7 }); d.hero('core', now, 0.5, { rate: 1.25, prio: 7 }); d.hero('pickup', now, 0.5, { rate: 1.335, delay: 0.28 }); }
+    else { d.hero(d.pick('alien'), now, 0.9, { pan, rate: 0.62, prio: 7 }); d.hero(d.pick('zap'), now, 0.7, { rate: 0.55, prio: 7 }); d.hero(d.pick('boomM'), now, 0.5, { rate: 0.7, delay: 0.06, prio: 7 }); d.hero('pickup', now, 0.5, { rate: 1.335, delay: 0.28 }); }
   }
   /** Leaves on foot. */
   biped(e: Ev<'biped'>, now: number): void { const { d } = this; d.spot('huff', e.pos, now, 1.1, { ref: 260, delay: 1.7, prio: 7 }); for (let i = 0; i < 5; i++) d.spot(d.pick('thud'), e.pos, now, 0.6 - i * 0.1, { ref: 260, delay: 3.2 + i * 0.62, rate: 0.62 + (i % 2) * 0.05, prio: 6 }); }

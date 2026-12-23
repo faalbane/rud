@@ -71,7 +71,7 @@ export class Film {
     if (land - gate > 10) cuts.push(live(gate, land)); if (!moon) cuts.push({ from: eyes, to: hit + 2, hit, kinds: SUITS.flyby, m: { ...first, kind: 'flyby' }, lo: PACE.flyby[2], hi: PACE.flyby[3] });
     // First contact from the side, at a crawl; then along with the wreck.
     const core = down.find((m) => m.kind === 'core' && m.step < hit + 60), run = moon ? steps(1.3) : steps(clip ? 1.35 : 1.7); if (moon) cuts.push({ ...of(first), kinds: core ? ['side', 'crane'] : ['side', 'air'], m: core ?? first });
-    else cuts.push({ from: hit + 2, to: hit + 20, hit: hit + 5, kinds: SUITS.impact, m: first, lo: 0.1, hi: 0.26 }, { from: hit + 20, to: Math.min(n, hit + run), hit: -1, kinds: ['track', 'gutter', 'air'], m: first, lo: 0.5, hi: 0.62 });
+    else cuts.push({ from: hit + 2, to: hit + 20, hit: hit + 5, kinds: SUITS.impact, m: first, lo: 0.1, hi: 0.26 }, { from: hit + 20, to: Math.min(n, hit + run), hit: -1, kinds: ['track', 'gutter'], m: first, lo: 0.5, hi: 0.62 });
 
     // Then the best of the rest.
     const begin = cuts[cuts.length - 1].to, end = S.doom >= 0 ? S.doom : S.done ? n : begin, high = (m: Moment) => { const b = S.layout.structures[S.falls.get(m.id)?.s ?? -1]; return b ? b.ny * b.sy : 0; }; if (S.done) {
@@ -86,7 +86,7 @@ export class Film {
       cuts.push(...picks); // The rest of the time belongs to the wreck, seen the way the player saw it: where most gets broken, and slower the less there is.
       if (clip && S.doom < 0) {
         let need = LEAST - TAIL - cuts.reduce((t, c) => t + this.length(c), 0); const gaps: [number, number][] = [], P = [...picks].sort((a, b) => a.from - b.from); for (let i = 0, at = begin; i <= P.length; i++) { const to = P[i]?.from ?? n; if (to - at > 36) gaps.push([at, to]); at = P[i]?.to ?? n; }
-        const all = gaps.reduce((t, g) => t + g[1] - g[0], 0) * DT, hi = clamp(all / Math.max(need, 0.1), 0.34, 0.9); for (const [a, b] of gaps.sort((p, q) => q[1] - q[0] - p[1] + p[0])) { if (need < 0.7) break; const len = Math.min(b - a, steps(need * hi)), at = S.busiest(a, b, len); cuts.push(live(at, at + len, hi)); need -= (len * DT) / hi; }
+        const all = gaps.reduce((t, g) => t + g[1] - g[0], 0) * DT, hi = clamp(all / Math.max(need, 0.1), 0.34, 0.9); for (const [a, b] of gaps.sort((p, q) => q[1] - q[0] - p[1] + p[0])) { if (need < 0.7) break; const len = Math.min(b - a, steps(need * hi)), at = S.busiest(a, b, len), q = S.travel(at, at + len) < 7 ? S.dearest(at, at + len) : null, c: Cut = q ? { from: at, to: at + len, hit: q.step, kinds: SUITS.pileup, m: { kind: 'pileup', step: q.step, pos: q.pos, world: 'city', size: 22, weight: 0, id: -1 }, lo: 0.3, hi } : live(at, at + len, hi); /* it lies still: then where the money is lost */ cuts.push(c); need -= this.length(c); }
       }
     }
     cuts.sort((a, b) => a.from - b.from); for (let i = cuts.length - 1; i > 0; i--) if (cuts[i].from < cuts[i - 1].to) { if (cuts[i - 1].hit >= cuts[i].from) cuts[i].from = cuts[i - 1].to; else cuts[i - 1].to = cuts[i].from; }
@@ -158,6 +158,7 @@ export class Film {
     const V = S.vel, k = Math.min(S.n - 1, Math.max(0, Math.round(hitStep) - 2)) * 3; dir.set(V[k], V[k + 1], V[k + 2]); if (m?.kind === 'fall') dir.copy(H).sub(A).setY(0); else if (m?.dir) dir.fromArray(m.dir); const sun = LIGHT.uSunDir.value; if (dir.x ** 2 + dir.z ** 2 < 4) dir.set(sun.x, 0, sun.z);
     const size = Math.max(m?.size ?? 30, 5), heading = Math.atan2(-dir.x, -dir.z), tall = aspect < 1, dirt = S.dirt, best: { t: Take | null; s: number } = { t: null, s: -1e9 }; const seen = H.clone(), secs = this.left(step, c.to); let reach = 100; if (city) street.survey(sim.layout, sim, H.x, H.z, reach); const long = city ? street.longest(H.x, H.z, 7) : 5;
     const way: number[] = []; if (city) for (let i = step; i < Math.min(c.to, S.n - 1); i += 3) { S.ship(i, this.v3); way.push(this.v3[0], this.v3[1], this.v3[2]); } // where the wreck goes during this cut
+    /** Along with the wreck, right after the hit: that is what the player's camera is best at. From a roof it would be a dot. */ const ride = city && m?.kind === 'impact' && c.hit < 0;
     /** The list of trees and cars must hold what stands round this lens: a falling tower is looked at from 150 m. */
     const look = (p: THREE.Vector3) => { if (Math.hypot(p.x - seen.x, p.z - seen.z) + 40 > reach) { reach = 70; seen.copy(p); street.survey(sim.layout, sim, p.x, p.z, reach); } };
     /** Vertical field of view that holds `w` metres across and `h` up at distance d. */
@@ -184,7 +185,7 @@ export class Film {
     const ring = (azs: number[], ds: number[], f: (a: number, d: number, i: number) => void) => { azs.forEach((a, i) => { for (const g of [this.side, -this.side]) for (const d of ds) f(heading + g * rad(a), d, i + (g === this.side ? 0 : 0.3)); }); };
     const around = (q: THREE.Vector3, a: number, d: number, y: number) => cam.set(q.x + Math.sin(a) * d, 0, q.z + Math.cos(a) * d).setY(Math.max(y, (space ? -1e9 : probe.ground(cam.x, cam.z)) + 1)), creep = (speed: number, toward = 0) => this.v.set(H.z - cam.z, 0, cam.x - H.x).normalize().multiplyScalar(speed * this.side).addScaledVector(this.s.copy(H).sub(cam).normalize(), toward);
 
-    c.kinds.concat(space ? 'sat' : 'air').forEach((kind, rank) => { const like = -rank * 0.55; switch (kind) {
+    c.kinds.concat(space ? 'sat' : ride ? [] : 'air').forEach((kind, rank) => { const like = -rank * 0.55; switch (kind) {
       case 'dash': this.dash(c, sim, step, A, H, best, (p, l) => judge('dash', p, like + 1.1 + l, 0.6, Math.min(size * 0.5 + 8, 26), best.s, true), at); break;
       case 'gutter': ring([180, 168, 195, 150, 20, 125, 90], [26, 40, 58, 82], (a, d, i) => { around(H, a, d, 1.15); offer('gutter', cam, { fov: m?.kind === 'flyby' ? 66 : lens(Math.max(size, A.y - H.y) * 0.9 + 20, size + 26, d), fit: m?.kind === 'flyby' ? SHIP.LENGTH * 2.8 : undefined, like: like + 0.8 - i * 0.07 - Math.abs(d - 40) * 0.006, drift: creep(0.7, 1), aperture: 0.2, shake: 1, near: 1.2 }); }); break;
       case 'close': ring([62, 48, 78, 34, 94, 112], [27, 34, 44], (a, d, i) => { for (const y of [3, 9, -4]) { around(H, a, d, Math.max(1.4, H.y + y)); offer('close', cam, { fov: lens(26, 46, d), like: like + 1.2 - i * 0.09 - d * 0.006 - Math.abs(y - 3) * 0.012, drift: creep(1.5, 1.2), aperture: 0.2, shake: 1, near: 3, margin: 3 }); } }); break;
@@ -198,7 +199,9 @@ export class Film {
       case 'side': ring([66, 88, 46, 112, 140], [size * 1.3 + 30, size * 1.8 + 50, size + 24], (a, d, i) => { for (const y of [H.y - 3, H.y + 4, H.y + 16]) { around(H, a, d, Math.max(probe.ground(H.x, H.z) + 1.5, y)); offer('side', cam, { fov: lens(size * 1.6 + 20, size * 2.2 + 26, d), like: like + 0.7 - i * 0.12 - Math.abs(y - H.y) * 0.004, drift: creep(2.4, -1.5), aperture: 0.12, shake: 0.8 }); } }); break;
       case 'crane': { const d = Math.max(150, size * 2.4) * (tall ? 1.3 : 1); ring([140, 60, 100, 20, 178], [d, d * 1.4], (a, r, i) => { for (const e of [0.3, 0.5]) { around(H, a, r * Math.cos(e), H.y * 0.4 + Math.sin(e) * r); offer('crane', cam, { fov: 46, like: like - i * 0.05 - e * 0.3, orbit: 0.04 * this.side, drift: this.v.set(0, 4, 0), shake: 0.5, chase: 3, margin: Math.max(size, STACK.RADIUS) + 60 }); } }); break; }
     } });
-    this.score = best.s; if (city && best.s < (m?.kind === 'impact' ? -4 : -0.25)) best.t = null; // rather the player's own camera than a bad place
+    // The player's own camera looks at the wreck. When that lies still, or the thing happens somewhere else, nearly any place in the street shows more.
+    let gone = 0, off = 1e9; for (let i = 0; i < way.length; i += 3) { if (i) gone += Math.hypot(way[i] - way[i - 3], way[i + 1] - way[i - 2], way[i + 2] - way[i - 1]); off = Math.min(off, Math.hypot(way[i] - H.x, way[i + 2] - H.z)); } const dull = city && !!m && way.length > 3 && (gone < 7 || off > 40);
+    this.score = best.s; if (city && best.s < (ride ? -1.3 : m?.kind === 'impact' ? -4 : dull ? -2 : -0.25)) best.t = null; // rather the player's own camera than a bad place
     this.take = best.t; this.side = -this.side; if (best.t) { this.recent.push(best.t.kind); if (this.recent.length > 6) this.recent.shift(); }
   }
   /** Through somebody's windscreen: a car near by that happens to look the right way. It drives on until something happens to it, and then the camera goes with it. */

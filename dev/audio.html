@@ -10,23 +10,24 @@ import { Director } from '/src/render/director.ts';
 import { createAudio, loadAudioAssets } from '/src/audio/engine.ts';
 
 const log = (t) => (document.querySelector('#log').textContent += t + '\n');
-await initPhysics(); const A = await loadAudioAssets(null);
+await initPhysics(); const A = await loadAudioAssets(true);
 window.process ??= { argv: [], env: {} }; const { bots, pilot } = await import('/scripts/playtest.ts'); // the scripted players used for balancing know every trick in the game
 /** The whole game without pictures: scripted player, real sim, real camera. bot: a player from scripts/playtest.ts; or place and zone: dive at the middle of that. doom: end the world `after` seconds into the crash. inject: [[seconds after impact (negative: into the dive), event], ...] for what no bot manages. */
-function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [], home = 0 } = {}) {
+function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [], home = 0, count = 0 } = {}) {
   const cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 20000), dir = new Director(cam), dt = 1 / fps; dir.reset('chase');
   const z = zone && layoutOf(place).zones.find((k) => k.id === zone), brain = place ? pilot({ place, launch, burn, at: () => (z ? [z.x, 6, z.z] : [0, 30, 0]) }) : bots[bot].bot(), sim = createSim(brain.start ?? LAUNCH);
   if (home) { const parked = createSim(LAUNCH); dir.reset('menu'); const f = { sim: parked, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} }; for (let t = 0; t < home; t += dt) { f.time = t; dir.update(f, []); const m = cam.matrixWorld.elements; yield { sim: parked, events: [], mode: 'menu', screen: 'menu', ui: { 120: 'hover', 150: 'hover', 160: 'hover', 200: 'click', [Math.round(home * fps) - 2]: 'click' }[Math.round(t * fps)], cam: { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: 1, tour: null }; } dir.reset('chase'); }
   let acc = 0, wait = 0, screen = 'run', input = { sx: 0, sy: 0, burn: false, boom: false }, billed = 0, armed = doom !== '';
   const tick = () => { if (sim.step % 3 === 0) input = { ...brain(sim) }; sim.tick(input); };
   const f = { sim, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} };
+  let left = 3; // count: seconds between the figures before the run (START in src/config.ts)
   for (;;) {
-    const scale = sim.timeScale; acc += dt * scale; while (acc >= SIM_DT) { tick(); acc -= SIM_DT; }
+    f.count = count && left > -9 ? left : undefined; if (count) left -= dt / count; const scale = sim.timeScale; if (!(f.count > 0)) acc += dt * scale; while (acc >= SIM_DT) { tick(); acc -= SIM_DT; }
     if (armed && sim.sinceImpact > after * 60) { armed = false; const S = sim.layout.structures.find((q) => q.style === 'silo'); if (doom === 'moon') sim.triggerDoom('moon', sim.rocket.pos[0], 0, sim.rocket.pos[2]); else sim.launch(doom, S); }
     const events = [...sim.drain()]; while (inject.length && (inject[0][0] < 0 ? sim.phase === 'approach' && sim.phaseTime > -inject[0][0] : sim.sinceImpact > inject[0][0] * 60)) events.push(inject.shift()[1]); f.alpha = acc / SIM_DT; f.dt = dt * scale; f.time += f.dt; f.phase = sim.phase; dir.update(f, events);
     if (sim.phase === 'settled' && !dir.tour) { wait += dt; if (wait > 0.55) { if (tour) dir.startTour(sim, short); else { billed += dt; screen = 'invoice'; if (billed > invoice) return; } } } else if (dir.tour && !dir.tour.active) { billed += dt; if (billed > 0.4 && !short) screen = 'invoice'; if (billed > (short ? 0 : invoice)) return; }
     const m = cam.matrixWorld.elements, away = sim.phase === 'docking' || sim.phase === 'doom' || sim.world === 'moon', R = sim.rocket.pos; // the ear rides behind the ship wherever the director has no opinion yet
-    yield { sim, events, mode: dir.mode, screen, cam: away ? { x: R[0], y: R[1] + 18, z: R[2] + 68, fx: 0, fy: -0.1, fz: -1 } : { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: scale, tour: dir.tour };
+    yield { sim, events, mode: dir.mode, screen, cam: away ? { x: R[0], y: R[1] + 18, z: R[2] + 68, fx: 0, fy: -0.1, fz: -1 } : { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: scale, tour: dir.tour, count: f.count };
   }
 }
 /** solo: one storey of the mixer alone, to weigh them against each other: 'hero', 'big', 'details', 'beds', 'music'. */

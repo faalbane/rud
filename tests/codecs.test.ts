@@ -16,6 +16,10 @@ test('falls through encoders that refuse or crash', async () => {
   const pick = (f: (codec: string) => boolean) => choose(candidates(HD), async (p) => { if (p.config.codec.startsWith('avc1.64')) throw new Error('driver'); return f(p.config.codec); });
   assert.equal((await pick(() => true))?.config.codec, 'avc1.4d001f'); assert.equal((await pick((c) => c.startsWith('avc1.42')))?.config.codec, 'avc1.42e01f'); assert.equal((await pick((c) => c === 'vp8'))?.container, 'webm'); assert.equal(await pick(() => false), null);
 });
+test('an encoder that keeps the pictures is asked once per profile, not once per level', async () => {
+  const asked: string[] = [], p = await choose(candidates(TALL), async (c) => { asked.push(c.config.codec); return /^avc1\.(64|4d)/.test(c.config.codec) ? 'stuck' : true; });
+  assert.deepEqual(asked, ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']); assert.equal(p?.config.codec, 'avc1.42e028');
+});
 test('AAC frames obey the format', () => {
   const n = 48000, L = new Float32Array(n), R = new Float32Array(n); for (let i = 0; i < n; i++) { L[i] = i === 24000 ? 1 : 0.9 * Math.sin(i * 0.05) * Math.sin(i / 9000); R[i] = i > 30000 ? (((i * 7919) % 1000) / 500 - 1) * 0.99 : 0; }
   const enc = new AacEncoder(48000), f = [...enc.encode(L, R)]; assert.deepEqual([...enc.config], [0x11, 0x90]); assert.equal(f.length, Math.ceil(n / 1024)); assert.ok(f.every((x) => x.length > 4 && x.length <= 1536)); assert.ok(f.every((x) => x[0] >> 5 === 1));

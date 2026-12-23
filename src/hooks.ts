@@ -17,7 +17,7 @@ const q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v))), wrap = (a: n
 
 export function expose(g: Game): void {
   const ctx = () => (g as unknown as { ctx: FrameCtx }).ctx, sim = () => g.s?.sim;
-  const state = () => ({ state: g.state, screen: g.screen, phase: sim()?.phase, place: sim()?.place, step: sim()?.step, time: +(sim()?.time ?? 0).toFixed(2), sinceImpact: sim()?.sinceImpact, total: sim()?.total, mode: g.director?.mode, tier: g.stage?.engine.quality.tier, ...g.stage?.engine.stats, bodies: sim()?.bodies.length, ready: g.stage?.ready, open: g.stage?.work.open.length, times: { ...g.times } });
+  const state = () => ({ state: g.state, screen: g.screen, phase: sim()?.phase, place: sim()?.place, step: sim()?.step, time: +(sim()?.time ?? 0).toFixed(2), sinceImpact: sim()?.sinceImpact, total: sim()?.total, mode: g.director?.mode, tier: g.stage?.engine.quality.tier, ...g.stage?.engine.stats, bodies: sim()?.bodies.length, ready: g.stage?.ready, open: g.stage?.work.open.length, /** figures until GO, 0 = the run is on */ count: g.waiting ? +(g as unknown as { left: number }).left.toFixed(2) : 0, times: { ...g.times } });
   const mute = <T>(work: () => T): T => { const E = g.engine, was = E.render; E.render = () => {}; try { return work(); } finally { E.render = was; } };
   const step = (dt = 1 / 60, n = 1) => { for (let i = 0; i < n; i++) g.frame(dt); return state(); };
   const paper = () => { const s = (document.getElementById('sheet') ?? document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' }))) as HTMLCanvasElement; s.style.cssText = 'position:fixed;inset:0;z-index:999'; return s; };

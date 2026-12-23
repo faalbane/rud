@@ -11,7 +11,7 @@ import { Stretch } from '../stretch.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
 import { aprons, groundY, KERB, lowDecks, Plots, wildY } from './height.ts';
-import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, PLAIN_WILD_GLSL, RIM_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FAR_WILD_GLSL, FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, PLAIN_WILD_GLSL, RIM_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 
 const VERTEX = /* glsl */ `
 attribute vec4 aWhat; varying vec3 vW, vN; varying vec3 vK; flat varying float vPart;
@@ -38,6 +38,26 @@ void main() {
   if (rim > 0.002) { rudGroundPx = f; vec4 g = rudGroundAt(P); if ((COARSE || g.a < 0.0) && beyond(P, 130.0) > 0.0) discard; s.albedo = mix(s.albedo, bare(g.rgb) * mix(clamp(A.tone * 2.0, 0.6, 1.5), 1.0, smoothstep(0.5, 1.0, rim)), rim); s.rough = mix(s.rough, 1.0, rim); sl *= 1.0 - rim; N = normalize(mix(N, vec3(0.0, 1.0, 0.0), rim)); }
   if (uHurts > 0.5 && part != 1 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); s.albedo = mix(mix(s.albedo, vec3(0.33, 0.31, 0.27), 0.8 * smoothstep(0.04, 0.62, d.g)), vec3(0.03, 0.028, 0.026), 0.95 * smoothstep(0.05, 0.98, d.r)); }
   float wet = uAir.w * (1.0 - rim) * (la == M_grass || la == M_meadow ? 0.4 : 0.9); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * (uAir.z * l.b * (1.0 - rim) * 0.12 * step(float(part), 0.5));
+  float k = 1.0 - smoothstep(0.45, 1.0, rim); if (k < 1.0) { s.emit += s.albedo * 0.3183099 * (uSunColor * max(uSunDir.y, 0.0) * (1.0 - k * k * k) + rudSH(vec3(0.0, 1.0, 0.0)) * (1.0 - k * k)); s.albedo *= k; s.metal = 1.0 - k; rudSelf = k; }
+  gl_FragColor = vec4(rudShade(s, vW), 1.0);
+}
+#elif defined(FAR)
+${FAR_WILD_GLSL}
+/** From a few hundred metres away, like the far edition of the street: the full plan and its tones, every material but one as its mean colour. What is changed below and can be seen from 300 m has to be changed here as well. */
+void main() {
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN), kx = dFdx(vK), ky = dFdy(vK); int part = int(vPart + 0.5); if (notYet(P)) discard;
+  vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float steep = length(N.xz) / max(N.y, 0.05), rim = 0.0, dark = 1.0, pk = 0.0, damp = 0.0; vec3 pc = vec3(0.70, 0.69, 0.67); int la = M_concrete; vec3 ta = vec3(0.62, 0.60, 0.56);
+  if (part == 0) {
+    vec4 t = farWild(P, l, steep, nA, nB, f); la = int(t.a + 0.5); ta = t.rgb; float far = outward(P), open = uRim.w; damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b);
+    if (far > uRim.x - 620.0) { float n = textureLod(tNoise, P / 610.0, 1.0).r - 0.5; rim = max(max(smoothstep(uRim.x, uRim.y, far + n * mix(420.0, 600.0, open) + (nB.g - 0.5) * mix(90.0, 420.0, open)), smoothstep(uRim.y - mix(40.0, 100.0, open), uRim.z - 60.0 * open, far)), 0.40 * (1.0 - open) * smoothstep(uRim.x - 470.0, uRim.x + 50.0, far + n * 300.0)); }
+    for (int i = 0; i < 6; i++) { if (i >= uRoads) break; vec4 r = uRoad[i]; vec2 c = r.x < 0.5 ? P.yx : P, w = r.x < 0.5 ? fw.yx : fw; float x = abs(c.x - r.y), al = (c.y - r.z) * r.w; if (al > 0.0 && x < 7.1) { bool ice = l.b < 0.5 && uLand.y < 0.75 && dot(textureLod(tCover, P * uLand.x + 0.5, 0.0), vec4(1.0)) < 0.5; la = ice ? M_snow : M_asphaltOld; ta = ice ? vec3(0.78, 0.80, 0.84) : vec3(1.02); vec3 k = bars(vec3(x - 6.8, x - (uStyle == 0 ? 0.165 : 0.0), x - 3.43), vec3(0.06, 0.055, 0.055), vec3(w.x)); pk = ice ? 0.0 : k.x + k.y + k.z * dash(al, 12.0, 3.0, w.y); if (uStyle == 0 && x < 1.0) pc = vec3(0.62, 0.335, 0.03); } } }
+  else if (part == 1) { if (uStyle != 0) { la = M_granite; ta = vec3(0.74, 0.70, 0.62); } ta = mix(ta, vec3(0.20, 0.26, 0.13), 0.85 * smoothstep(0.15, -0.55, vW.y + 2.05)); damp = smoothstep(0.35, -0.2, vW.y + 2.05); P = vK.xy; dx = kx.xy; dy = ky.xy; }
+  else { float ax = abs(vK.x), al = vK.z - abs(vK.y); vec2 w = max(vec2(length(vec2(kx.x, ky.x)), length(vec2(kx.y, ky.y))), vec2(4e-4)); la = M_asphaltOld; ta = vec3(1.05); vec3 k = bars(vec3(ax, ax - 10.8, al - 11.0), vec3(0.45, 0.45, 7.5), vec3(w.x, w.x, w.y)); pk = k.x * dash(vK.y + 300.0, 30.0, 18.0, w.y) * step(34.0, al) + k.y + k.z * dash(ax + 0.45, 1.8, 0.9, w.x) * step(ax, 9.4) * step(0.6, ax); dark = 1.0 - 0.45 * exp(-pow((ax - 2.4) * 0.42, 2.0)) * smoothstep(20.0, 48.0, al) * smoothstep(120.0, 60.0, al); }
+  mat2 r2 = mat2(0.7986, 0.6018, -0.6018, 0.7986) * 0.231; Mat A = mat(la, r2 * P + 3.3, r2 * dx, r2 * dy); A.tone = mix(uAvg[la].x, A.tone, 0.42); vec2 sl = (A.slope * r2) / 0.231 * 0.35; Surf s = rudSurf(mix(mix(uLo[la], uHi[la], A.tone) * ta * dark * (0.80 + 0.26 * nB.r + 0.16 * nA.g), pc, clamp(pk, 0.0, 1.0) * 0.72), N); s.rough = mix(uLay[la].z, uLay[la].w, A.tone); P = vW.xz;
+  if (part == 0 && steep > 0.05) { Mat G = mat(M_rock, P * 0.034, dx * 0.034, dy * 0.034); float k = smoothstep(0.05, 0.35, steep); sl += G.slope * 0.55 * k; s.albedo *= mix(1.0, 0.62 + 0.76 * G.tone, k * 0.8); }
+  if (rim > 0.002) { rudGroundPx = f; vec4 g = rudGroundAt(P); if ((COARSE || g.a < 0.0) && beyond(P, 130.0) > 0.0) discard; rim *= smoothstep(-5.0, 45.0, g.a); s.albedo = mix(s.albedo, bare(g.rgb) * mix(clamp(A.tone * 2.0, 0.6, 1.5), 1.0, smoothstep(0.5, 1.0, rim)), rim); s.rough = mix(s.rough, 1.0, rim); sl *= 1.0 - rim; N = normalize(mix(N, vec3(0.0, 1.0, 0.0), rim)); }
+  if (uHurts > 0.5 && part != 1 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); float du = smoothstep(0.04, 0.62, d.g + (nA.g - 0.5) * 0.34 * step(0.01, d.g)); s.albedo = mix(mix(s.albedo, vec3(0.335, 0.312, 0.275) * (0.72 + 0.42 * nA.g), du * 0.80), vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * smoothstep(0.50, 0.86, nA.r * 0.62 + 0.2), 0.95 * smoothstep(0.05, 0.98, d.r * (0.78 + 0.5 * nA.g))); s.rough = mix(s.rough, 0.93, max(du, d.r)); }
+  float wet = max(damp, uAir.w * (la == M_grass || la == M_meadow ? 0.4 : 0.9)) * (1.0 - rim); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.rough = clamp(s.rough + 0.10, 0.03, 1.0); if (uAir.z > 0.05 && part == 0 && l.b > 0.02) { vec2 q = P / 40.0, id = floor(q); vec4 dice = h24(id + 5.0); float d = length((q - id - 0.2 - 0.6 * dice.xy) * 40.0) / 6.5; s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * uAir.z * l.b * (1.0 - rim) * (0.05 + 1.1 * step(dice.z, 0.25 + 0.5 * lit(P, nB)) / (1.0 + d * d * d)); }
   float k = 1.0 - smoothstep(0.45, 1.0, rim); if (k < 1.0) { s.emit += s.albedo * 0.3183099 * (uSunColor * max(uSunDir.y, 0.0) * (1.0 - k * k * k) + rudSH(vec3(0.0, 1.0, 0.0)) * (1.0 - k * k)); s.albedo *= k; s.metal = 1.0 - k; rudSelf = k; }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }
@@ -78,9 +98,9 @@ void main() {
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }
 #endif`;
-export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>): THREE.ShaderMaterial => rudMaterial({ name: 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: layerDefines(), rest, plain: true });
+export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>, far = false): THREE.ShaderMaterial => rudMaterial({ name: far ? 'terrain far' : 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: { ...layerDefines(), ...(far ? { FAR: '' } : {}) }, rest, plain: true });
 
-const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one. */ BLOCK = 12;
+const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one; of the shore's own grid. */ BLOCK = 12, SHORE = 8;
 /** Buffers that the card has once and gets written again for every place. The page's own lists, nine megabytes, come with begin() and go when they have been passed on. */
 class Buffers {
   readonly geo = new THREE.BufferGeometry(); pos!: Float32Array; nor!: Float32Array; what!: Float32Array; idx!: Uint32Array; v = 0; i = 0;
@@ -101,12 +121,12 @@ class Buffers {
 }
 
 export class Terrain {
-  readonly land: Stretch; readonly walls: THREE.Mesh; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
+  readonly land: Stretch; /** What of it is far away. */ readonly far: Stretch; readonly walls: Stretch; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
   /** This place has water. */ wet = false;
   private readonly L = new Buffers(MAXV, MAXI); private readonly W = new Buffers(WALLV, WALLI); private readonly R = new Buffers(1500, 8000);
   constructor(uniforms: Record<string, THREE.IUniform>) {
-    const m = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }), over = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-    this.land = new Stretch(this.L.geo, m); this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
+    const own = { ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, m = terrainMaterial(own), over = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    this.land = new Stretch(this.L.geo, m); this.far = new Stretch(this.L.geo, terrainMaterial(own, undefined, true), this.land); this.far.name = 'land terrain far'; this.walls = new Stretch(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
   }
   *load(l: PlaceLayout): Generator<void> {
     const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.begin(); W.begin(); R.begin();
@@ -155,16 +175,21 @@ export class Terrain {
       const rows: [number, number, number, number, number][] = [[-0.62, 0, 0, 1, -0.62], [-0.04, 0, 0, 1, -0.04], [0.02, -0.05, 1, 0.55, 0.02], [0.02, -0.38, 1, 0, 0.35], [-0.10, -0.40, 1, 0, 0.42], [-0.06, -6.2, 1, 0, 6.2]]; let pa = -1, pb = -1; // offset from the line, below the top, normal outwards and up, texture
       for (const [off, dy, no, nu, w] of rows) { const a = at(ax, az, A, ya + dy, off, A[0] * no, nu, A[1] * no, v0, w), b = at(bx, bz, B, yb + dy, off, B[0] * no, nu, B[1] * no, v1, w); if (pa >= 0) quad(pa, pb, a, b); pa = a; pb = b; }
     };
-    for (let j = 0; j < f.n - 1; j++) {
-      for (let i = 0; i < f.n - 1; i++) {
-        const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) continue; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += paved(x0 + p * f.cell, z0 + q * f.cell); if (!any) continue;
-        for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
-          const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
-          for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }
-          for (let e = 0; e + 3 < ends.length; e += 4) { let [ax, az, bx, bz] = [ends[e], ends[e + 1], ends[e + 2], ends[e + 3]]; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = s(mx - 1, mz) - s(mx + 1, mz), nz = s(mx, mz - 1) - s(mx, mz + 1); if ((bx - ax) * nz - (bz - az) * nx < 0) [ax, az, bx, bz] = [bx, bz, ax, az]; seg(ax, az, bx, bz); }
-        }
+    const cell = (i: number, j: number): void => {
+      const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) return; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += paved(x0 + p * f.cell, z0 + q * f.cell); if (!any) return;
+      for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
+        const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
+        for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }
+        for (let e = 0; e + 3 < ends.length; e += 4) { let [ax, az, bx, bz] = [ends[e], ends[e + 1], ends[e + 2], ends[e + 3]]; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = s(mx - 1, mz) - s(mx + 1, mz), nz = s(mx, mz - 1) - s(mx, mz + 1); if ((bx - ax) * nz - (bz - az) * nx < 0) [ax, az, bx, bz] = [bx, bz, ax, az]; seg(ax, az, bx, bz); }
       }
-      if (j % 8 === 7) yield;
+    };
+    this.walls.begin(); const last = f.n - 1, side = SHORE * f.cell;
+    for (let J = 0; J < last; J += SHORE) {
+      for (let I = 0; I < last; I += SHORE) {
+        const from = W.i, v0 = W.v; for (let j = J; j < Math.min(last, J + SHORE); j++) for (let i = I; i < Math.min(last, I + SHORE); i++) cell(i, j); if (W.i === from) continue;
+        let lo = 1e9, hi = -1e9; for (let k = v0; k < W.v; k++) { const h = W.pos[k * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } this.walls.block(from, W.i - from, I * f.cell - half + side / 2, (lo + hi) / 2, J * f.cell - half + side / 2, Math.hypot(side, side, hi - lo) / 2 + 2);
+      }
+      yield;
     }
   }
   /** Strips for aircraft: RoadUse 'runway', or else the one of the desert base (both describe the same strip). */

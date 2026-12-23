@@ -15,18 +15,18 @@ attribute vec4 aS; uniform vec4 uHit[${slots}]; uniform vec4 uHitO[${slots}]; un
 varying vec3 vP; varying vec3 vN; varying vec2 vU; varying vec4 vC; flat varying vec4 vM; varying vec2 vS; // vS: power, time since it broke
 mat3 turn(vec3 a, float t) { float c = cos(t), s = sin(t); vec3 k = a * (1.0 - c); return mat3(k.x * a.x + c, k.x * a.y + s * a.z, k.x * a.z - s * a.y, k.y * a.x - s * a.z, k.y * a.y + c, k.y * a.z + s * a.x, k.z * a.x + s * a.y, k.z * a.y - s * a.x, k.z * a.z + c); }
 void main() {
-  vec3 p = position, n = normal; vU = uv; vC = aC; vM = aM; vS = vec2(1.0, -1.0);
+  vec4 what = aM * 255.0; vec3 p = position, n = normal; vU = uv; vC = aC; vM = what; vS = vec2(1.0, -1.0);
 #ifdef TRAFFIC
   // lane: kind, fixed coordinate, height, speed. who: phase, size, hue, seed
   float L = aLane.x < 0.5 ? uTown.x - uTown.y : 1500.0, q = fract(aWho.x + uT * abs(aLane.w) / L) * L; float dir = sign(aLane.w); vec3 c = aLane.x < 0.5 ? vec3(aLane.y, aLane.z, dir > 0.0 ? uTown.y + q : uTown.x - q) : vec3(dir * (q - 750.0), aLane.z, aLane.y);
   c.y += sin(uT * 0.9 + aWho.w * 40.0) * 3.0; c.x += aLane.x < 0.5 ? sin(uT * 0.4 + aWho.w * 60.0) * 9.0 : 0.0; if (uWave.x >= 0.0) { float t = uWave.x - length(c.xz - uCore.xz) / ${WAVE_SPEED.toFixed(1)}; if (t > 0.0) { vec2 o = normalize(c.xz - uCore.xz); c.xz += o * t * 170.0; c.y += t * 60.0 - t * t * 16.0; vS.x = step(fract(t * 7.0 + aWho.w * 9.0), exp(-t * 0.7)); } }
   vec3 away = c - uShip; float d = length(away); float duck = smoothstep(190.0, 40.0, d); c += away / max(d, 1.0) * duck * vec3(70.0, 46.0, 70.0) + vec3(0.0, 1.0, 0.0) * duck * 22.0; // they do look
-  c.y = max(c.y, fieldAt(c.xz).r + 9.0); float bank = clamp(cos(uT * 0.4 + aWho.w * 60.0) * 0.25, -0.4, 0.4) + duck * sign(away.x) * 0.7; mat3 R = turn(vec3(0.0, 0.0, 1.0), bank); p = R * (p * aWho.y) + c; n = R * n; vM.y = aM.y < 0.5 ? aWho.z : aM.y; vM.w = aWho.w * 255.0; float r0 = length(c - uEye); if (r0 < 14.0) p = vec3(1e5);
+  c.y = max(c.y, fieldAt(c.xz).r + 9.0); float bank = clamp(cos(uT * 0.4 + aWho.w * 60.0) * 0.25, -0.4, 0.4) + duck * sign(away.x) * 0.7; mat3 R = turn(vec3(0.0, 0.0, 1.0), bank); p = R * (p * aWho.y) + c; n = R * n; vM.y = what.y < 0.5 ? aWho.z : what.y; vM.w = aWho.w * 255.0; float r0 = length(c - uEye); if (r0 < 14.0) p = vec3(1e5);
 #else
   int id = int(aS.w + 0.5); vec4 h = uHit[id]; vec3 o = uHitO[id].xyz; float big = uHitO[id].w, t = uT - h.x, zap = 0.0; vS.x = uPow[id];
   if (id == ${slots - 1}) { big = 40.0; o = uCore.xyz; t = uWave.x < 0.0 ? -1.0 : uWave.x - length(aS.xz - uCore.xz) / ${WAVE_SPEED.toFixed(1)}; h.yzw = vec3(normalize(aS.xz - uCore.xz), 1.0); vS.x = t < 0.0 ? uWave.z * awake(aS.z) : 1.0; }
   if (uWave.x >= 0.0) { float w = uWave.x - length(aS.xz - uCore.xz) / ${WAVE_SPEED.toFixed(1)}; vS.x *= 1.0 + 3.5 * exp(-w * w * 9.0) + step(w, 0.0) * 0.8 * uWave.w * (0.5 + 0.5 * sin(uT * 40.0 + aS.x)); }
-  if (abs(aM.x - 11.0) < 0.5) { float k = uv.y * 0.24; p.x += sin(uT * 5.0 - k * 4.0) * k * 1.1 + sin(uT * 8.3 - k * 7.0) * k * 0.4; p.z += cos(uT * 4.1 - k * 3.4) * k * 0.9; }
+  if (abs(what.x - 11.0) < 0.5) { float k = uv.y * 0.24; p.x += sin(uT * 5.0 - k * 4.0) * k * 1.1 + sin(uT * 8.3 - k * 7.0) * k * 0.4; p.z += cos(uT * 4.1 - k * 3.4) * k * 0.9; }
   if (t > 0.0) {
     vec3 c = aS.xyz, r = h33(c * 0.317 + 7.0), r2 = h33(c * 0.171 + 3.0); vec3 out1 = c - o; out1.y = max(out1.y, 0.0) * 0.6; out1 = normalize(out1 + (r - 0.5) * 8.0 + 1e-3); float sz = sqrt(max(big, 3.0));
     vec3 v = out1 * sz * (0.9 + 3.4 * r2.x * r2.x) * h.w + vec3(h.y, 0.0, h.z) * sz * (0.8 + 3.2 * r.y) * h.w + vec3(0.0, sz * (1.0 + 2.9 * r.x) * (0.6 + 0.4 * h.w), 0.0);
@@ -37,7 +37,7 @@ void main() {
 #endif
   vP = p; vN = n;
 #ifdef SHADOW
-  vec3 d = p - uEye; float E = uTown.x; vec3 Ld = uShip, U = normalize(vec3(-Ld.x * Ld.y, 1.0 - Ld.y * Ld.y, -Ld.z * Ld.y)), Rr = cross(U, Ld); vS.y = dot(d, Ld); gl_Position = vec4(dot(d, Rr) / E, dot(d, U) / E, -vS.y / (E * 4.0), 1.0); if (abs(aS.w - uTown.y) > 0.5 || aM.x > 9.5 && aM.x < 10.5) gl_Position = vec4(9.0, 9.0, 9.0, 1.0);
+  vec3 d = p - uEye; float E = uTown.x; vec3 Ld = uShip, U = normalize(vec3(-Ld.x * Ld.y, 1.0 - Ld.y * Ld.y, -Ld.z * Ld.y)), Rr = cross(U, Ld); vS.y = dot(d, Ld); gl_Position = vec4(dot(d, Rr) / E, dot(d, U) / E, -vS.y / (E * 4.0), 1.0); if (abs(aS.w - uTown.y) > 0.5 || what.x > 9.5 && what.x < 10.5) gl_Position = vec4(9.0, 9.0, 9.0, 1.0);
 #else
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 #endif

@@ -29,7 +29,7 @@ export class Space implements PlaceModule {
   /** Pages that only move when they are told to (?freeze: tests, photographs): maps go to the card at once, or a second of fall goes by before the ground is sharp. */ eager = /[?&]freeze\b/.test(location.search);
   private m = new THREE.Matrix4(); private old = 0; /** Its direction, and what is right and up on its disc; ball space. */ private moon = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   constructor(private c: StageCtx) {
-    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, this.disc); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout);
+    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, this.disc); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout, this.eager);
     this.object.add(this.earth.mesh, this.earth.over, this.stars.mesh, this.hardware.object, this.glow.mesh, this.air.mesh); const [m, x, y] = this.moon; m.fromArray(this.layout.moon).normalize(); x.crossVectors(new THREE.Vector3(0, 1, 0), m).normalize(); y.crossVectors(m, x);
   }
   /** What the first picture can do without. */
@@ -44,7 +44,7 @@ export class Space implements PlaceModule {
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
   setQuality(_q: Quality): void {}
-  onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
+  onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); else if (e.t === 'impact') this.hardware.crash(e, f); else if (e.t === 'boom') this.hardware.blast(e.pos, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
     const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
@@ -52,7 +52,7 @@ export class Space implements PlaceModule {
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
     u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; { const N = this.light, l = N.lamp; u.uNight.value.set(l[0], l[1], l[2], globe ? (trip ? 0.35 : N.dark) : 0); } if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();
-    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; const show = globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
+    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; u.uTown.value = globe ? 0 : eye.scaleCam / s.layout.def.squeeze; const show = globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
     const H = LIGHT.uSH.value as THREE.Vector3[]; u.uSkyUp.value.copy(H[0]).add(H[1]).sub(H[6]).sub(H[8]).max(ZERO);
     this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); if (!trip) this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - u.uCity.value);
     // the place ahead: thinner clouds, close-ups

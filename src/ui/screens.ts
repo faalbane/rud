@@ -87,7 +87,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
-  const again = () => { if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
+  const again = () => { if (current === 'invoice' && performance.now() - shownAt < 450) return; /* the thumb was still after the crashbreaker */ if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => soon(() => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); });
   /** The picture for a post, made once per run and name, and which of the words go with it. */
@@ -133,7 +133,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** On phones the buttons lie over the end of the page: what stands below the paper is seen whole, or only after scrolling. */
   const tuck = () => {
     const r = invoice.querySelector<HTMLElement>('.rank'), b = invoice.querySelector('.acts .big'); if (!r || !b) return; r.style.removeProperty('margin-top'); if (innerWidth >= innerHeight) return;
-    const a = r.getBoundingClientRect(), y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top - 10; if (y < end && y + a.height > end) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + end + 26 - y)}px`, 'important');
+    const a = r.getBoundingClientRect(), k = a.width / r.offsetWidth || 1 /* a tablet's zoom */, y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top; if (y < end && y + a.height > end - 10) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + (end + 16 - y) / k)}px`, 'important');
   };
   addEventListener('resize', tuck);
   const submitForm = (s: RunSummary) => {
@@ -155,12 +155,12 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   };
 
   // ── Leaderboard ──
-  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0, shownKind: Board = 'top';
+  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0, shownKind: Board = 'top', roll: HTMLElement; /* on a phone the credits scroll with the list, elsewhere they stand below it */
   /** Fresh runs have come in, or have been flown again. */
   let stale = false; addEventListener('rud:board', () => { if (current !== 'board') return; if (list.hasAttribute('aria-busy')) stale = true; else void loadBoard(shownKind, true); });
   const KINDS: [Board, string][] = [['top', 'Everywhere'], ...ATLAS.map((p): [Board, string] => [p.n, p.name]), ['doom', 'Total Loss'], ['recent', 'Just in']], tabs = new Map(KINDS.map(([k, name]) => [k, btn('', () => void loadBoard(k), name)]));
   const subs = (k: Board): string => (typeof k === 'number' ? ((p) => (p ? `${p.hint} Gold from ${moneyWords(p.medals[2])}.` : ''))(placeInfo(k)) : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
-  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves, apart from the bangs, the splashes and two creaking planks (CC0).'))));
+  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, roll = el('div', { class: 'board-roll' }, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves, apart from the bangs, the splashes and two creaking planks (CC0).')))));
   for (const t of tabs.values()) t.setAttribute('role', 'tab');
   const note = (title: string, body: string, ...kids: Node[]) => list.replaceChildren(el('li', { class: 'board-note' }, el('b', {}, title), body, el('br'), ...kids));
   /** Far down the list of a place the board only knows the amounts: the run itself is fetched when somebody asks for it. */
@@ -181,8 +181,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const loadBoard = async (kind: Board, more = false) => {
     const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind;
     if (!more) {
-      for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
-      list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+      for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = roll.scrollTop = 0; list.setAttribute('aria-busy', 'true');
+      const ghosts = Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }); list.replaceChildren(...ghosts);
+      if (kind === 'top' || kind === 'doom') void host.board[kind](5).then((l) => { if (id === loadId && l.length && list.contains(ghosts[0])) list.replaceChildren(...l.map((e, i) => boardRow(e, String(i + 1), kind)), ...ghosts.slice(l.length)); }, () => undefined); // the opening screen has had these all along
     }
     try {
       const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return; const own = ownBest(kind), listed = !own || rows.some((e) => e.mine && e.score >= own.score);

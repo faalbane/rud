@@ -7,6 +7,7 @@
  */
 import { GROW_GLSL } from '../land/grow.ts';
 import { LIGHT_GLSL } from '../light/index.ts';
+import { WAY_GLSL } from './way.ts';
 
 export const PLAN_ROW = 420, BAY_ROW = 460, WALL_MODE = 128;
 /** relief sinks into the wall with distance; cooling, hull, vault bend straight pieces into towers, ships and barrel roofs; part = a piece of a picture that goes over several cells; ruin = the mound of a fallen building, whose heights swell from one state to the next; dust = what has come down with it, extra = how much lies on it. */
@@ -27,7 +28,7 @@ vec3 houseHue(vec3 h) { return mix(vec3(0.72), vec3(1.42, 1.30, 1.16), h.x) * mi
 
 /** One vertex shader for all of it; WALL, KIT and neither (shadow: both kinds of instance through one program). */
 export const VERTEX = /* glsl */ `${SHARED}${GROW_GLSL}
-in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;
+in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;${WAY_GLSL}
 /** Half width of a ship, 1 = full: X -0.5 bow .. 0.5 stern, h 0 keel .. 1 deck. form 0 ship, 1 bow at both ends, 2 barge, 3 blunt. */
 float beam(float X, float h, int form) { float k = form == 2 ? 0.0 : clamp(((form == 1 ? abs(X) : -X) - 0.24) / 0.26, 0.0, 1.0); return (1.0 - k * k * (form == 3 ? 0.5 : 1.0 - 0.30 * h)) * (0.86 + 0.14 * h); }
 vec3 turnBy(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -88,6 +89,9 @@ void main() {
   }
   w = o + turnBy(q, p); n = turnBy(q, n); t = turnBy(q, t);
   if (slot > 0) { vec4 k = texelFetch(tXf, ivec2(0, slot), 0); w = turnBy(k, w - texelFetch(tXf, ivec2(1, slot), 0).xyz) + texelFetch(tXf, ivec2(2, slot), 0).xyz; n = turnBy(k, n); t = turnBy(k, t); }
+#ifdef KIT
+  if (mode == ${MODE.ruin}) { vec3 k = rudWay(w.xz); if (k.x < w.y) { w.y = k.x; n = normalize(vec3(-k.y, 1.0, -k.z)); t = normalize(vec3(1.0, 0.0, 0.0) - n * n.x); } }
+#endif
 #if defined(WALL) || defined(KIT)
   vW = w; vN = n; vT = t;
 #endif
@@ -142,21 +146,21 @@ void main() {
         pane *= step(rim, (0.05 + 0.9 * k * k * (1.0 - 0.75 * lies)) * min(t / tip, (1.0 - t) / (1.0 - tip))) * (1.0 - far); in_ *= 0.55;
       }
       in_ *= mix(1.0, 0.10, lies); // a piece of facade on its back has no room behind it, only rubble
-      vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w) * (1.0 - 0.55 * lies); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far + 0.22 * lies, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
+      vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w) * (1.0 - 0.9 * pow(1.0 - into.z, 4.0)); /* along the wall a pane shows the street, not the curtains */ s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w) * (1.0 - 0.55 * lies); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far + 0.22 * lies, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
       s.normal = normalize(mix(s.normal, N, far * 0.6 * pane));
     }
   } else if (kind == ${KIND.roof} && vK.w > 99.0) { // tiles, shingle, sheet on a slope
     vec4 t = texture(tMat, vec3(vUv * vS.xy / 2.5, vK.w - 100.0)); vec2 nn = t.xy * 2.0 - 1.0; s.normal = normalize(T * nn.x + B * nn.y + N); s.albedo = vC3.rgb * t.z * 2.0 * (0.6 + 0.4 * stains(vW.xzy)); s.rough = t.w; s.ao = 0.95;
   } else if (kind == ${KIND.roof} || kind == ${KIND.under}) {
-    vec2 m = vUv * vS.xy, u = m / vec2(10.0, 15.0) + vec2(seed & 15, seed & 7) * 0.31; float layer = kind == ${KIND.roof} ? vK.w : 8.0; if (kind == ${KIND.under}) u = m / vec2(2.5, 3.75); vec4 a = texture(tFaceA, vec3(u, layer)), b = texture(tFaceB, vec3(u, layer)); float fine = layer < 37.0 ? 13.0 : layer < 38.0 ? 12.0 : layer < 39.0 ? 0.0 : layer < 40.0 ? 11.0 : 1.0; vec4 t = texture(tMat, vec3(m / 2.5, fine)); vec2 nn = (t.xy + (b.xy - 0.5) * 0.7) * 2.0 - 1.0;
+    vec2 m = vUv * vS.xy, u = m / vec2(10.0, 15.0) + vec2(seed & 15, seed & 7) * 0.31; float layer = kind == ${KIND.roof} ? vK.w : 8.0; if (kind == ${KIND.under}) u = m / vec2(2.5, 3.75); vec4 a = texture(tFaceA, vec3(u, layer)), b = texture(tFaceB, vec3(u, layer)); float fine = layer < 37.0 ? 13.0 : layer < 38.0 ? 21.0 : layer < 39.0 ? 0.0 : layer < 40.0 ? 11.0 : 1.0; vec4 t = texture(tMat, vec3(m / 2.5, fine)); vec2 nn = (t.xy + (b.xy - 0.5) * 0.7) * 2.0 - 1.0;
     vec3 col = layer < 37.0 ? uPal[23].rgb : layer < 38.0 ? uPal[24].rgb : layer < 39.0 ? vec3(0.60, 0.59, 0.56) : layer < 40.0 ? mix(vC0.rgb, uPal[22].rgb, 0.4) : vec3(0.42, 0.40, 0.37); if (kind == ${KIND.under}) col = vec3(0.36, 0.35, 0.33);
     s.albedo = mix(col * vC3.rgb * hue, uPal[8].rgb, a.y) * a.x * 2.0 * mix(1.0, t.z * 2.0, 0.85) * (1.0 - 0.55 * vC0.w * clamp(1.4 - stains(vW.xzy * 1.7), 0.0, 1.0)) * (1.0 - 0.8 * soot); s.normal = normalize(T * nn.x + B * nn.y + N); s.rough = mix(0.92, 0.45, step(38.5, layer) * step(layer, 39.5)); s.ao = 0.92;
   } else { // torn open
-    vec2 m = fract(vUv - 1e-4 * vec2(greaterThanEqual(vUv - vec2(vR.xy), vec2(vR.zw)))) * vS.xy; float e = texture(tMat, vec3(vUv * 1.7 + float(seed & 31) * 0.17, 16.0)).z - 0.5, high = vS.y / vK.z; vec4 t = texture(tMat, vec3(vUv * vS.xy / 2.5, 16.0)); vec2 nn = t.xy * 2.0 - 1.0; s.normal = normalize(T * nn.x + B * nn.y + N * 0.8); vec3 r = dice(ivec3(int(vUv.x), int(vUv.y * vK.z), seed * 8 + f + 5)), rubble = uPal[26].rgb * t.z * 2.0;
+    vec2 m = fract(vUv - 1e-4 * vec2(greaterThanEqual(vUv - vec2(vR.xy), vec2(vR.zw)))) * vS.xy; float e = texture(tMat, vec3(vUv * 1.7 + float(seed & 31) * 0.17, 16.0)).z - 0.5, high = vS.y / vK.z; vec4 t = texture(tMat, vec3(vUv * vS.xy / 2.5, kind == ${KIND.floor} ? 12.0 : 16.0)); vec2 nn = t.xy * 2.0 - 1.0; s.normal = normalize(T * nn.x + B * nn.y + N * 0.8); vec3 r = dice(ivec3(int(vUv.x), int(vUv.y * vK.z), seed * 8 + f + 5)), rubble = uPal[26].rgb * t.z * 2.0;
     if (kind == ${KIND.floor}) { // carpet, parquet, lino or tiles under dust and rubble, and the line where a partition stood
-      float part = vS.x * (0.36 + 0.28 * r.x), rim = min(min(m.x, vS.x - m.x), min(m.y, vS.y - m.y)), dust = smoothstep(-0.07, 0.09, e + 0.17 * (stains(vW.xzy * 2.3) - 1.0) + 0.16 * smoothstep(1.4, 0.1, rim) - 0.03), wall = step(abs(m.x - part), 0.07 + e * 0.2); vec2 g = abs(fract(m / 0.6) - 0.5);
+      float part = vS.x * (0.36 + 0.28 * r.x), rim = min(min(m.x, vS.x - m.x), min(m.y, vS.y - m.y)), lies = e * 1.1 + 0.40 * (stains(vW.xzy * 2.3) - 1.0) + 0.22 * smoothstep(1.4, 0.1, rim), heap = max(smoothstep(0.03, 0.09, lies + (t.z - 0.5) * 0.45), step(abs(m.x - part), 0.07 + e * 0.2)); vec2 g = abs(fract(m / 0.6) - 0.5);
       vec3 finish = r.y < 0.4 ? mix(vec3(0.075, 0.09, 0.12), vec3(0.13, 0.115, 0.10), r.z) : r.y < 0.65 ? vec3(0.22, 0.135, 0.075) * (0.8 + 0.4 * fract(floor(m.x / 0.14) * 0.618)) : r.y < 0.85 ? vec3(0.19, 0.215, 0.20) : vec3(0.36, 0.35, 0.32) * (1.0 - 0.45 * step(0.485, max(g.x, g.y)));
-      s.albedo = mix(finish * (0.75 + 0.5 * t.z), rubble * (0.8 + 0.4 * r.x), max(dust, wall)) * (1.0 - 0.75 * soot); s.normal = normalize(T * nn.x * (0.3 + dust) + B * nn.y * (0.3 + dust) + N); s.ao = 0.75 + 0.25 * t.z; }
+      s.albedo = mix(mix(finish * (1.0 + e * 0.7), uPal[40].rgb * (0.85 + 0.3 * r.x), 0.72 * smoothstep(-0.34, 0.16, lies)), mix(rubble * 0.8, mix(vC0.rgb * 0.6, uPal[25].rgb, 0.4) * t.z * 2.0, t.w * 0.6), heap) * (1.0 - 0.75 * soot); heap = 0.12 + 0.88 * heap; s.normal = normalize(T * nn.x * heap + B * nn.y * heap + N); s.ao = 0.85; } // a veil of dust, and stones where it gets thick
     else {
       vec3 q = fract(r.yzx * 9.7 + 0.31); bool wide = q.x > 0.5; // no two rooms broke the same way: in half of them no partition reaches the edge
       float y = mod(m.y, high), part = vS.x * (0.30 + 0.40 * r.x), w = sin(m.x * 4.3 + q.z * 40.0), heap = 0.28 + e * 0.6 + max(q.y * 2.6 - 1.3, 0.0) * (0.55 + 0.35 * sin(m.x * 1.7 + q.y * 40.0) + 0.15 * w), slab = max(step(y, heap), step(high - 0.16 - e * 0.35, y));
@@ -181,18 +185,22 @@ void main() {
   if (m == 30) { vec2 w = fwidth(vUv) * 2.5, g = abs(fract(vUv * 2.5 / vec2(0.115, 4.0)) - 0.5); float bar = clamp((0.13 - g.x) / max(w.x / 0.115, 1e-4) + 0.5, 0.0, 1.0); if (mix(bar, 0.0, smoothstep(0.14, 0.55, w.x / 0.115)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
 #endif
   if (m < 24) {
-    bool mound = vI.y == ${MODE.ruin}; vec4 t = texture(tMat, vec3(vUv, mound ? 12.0 : float(m))); vec2 nn = t.xy * 2.0 - 1.0; if (mound) { vec4 u = textureGrad(tMat, vec3(vUv * 0.23 + 0.37, 12.0), dFdx(vUv) * 0.23, dFdy(vUv) * 0.23); nn += (u.xy * 2.0 - 1.0) * 1.3; t.z *= 0.35 + 0.65 * u.z * 2.0 * 0.5 + 0.18; } float px = max(fwidth(vUv.x), fwidth(vUv.y)), close = mound || m == 16 || m < 2 ? smoothstep(0.0018, 0.0006, px) : 0.0;
-    if (m == 16) nn *= 0.75; if (close > 0.0) { vec4 c = textureGrad(tMat, vec3(vUv.yx * 5.3 + 0.21, 16.0), dFdx(vUv.yx) * 5.3, dFdy(vUv.yx) * 5.3); nn = nn * (1.0 - 0.35 * close) + (c.yx * 2.0 - 1.0) * 0.75 * close; t.z *= 1.0 + (c.z - 0.5) * 0.8 * close; } // from two metres on: the grain of it, or it would be a blurred photograph
+    bool mound = vI.y == ${MODE.ruin}; vec4 t = texture(tMat, vec3(m == 12 && !mound ? vUv * 2.0 : vUv, mound ? 12.0 : float(m))); vec2 nn = t.xy * 2.0 - 1.0; float kin = 0.0; // of rubble: how far a stone is brick or has the colour of the house
+    if (m == 12) { kin = t.w; t.w = 0.93; }
+    float px = max(fwidth(vUv.x), fwidth(vUv.y)); if (mound) { // the same stones once more, three times as large and turned: from some steps away blocks of up to two metres
+      mat2 R = mat2(0.248, -0.186, 0.186, 0.248); vec4 u = textureGrad(tMat, vec3(R * vUv + vec2(0.37, 0.11), 12.0), R * dFdx(vUv), R * dFdy(vUv)); float far = 0.22 + 0.78 * smoothstep(0.0022, 0.0080, px); nn = nn * mix(1.0, 0.65, far) + (u.xy * 2.0 - 1.0) * mat2(0.84, -0.63, 0.63, 0.84) * far; t.z = 0.5 * pow(mix(2.0 * t.z, 0.6 + 0.8 * t.z, far) * mix(1.0, 0.3 + 1.4 * u.z, far), 1.4); kin = min(t.w * (1.0 - 0.6 * far) + u.w * far * 0.8, 1.0);
+    }
+    float close = mound ? smoothstep(0.0050, 0.0018, px) : m == 16 || m < 2 ? smoothstep(0.0018, 0.0006, px) : 0.0;
+    if (m == 16 && !mound) nn *= 0.75; if (close > 0.0) { vec3 g = mound ? vec3(2.7, 0.21, 12.0) : vec3(5.3, 0.21, 16.0); vec4 c = textureGrad(tMat, vec3(vUv.yx * g.x + g.y, g.z), dFdx(vUv.yx) * g.x, dFdy(vUv.yx) * g.x); nn = nn * (1.0 - 0.35 * close) + (c.yx * 2.0 - 1.0) * 0.75 * close; t.z *= 1.0 + (c.z - 0.5) * (mound ? 1.1 : 0.8) * close; } // from two metres on: the grain of it, or it would be a blurred photograph
     float own = m == 2 ? step(0.955, t.w) : 0.0; s.normal = normalize(T * nn.x + B * nn.y + N * sqrt(max(1.0 - dot(nn, nn), 0.05))); s.albedo = mix(col, vTrim, own * 0.62) * t.z * 2.0; s.rough = m == 2 ? 0.88 : t.w; s.metal = vCol.a > 1.0 ? 0.0 : vCol.a * step(3.0, float(m)) * 0.75;
     if ((m == 6 || m == 7 || m == 11 || m == 14 || m == 15 || m == 22) ) { float rust = smoothstep(0.72, 0.90, t.w); s.albedo = mix(s.albedo, vec3(0.17, 0.075, 0.035) * t.z * 2.0, 0.75 * rust); s.metal *= 1.0 - rust; }
     if (vI.y >= ${MODE.ruin}) { // what has come down: dust on whatever faces the sky, and in the mound crumbs of everything a building is made of (extra: share of brick, how much of it burnt)
-      float st = stains(vW.xzy * 5.0); vec3 dust = mix(uPal[40].rgb, uPal[26].rgb * 1.15, clamp(st * 1.4 - 0.9, 0.0, 1.0)) * (0.36 + t.z * 0.95);
-      if (mound) { vec2 k = vec2(vI.z & 15, vI.z >> 4) / 15.0; vec3 h = dice(ivec3(floor(vUv * 11.0), 5)); float crumb = step(0.84, h.x) * smoothstep(0.40, 0.60, t.z) * (1.0 - smoothstep(0.05, 0.4, fwidth(vUv.x) * 11.0));
-        dust = mix(dust, uPal[25].rgb * (0.35 + t.z * 1.1), k.x * 0.5 * smoothstep(0.8, 1.25, 2.0 - st)); s.albedo = mix(dust * mix(0.62, 1.05, smoothstep(0.35, 0.95, s.normal.y)), mix(col, h.y < 0.25 + 0.6 * k.x ? uPal[25].rgb : h.y < 0.75 ? uPal[36].rgb : uPal[10].rgb, 0.35 + 0.65 * h.z) * t.z * 1.7, crumb * 0.8); s.albedo *= 1.0 - 0.75 * k.y * smoothstep(0.75, 1.2, st); s.rough = 0.95; s.metal = 0.0; }
+      float st = stains(vW.xzy * 5.0); vec3 dust = mix(uPal[40].rgb, uPal[26].rgb, clamp(st * 1.4 - 0.9, 0.0, 1.0)) * (0.36 + t.z * 0.95);
+      if (mound) { vec2 k = vec2(vI.z & 15, vI.z >> 4) / 15.0; vec3 own = mix(col * 0.62, uPal[25].rgb * 1.1, min(1.0, k.x * 1.2 + 0.06)); s.albedo = mix(vec3(0.262, 0.258, 0.247), own, kin) * t.z * 2.0; s.albedo = mix(s.albedo, uPal[40].rgb * (0.32 + 1.2 * t.z), 0.5 * smoothstep(0.62, 1.02, s.normal.y + (st - 1.0) * 1.1)); s.albedo *= 1.0 - 0.75 * k.y * smoothstep(0.75, 1.2, st); s.rough = 0.95; s.metal = 0.0; }
       else { float k = smoothstep(0.0, 1.15, s.normal.y + (st - 1.0) * 1.5 + (t.z - 0.5) * 0.9) * float(vI.z) / 255.0; s.albedo = mix(s.albedo, dust, k); s.rough = mix(s.rough, 0.95, k); s.metal *= 1.0 - k; }
     }
 #ifdef CUT
-    if (m == 12) s.albedo *= (0.45 + 0.55 * smoothstep(0.15, 0.7, vAo)) * (0.75 + 0.5 * texture(tMat, vec3(vUv * 0.61, 16.0)).z); // dark between the slabs
+    if (m == 12) s.albedo = mix(s.albedo, uPal[25].rgb * t.z * 2.2, kin * 0.4) * (0.45 + 0.55 * smoothstep(0.15, 0.7, vAo)) * (0.75 + 0.5 * texture(tMat, vec3(vUv * 0.61, 16.0)).z); // dark between the slabs
 #endif
   } else if (m == 24) { vec4 g = texture(tSign, vec3(vec2(float(vI.z & 1), float((vI.z >> 1) & 7)) * vec2(0.5, 0.125) + vUv * vec2(0.5, 0.125), float(vI.z >> 4))); 
     if (vI.z >= 64) { float k = clamp(fwidth(vUv.y) * float(textureSize(tSign, 0).y) * 0.125, 0.12, 1.0); g = vec4(mix(vec3(0.03), vec3(1.0), clamp((g.r - 0.45) / k + 0.5, 0.0, 1.0)), clamp((g.a - 0.55) / k + 0.5, 0.0, 1.0)); } // names of buildings: white with a dark rim, as sharp as the picture however near

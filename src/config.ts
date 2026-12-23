@@ -12,6 +12,9 @@ export const GAME = {
   DB_URL: 'https://rud-board-55814e-default-rtdb.firebaseio.com',
 } as const;
 
+/** A run is counted in: 3, 2, 1, GO. Seconds per figure, from the opening screen and after a RETRY. Presentation only, a run's own clock begins at GO. */
+export const START = { BEAT: 0.6, AGAIN: 0.4 } as const;
+
 export const SIM_DT = 1 / 60;
 /** Steering/burn input is sampled every N sim steps (keeps replays tiny). */
 export const INPUT_EVERY = 3;
