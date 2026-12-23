@@ -21,9 +21,13 @@ const sharedWasm = (): Plugin => ({
   },
 });
 
+/** A module's own list of what the first picture cannot do without (paths below public/). */
+const first = (slot: string): string[] => { try { return JSON.parse(readFileSync(new URL(`src/render/${slot}/first.json`, import.meta.url), 'utf8')) as string[]; } catch { return []; } };
+
 /**
- * Everything the first flight needs is asked for by index.html itself, all at once and in this order, instead of in waves as one script
- * discovers the next. Styles move to the end of the page: the picture of the city must not wait for the looks of a button.
+ * What the first scene needs is asked for by index.html itself, all at once and in this order, instead of in waves as one script discovers the
+ * next: fonts, code of engine, space and ship, their pictures. Nothing else: whatever comes later is fetched by the game when the first scene stands.
+ * Styles move to the end of the page: the first picture must not wait for the looks of a button.
  */
 const headStart = (): Plugin => ({
   name: 'head-start', apply: 'build',
@@ -31,16 +35,14 @@ const headStart = (): Plugin => ({
     order: 'post',
     handler(html, { bundle }) {
       if (!bundle) return html;
-      const files = Object.values(bundle), chunk = (part: string) => files.find((f) => f.type === 'chunk' && !!f.facadeModuleId?.includes(part)), out: string[] = [], done = new Set<string>();
-      const hint = (file: string | undefined, rest: string, what: string) => { if (!file) throw new Error(`head-start: no ${what} in this build`); if (!done.has(file) && !html.includes(`"./${file}"`)) out.push(`<link rel="${rest}" href="./${file}">`); done.add(file); };
-      const code = (name: string | undefined, what: string) => { const c = name ? bundle[name] : undefined; if (c?.type !== 'chunk') throw new Error(`head-start: no ${what} in this build`); if (done.has(c.fileName)) return; hint(c.fileName, 'modulepreload" crossorigin="', what); for (const i of c.imports) code(i, i); };
-      const asset = (name: RegExp, what = String(name)) => files.find((f) => f.type === 'asset' && f.names.some((n) => name.test(n)) && !/^data:/.test(f.fileName))?.fileName ?? (() => { throw new Error(`head-start: no ${what} in this build`); })();
-      const data = 'preload" as="fetch" crossorigin="', late = 'preload" as="fetch" fetchpriority="low" crossorigin="';
-      for (const f of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) hint(asset(new RegExp(`^${f}`)), 'preload" as="font" type="font/woff2" crossorigin="', f);
-      code(chunk('/src/game.ts')?.fileName, 'game'); code(chunk('rapier3d-deterministic-compat')?.fileName, 'physics'); hint(asset(/rapier.*\.wasm$/), data, 'physics');
-      for (const m of ['rocket', 'orbit', 'space', 'city']) hint(`assets/models/${m}.glb`, data, m);
-      const map = (dir: string, name: string) => files.find((f) => f.type === 'asset' && f.originalFileNames.some((n) => n.endsWith(`render/${dir}/assets/${name}.webp`)))?.fileName;
-      for (const m of ['land', 'clouds', 'lights', 'moondisc', 'metro', 'streets']) hint(map('space', m), data, m); for (const m of ['cirrus', 'cloudtile', 'cloudA', 'cloudB']) hint(map('space', m), late, m);
+      const files = Object.values(bundle), chunk = (part: string) => files.find((f) => f.type === 'chunk' && !!f.facadeModuleId?.endsWith(part))?.fileName, out: string[] = [], done = new Set<string>();
+      const hint = (file: string, rest: string) => { if (!done.has(file) && !html.includes(`"./${file}"`)) out.push(`<link rel="${rest}" href="./${file}">`); done.add(file); };
+      const code = (name: string | undefined, what: string) => { const c = name ? bundle[name] : undefined; if (c?.type !== 'chunk') throw new Error(`head-start: no ${what} in this build`); if (done.has(c.fileName)) return; hint(c.fileName, 'modulepreload" crossorigin="'); for (const i of c.imports) code(i, i); };
+      const data = 'preload" as="fetch" crossorigin="';
+      for (const name of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) { const f = files.find((x) => x.type === 'asset' && x.names.some((n) => n.startsWith(name)))?.fileName; if (f) hint(f, 'preload" as="font" type="font/woff2" crossorigin="'); }
+      code(chunk('/src/game.ts'), 'game'); const space = chunk('/render/space3/index.ts'), ship = chunk('/render/ship/index.ts');
+      if (space) code(space, 'space'); if (ship) code(ship, 'ship'); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
+      if (!space || !ship) { code(chunk('/render/standins.ts'), 'stand-ins'); for (const m of ['rocket', 'orbit', 'space', 'city']) hint(`assets/models/${m}.glb`, data); }
       const styles: string[] = []; html = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (l) => { styles.push(l.trim()); return ''; });
       return html.replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
     },

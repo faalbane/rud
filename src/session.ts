@@ -36,9 +36,9 @@ export function advance(s: Session, seconds: number, read: (() => InputFrame) | 
 /** A malformed or foreign code is an ordinary event (links get truncated), not an exception. */
 export const parse = (code: string): Replay | null => { try { return decodeReplay(code); } catch { return null; } };
 
-type Sim3 = typeof SIM & { prepare?(place: number): Generator<void, void, void> };
+type Sim3 = typeof SIM & { prepare?(place: number): Generator<void, void, void> }; const NEW: Sim3 = { ...SIM };
 /** Until the globe is there a run needs its city, and with it the physics engine, from the first step on. */
-export const EARLY_PHYSICS = !(SIM as Sim3).prepare;
+export const EARLY_PHYSICS = !NEW.prepare;
 export const newSim = (start: Start): RecordingSim => (SIM.createSim as unknown as (s?: Start) => RecordingSim)(EARLY_PHYSICS ? undefined : start);
 /** Fills the simulation's caches for a place, 2 ms at a time. */
-export const prepareSim = (place: number): Generator<void, void, void> | null => (SIM as Sim3).prepare?.(place) ?? null;
+export const prepareSim = (place: number): Generator<void, void, void> | null => NEW.prepare?.(place) ?? null;
