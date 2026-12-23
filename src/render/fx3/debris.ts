@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { GRAVITY } from '../../config.ts';
-import { rudDepth, rudMaterial } from '../light/index.ts';
+import { rudMaterial } from '../light/index.ts';
+import { caster, FLIGHT } from './caster.ts';
 import type { Ground } from './ground.ts';
 import { BLAST, BLAST_GLSL } from './lamps.ts';
 
@@ -31,18 +32,6 @@ function shapes(): THREE.DataTexture {
   const t = new THREE.DataTexture(d, VERTS, SHAPES, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t;
 }
 
-const FLIGHT = /* glsl */ `
-attribute vec4 d0, d1, d2, d3, d4, d5, d6; uniform sampler2D tShape; uniform float uClock, uLeast;
-/** World position of this corner; local = the same point on the piece itself. False when there is nothing to draw. */
-bool debris(out vec3 wp, out vec3 local) {
-  float t = uClock - d0.w, T1 = d2.w, T2 = d3.w, T3 = max(d4.z, 0.01), k = d1.w; vec3 p; if (d0.w < -0.5 || t < 0.0) return false;
-  if (t < T1) { vec3 vt = vec3(d4.w * 3.0, -${GRAVITY.toFixed(1)} / k, d4.w * 1.5); p = d0.xyz + vt * t + (d1.xyz - vt) * (1.0 - exp(-k * t)) / k; }
-  else { float s = min(t - T1, T2); p = d2.xyz + d3.xyz * s; p.y -= ${(GRAVITY / 2).toFixed(1)} * s * s; float q = clamp(t - T1 - T2, 0.0, T3); p.xz += d4.xy * (q - q * q / (2.0 * T3)); }
-  vec3 size = d5.yzw; float big = max(size.x, size.z); if (big < uLeast || projectionMatrix[1][1] * 500.0 * big < distance(p, cameraPosition) * 0.9) return false;
-  float shape = mod(d5.x, 16.0), left = max(T1 + T2 + T3 * 0.6 - t, 0.0), a = left * (4.0 + 9.0 * fract(d6.w * 7.7)) * (fract(d6.w * 3.3) < 0.5 ? -1.0 : 1.0) + (fract(d6.w * 5.1) - 0.5) * (d5.x > 47.5 && d5.x < 64.0 ? 0.9 : 0.22), y = d6.w * 6.2832;
-  local = texelFetch(tShape, ivec2(gl_VertexID, int(shape + 0.5)), 0).xyz * size; vec3 ax = normalize(vec3(sin(d6.w * 40.0), 0.35, cos(d6.w * 40.0))), v = local; float c = cos(a), s = sin(a);
-  v = v * c + cross(ax, v) * s + ax * dot(ax, v) * (1.0 - c); v = vec3(v.x * cos(y) + v.z * sin(y), v.y, v.z * cos(y) - v.x * sin(y)); wp = p + v; wp.y += size.y * 0.42 * step(left, 0.0); return true;
-}`;
 const VERT = `${FLIGHT}
 varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat;
 void main() { if (!debris(vW, vL)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vTint = d6; vMat = floor(d5.x / 16.0 + 0.01); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
@@ -82,7 +71,7 @@ export class Debris {
   readonly down = { x: 0, y: 0, z: 0, t: 0, v: 0 };
   constructor(cap: number, private readonly ground: Ground) {
     const mat = rudMaterial({ name: 'fx debris', vertex: VERT, fragment: FRAG, uniforms: { ...this.u, ...BLAST, uLeast: { value: 0 } }, rest: { side: THREE.DoubleSide } }), few = Math.round(cap * 0.16); this.big = new Pool(few, mat); this.small = new Pool(cap - few, mat);
-    this.big.mesh.castShadow = true; this.big.mesh.customDepthMaterial = rudDepth('fx debris depth', `${FLIGHT}\nvoid main() { vec3 w, l; gl_Position = debris(w, l) ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`, { ...this.u, uLeast: { value: 0.5 } }, 'void main() { gl_FragColor = vec4(1.0); }');
+    this.big.mesh.castShadow = true; this.big.mesh.customDepthMaterial = caster(false, { ...this.u, uLeast: { value: 0.5 } });
     this.group.add(this.big.mesh, this.small.mesh);
   }
   setNoise(t: THREE.Texture): void { this.u.tN.value = t; }

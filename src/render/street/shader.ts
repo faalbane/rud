@@ -80,7 +80,10 @@ void main() {
     if (KIND(${K.leaf}) || KIND(${K.bloom})) { float f = w.y * (0.35 + 0.65 * gust) * (0.35 + uWind.z); wp += (N * sin(uTime * (3.1 + 2.7 * w.w) + w.w * 44.0) + vec3(0.6, 0.2, -0.5) * sin(uTime * (2.2 + 1.9 * w.w) + w.w * 91.0)) * 0.035 * f * H; }
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
-    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+#ifdef DEPTH
+    vU.w = 1.0; // the shadow takes one version of a tree, whole
+#endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
 #ifdef DEPTH

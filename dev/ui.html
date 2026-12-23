@@ -6,7 +6,7 @@
 <script type="module">
 /** UI bench: every state of the HUD and of the screens without engine, simulation or WebGL, over any picture.
  *   /dev/ui.html?s=lock&bg=/some/frame.jpg      or, in place: bench('s=lock&touch=1&t=2.5')
- *   s     HUD: orbit lock far behind burn low falling pickup leak ring entry dive nowhere crash ready last wave medal tour end settled lost doom clip replay
+ *   s     HUD: orbit lock far behind burn low falling pickup leak ring entry dive nowhere crash ready last wave medal (t=0.5) x4 pile tour end settled lost doom clip replay
  *         screens: invoice (kind=gold|silver|first|none|lost|friend|doom|other) board (tab=2|doom|recent) maker (the clip screen) boot share (the picture for a post, its texts in the console)
  *         checks: input (steering law, key ramp) paper (no stamp may cover an amount)
  *   t     seconds into the state (default 2.6); touch=1; fresh=1 = first flight, hints on; inset=1 = notch; mult=4
@@ -54,6 +54,7 @@ const STATES = {
   nowhere: () => { const [s, c] = STATES.dive(); s.place = 240; s.layout = { ...L, structures: [], zones: [], vehicles: [], def: { ...L.def, n: 240, name: 'THE SEA', hint: 'There is a lot of it.', medals: [0, 0, 0] } }; return [s, c, { 0.1: { t: 'arrive', place: 240, from: [0, 0, 0], to: [0, 0, 0], yaw: 0 } }]; },
   crash: () => [crash(), 'street', { 0.1: 'tags', 1.4: { t: 'damage', key: 'v9', label: 'Taxi', add: 61e3, value: 61e3, pos: [0, 0, 0], first: true } }], ready: () => [crash({ boomIn: 0, boomReady: true, crashLeft: 7 }), 'street', { 0.1: 'tags', 1.2: { t: 'boomReady' } }], last: () => [crash({ crashLeft: 3.4, boomIn: 4 }), 'street', { 0.1: 'tags' }],
   wave: () => [crash(), 'street', { 0.1: 'tags', 1.3: 'wave' }], medal: () => [crash({ damage: 3_612_000_000 }), 'street', { 0.1: 'tags', 1.5: { t: 'medal', tier: 2 } }],
+  x4: () => [crash({ multiplier: 4 }), 'street', { 0.1: 'tags', 2.1: { t: 'pickup', id: 5, type: 'x4', pos: [0, 0, 0], label: '×4' } }], pile: () => [crash(), 'street', { 0.1: 'tags', 1.4: { t: 'quake', pos: [0, 0, 0], strength: 0.7, seconds: 3 } }],
   tour: () => tour(0.45), end: () => tour(1), settled: () => [crash({ phase: 'settled', phaseTime: 1, crashLeft: -1 }), 'street', {}], lost: () => { const s = crash({ phase: 'settled', phaseTime: 1, crashLeft: -1, damage: 4_812_000, place: 240 }); return [s, 'street', {}]; },
   doom: () => { const s = crash({ phase: 'settled', phaseTime: 3, crashLeft: -1 }); s.doom = { cause: 'silo', step: 2400 }; s.total = 1e15 - 2400; return [s, 'street', {}, { tour: { active: false, t: 9, duration: 5, shown: [], counted: s.total, final: s.total } }]; },
   clip: () => { const [s, c, e, x] = tour(1); return [s, c, e, { ...x, clip: true }]; }, clipcrash: () => { const [s, c, e] = STATES.crash(); return [s, c, e, { clip: true }]; }, replay: () => { const [s, c, e] = STATES.crash(); return [s, c, e, { replay: true }]; },

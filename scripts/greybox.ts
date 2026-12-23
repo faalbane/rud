@@ -26,6 +26,7 @@ export class Grey {
   readonly rgb: Uint8Array; private z: Float32Array; private puffs: { p: Vec3; r: number; t: number; fire: boolean }[] = [];
   private m = new THREE.Matrix4(); private eye = new THREE.Vector3(); private P: number[] = []; private a = new THREE.Vector3(); private q = new THREE.Quaternion(); private c = new THREE.Vector3(); private n = new THREE.Vector3(); private cell: Vec3 = [0, 0, 0];
   constructor(readonly w: number, readonly h: number) { this.rgb = new Uint8Array(w * h * 3); this.z = new Float32Array(w * h); }
+  clear(): void { this.puffs.length = 0; }
   /** Smoke and fire, roughly where and as long as they would be. Call for every frame, drawn or not. */
   see(events: readonly SimEvent[], dt: number): void {
     for (const e of events) if (e.t === 'explosion' && e.radius > 6) this.puffs.push({ p: [...e.pos], r: e.radius, t: 0, fire: true }); else if (e.t === 'clusterEnd') this.puffs.push({ p: [e.pos[0], 8, e.pos[2]], r: 26, t: 0, fire: false }); else if (e.t === 'impact') this.puffs.push({ p: [...e.pos], r: 16, t: 0, fire: false });
