@@ -49,7 +49,7 @@ export class Voyage {
   private aboard(sim: SimView, now: number, dt: number): void {
     const { d } = this, v = sim.rocket.vel, a = Math.atan2(v[0], v[2]), falling = !!sim.globe?.falling, by = dt > 0 && this.heading < 9 ? Math.atan2(Math.sin(a - this.heading), Math.cos(a - this.heading)) / dt : 0; this.heading = a; this.turning += (clamp(Math.abs(by) < 0.12 || falling ? 0 : by / 0.7, -1, 1) - this.turning) * Math.min(1, dt * 14);
     const k = Math.abs(this.turning); this.loops.jet.set(now, k > 0.12 ? 0.08 + 0.12 * k : 0, 1.05, 2200, -0.7 * Math.sign(this.turning)); if (k > 0.3 && !this.puff) d.one(d.pick('valve'), now, { gain: 0.2, rate: d.rnd(0.9, 1.1), pan: -0.6 * Math.sign(this.turning), bus: 'hero', prio: 2 }); this.puff = k > (this.puff ? 0.12 : 0.3);
-    if (falling || sim.docked) return; if ((this.call -= dt) <= 0) { this.call = d.rnd(7, 12); d.one(d.pick('radio'), now, { gain: 0.2, bus: 'hero', prio: 2, pan: 0.25 }); } if ((this.tick -= dt) <= 0) { this.tick = d.rnd(1.8, 5.5); d.one(d.pick('valve'), now, { gain: d.rnd(0.05, 0.12), rate: d.rnd(0.42, 0.7), pan: d.rnd(-0.8, 0.8), bus: 'mid', prio: 0 }); }
+    if (falling || sim.docked) return; if ((this.call -= dt) <= 0) { this.call = d.rnd(7, 12); d.one(d.pick('radio'), now, { gain: 0.3, bus: 'hero', prio: 2, pan: 0.25 }); } if ((this.tick -= dt) <= 0) { this.tick = d.rnd(1.8, 5.5); d.one(d.pick('valve'), now, { gain: d.rnd(0.05, 0.12), rate: d.rnd(0.42, 0.7), pan: d.rnd(-0.8, 0.8), bus: 'mid', prio: 0 }); }
   }
 
   // ───────────────────────────── visitors ─────────────────────────────

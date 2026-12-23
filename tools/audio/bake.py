@@ -23,7 +23,7 @@ home = lambda k, d: next((p for p, names in (('go', GO), ('lift', LIFT), ('rare'
 
 
 def table():
-    import sfx, hazards, space, cues, crash, trip, town
+    import sfx, hazards, space, cues, crash, trip, town, nature
     return sfx.SFX
 
 

@@ -1,5 +1,5 @@
 /** The way down: how long it will still take, the towers that rush past, and one or two things every place is known for. */
-import type { SimView, Vec3 } from '../types.ts';
+import type { SimView } from '../types.ts';
 import type { Sound } from './assets.ts';
 import { clamp, type Desk } from './desk.ts';
 
@@ -22,7 +22,7 @@ const LEAD = 0.19, CLOSE = 42;
 export class Street {
   /** Seconds until something is in the way, along the path as it is now; 99 = not soon. */
   T = 99; busy = 1; sea = 0;
-  private next = 0; private readonly near: SimView['layout']['structures'][number][] = []; private readonly spot: Vec3 = [0, 0, 0];
+  private next = 0; private readonly near: SimView['layout']['structures'][number][] = [];
   constructor(private d: Desk) {}
   reset(): void { this.T = 99; this.next = 0; }
   arrive(place: number): void { this.busy = BUSY[place] ?? 0; this.sea = place === 240 ? 1 : 0; this.next = 0; }
@@ -30,15 +30,15 @@ export class Street {
   /** Looks ahead, two and a half seconds far. */
   look(sim: SimView): number {
     const { pos: p, vel: v } = sim.rocket, near = this.near; near.length = 0; if (p[1] > 900) return (this.T = 99); const reach = Math.hypot(v[0], v[2]) * 2 + 60;
-    for (const s of sim.layout.structures) if (Math.abs(s.x - p[0]) < reach && Math.abs(s.z - p[2]) < reach && s.ny * s.sy > 8) near.push(s);
-    for (let t = 0.05; t < 2.6; t += 0.05) { const x = p[0] + v[0] * t, y = p[1] + v[1] * t, z = p[2] + v[2] * t; if (y < 5) return (this.T = t); for (const s of near) { const r = (s.nx * s.sx + s.nz * s.sz) * 0.27; if (y < s.y + s.ny * s.sy && Math.abs(x - s.x) < r && Math.abs(z - s.z) < r) return (this.T = t); } }
+    const S = sim.layout.structures; for (let i = 0; i < S.length; i++) { const s = S[i]; if (Math.abs(s.x - p[0]) < reach && Math.abs(s.z - p[2]) < reach && s.ny * s.sy > 8) near.push(s); }
+    for (let t = 0.05; t < 2.6; t += 0.05) { const x = p[0] + v[0] * t, y = p[1] + v[1] * t, z = p[2] + v[2] * t; if (y < 5) return (this.T = t); for (let i = 0; i < near.length; i++) { const s = near[i], r = (s.nx * s.sx + s.nz * s.sz) * 0.27; if (y < s.y + s.ny * s.sy && Math.abs(x - s.x) < r && Math.abs(z - s.z) < r) return (this.T = t); } }
     return (this.T = 99);
   }
   /** Towers and town, going by. */
   pass(sim: SimView, now: number, dt: number): void {
     const { d } = this, { pos: p, vel: v } = sim.rocket, h = Math.hypot(v[0], v[2]), speed = Math.hypot(h, v[1]);
-    if (h > 40) for (const s of this.near) {
-      const top = s.y + s.ny * s.sy, y = p[1] + v[1] * LEAD; if (y > top + 4 && y + v[1] * dt > top) continue; const dx = s.x - p[0], dz = s.z - p[2], along = (dx * v[0] + dz * v[2]) / h - h * LEAD, edge = y <= top && y - v[1] * dt > top && along > 0;
+    if (h > 40) for (let i = 0; i < this.near.length; i++) {
+      const s = this.near[i], top = s.y + s.ny * s.sy, y = p[1] + v[1] * LEAD; if (y > top + 4 && y + v[1] * dt > top) continue; const dx = s.x - p[0], dz = s.z - p[2], along = (dx * v[0] + dz * v[2]) / h - h * LEAD, edge = y <= top && y - v[1] * dt > top && along > 0;
       if (!edge && (along > 0 || along <= -h * dt)) continue; const gap = Math.abs(dx * v[2] - dz * v[0]) / h - (s.nx * s.sx + s.nz * s.sz) * 0.25; if (gap > CLOSE || gap < -2 || !d.every('whoosh', 0.13, now)) continue;
       const k = 1 - Math.max(0, gap) / CLOSE; d.one(d.pick('whoosh'), now, { gain: (0.25 + 0.55 * k) * clamp(speed / 320, 0.3, 1), pan: dx * d.cam.rx + dz * d.cam.rz > 0 ? 0.75 : -0.75, rate: d.rnd(0.9, 1.12) * clamp(0.75 + speed / 1100, 0.8, 1.25), bus: 'near', prio: 6, world: false }, 'whoosh'); break;
     }
