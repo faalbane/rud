@@ -21,7 +21,7 @@ import { DockScope } from './dockscope.ts';
 import { LAST, brand, endCard, replayTag, title, verdict } from './finale.ts';
 import { Flags, wreckIn } from './flags.ts';
 import { Gauges } from './gauges.ts';
-import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
+import { CALM, Stage, clamp, lerp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
 import { pad } from './input.ts';
 import { Messages } from './messages.ts';
 import './remarks.ts';
@@ -94,10 +94,10 @@ export function createHud(): Hud {
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
-        let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, (at === 'left' ? 14 : tall ? 26 : 20) * q); /* beside the ship a remark and what was picked up */ };
+        let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, (at === 'left' ? 14 : tall ? 26 : 20) * q); else if (said.taking && at === 'right') st.take(tall ? W / 2 + 2 * q : W * 0.6 - q, y - 2.6 * q, 28 * q, 8.6 * q); /* beside the ship a remark and what was picked up */ };
         if (hands && !f.touch && coach.on && !crashed) st.take(W / 2 - 20 * q, H - st.mb - 7 * q, 40 * q, 9 * q); /* what the hands are told: no sign may lie there */ const h = realHeight(sim); if (f.clip && !crashed && (sim.world === 'orbit' || dive_)) { // the first picture of a video is its cover
           const a = 1 - docking, z = Math.max(17, 3.3 * q), y = title(c, st, f, a); c.save(); c.globalAlpha *= a; cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); c.restore(); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); if (dive_) claim(up ? y + z * 2.4 : y + 3 * q, 'left'); else { line = H * 0.36; side = null; }
-        } else if (!crashed && (sim.world === 'orbit' || dive_) && flightA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); flight(c, f, h, flightA * (1 - docking), up, quit, hands); }
+        } else if (!crashed && (sim.world === 'orbit' || dive_) && flightA > 0.01) { claim(H * (tall ? lerp(0.27, 0.4, past(h, WAY.prices)) /* over a town the prices stand up there */ : 0.35), 'right'); flight(c, f, h, flightA * (1 - docking), up, quit, hands); }
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; side = null; }
         if (dive_) { if (h < WAY.prices[0]) dive.predict(f); dive.mark(c, st, f, past(h, WAY.mark)); dive.signs(c, st, past(h, WAY.prices)); if (!f.clip) { dive.way(c, st, f, past(h, WAY.arrow)); if (sim.phase === 'approach' && h < WAY.arrow[0] && dive.turning(f, dt)) said.say('TURNING BACK', 'Home is where the invoice is.', { style: 'white', rank: 3, k: 0.8, hold: 2.8 }); } dive.visitors(c, st, f, past(h, WAY.prices)); }
         let moonY = 0; if (sim.world === 'moon') { // the same places as round the Earth: figures and fuel at the lower left, or up where thumbs do not cover them

@@ -10,10 +10,10 @@ import type { SimView } from './types.ts';
 export type Span = readonly [from: number, to: number];
 const KM = 1000, clamp = (x: number): number => (x > 0 ? (x < 1 ? x : 1) : 0);
 export const WAY = {
-  /** Signs over the other places, the ring ship, the Moon and whatever floats up there go. */ others: [900 * KM, 690 * KM],
-  /** Nobody needs to be told any more what the hands can do. */ hints: [800 * KM, 640 * KM],
-  /** The sign of the place ahead goes. */ goal: [700 * KM, 585 * KM],
-  /** The little globe goes. */ globe: [540 * KM, 320 * KM],
+  /** Signs over the other places, the ring ship, the Moon and whatever floats up there go. */ others: [1_120 * KM, 740 * KM],
+  /** Nobody needs to be told any more what the hands can do. */ hints: [980 * KM, 660 * KM],
+  /** The sign of the place ahead goes. */ goal: [790 * KM, 590 * KM],
+  /** The little globe goes. */ globe: [550 * KM, 310 * KM],
   /** The bar no longer says how far it is but what is left in the tank. */ range: [400 * KM, 190 * KM],
   /** The ship unfolds its fins. */ fins: [240 * KM, 95 * KM],
   /** From orbital speed to that of a rocket falling on a town. */ speed: [230 * KM, 8 * KM],
