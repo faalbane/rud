@@ -16,6 +16,7 @@ import type { GameScreens, ReplayHost } from './ui/screens.ts';
 import { createAudio, loadAudioAssets } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import type { Lobby } from './boot/lobby.ts';
+import { sure } from './boot/net.ts';
 import { poster } from './boot/poster.ts';
 import { settings } from './boot/settings.ts';
 import { sound } from './boot/sound.ts';
@@ -87,10 +88,10 @@ export class Game implements GameHost, ReplayHost {
     const S = this.stage, wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)); this.prepare(this.chosen()); const rest = S.rest();
     await Promise.race([rest, wait(2500)]); void loadAudioAssets().then(() => { if (sound.ctx) this.tune(sound.ctx); }).catch(() => {}); // the files of the town go first; createAudio asks again if this fails
     await rest; while (S.ready < 0) await wait(50); performance.mark('rud:ready');
-    if (this.frozen) return; await S.extras(); const { canExportClip } = await import('./clip/export.ts'); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
+    if (this.frozen) return; await S.extras(); const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
-  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
+  private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
   /** A small crash nobody sees: code compiled, display drawn. */
   private *rehearsal(place: number): Work {
     yield* rehearse(place) as Work; const s = dive({ place, at: [0, 30, 0], yaw: 0.6, pitch: -0.65, fuel: 1 }), seen: SimEvent[] = [], eye = new THREE.PerspectiveCamera(60, this.w / this.h, 1, 4000);
@@ -298,7 +299,7 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
   async makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
-    const tall = o.format === 'tall', { exportClip } = await import('./clip/export.ts'); return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
+    const tall = o.format === 'tall', { exportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
   }
   clipHost(): ClipHost {
     return {
