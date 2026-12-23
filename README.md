@@ -69,7 +69,8 @@ Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman t
 [AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence). Pictures are read by the decoder of
 [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.5.0, compiled to WebAssembly (Copyright (c) 2010, Google Inc., [BSD licence](src/boot/webp/LICENSE.txt); recipe in `tools/webp`).
 
-Sound: our own, apart from recordings in the crash, all of them CC0 (public domain) from OpenGameArt: by rubberduck, qubodup, EZduzziteh, GGBotNet, IgnasD, themightyglider, Joth, Kutejnikov,
-Spring Spring, StarNinjas, Thimras, TinyWorlds, AntumDeluge and Black Lodge Games. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
+Sound: music, engines, signals and radio are our own. The ignition, the crash, the sea and the paperwork are built from recordings as well, all of them CC0 (public domain) from OpenGameArt: by
+rubberduck, qubodup, EZduzziteh, GGBotNet, IgnasD, themightyglider, Joth, Kutejnikov, Spring Spring, StarNinjas, Thimras, TinyWorlds, AntumDeluge, Black Lodge Games, Cassie of Orbit Games,
+Cleyton Kauffman, Musheran, PWL, Rango Mango and Vinrax. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed; all 8 million were at a mandatory company picnic.
