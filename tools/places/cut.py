@@ -123,6 +123,9 @@ def main(data, name, picture=None):
     kinds[..., 0] = np.where(land, 0, 9)
     cov = kinds.argmax(-1)
     cov = np.where(land & (cov == 0), 1, cov)
+    for (cx, cz, r, h) in s['hills']:          # nobody builds on the steep part: woods in the folds, scrub on the backs
+        wild = land & (cov == 1) & (np.hypot(X - cx, Z - cz) < r) & (high > 15)
+        cov = np.where(wild, np.where(nd.gaussian_filter(grain, 35 / FINE) < .1 * grain.std(), 2, 3), cov)
     for (cx, cz, r, width) in s['rings']:
         away = np.hypot(X - cx, Z - cz) - r
         cov = np.where(land & (away < 0) & (cov != 1), 4, cov)
