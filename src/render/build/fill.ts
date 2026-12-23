@@ -40,7 +40,7 @@ export class Town {
     live.off(); for (const s of Object.values(st) as Store[]) s.begin(); blocks.length = 0; view.begin();
     for (const s of l.structures.slice(0, MAX)) {
       const b = blockOf(s), i = blocks.length; blocks.push(b); this.row(b, i); view.unit(i, b.cx, b.cy, b.cz, b.r); pen.at(b, i);
-      if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all); if (late()) { yield; t = performance.now(); }
+      if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all, s.look === 'hangar' && names.length < 16 || s.style === 'ship' && s.nx * s.nz > 10 && names.length < 12 ? names.push(s.name) - 1 : -1); if (late()) { yield; t = performance.now(); }
     }
     hero(names); yield; yield* outer(l, { far: st.far, a: this.a, rows, sw: SW, row: (b, i) => this.row(b, i) }); yield; for (const s of Object.values(st) as Store[]) yield* s.settle(); live.load(l); yield; this.relief.load(blocks); this.tStruct.needsUpdate = true; view.dirty = true;
     if (import.meta.env?.DEV && Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
