@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { DOOM_SHOW, ENTRY, GAME, INPUT_EVERY, ORBIT, SIM_DT, STACK, STEER } from '../src/config.ts';
+import { DOOM_SHOW, ENTRY, GAME, INPUT_EVERY, LAUNCH, ORBIT, SIM_DT, STACK, STEER } from '../src/config.ts';
 import type { DoomCause, InputFrame, Replay, SimEvent, VisitorType } from '../src/types.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
 import { doomScore, isDoom, plausible } from '../src/sim/score.ts';
@@ -71,11 +71,11 @@ test('replay links are short and lossless', () => {
     const s = runs[i].sim;
     assert.ok(code.length <= 500, `${code.length} characters`);
     assert.match(code, /^[A-Za-z0-9_-]+$/);
-    assert.deepEqual(decodeReplay(code), { v: GAME.SIM_VERSION, name: 'Tester 1', score: s.total, steps: s.settledStep, frames: s.frames });
+    assert.deepEqual(decodeReplay(code), { v: GAME.SIM_VERSION, start: s.start, place: s.place, name: 'Tester 1', score: s.total, steps: s.settledStep, frames: s.frames });
   });
   const g = new Rng(5); // worst case: pure noise for a minute and a half
   const frames = Array.from({ length: MAX_STEPS / INPUT_EVERY }, () => ({ sx: g.int(-7, 7), sy: g.int(-7, 7), burn: g.chance(0.5), boom: g.chance(0.5) }));
-  const r: Replay = { v: 1, name: 'x', score: 999_999_999_999, steps: MAX_STEPS, frames }, code = encodeReplay(r);
+  const r: Replay = { start: LAUNCH, place: 1, v: 1, name: 'x', score: 999_999_999_999, steps: MAX_STEPS, frames }, code = encodeReplay(r);
   assert.ok(code.length <= MAX_CODE, `${code.length} characters`);
   assert.deepEqual(decodeReplay(code), r);
 });

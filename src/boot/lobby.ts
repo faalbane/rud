@@ -25,7 +25,7 @@ export interface Lobby {
 export function openLobby(ui: HTMLElement): Lobby {
   const board = createQuickBoard(); let game: (GameHost & ReplayHost) | null = null;
   const host: GameHost & ReplayHost = {
-    board, start: () => game?.start(), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
+    board, start: (place) => game?.start(place), dropIn: (place) => game?.dropIn(place), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
     makeClip: (o) => (game ? game.makeClip(o) : Promise.reject(new Error('no game yet'))),
     setTier: (t) => { if (game) game.setTier(t); else settings.tier = t; }, tier: () => { if (!game) throw new Error('no engine yet'); return game.tier(); },
     setMuted: (m) => { if (game) game.setMuted(m); else settings.muted = m; }, muted: () => settings.muted,

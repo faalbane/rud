@@ -31,6 +31,7 @@ export function createQuickBoard(): Leaderboard {
   const full = async (): Promise<Leaderboard> => real ?? arriving;
   return {
     top: async (n = 100) => (await quick('top'))?.slice(0, n) ?? (await full()).top(n),
+    at: async (place, n = 25) => (await full()).at(place, n),
     doom: async (n = 100) => (await quick('doom'))?.slice(0, n) ?? (await full()).doom(n),
     recent: async (n = 50) => (await quick('recent'))?.slice(0, n) ?? (await full()).recent(n),
     async rank(score) { const l = await quick(isDoom(score) ? 'doom' : 'top'); return l ? 1 + l.filter((e) => e.score > score).length : (await full()).rank(score); },
