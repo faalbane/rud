@@ -89,6 +89,9 @@ jobs:
           mkdir -p out; (sleep 75; screencapture -x out/desktop.png) &
           # shellcheck disable=SC2086
           caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser chrome --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures $FLAGS $EXTRA
+      - name: What the graphics process did
+        if: always()
+        run: "[ -f out/trace.json ] && node probe/tools/trace.mjs out/trace.json --to 40 --long 60 | cut -c1-420 || true"
       - &keep
         if: always()
         uses: actions/upload-artifact@v4
