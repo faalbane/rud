@@ -145,8 +145,8 @@ class Water:
     T_END, POW, FLOOR, KINEMATIC = 3.6, 1.15, True, True
     def init(self, s):
         # 34 jets, each made of strings of drops that share a velocity: strings are what the eye knows water by
-        rng = np.random.default_rng(81); N, C = 700000, 5200; f = 34; a = rng.uniform(0, 2 * np.pi, f); up = rng.uniform(.45, 1., f); out = rng.uniform(.03, .42, f) * (1.3 - up)
-        j = rng.integers(0, f, C); u = rng.random(C) ** .6; wob = rng.standard_normal((C, 3)) * [.05, .06, .05] * (1.2 - u)[:, None]
+        rng = np.random.default_rng(81); N, C = 520000, 1500; f = 23; a = rng.uniform(0, 2 * np.pi, f); up = rng.uniform(.45, 1., f); out = rng.uniform(.03, .42, f) * (1.3 - up)
+        j = rng.integers(0, f, C); u = rng.random(C) ** .6; wob = rng.standard_normal((C, 3)) * [.045, .05, .045] * (1.15 - u)[:, None]
         cv = np.stack([np.cos(a[j]) * out[j] * u, up[j] * 1.62 * u, np.sin(a[j]) * out[j] * u], 1) + wob
         k = rng.integers(0, C, N); along = rng.random(N) * .10; self.v = cv[k] * (1 - along)[:, None] + rng.standard_normal((N, 3)) * .0075
         ring = rng.random(N) < .2; m = 90; b = np.sort(rng.uniform(0, 2 * np.pi, m)); r = rng.integers(0, m, N); w = rng.uniform(.35, 1, N) * (.6 + .5 * rng.random(m))[r]; b = b[r] + rng.standard_normal(N) * .018
@@ -162,7 +162,7 @@ class Water:
         for d in range(8):
             o = np.array([d & 1, d >> 1 & 1, d >> 2]); w = np.prod(np.where(o, f, 1 - f), 1); e = np.clip(c + o, 0, n - 1); id = e[:, 0] * n * n + e[:, 1] * n + e[:, 2]; q += np.bincount(id, w, n ** 3)
             if d == 0: q2 = np.stack([np.bincount(id, self.v[:, a], n ** 3) for a in range(3)]); cnt = np.bincount(id, None, n ** 3)
-        q = q.reshape(n, n, n) * (n / 144) ** 3; q = gaussian_filter(q, .55, truncate=3) * .7 + gaussian_filter(q, 1.8, truncate=2.5) * .55; s.q[..., S] = np.minimum(q * .55, 3.2)
+        q = q.reshape(n, n, n) * (n / 144) ** 3; q = gaussian_filter(q, .6, truncate=3) * .8 + gaussian_filter(q, 2.2, truncate=2.5) * .3; s.q[..., S] = np.minimum(q * .10, 3.2)
         sm = gaussian_filter(cnt.reshape(n, n, n).astype(np.float32), 2) + 1e-6; v = [gaussian_filter(q2[a].reshape(n, n, n).astype(np.float32), 2) / sm for a in range(3)]  # only the picture's motion vectors need it
         s.u[:] = 0; s.v[:] = 0; s.w[:] = 0; s.u[:n], s.v[:, :n], s.w[:, :, :n] = v
 
