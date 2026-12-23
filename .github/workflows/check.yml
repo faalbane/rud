@@ -19,7 +19,7 @@ jobs:
       - name: Unfinished work on top, if any
         if: inputs.patch != ''
         env: { PATCH: '${{ inputs.patch }}' }
-        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
+        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --allow-empty --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -33,7 +33,7 @@ jobs:
       - name: Unfinished work on top, if any
         if: inputs.patch != ''
         env: { PATCH: '${{ inputs.patch }}' }
-        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
+        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --allow-empty --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
