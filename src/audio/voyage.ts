@@ -14,11 +14,11 @@ const END: Record<DoomCause, { hit: number; brk: number; floor: number }> = { si
 
 export class Voyage {
   private loops: Record<'cabin' | 'jet' | 'hum' | 'pad' | 'tone', Loop>;
-  private roll = 0; private closing = 0; private t = -1; private spin = 0; private push = 0; private side = 0; private pull: Voice | null = null; private played = new Set<string>(); private creak = 0; private dark = 0; private readonly seen: [number, number, number] = [0, 0, 0]; private seenId = -1; private near = -1; private bend = 1;
+  private roll = 0; private closing = 0; private t = -1; private spin = 0; private push = 0; private side = 0; private pull: Voice | null = null; private played = new Set<string>(); private creak = 0; private dark = 0; private readonly seen: [number, number, number] = [0, 0, 0]; private seenId = -1; private near = -1; private bend = 1; private heading = 99; private turning = 0; private puff = false; private call = 4.2; private tick = 2;
   /** On hold, at the end of everything. */
   lift = false;
   constructor(private d: Desk, private score: Score) { this.loops = { cabin: d.loop('cabin', { wide: true, tau: 0.4 }), jet: d.loop('jet', { tau: 0.02 }), hum: d.loop('hum', { tau: 0.15 }), pad: d.loop('darkpad', { tau: 0.5, at: 0 }), tone: d.loop('tone', { to: d.mix.bus.hero, tau: 0.25 }) }; }
-  reset(): void { this.t = -1; this.roll = this.closing = this.spin = this.push = this.side = this.creak = this.dark = 0; this.near = this.seenId = -1; this.bend = 1; this.pull = null; this.lift = false; this.played.clear(); }
+  reset(): void { this.t = -1; this.roll = this.closing = this.spin = this.push = this.side = this.creak = this.dark = 0; this.near = this.seenId = -1; this.bend = 1; this.heading = 99; this.turning = 0; this.puff = false; this.call = 4.2; this.tick = 2; this.pull = null; this.lift = false; this.played.clear(); }
 
   // ───────────────────────────── docking ─────────────────────────────
   dockEvent(e: Ev<'dock'>, now: number): void {
@@ -41,8 +41,15 @@ export class Voyage {
   }
   /** Flying with eighty metres of somebody else's space station on the nose. */
   towing(sim: SimView, now: number, dt: number, space: boolean): void {
-    this.loops.jet.set(now, 0); const on = sim.docked && sim.sinceImpact < 0; this.loops.cabin.set(now, on && space ? 0.2 : 0, 1, 700); if (!on) return;
+    const on = sim.docked && sim.sinceImpact < 0; if (space) this.aboard(sim, now, dt); else this.loops.jet.set(now, 0); this.loops.cabin.set(now, on && space ? 0.2 : space ? 0.13 : 0, 1, 700); if (!on) return;
     this.creak -= dt * (sim.rocket.burning ? 1 : 0.4); if (this.creak <= 0) { this.creak = this.d.rnd(1.5, 3.4); this.d.one(this.d.rnd() < 0.5 ? 'moan1' : 'moan2', now, { gain: sim.rocket.burning ? 0.34 : 0.2, rate: this.d.rnd(0.5, 0.72), bus: space ? 'far' : 'mid', pan: this.d.rnd(-0.5, 0.5), prio: 3 }, 'creak'); }
+  }
+
+  /** Up there is nothing to hear but the ship: a hum, a hull that ticks when the sun moves, jets when it turns, and now and then somebody on the radio who sounds as if he knew. */
+  private aboard(sim: SimView, now: number, dt: number): void {
+    const { d } = this, v = sim.rocket.vel, a = Math.atan2(v[0], v[2]), falling = !!sim.globe?.falling, by = dt > 0 && this.heading < 9 ? Math.atan2(Math.sin(a - this.heading), Math.cos(a - this.heading)) / dt : 0; this.heading = a; this.turning += (clamp(Math.abs(by) < 0.12 || falling ? 0 : by / 0.7, -1, 1) - this.turning) * Math.min(1, dt * 14);
+    const k = Math.abs(this.turning); this.loops.jet.set(now, k > 0.12 ? 0.08 + 0.12 * k : 0, 1.05, 2200, -0.7 * Math.sign(this.turning)); if (k > 0.3 && !this.puff) d.one(d.pick('valve'), now, { gain: 0.2, rate: d.rnd(0.9, 1.1), pan: -0.6 * Math.sign(this.turning), bus: 'hero', prio: 2 }); this.puff = k > (this.puff ? 0.12 : 0.3);
+    if (falling || sim.docked) return; if ((this.call -= dt) <= 0) { this.call = d.rnd(7, 12); d.one(d.pick('radio'), now, { gain: 0.2, bus: 'hero', prio: 2, pan: 0.25 }); } if ((this.tick -= dt) <= 0) { this.tick = d.rnd(1.8, 5.5); d.one(d.pick('valve'), now, { gain: d.rnd(0.05, 0.12), rate: d.rnd(0.42, 0.7), pan: d.rnd(-0.8, 0.8), bus: 'mid', prio: 0 }); }
   }
 
   // ───────────────────────────── visitors ─────────────────────────────
@@ -105,5 +112,5 @@ export class Voyage {
     if (t > T.floor + 0.75) { if (!this.lift) { this.lift = true; mix.musicCut.jump(2300, now); } this.score.hold(now, 0.27); } // the smallest loudspeaker in the universe
   }
   /** Position of the organ and pads outside their own scenes: off. */
-  rest(now: number, scene: string): void { const L = this.loops; if (scene !== 'docking') { L.jet.set(now, 0); } L.cabin.set(now, 0); L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0); }
+  rest(now: number, scene: string): void { const L = this.loops; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, 0); } L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0); }
 }
