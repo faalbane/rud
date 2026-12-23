@@ -22,7 +22,7 @@ export class Town {
   readonly st: Stores; readonly reliefs: Store; readonly tCell: THREE.DataTexture; readonly tStruct: THREE.DataTexture; readonly tXf: THREE.DataTexture; readonly view: View; /** The outer town by the clock. */ readonly hours: Sectors; live!: Live; relief!: Relief; readonly blocks: Block[] = [];
   private readonly rows = new Float32Array(SW * SH * 4); private readonly cells = new Uint8Array(CELL_W * CELL_H * 4); private readonly xf = new Float32Array(4 * XF * 4); private pen!: Pen; private a!: Assets;
   constructor(private readonly small: boolean) {
-    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 32000, 320, 11000, 6000), k32: new Store(32, 8000, 320, small ? 4000 : 6000, 3000), c8: new Store(8, 2000, 48, 2000, 800), c32: new Store(32, 3500, 24, 1600, 800), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400);
+    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 32000, 320, 11000, 6000), k32: new Store(32, 8000, 320, small ? 4000 : 6000, 3000), c8: new Store(8, 2000, 48, 2000, 800), c32: new Store(32, 3500, 24, 1600, 800), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400); for (const s of [this.st.k8, this.st.k32, this.st.c8, this.st.c32]) s.lean = small;
     this.tCell = data(this.cells, CELL_W, CELL_H, 'build cells'); this.tStruct = data(this.rows, SW, SH, 'build rows'); this.tXf = data(this.xf, 4, XF, 'build pieces'); this.view = new View(this.st); this.hours = new Sectors(this.st.far);
   }
   /** The parts have arrived. */
