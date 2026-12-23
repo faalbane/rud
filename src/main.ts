@@ -22,7 +22,7 @@ async function main(): Promise<void> {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});
     const q = new URLSearchParams(location.search).get('q'), wish = (q ?? (settings.tier === 'auto' ? undefined : settings.tier)) as QualityTier | undefined; // the pictures of the Earth are put together by workers: they need not wait for the engine
-    void import('./render/space3/index.ts').then((m) => { (m as unknown as { headStartMaps?: (tier?: QualityTier) => void }).headStartMaps?.(wish); }).catch(() => {});
+    void import('./render/space3/head.ts').then((m) => m.headStartMaps()).catch(() => {});
     const { createGame } = await code; try { sessionStorage.removeItem('rud.again'); } catch { /* no storage */ }
     await still; performance.mark('rud:still'); let tier = wish ?? examine(); // whoever has chosen need not be examined. First touch of the graphics card
     try { if (sessionStorage.getItem('rud.lost')) { tier = quality.lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }

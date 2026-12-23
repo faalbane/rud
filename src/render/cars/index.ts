@@ -4,6 +4,7 @@
  * Cars that have been hit get a row of numbers (wrecks.ts) that bends them in the vertex shader (glsl.ts).
  */
 import * as THREE from 'three';
+import { load, sheet } from '../../boot/webp/load.ts';
 import { LIMITS, SIM_DT } from '../../config.ts';
 import { inTunnel, laneX } from '../../sim/city.ts';
 import { hash2 } from '../../sim/rng.ts';
@@ -31,7 +32,7 @@ export function paintOf(v: { type: string; color: number }, i: number): number {
 }
 const CIVIL = new Set(['sedan', 'hatch', 'suv', 'pickup', 'van', 'sports', 'rv']);
 async function picture(url: string, colour: boolean): Promise<THREE.Texture> {
-  const t = await new THREE.TextureLoader().loadAsync(url); t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 8; t.flipY = false; return t;
+  const t = sheet(await load(url), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
 }
 
 class Cars implements PlaceModule {

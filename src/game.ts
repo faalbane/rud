@@ -302,9 +302,9 @@ export class Game implements GameHost, ReplayHost {
       begin: async (code, name, w, h, audio) => {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
-        const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), ink = sheet.getContext('2d')!; ink.setTransform(k, 0, 0, k, 0, 0);
+        const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), how = isWebKit() ? PAINT : undefined /* a film is read back frame by frame: Safari paints it better without its graphics process */, ink = sheet.getContext('2d', how)!; ink.setTransform(k, 0, 0, k, 0, 0);
         if (audio) await loadAudioAssets(audio).catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
-        this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d')!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
+        this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d', how)!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
         this.state = 'clip'; this.engine.eager = this.engine.build.impatient = true; this.engine.setFixed({ w, h }); await this.stage.finish(this.placeOf(r)); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
       frame: (t, dt) => { const c = this.clip!; this.clipFrame(c, t, dt); return c.canvas; },

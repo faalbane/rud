@@ -4,6 +4,7 @@
  */
 import type { ClipHost, ExportClip } from '../contracts.ts';
 import { loadAudioAssets } from '../audio/assets.ts';
+import { PAINT } from '../ui/fonts.ts';
 import { RECORDER_TYPES, candidates, choose, type Pick, type Shape } from './codecs.ts';
 
 type Options = Parameters<ExportClip>[1];
@@ -22,7 +23,7 @@ const within = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => { let
 /** isConfigSupported() is optimistic on some devices, so encode three small-talk frames and see whether anything comes out. */
 async function works(p: Pick): Promise<boolean> {
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(p.config)).supported) return false;
-  const c = document.createElement('canvas'); c.width = p.config.width; c.height = p.config.height; const g = c.getContext('2d')!; let chunks = 0, described = false, bad: unknown = null;
+  const c = document.createElement('canvas'); c.width = p.config.width; c.height = p.config.height; const g = c.getContext('2d', PAINT)!; let chunks = 0, described = false, bad: unknown = null;
   const enc = new VideoEncoder({ output: (_, m) => { chunks++; described ||= !!m?.decoderConfig && (p.codec !== 'avc' || !!m.decoderConfig.description); }, error: (e) => { bad = e; } });
   try { enc.configure(p.config); for (let i = 0; i < 3; i++) { g.fillStyle = `hsl(${i * 90} 60% 50%)`; g.fillRect(i * 40, 0, c.width, c.height); const f = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 }); enc.encode(f, { keyFrame: !i }); f.close(); } await within(enc.flush(), 8000, 'Encoder test'); return !bad && chunks === 3 && described; } finally { if (enc.state !== 'closed') enc.close(); }
 }
