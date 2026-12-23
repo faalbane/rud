@@ -17,7 +17,7 @@ void main() {
   vW = vec3(p.x, ${WATER_Y.toFixed(1)} + y, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`;
 const FRAGMENT = /* glsl */ `
-varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec4 uRim; uniform vec3 uQuay;
+varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec4 uRim; uniform vec3 uQuay, uMurk;
 ${FILTER_GLSL}${LAND_FIELD_GLSL}
 void main() {
   vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), out_ = smoothstep(uRim.x, uRim.y, max(abs(p.x), abs(p.y)));
@@ -47,7 +47,7 @@ void main() {
 
 export class Water {
   readonly mesh: THREE.Mesh; private readonly rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)); private next = 0;
-  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) } };
+  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() } };
   constructor(uniforms: Record<string, THREE.IUniform>) {
     const pos: number[] = [0, 0, 0], idx: number[] = [], R = (k: number) => 0.9 * (Math.exp((k / HOOPS) * Math.log(5200 / 0.9 + 1)) - 1) + k * 0.25;
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
@@ -55,8 +55,8 @@ export class Water {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
   }
-  /** Colour of the water of a place, linear albedo. */
-  place(id: string, half: number, style: number): void { const d = this.u.uDeep.value; if (id === 'paris' || id === 'cern') d.set(0.030, 0.042, 0.022); else if (id === 'newyork') d.set(0.018, 0.032, 0.028); else if (id === 'tokyo') d.set(0.016, 0.034, 0.030); else d.set(0.010, 0.034, 0.044); this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset(); }
+  /** Colour of the water of a place (linear albedo) and how fast the bottom vanishes in it. */
+  place(id: string, half: number, style: number): void { const d = this.u.uDeep.value, m = this.u.uMurk.value.set(0.62, 0.20, 0.17); if (id === 'paris' || id === 'cern') { d.set(0.034, 0.044, 0.024); m.set(1.7, 1.2, 1.7); } else if (id === 'newyork') { d.set(0.022, 0.033, 0.029); m.set(1.5, 0.95, 1.1); } else if (id === 'tokyo') { d.set(0.018, 0.034, 0.030); m.set(1.4, 0.85, 1.0); } else d.set(0.012, 0.036, 0.046); this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset(); }
   update(eye: THREE.Vector3): void { this.u.uEye.value.set(eye.x, eye.z); }
   /** Something fell in. k 0..1.6. */
   splash(x: number, z: number, time: number, k: number): void { this.rings[this.next++ % RINGS].set(x, z, time, Math.min(k, 1.6)); this.u.uRings.value = Math.min(RINGS, this.next); }
