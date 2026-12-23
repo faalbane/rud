@@ -8,6 +8,7 @@ import { cellCenter, laneX } from '../src/sim/city.ts';
 import { lunarHeight } from '../src/sim/moon.ts';
 import { heightAt, shoreAt } from '../src/sim/places/land.ts';
 import { crowns } from '../src/render/director/trees.ts';
+import { rubbleAt } from '../src/render/rubble.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
 import { toLevel } from '../src/sim/globe.ts';
 import type { SimEvent, SimView, Vec3 } from '../src/types.ts';
@@ -43,6 +44,7 @@ export class Grey {
     }
     if (globe) { for (const s of sim.space.satellites) { if (sim.satelliteHit[s.id] || !sim.globe) continue; const p: Vec3 = [0, 0, 0]; satelliteAt(s, sim.time, p); toLevel(sim.globe, R.pos, p, p); if (Math.hypot(p[0] - E.x, p[1] - E.y, p[2] - E.z) < 4000) this.box(p[0], p[1], p[2], s.r * 0.5, s.r * 0.3, s.r, this.q.identity(), [210, 190, 90]); } }
     else if (!moon) this.town(sim); this.loose(sim); this.ship(sim, alpha);
+    if (!globe && !moon) for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) { const x = (Math.round(E.x / 1.5) + i) * 1.5, y = (Math.round(E.z / 1.5) + j) * 1.5, k = rubbleAt(x, y); if (k > 0.2) this.box(x, k / 2, y, 0.75, k / 2, 0.75, this.q.identity(), [150 + 20 * hash(i * 61 + j), 128, 100]); }
     for (const p of this.puffs) { const near = this.c.set(...p.p).distanceTo(E); if (near > 900) continue; const r = p.fire && p.t < 0.35 ? p.r * (0.4 + p.t) : p.r * (0.55 + p.t * 0.12); this.disc(p.p[0], p.p[1] + p.t * 3, p.p[2], r, p.fire && p.t < 0.35 ? [255, 190, 80] : [120, 116, 110], p.fire && p.t < 0.35 ? 0.9 : 0.55 * (1 - p.t / 4)); }
   }
   private town(sim: SimView): void {
