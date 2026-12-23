@@ -110,6 +110,8 @@ void main() {
   vW = T0.xyz + wp;
 #ifdef DEPTH
   if (vM.y > 90.0 && !KIND(${K.mesh})) vW -= V * 0.10; // leaves shade each other through the map, not themselves
+#else
+  if (vM.y > 90.0) vU.w *= smoothstep(1.4, 4.2, distance(uEye, vW)); // a tree that comes flying past the lens opens before it: nobody wants to look at the inside of a crown
 #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`;
