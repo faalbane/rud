@@ -107,6 +107,7 @@ def cockpit(b, c, zd, yd, floor=.26, hip=(.37, .56, .10), rear=None, seats=SEAT,
     if screen: L += [rbox((.27, .15, .018), .008, GLOSS, P_IN, (0, yd - .005, zd + .012)), plate(outline([(-.12, -.062, .01), (.12, -.062, .01), (.12, .062, .01), (-.12, .062, .01)]), 'z', 0, .0005, SCREEN, P_IN, back=False).at(0, yd - .005, zd + .0222)]
     L.append(plate(outline([(-.11, -.035, .02), (.11, -.035, .02), (.11, .035, .02), (-.11, .035, .02)]), 'z', 0, .0005, SCREEN, P_IN, back=False).at(wheel_x, yd + .018, zd - .006)); L += [rbox((.10, .045, .01), .004, GLOSS, P_IN, (x, yd - .10, zd - .0)) for x in (-w * .88, -.17, .17, w * .88)]
     st = steering().rot('x', -22).at(wheel_x, yd - .075, zd + .14); st.p[:] = P_IN; L.append(st)
+    bag = lathe([(1e-4, .0), (.15, .02), (.27, .09), (.27, .15), (.15, .21), (1e-4, .22)], 14, AIRBAG, 'z', sharp=80, part=P_IN); L += [bag.rot('x', -22).at(wheel_x, yd - .06, zd + .17), bag.scale(1.05, .80, 1.15).rot('x', -50).at(-wheel_x, yd + .02, zd - .02)] # only there after a crash, see glsl.ts
     S = seat(seats); L += [S.at(x, hip[1], hip[2]) for x in (-hip[0], hip[0])]; L.append(rbox((.19, .20, .95), .03, DASH, P_IN, (0, floor + .13, hip[2] - .02))); L.append(cyl(.018, .12, 8, GLOSS, 'y', part=P_IN).at(0, floor + .28, hip[2] - .32))
     if rear: W = min(float(b.xat(rear[0], rear[1] + .1)) - .10, .68); L.append(bench(W, seats).at(0, rear[1], rear[0]))
     return join(L)
@@ -152,11 +153,11 @@ def far_car(b, zA, zC, cowl, ytop, rtop, rlow, zf, zr, R, k, c):
     n = len(Z); M = [[PAINT] * 4 for _ in range(n - 1)]
     for i in (3, 4, 5, 6): M[i][2] = GLASS
     M[3][3] = GLASS; M[6][3] = g if (g := (GLASS if c.get('d', {}).get('backlight', True) else PAINT)) else PAINT; q = loft(rows, M); N_ = [q]
-    for i, e in ((0, -1), (-1, 1)): r = rows[i]; f = quads([[r[0], r[1], (0, r[1][1], r[1][2]), (0, r[0][1], r[0][2])], [r[1], r[2], (0, r[4][1], r[2][2]), (0, r[1][1], r[1][2])]], [PLASTIC, PAINT], P_BODY, 20); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
-    for lamp, e, m, a in ((c['headlamp'], -1, HEAD, c['headlamp']['a']), (c['taillamp'], 1, BRAKE, c['taillamp']['a'])):
-        P = A([p[:2] for p in lamp['pts']]); u0, u1, y0, y1 = P[:, 0].min() + .02, P[:, 0].max() - .05, P[:, 1].min(), P[:, 1].max(); X = np.linspace(.0, b.W / 2 - .02, 60); T = []
-        for u, y in ((u0, (y0 + y1) / 2 - .05), (u1, (y0 + y1) / 2 - .02), (u1, (y0 + y1) / 2 + .05), (u0, (y0 + y1) / 2 + .02)): Zs = b.zat(X, np.full(60, y), e); U = lamp_axes(b, a, e < 0)(X, y, Zs); T.append((float(np.interp(u, U, X)) + .03, y, float(np.interp(u, U, Zs)) + e * .03))
-        f = quads([T], m, P_LFR if e < 0 else P_LRR); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
+    for i, e in ((0, -1), (-1, 1)): # front and back with a dark mouth, and lamps that lie on the corner instead of sticking out of it
+        r = rows[i]; F = [[r[0], r[1], (0, r[1][1], r[1][2]), (0, r[0][1], r[0][2])], [r[1], r[2], (0, r[4][1], r[2][2]), (0, r[1][1], r[1][2])]]; y0, y1 = r[0][1] + .05, r[0][1] + (.24 if e < 0 else .14); F.append([(b.W * .33, y0, r[0][2] + e * .012), (b.W * .31, y1, r[0][2] + e * .012), (0, y1, r[0][2] + e * .012), (0, y0, r[0][2] + e * .012)])
+        P = A([p[:2] for p in c['headlamp' if e < 0 else 'taillamp']['pts']]); yl = float(P[:, 1].mean()); s = rows[1 if e < 0 else -2]; d = .035 if e < 0 else .05; yl = min(yl, r[2][1] - d); C = [(b.W * .24, r[0][2] + e * .012), (b.W * .372, r[0][2] + e * .012), (s[1][0] + .008, s[1][2])]
+        F += [[(C[j][0], yl - d, C[j][1]), (C[j + 1][0], yl - d * .8, C[j + 1][1]), (C[j + 1][0], yl + d * 1.2, C[j + 1][1]), (C[j][0], yl + d, C[j][1])] for j in (0, 1)]
+        for f, m, p in zip(F, (PAINT, PAINT, GLOSS, *((HEAD if e < 0 else BRAKE,) * 2)), (P_BODY, P_BODY, P_BODY, *((P_LFR if e < 0 else P_LRR,) * 2))): f = quads([f], m, p, 20); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
     xo = b.W / 2 - .02; N_ += [lathe([(R, xo - .20), (R, xo), (R * .62, xo + .004)], 12, TYRE, 'x').at(0, R, z) for z in (zf, zr)] + [disc(R * .62, 10, RIM if c.get('rimm') is None else c['rimm'], h=xo + .004).at(0, R, z) for z in (zf, zr)]; return join(N_)
 def on_side(b, pts, w, m, part, lift=.0006, sign=1):
     """A closed painted line on the flank: pts in (z, y)."""
