@@ -14,7 +14,8 @@ interface Row { n: string; s: number; t: number; c: string; p: string; }
 export interface Feed {
   /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
   read(since: number, limit: number, best?: number): Promise<Submission[]>;
-  add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
+  /** no: there was an answer, and it was no. */
+  add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string; no?: boolean }>;
   /** The code of one run, or null. */
   one(id: string): Promise<string | null>;
   /** Every run after `since`, for the referee, and up to when it got (unix seconds). Throws if the database does not answer. */
@@ -69,7 +70,7 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
           const r = await fetch(`${root}/${id}.json?print=silent`, { method: 'PUT', body: JSON.stringify(row), signal: AbortSignal.timeout(timeout) });
           if (r.ok) return { ok: true, id };
           // refused: most likely this very run is already up there
-          if (r.status === 401 || r.status === 403) { const there = await fetch(`${root}/${id}.json`, { signal: AbortSignal.timeout(timeout) }); return { ok: there.ok && !!parseRow(id, await there.json()), id }; }
+          if (r.status === 401 || r.status === 403) { const there = await fetch(`${root}/${id}.json`, { signal: AbortSignal.timeout(timeout) }); const ok = there.ok && !!parseRow(id, await there.json()); return { ok, id, no: !ok }; }
         } catch { /* once more */ }
       }
       return { ok: false, id };

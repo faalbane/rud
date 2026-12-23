@@ -7,7 +7,7 @@ import { GAME } from '../config.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
 import { ADDRESSES, read, SHORT, type HeadFile } from '../net/list.ts';
-import { inOrder, landed, own } from '../net/own.ts';
+import { inOrder, landed, own, wasSent } from '../net/own.ts';
 import { boardFor, cleanName } from '../net/protocol.ts';
 import type { DeepBoard, FullBoard } from '../net/leaderboard.ts';
 import { sure } from './net.ts';
@@ -43,6 +43,7 @@ export function createBoard(o: BoardOptions = {}): FullBoard {
     const f = await short(), kind = doom ? 'doom' : 'top', mine = own.rows().filter((e) => isDoom(e.score) === doom), late = heard[kind].good; void contenders(kind, f ?? NONE).catch(() => {}); if (!f && !mine.length && !late.length) throw new Error('nobody answered');
     const ids = new Set(mine.map((e) => e.id)), had = [...new Map([...(f ?? NONE)[kind], ...late].map((e) => [e.id, e])).values()], there = new Set(had.map((e) => e.id)); return inOrder([...had.map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), ...mine.filter((e) => !there.has(e.id))]).slice(0, n);
   };
+  if (globalThis.window && own.all().some((x) => !wasSent(x))) setTimeout(() => { void deep().catch(() => {}); }, o.settled ?? 9000); // filed on a day without a network: he sends it as soon as he is there
   /** The real one could not be had (no network, and it was never needed before): what this browser has filed is still there. */
   const alone = (ok: (e: BoardEntry) => boolean) => (e: unknown): BoardEntry[] => { const mine = own.rows().filter(ok); if (!mine.length) throw e; return mine; };
   return {

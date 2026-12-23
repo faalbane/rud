@@ -105,14 +105,17 @@ test('nobody answering is not an empty board', async () => {
 test('without a network a claim stays on the device, and goes out by itself the next time', async () => {
   mem.clear(); good.db.clear(); const r = run(31, 5000), code = encodeReplay(r), off = full({ feed: firebaseFeed(down.url), files: nobody }); assert.equal((await off.submit(r, code)).ok, false); assert.deepEqual((await off.top()).map((e) => [e.score, e.verified]), [[5000, false]]); assert.equal(prefs.filed(code), false);
   const on = full(); await on.quiet(); assert.equal(good.db.size, 1); assert.equal(prefs.filed(code), true); await full().quiet(); assert.equal(good.db.size, 1); assert.deepEqual((await full({ feed: null }).top()).map((e) => e.score), [5000]); good.db.clear();
+  // one the database does not want (its rules have changed, say) does not keep the others at home
+  mem.clear(); const l = [run(34, 9000), run(35, 8000)].map((x) => ({ x, c: encodeReplay(x) })), out = full({ feed: firebaseFeed(down.url), files: nobody }); for (const { x, c } of l) await out.submit(x, c);
+  const real = firebaseFeed(good.url), picky = full({ feed: { ...real, add: async (x) => (x.score === 9000 ? { ok: false, id: '', no: true } : real.add(x)) } }); await picky.quiet(); assert.deepEqual([...good.db.values()].map((r) => r.s), [8000]); assert.equal(prefs.filed(l[0].c), false); good.db.clear();
 });
 
 test('the opening screen and the invoice make do with the short list, and never ask the database', async () => {
   mem.clear(); const row = (n: number, score: number) => ({ id: n.toString(16).padStart(32, '0'), name: 'P' + n, score, at: n, code: 'c' + n, verified: true, where: 2, pub: 'p' + n }), top = [9e9, 8e9, 7e9, 6e9, 5e9].map((s, i) => row(i, s));
-  const list = files({ top, doom: [row(9, doomScore(1200))], ranks: { top: [...top.map((e) => e.score), 4e9, 3e9], doom: [doomScore(1200)], places: { 2: [9e9, 3e9], 4: Array.from({ length: 25 }, (_, i) => 1e9 - i) } } }), deep = async () => { throw new Error('not today'); }, b = createBoard({ files: list, deep });
+  const list = files({ top, doom: [row(9, doomScore(1200))], ranks: { top: [...top.map((e) => e.score), 4e9, 3e9], doom: [doomScore(1200)], places: { 2: [9e9, 3e9], 4: Array.from({ length: 25 }, (_, i) => 1e9 - i) } } }), deep = async () => { throw new Error('not today'); }, b = createBoard({ files: list, deep, db: '' });
   assert.deepEqual((await b.top(5)).map((e) => e.name), ['P0', 'P1', 'P2', 'P3', 'P4']); assert.equal((await b.doom(3)).length, 1); assert.equal(await b.rank(3.5e9), 7); assert.equal(await b.rank(3.5e9, 2), 2); assert.equal(await b.rank(5, 3), 1, 'nobody has been there'); assert.equal(await b.rank(5, 4), 0, 'too far down to say'); assert.equal(await b.rank(doomScore(1000)), 1);
   const r = run(33, 8.5e9), code = encodeReplay(r); assert.equal((await b.submit(r, code)).ok, false); assert.deepEqual((await b.top(5)).map((e) => [e.name, e.mine]).slice(0, 3), [['P0', false], ['ACE', true], ['P1', false]]); assert.equal(await b.rank(8.4e9), 3); assert.deepEqual((await b.recent()).map((e) => e.code), [code], 'no whole board, but one\'s own runs'); assert.equal((await b.at(1)).length, 1); await assert.rejects(b.at(3));
-  mem.clear(); const none = createBoard({ files: nobody, deep }); await assert.rejects(none.top(5)); assert.equal(await none.rank(5), 0, 'nobody knows'); assert.deepEqual(await createBoard({ files: files({ v: 2 }), deep }).top(5), [], 'last season does not count'); good.db.clear();
+  mem.clear(); const none = createBoard({ files: nobody, deep, db: '' }); await assert.rejects(none.top(5)); assert.equal(await none.rank(5), 0, 'nobody knows'); assert.deepEqual(await createBoard({ files: files({ v: 2 }), deep, db: '' }).top(5), [], 'last season does not count'); good.db.clear();
 });
 
 /** Somebody at the stick: a few dozen moves at moments of their own. */

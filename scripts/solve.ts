@@ -39,7 +39,7 @@ function shove(s: RudSim, x: number, z: number, o: InputFrame, lead: number): vo
   const w = s.wreck, r = s.rocket, ex = x - r.pos[0] - r.vel[0] * lead, ez = z - r.pos[2] - r.vel[2] * lead, l = Math.hypot(ex, ez) + 1, bx = ex / l, bz = ez / l;
   o.sx = q7(1.4 * (-w.hz * bx + w.hx * bz)); o.sy = q7(1.4 * (w.hx * bx + w.hz * bz));
 }
-const P: Vec3 = [0, 0, 0];
+const P: Vec3 = [0, 0, 0], wrapped = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 export const quests: Record<DoomCause, Quest> = {
   silo: {
     start: LAUNCH, steps: 2700,
@@ -56,22 +56,25 @@ export const quests: Record<DoomCause, Quest> = {
     },
     near: (s, best) => { const n = bits(s.failsafes), p = s.rocket.pos; return s.sinceImpact < 0 ? -9000 + bits(s.failsafes) * 1000 : Math.max(best, -1000 * Math.max(0, 3 - n) - Math.hypot(p[0] - silo.x, p[2] - silo.z)); },
   },
-  donut: {
+  donut: { // round the city to its far side, back along the line through donut and silo, and into the donut as fast as it goes: from there on one in twelve rolls all the way
     start: { drop: true, place: TOWN }, steps: 3600,
-    dials: [D(-560, 140, -1100, 0), D(620, 150, 300, 1100), D(420, 120, 120, 800), D(L.donut!.x, 6), D(14, 6, 1, 30), D(L.donut!.z + 5, 6), D(500, 200, 0, 900), D(60, 40, 0, 400), D(32, 12, 8, 60), D(0.2, 0.2, 0, 1.5), D(4, 6, 0, 60)],
+    dials: [D(-1000, 250, -1800, -300), D(520, 250, -300, 1500), D(520, 120, 250, 900), D(L.donut!.x - 3, 5), D(12, 5, 6, 20), D(L.donut!.z + 1, 5), D(500, 250, 0, 900), D(60, 40, 0, 400), D(32, 12, 8, 60), D(0.2, 0.2, 0, 1.5), D(4, 6, 0, 60), D(-1, 1, -1, 1)],
     bot: (d) => {
       let turned = false;
       return (s) => {
         const o = idle(), r = s.rocket;
-        if (s.phase === 'approach') { turned ||= Math.hypot(r.pos[0] - d[0], r.pos[2] - d[1]) < 130; aim(s, turned ? [d[3], d[4], d[5]] : [d[0], d[2], d[1]], o); o.burn = turned && r.pos[1] < d[6]; }
-        else if (s.phase === 'crash') {
+        if (s.phase === 'approach') { turned ||= Math.hypot(r.pos[0] - d[0], r.pos[2] - d[1]) < 150; aim(s, turned ? [d[3], d[4], d[5]] : [d[0], d[2], d[1]], o); o.burn = turned && r.pos[1] < d[6]; }
+        else if (s.phase === 'crash' && d[11] > 0) {
           const b = s.bodies.find((q) => q.kind === 'donut')!, gx = silo.x - b.pos[0], gz = silo.z - b.pos[2], l = Math.hypot(gx, gz) + 1; shove(s, b.pos[0] - gx / l * d[10], b.pos[2] - gz / l * d[10], o, d[9]);
           const ahead = ((b.pos[0] - r.pos[0]) * gx + (b.pos[2] - r.pos[2]) * gz) / l, gap = Math.hypot(b.pos[0] - r.pos[0], b.pos[2] - r.pos[2]); o.boom = ready(s) && s.sinceImpact > d[7] && gap < d[8] && ahead > gap * 0.7;
         }
         return o;
       };
     },
-    near: (s, best) => { const b = s.sinceImpact >= 0 && s.bodies.find((q) => q.kind === 'donut'); return b ? Math.max(best, -Math.hypot(b.pos[0] - silo.x, b.pos[2] - silo.z, Math.max(0, b.pos[1] - 34) * 1.5)) : best; },
+    near: (s, best) => {
+      if (s.sinceImpact < 0) return best; const b = s.bodies.find((q) => q.kind === 'donut')!, r = s.rocket; if (s.stats.donutMetres > 0) return Math.max(best, -Math.hypot(b.pos[0] - silo.x, b.pos[2] - silo.z, Math.max(0, b.pos[1] - 34) * 1.5));
+      const turn = Math.abs(wrapped(Math.atan2(-r.vel[0], -r.vel[2]) - Math.atan2(b.pos[0] - silo.x, b.pos[2] - silo.z))); return s.sinceImpact > 3 ? best : Math.max(best, -1000 - Math.hypot(b.pos[0] - r.pos[0], b.pos[2] - r.pos[2]) - turn * 400); // missed it: how far, and how crooked
+    },
   },
   moon: {
     start: LAUNCH, steps: 1800,

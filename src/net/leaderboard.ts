@@ -78,9 +78,12 @@ export function createLeaderboard(o: LeaderboardOptions = {}): DeepBoard {
     const claims = p.filter((s) => here(s) && s.score > cut), rivals = [...list.filter((e) => e.code), ...p]; fly(claims);
     return inOrder(merge([list, claims.filter((s) => checked.get(s.id)?.ok && !finder.source(s, rivals)).map(entry), own.rows().filter(here)])).slice(0, limit);
   };
-  /** What never arrived, because there was no network that day. */
-  let sending: Promise<void> | null = null; const send = (): Promise<void> => (sending ??= (async () => { if (feed) for (const e of own.all().filter((x) => !wasSent(x)).slice(0, 5)) { const r = await feed.add({ name: e.name, score: e.score, code: e.code, player: own.player() }).catch(() => null); if (!r?.ok) break; own.arrived(e.code, r.id); } })().finally(() => { sending = null; }));
-  void send(); globalThis.window?.addEventListener('online', () => { void send(); });
+  /** What never arrived, because there was no network that day. A phone says it is online again before it is, so once is not enough. */
+  let sending: Promise<void> | null = null, pause = 5000, later = 0; const refused = new Set<string>(), left = () => own.all().filter((x) => !wasSent(x) && !refused.has(x.code));
+  const send = (): Promise<void> => (sending ??= (async () => { if (feed) for (const e of left().slice(0, 5)) { const r = await feed.add({ name: e.name, score: e.score, code: e.code, player: own.player() }).catch(() => null); if (r?.no) refused.add(e.code); else if (!r?.ok) break; else { own.arrived(e.code, r.id); pause = 5000; } } })().finally(() => {
+    sending = null; if (!feed || !globalThis.window || !left().length) return; clearTimeout(later); later = window.setTimeout(() => { void send(); }, pause); pause = Math.min(pause * 2, 600_000);
+  }));
+  void send(); globalThis.window?.addEventListener('online', () => { pause = 5000; void send(); });
 
   return {
     top: (limit = SHOWN) => ranked(false, limit),
@@ -93,7 +96,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): DeepBoard {
     },
     async submit(r: Replay, code: string) {
       const name = cleanName(r.name), id = await runId(code).catch(() => 'local-' + Date.now()); own.keep({ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, where: r.place });
-      const { ok } = feed ? await feed.add({ name, score: r.score, code, player: own.player() }) : { ok: false }; if (ok) own.arrived(code, id); fresh = null; return { ok, accepted: +ok, tried: 1, id };
+      const { ok } = feed ? await feed.add({ name, score: r.score, code, player: own.player() }) : { ok: false }; if (ok) own.arrived(code, id); else void send(); fresh = null; return { ok, accepted: +ok, tried: 1, id };
     },
     async contenders(rows) {
       const l: Submission[] = []; for (const id in rows) { const s = parseRow(id, rows[id]); if (s && (checked.has(id) || (await runId(s.code).catch(() => '')) === id)) l.push(s); }
