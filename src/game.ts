@@ -4,6 +4,7 @@ import { GAME, GLOBE, INPUT_EVERY, LAUNCH, SIM_DT, START } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
 import { buildLayout, placeOf } from './sim/places/index.ts';
+import { realHeight } from './fall.ts';
 import { landsOn } from './landing.ts';
 import { dive } from './sim/dive.ts';
 import { crates, loadEngine } from './boot/engine.ts';
@@ -57,8 +58,8 @@ const touched = (): boolean => navigator.userActivation?.hasBeenActive ?? true;
 const PREMIERE = 6000, DARK = 4;
 /** Steps of a crash in which nothing is built behind it, if all that belongs to it stands: four seconds. */
 const QUIET = 240;
-/** s of real time a ship may hang above a town that is not there yet. */
-const SLACK = 3;
+/** s of real time a ship may hang above a town that is not there yet; and from how far down (real metres) it really has to be there. */
+const SLACK = 3, NEEDED = 24_000;
 /** At the hit and at a crashbreaker the world crawls for this many seconds, at this fraction of its speed. */
 const BLOW = 0.1, STILL = 0.04;
 /** Hitting a satellite: what it has to be worth, how long everything stands still, how long it takes to be at full speed again, and how much of the speed is gone at first. At nearly two kilometres a second nobody would see it otherwise. */
@@ -290,9 +291,9 @@ export class Game implements GameHost, ReplayHost {
     C[COST.sound] = -t + (t = performance.now()); S.work.cut = this.director.cut; S.work.tick(t - from, this.beat, this.gone); C[COST.work] = performance.now() - t;
   }
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
-  /** The town below is still being built: the last moment before the air grows long, a few seconds at most. An empty town would be worse. */
+  /** The town below is still being built. High up that does not matter, its photograph does as well (space3/earth.ts); but from NEEDED on it would be a blur, and nobody shall come down on that: the last moment before grows long, a few seconds at most. */
   private brake(sim: SimView, dt: number): number {
-    if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? landsOn(sim));
+    if (this.frozen) return 1; const late = sim.world === 'city' && sim.sinceImpact < 0 && this.slack < SLACK && realHeight(sim) < NEEDED && !this.stage.stands(sim.place);
     if (late) this.slack += dt; this.slow += ((late ? 0.2 : 1) - this.slow) * (1 - Math.exp(-dt * 7)); return this.slow > 0.99 ? 1 : this.slow;
   }
   private slack = 0; private slow = 1; /** Seconds left in which the world all but stands still: the blow of the hit, the breath of a crashbreaker. Only what is shown waits, a run counts its steps. */ private halt = 0; /** The same after a satellite, milder and longer; below zero until the next one counts. */ private awe = -1;

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { WATER_Y } from '../../config.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
-import { FILTER_GLSL, LAND_FIELD_GLSL, NOT_YET_GLSL, RIM_GLSL } from './surface.ts';
+import { FILTER_GLSL, LAND_FIELD_GLSL, RIM_GLSL } from './surface.ts';
 
 const RINGS = 10, SPOKES = 128, HOOPS = 76;
 const VERTEX = /* glsl */ `
@@ -20,7 +20,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec3 uQuay, uMurk;
 uniform vec2 uMarch;
-${NOT_YET_GLSL}${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
+${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
 /** The town upside down in the water: along the mirrored line of sight over the map of heights (light/town.ts), further with every step. a = how much of it stands in the way of the sky. */
 vec4 skyline(vec3 a, vec3 r, float soft, float s) {
   float across = max(length(r.xz), 1e-3), up = r.y / across; vec2 d = r.xz / across; vec4 c = vec4(0.0); vec3 n = vec3(-d.x, 0.0, -d.y), sky = rudSH(n) * 0.10, sun = uSunColor * max(dot(n, uSunDir), 0.0) * 0.11, lamps = vec3(0.30, 0.25, 0.19) * uAir.z;
@@ -33,7 +33,6 @@ vec4 skyline(vec3 a, vec3 r, float soft, float s) {
 void main() {
   vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), line = beyond(p, 255.0), out_ = smoothstep(-300.0 - max(600.0 * uRim.w, 800.0 * smoothstep(120.0, 700.0, cameraPosition.y)), -20.0, line + outward(p) - max(abs(p.x), abs(p.y))); // from high up both seas are in one picture: there they need a long way to become each other
   if (line > 0.0) discard; // from the ragged line on the Earth's own sea, and its own coast
-  if (notYet(p * (1.0 + 0.0011 * max(off, 0.0) * (1.0 - town)))) discard; // the open sea comes last: until then the one in the picture does better
   // slopes of the waves: swell, chop, ripples, each on its own way; the parts below a pixel are gone from the pictures and come back as roughness
   mat2 m1 = mat2(0.819, 0.574, -0.574, 0.819), m3 = mat2(0.35, -0.937, 0.937, 0.35); vec2 g1 = m1 * p, g3 = m3 * p; vec4 G = texture2D(tNoise, g3 / vec2(1500.0, 420.0) + t * 0.0004), g = texture2D(tNoise, p / 330.0 - t * 0.0011); float big = G.r * 0.7 + g.g * 0.5, slick = smoothstep(0.54, 0.70, G.g * 0.75 + g.r * 0.3) * (1.0 - 0.6 * vOpen); // gusts, and the smooth streaks between them
   vec4 A = texture2D(tWave, g1 / 171.0 + vec2(-0.031, -0.018) * t * 0.6), B = texture2D(tWave, p / 47.0 + vec2(-0.055, -0.041) * t), C = vec4(0.5), D = C, see = clamp(1.35 - f / vec4(22.0, 6.5, 2.0, 0.55), 0.0, 1.0); if (see.z > 0.0) C = textureGrad(tWave, g3 / 13.7 + vec2(0.071, -0.105) * t, m3 * dx / 13.7, m3 * dy / 13.7); if (see.w > 0.0) D = textureGrad(tWave, g1 / 3.9 + vec2(-0.20, -0.13) * t, m1 * dx / 3.9, m1 * dy / 3.9);

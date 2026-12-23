@@ -61,6 +61,7 @@ export const LOOK = {
   /** The ground gets the light of its own hour, and the ship with it. */ light: [440 * KM, 190 * KM],
   /** The clouds of the whole Earth thin out. */ clouds: [260 * KM, 60 * KM],
   /** The houses themselves come up through the photograph of their town. */ town: [205 * KM, 98 * KM],
+  /** By night the eye gets used to it: what was a carpet of light becomes streets with lamps. */ lamps: [170 * KM, 12 * KM],
   /** Stars. */ stars: [150 * KM, 74 * KM],
   /** The clouds one falls through. */ cumulus: [86 * KM, 42 * KM],
   /** Black becomes blue, and the haze of the whole Earth that of a street. */ sky: [68 * KM, 9.5 * KM],

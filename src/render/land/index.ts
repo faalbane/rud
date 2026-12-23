@@ -4,7 +4,6 @@ import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { COVER, type PlaceLayout, type Quality, type SimEvent } from '../../types.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
-import { GROW, grow } from './grow.ts';
 import { coverOf } from './height.ts';
 import { Hurt } from './hurt.ts';
 import { type GroundMaps, loadMaps } from './maps.ts';
@@ -26,9 +25,9 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
   // A picture may be missing when they are drawn for the first time, a list may not (three asks for its first entry): with a quick compiler on a slow line the full street is rehearsed before any file is here.
   const list = <T>(make: () => T) => ({ value: Array.from({ length: 16 }, make) }), pic: Record<keyof GroundMaps, THREE.IUniform> = { tMat: { value: null }, tNoise: { value: null }, tGlyph: { value: null }, tWave: { value: null }, uLay: list(() => new THREE.Vector4()), uLo: list(() => new THREE.Vector3()), uHi: list(() => new THREE.Vector3()), uAvg: list(() => new THREE.Vector2()) };
   const small = c.quality.tier === 'low', hurt = new Hurt(pic.tNoise, small), site = new Site(small), land = new Uint8Array(N * N * 4), cover = new Uint8Array(N * N * 4), field = (d: Uint8Array) => { const t = new THREE.DataTexture(d, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tLand = field(land), tCover = field(cover);
-  const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, 0, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, { tGlyph, tWave, ...ground } = pic, u = { ...ground, ...GROW, uTwo: { value: 2 }, uFour: { value: 4 }, uEight: { value: 8 }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
+  const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, 0, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, { tGlyph, tWave, ...ground } = pic, u = { ...ground, uTwo: { value: 2 }, uFour: { value: 4 }, uEight: { value: 8 }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
   const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, seen = { ...u, tGlyph, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }, tiles = new Tiles(streetMaterial(seen), farStreetMaterial(seen), hurt.uniforms.uFire.value, small); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; hurt.onDig = (x, z, r) => tiles.dig(x, z, r); await turn();
-  const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave, tNoise: pic.tNoise, uNow: LIGHT.uTime, uRim: terrain.uRim, ...GROW }, c.quality.tier === 'ultra' ? 28 : c.quality.tier === 'high' ? 14 : 0), object = new THREE.Group(); object.name = 'land';
+  const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave, tNoise: pic.tNoise, uNow: LIGHT.uTime, uRim: terrain.uRim }, c.quality.tier === 'ultra' ? 28 : c.quality.tier === 'high' ? 14 : 0), object = new THREE.Group(); object.name = 'land';
   terrain.land.renderOrder = terrain.far.renderOrder = 6; terrain.far.userData.solid = false; /* the same blocks once more */ terrain.walls.renderOrder = 5; terrain.runways.renderOrder = 7; tiles.meshes.forEach((m, i) => { m.renderOrder = 2 + i * 0.1; }); object.add(...tiles.meshes, terrain.walls, terrain.land, terrain.far, terrain.runways, water.mesh, hurt.keep); c.early?.(object); await c.files?.();
   const maps = await loadMaps(c.renderer, c.quality); for (const k of Object.keys(pic) as (keyof GroundMaps)[]) pic[k].value = maps[k];
   const planes = Array.from({ length: 6 }, () => new THREE.Vector4()), eye = new THREE.Vector3(), M = new THREE.Matrix4(), wake = new THREE.Vector2(1e9, 0); let zoom = 1, time = 0;
@@ -44,7 +43,7 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
       yield* tiles.load(l, (x, z) => heightAt(f, x, z), (x, z) => shoreAt(f, x, z)); yield* site.load(l); yield* terrain.load(l); const H = landHalf(f) - 0.5; if (l.def.n >= 240) terrain.uRim.value.set(H - 690, H - 340, H - 50, 1); else terrain.uRim.value.set(H - 330, H - 50, H - 50, 0); uTile.value.w = l.def.id === 'ice' ? 1 : 0; water.place(l.def.id, H, uStyle.value); water.mesh.visible = terrain.wet;
     },
     update(f: FrameCtx) {
-      grow(f.sim); time = LIGHT.uTime.value; const cam = f.camera, e = M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; eye.setFromMatrixPosition(cam.matrixWorld); zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5206; // 55 degrees is what the distances are chosen for
+      time = LIGHT.uTime.value; const cam = f.camera, e = M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; eye.setFromMatrixPosition(cam.matrixWorld); zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5206; // 55 degrees is what the distances are chosen for
       for (let i = 0; i < 6; i++) { const p = planes[i], a = i >> 1, s = i & 1 ? -1 : 1; p.set(e[3] + s * e[a], e[7] + s * e[4 + a], e[11] + s * e[8 + a], e[15] + s * e[12 + a]); p.divideScalar(Math.hypot(p.x, p.y, p.z) || 1); }
       tiles.cull(see, f.focus); water.update(eye); hurt.update(f); const r = f.sim.rocket; if (r.wrecked && r.pos[1] < 3 && Math.hypot(r.pos[0] - wake.x, r.pos[2] - wake.y) > 7) { const first = wake.x > 1e8; wake.set(r.pos[0], r.pos[2]); if (!first && shoreAt(f.sim.layout.land, wake.x, wake.y) < -1) water.splash(wake.x, wake.y, time, 0.55); } else if (!r.wrecked) wake.x = 1e9;
     },

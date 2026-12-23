@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { SIM_DT } from '../../config.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
-import { GROW } from '../land/grow.ts';
 import { groundY } from '../land/height.ts';
 import { LIGHT, standIns } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
@@ -20,7 +19,7 @@ export async function createStreetside({ renderer, quality, early, files }: Stag
   const texture = (d: Float32Array<ArrayBuffer>, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(d, 1024, h, THREE.RGBAFormat, THREE.FloatType); t.internalFormat = 'RGBA32F'; t.needsUpdate = true; return t; };
   const still = new Float32Array(ROWS * 4096), moving = new Float32Array(1024 * 2 * 4), tObj = texture(still, ROWS), tDyn = texture(moving, 2), v4 = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
   if (FALLEN + ODD > 512 || DYN + 512 > 65536) throw new Error('street: too many moving things');
-  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, of = { tVert: { value: null }, tTri: { value: null }, tPal: { value: null }, tSurf: { value: null }, tLeaf: { value: null } } as Record<'tVert' | 'tTri' | 'tPal' | 'tSurf' | 'tLeaf', THREE.IUniform<THREE.Texture | null>>, U = { ...LIGHT, ...GROW, ...of, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uSeen: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector2() }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: [] as THREE.Vector4[] }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 }, uName: { value: 0 } };
+  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, of = { tVert: { value: null }, tTri: { value: null }, tPal: { value: null }, tSurf: { value: null }, tLeaf: { value: null } } as Record<'tVert' | 'tTri' | 'tPal' | 'tSurf' | 'tLeaf', THREE.IUniform<THREE.Texture | null>>, U = { ...LIGHT, ...of, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uSeen: { value: new THREE.Vector3() }, uSpan: { value: new THREE.Vector2() }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: [] as THREE.Vector4[] }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 }, uName: { value: 0 } };
   const mats = materials(U); early?.(standIns({ material: mats.solid, depth: mats.depth }, { material: mats.leaf })); await files?.();
   const store = await loadStore(renderer, quality.tier === 'low'); for (const k of Object.keys(of) as (keyof typeof of)[]) of[k].value = store[k]; U.uImp.value = store.imp;
   const draw = new Draw(store, renderer, mats, { lod, eye, pixel }), walls = new Walls(); let place: PlaceLayout | null = null, P: Plan | null = null, field: Field | null = null;

@@ -5,7 +5,6 @@
  * tCell has one texel per breakable cell: xy = 0 standing, 255 gone, other numbers ride that falling piece (tXf); z = broken glass, w = soot.
  * tStruct has a row per building (colours, plan, grid), then the plans (which facade module where) and the facts about each module.
  */
-import { GROW_GLSL } from '../land/grow.ts';
 import { LIGHT_GLSL } from '../light/index.ts';
 import { WAY_GLSL } from './way.ts';
 
@@ -27,7 +26,7 @@ vec3 houseHue(vec3 h) { return mix(vec3(0.72), vec3(1.42, 1.30, 1.16), h.x) * mi
 `;
 
 /** One vertex shader for all of it; WALL, KIT and neither (shadow: both kinds of instance through one program). */
-export const VERTEX = /* glsl */ `${SHARED}${GROW_GLSL}
+export const VERTEX = /* glsl */ `${SHARED}
 in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;${WAY_GLSL}
 /** Half width of a ship, 1 = full: X -0.5 bow .. 0.5 stern, h 0 keel .. 1 deck. form 0 ship, 1 bow at both ends, 2 barge, 3 blunt. */
 float beam(float X, float h, int form) { float k = form == 2 ? 0.0 : clamp(((form == 1 ? abs(X) : -X) - 0.24) / 0.26, 0.0, 1.0); return (1.0 - k * k * (form == 3 ? 0.5 : 1.0 - 0.30 * h)) * (0.86 + 0.14 * h); }
@@ -48,7 +47,6 @@ void main() {
   vec4 state = cellAt(cell); slot = int(state.x) + 256 * int(state.y); if (slot == 255) GONE
   vec4 q = normalize(vec4(unpackSnorm2x16(iC.z), unpackSnorm2x16(iC.w))); vec3 o = uintBitsToFloat(iB.xyz), s = uintBitsToFloat(uvec3(iB.w, iC.x, iC.y)), p, n, t, w;
 #ifndef KIT
-  if (sr >= 300 && !rudThere(o.xz)) GONE // the outer town grows out of the picture of the Earth, together with its ground
   if (mode >= ${WALL_MODE}) {
     vec2 c = vec2(v == 1 || v == 2, v > 1); if ((flags & 2) != 0 && v > 1) c.x += (v == 2 ? -1.0 : 1.0) * float(flags >> 2) / 1024.0; p = vec3(c * s.xy, 0.0); n = vec3(0.0, 0.0, 1.0); t = vec3(1.0, 0.0, 0.0);
   #ifdef WALL

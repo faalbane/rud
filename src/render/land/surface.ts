@@ -129,12 +129,10 @@ float beyond(vec2 p, float deep) { return max(abs(p.x), abs(p.y)) - uRim.z + 20.
 /** Without a close-up the Earth shows its map of the world darker and paler (space3/earth.ts, 'bare'). uGroundK: w / y is 488 with that map, 5 or 25 with a close-up. */
 vec3 bare(vec3 c) { float k = (1.0 - uGroundK.x) * step(100.0, uGroundK.w / uGroundK.y); c /= 2.5 - 1.55 * c; /* rudAlbedo, backwards */ return rudAlbedo(mix(c, dot(c, vec3(0.25, 0.60, 0.15)) * vec3(1.10, 1.0, 0.78), 0.5 * k) * (1.0 - 0.42 * k)); }
 `;
-/** Fragment shaders with tNoise: the ground of this point is still the picture of the Earth (grow.ts). */
-export const NOT_YET_GLSL = /* glsl */ `
-uniform vec2 uGrow;
-bool notYet(vec2 p) { return uGrow.x < 9e3 && smoothstep(uGrow.x - uGrow.y, uGrow.x, length(p) + (textureLod(tNoise, p / 800.0, 1.0).r - 0.5) * 700.0) > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
-`;
 export const FILTER_GLSL = /* glsl */ `
+uniform float uFar;
+/** What lamps throw on the ground, times albedo: 'lamp' of it here, 'mean' where a pixel (f metres) holds more than one of them. From far up a town after dark is a net of gold. */
+vec3 rudLamp(float lamp, float mean, float f, float more) { return vec3(1.0, 0.70, 0.40) * (1.6 * uAir.z * mix(lamp, mean, smoothstep(8.0, 30.0, f) * min(1.0, uFar * 20.0)) * (1.0 + more * uFar * uFar)); }
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /** Four dice in one throw (after Dave Hoskins, MIT). */
 vec4 h24(vec2 p) { vec4 q = fract(p.xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }

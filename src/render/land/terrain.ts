@@ -11,7 +11,7 @@ import { Stretch } from '../stretch.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
 import { aprons, groundY, KERB, lowDecks, Plots, wildY } from './height.ts';
-import { FAR_WILD_GLSL, FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, PLAIN_WILD_GLSL, RIM_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FAR_WILD_GLSL, FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, PLAIN_WILD_GLSL, RIM_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 
 const VERTEX = /* glsl */ `
 attribute vec4 aWhat; varying vec3 vW, vN; varying vec3 vK; flat varying float vPart;
@@ -19,12 +19,12 @@ ${HURT_GLSL}
 void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPart = aWhat.w; vK = aWhat.xyz; if (vPart < 0.5 && uHurts > 0.5 && hurtEdge(w.xz, 2) < 0.99) w.y += dent(hurtLevel(w.xz, 2).a); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vW, vN, vK; flat varying float vPart; uniform int uStyle; uniform vec4 uRoad[6]; uniform int uRoads;
-${FILTER_GLSL}${MATERIAL_GLSL}${NOT_YET_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}${GROUND_GLSL}${RIM_GLSL}
+${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}${GROUND_GLSL}${RIM_GLSL}
 #ifdef PLAIN
 ${PLAIN_WILD_GLSL}
 /** The small edition, for as long as Direct3D's compiler needs for the other one (src/boot/warm.ts): one material of the same mean colour, sun and shadow, and the same way into the picture of the Earth. */
 void main() {
-  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN), kx = dFdx(vK), ky = dFdy(vK); int part = int(vPart + 0.5); if (notYet(P)) discard;
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN), kx = dFdx(vK), ky = dFdy(vK); int part = int(vPart + 0.5);
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float steep = length(N.xz) / max(N.y, 0.05), rim = 0.0, dark = 1.0, pk = 0.0; vec3 pc = vec3(0.70, 0.69, 0.67); int la = M_concrete; vec3 ta = vec3(0.62, 0.60, 0.56);
   if (part == 0) {
     vec4 t = plainWild(P, l, nA, nB, f); la = int(t.a + 0.5); ta = t.rgb; float far = outward(P), open = uRim.w, rock = smoothstep(0.42, 0.72, steep + (nB.g - 0.5) * 0.5); if (rock > 0.5) { la = M_rock; ta = vec3(1.0, 0.95, 0.88); }
@@ -37,7 +37,7 @@ void main() {
   if (part == 0 && steep > 0.05) { Mat G = mat(M_rock, P * 0.034, dx * 0.034, dy * 0.034); float k = smoothstep(0.05, 0.35, steep); sl += G.slope * 0.55 * k; s.albedo *= mix(1.0, 0.62 + 0.76 * G.tone, k * 0.8); }
   if (rim > 0.002) { rudGroundPx = f; vec4 g = rudGroundAt(P); if ((COARSE || g.a < 0.0) && beyond(P, 130.0) > 0.0) discard; s.albedo = mix(s.albedo, bare(g.rgb) * mix(clamp(A.tone * 2.0, 0.6, 1.5), 1.0, smoothstep(0.5, 1.0, rim)), rim); s.rough = mix(s.rough, 1.0, rim); sl *= 1.0 - rim; N = normalize(mix(N, vec3(0.0, 1.0, 0.0), rim)); }
   if (uHurts > 0.5 && part != 1 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); s.albedo = mix(mix(s.albedo, vec3(0.33, 0.31, 0.27), 0.8 * smoothstep(0.04, 0.62, d.g)), vec3(0.03, 0.028, 0.026), 0.95 * smoothstep(0.05, 0.98, d.r)); }
-  float wet = uAir.w * (1.0 - rim) * (la == M_grass || la == M_meadow ? 0.4 : 0.9); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * (uAir.z * l.b * (1.0 - rim) * 0.12 * step(float(part), 0.5));
+  float wet = uAir.w * (1.0 - rim) * (la == M_grass || la == M_meadow ? 0.4 : 0.9); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.emit = s.albedo * rudLamp(0.075, 0.075, f, 25.0) * (l.b * (1.0 - rim) * step(float(part), 0.5));
   float k = 1.0 - smoothstep(0.45, 1.0, rim); if (k < 1.0) { s.emit += s.albedo * 0.3183099 * (uSunColor * max(uSunDir.y, 0.0) * (1.0 - k * k * k) + rudSH(vec3(0.0, 1.0, 0.0)) * (1.0 - k * k)); s.albedo *= k; s.metal = 1.0 - k; rudSelf = k; }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }
@@ -45,7 +45,7 @@ void main() {
 ${FAR_WILD_GLSL}
 /** From a few hundred metres away, like the far edition of the street: the full plan and its tones, every material but one as its mean colour. What is changed below and can be seen from 300 m has to be changed here as well. */
 void main() {
-  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN), kx = dFdx(vK), ky = dFdy(vK); int part = int(vPart + 0.5); if (notYet(P)) discard;
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN), kx = dFdx(vK), ky = dFdy(vK); int part = int(vPart + 0.5);
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float steep = length(N.xz) / max(N.y, 0.05), rim = 0.0, dark = 1.0, pk = 0.0, damp = 0.0; vec3 pc = vec3(0.70, 0.69, 0.67); int la = M_concrete; vec3 ta = vec3(0.62, 0.60, 0.56);
   if (part == 0) {
     vec4 t = farWild(P, l, steep, nA, nB, f); la = int(t.a + 0.5); ta = t.rgb; float far = outward(P), open = uRim.w; damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b);
@@ -57,14 +57,14 @@ void main() {
   if (part == 0 && steep > 0.05) { Mat G = mat(M_rock, P * 0.034, dx * 0.034, dy * 0.034); float k = smoothstep(0.05, 0.35, steep); sl += G.slope * 0.55 * k; s.albedo *= mix(1.0, 0.62 + 0.76 * G.tone, k * 0.8); }
   if (rim > 0.002) { rudGroundPx = f; vec4 g = rudGroundAt(P); if ((COARSE || g.a < 0.0) && beyond(P, 130.0) > 0.0) discard; rim *= smoothstep(-5.0, 45.0, g.a); s.albedo = mix(s.albedo, bare(g.rgb) * mix(clamp(A.tone * 2.0, 0.6, 1.5), 1.0, smoothstep(0.5, 1.0, rim)), rim); s.rough = mix(s.rough, 1.0, rim); sl *= 1.0 - rim; N = normalize(mix(N, vec3(0.0, 1.0, 0.0), rim)); }
   if (uHurts > 0.5 && part != 1 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); float du = smoothstep(0.04, 0.62, d.g + (nA.g - 0.5) * 0.34 * step(0.01, d.g)); s.albedo = mix(mix(s.albedo, vec3(0.335, 0.312, 0.275) * (0.72 + 0.42 * nA.g), du * 0.80), vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * smoothstep(0.50, 0.86, nA.r * 0.62 + 0.2), 0.95 * smoothstep(0.05, 0.98, d.r * (0.78 + 0.5 * nA.g))); s.rough = mix(s.rough, 0.93, max(du, d.r)); }
-  float wet = max(damp, uAir.w * (la == M_grass || la == M_meadow ? 0.4 : 0.9)) * (1.0 - rim); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.rough = clamp(s.rough + 0.10, 0.03, 1.0); if (uAir.z > 0.05 && part == 0 && l.b > 0.02) { vec2 q = P / 40.0, id = floor(q); vec4 dice = h24(id + 5.0); float d = length((q - id - 0.2 - 0.6 * dice.xy) * 40.0) / 6.5; s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * uAir.z * l.b * (1.0 - rim) * (0.05 + 1.1 * step(dice.z, 0.25 + 0.5 * lit(P, nB)) / (1.0 + d * d * d)); }
+  float wet = max(damp, uAir.w * (la == M_grass || la == M_meadow ? 0.4 : 0.9)) * (1.0 - rim); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); s.normal = part == 1 ? N : normalize(N + vec3(-sl.x, 0.0, -sl.y)); s.rough = clamp(s.rough + 0.10, 0.03, 1.0); if (uAir.z > 0.05 && part == 0 && l.b > 0.02) { vec2 q = P / 40.0, id = floor(q); vec4 dice = h24(id + 5.0); float d = length((q - id - 0.2 - 0.6 * dice.xy) * 40.0) / 6.5; s.emit = s.albedo * rudLamp(0.03 + 0.69 * step(dice.z, 0.25 + 0.5 * lit(P, nB)) / (1.0 + d * d * d), 0.09, f, 25.0) * (l.b * (1.0 - rim)); }
   float k = 1.0 - smoothstep(0.45, 1.0, rim); if (k < 1.0) { s.emit += s.albedo * 0.3183099 * (uSunColor * max(uSunDir.y, 0.0) * (1.0 - k * k * k) + rudSH(vec3(0.0, 1.0, 0.0)) * (1.0 - k * k)); s.albedo *= k; s.metal = 1.0 - k; rudSelf = k; }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }
 #else
 bool ice(vec4 l) { return uLand.y < 0.75 && l.b < 0.5 && dot(textureLod(tCover, vW.xz * uLand.x + 0.5, 0.0), vec4(1.0)) < 0.5; }
 void main() {
-  vec3 kx = dFdx(vK), ky = dFdy(vK); vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN); int part = int(vPart + 0.5); if (notYet(P)) discard;
+  vec3 kx = dFdx(vK), ky = dFdy(vK); vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN); int part = int(vPart + 0.5);
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float shore = shoreOf(l), steep = length(N.xz) / max(N.y, 0.05);
   int la = M_concrete, lb = M_dirt; vec3 ta = vec3(1.0), tb = vec3(1.0), pc = vec3(0.74, 0.735, 0.71); vec2 pa = P, dax = dx, day = dy; float kb = 0.0, soft = 0.0, dark = 1.0, ro = 0.0, pk = 0.0, ao = 1.0, wall = 0.0, rim = 0.0, damp = 0.0;
   if (part == 0) { Wild w = wild(P, l, steep, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; soft = w.soft; float far = outward(P); if (far > uRim.x - 620.0) { float n = textureLod(tNoise, P / 610.0, 1.0).r - 0.5, open = uRim.w; rim = max(max(smoothstep(uRim.x, uRim.y, far + n * mix(420.0, 600.0, open) + (nB.g - 0.5) * mix(90.0, 420.0, open)), smoothstep(uRim.y - mix(40.0, 100.0, open), uRim.z - 60.0 * open, far)), 0.40 * (1.0 - open) * smoothstep(uRim.x - 470.0, uRim.x + 50.0, far + n * 300.0)); } damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b);
@@ -90,7 +90,7 @@ void main() {
   if (rim > 0.002) { rudGroundPx = f; vec4 g = rudGroundAt(P); if ((COARSE || g.a < 0.0) && beyond(P, 130.0) > 0.0) discard; rim *= smoothstep(-5.0, 45.0, g.a); /* where the picture shows water there is land of ours: that keeps its own colour */ col = mix(col, bare(g.rgb) * mix(clamp(tone * 2.0, 0.6, 1.5), 1.0, smoothstep(0.5, 1.0, rim)), rim); rough = mix(rough, 1.0, rim); sl *= 1.0 - rim; ao = 1.0; N = normalize(mix(N, vec3(0.0, 1.0, 0.0), rim)); h = mix(h, 1.0, rim); }
   Surf s = rudSurf(col, N); s.rough = clamp(rough + ro, 0.04, 1.0); s.ao = ao * mix(1.0, 0.6 + 0.4 * smoothstep(0.0, 0.5, h), 0.5); float wet = max(damp, uAir.w * (la == M_grass || la == M_meadow ? 0.4 : 0.9)) * (1.0 - rim); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); sl *= mix(1.0, 0.6, wet);
   if (uAir.z > 0.05 && part == 0 && l.b > 0.02) { // the far suburbs after dark: here and there a lamp at a corner or over a door, and what all of them give together
-    vec2 q = P / 40.0, id = floor(q); vec4 dice = h24(id + 5.0); float d = length((q - id - 0.2 - 0.6 * dice.xy) * 40.0) / 6.5; s.emit += s.albedo * vec3(1.0, 0.70, 0.40) * uAir.z * l.b * (1.0 - rim) * (0.05 + 1.1 * step(dice.z, 0.25 + 0.5 * lit(P, nB)) / (1.0 + d * d * d)); }
+    vec2 q = P / 40.0, id = floor(q); vec4 dice = h24(id + 5.0); float d = length((q - id - 0.2 - 0.6 * dice.xy) * 40.0) / 6.5; s.emit += s.albedo * rudLamp(0.03 + 0.69 * step(dice.z, 0.25 + 0.5 * lit(P, nB)) / (1.0 + d * d * d), 0.09, f, 25.0) * (l.b * (1.0 - rim)); }
   if (part != 1) { if (uHurts > 0.5) wound(s, sl, P, dx, dy, f, nA, nB); pool(s, sl, P, nA, f); s.normal = normalize(N + vec3(-sl.x, 0.0, -sl.y)); }
   else { vec3 t = N.y > 0.7 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-N.z, 0.0, N.x)); s.normal = normalize(N - t * sl.x * 0.8 - vec3(0.0, sl.y * 0.8, 0.0)); }
   s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f), 0.03, 1.0);

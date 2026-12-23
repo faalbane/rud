@@ -6,7 +6,7 @@
 import type * as THREE from 'three';
 import { rudMaterial } from '../light/index.ts';
 import { KERB } from './height.ts';
-import { FAR_WILD_GLSL, FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, PLAIN_WILD_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FAR_WILD_GLSL, FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, PLAIN_WILD_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 import { SPAN, TEXELS } from './tiles.ts';
 
 const VERTEX = /* glsl */ `
@@ -38,7 +38,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 varying vec3 vW, vN; varying vec2 vB, vK; centroid varying float vFace; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
 uniform sampler2D tGlyph, tWall; uniform highp sampler2D tFeat; uniform vec4 uTile; uniform vec4 uSite; uniform int uStyle; uniform float uHand; // 0 American, 1 European, 2 Japanese; 1 = drive on the right, -1 = left
-${FILTER_GLSL}${MATERIAL_GLSL}${NOT_YET_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
+${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
 /** Yards and car parks are mended in rectangles. x: this one is newer, y: distance to its edge, metres. */
 vec2 relaid(vec2 b, vec2 z, float seed, float share) { vec2 q = (b + 48.0) / z, id = floor(q), e = (0.5 - abs(q - id - 0.5)) * z; float n = step(1.0 - share, h21(id + seed * 71.0)); return vec2(n, min(e.x, e.y)); }
 #ifdef PLAIN
@@ -49,7 +49,7 @@ const vec3 TA[11] = vec3[11](vec3(0.72, 0.69, 0.66), vec3(1.04, 1.0, 0.82), vec3
 /** The small edition, for as long as Direct3D's compiler needs for the other one (src/boot/warm.ts): the same plan of the ground in the same mean colours, the lines that make a street of it, sun and shadow. */
 void main() {
   vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
-  if (notYet(P)) discard; int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = landAt(P); if (vInfo.z > 0.5) { coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
+  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = landAt(P); if (vInfo.z > 0.5) { coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
   vec2 cs = vec2(b.x < 0.0 ? vRoad.x : vRoad.y, b.y < 0.0 ? vRoad.z : vRoad.w), hv = step(0.5, cs); float R = hv.x * hv.y * 3.0; vec2 q = a - 64.0 + 26.0 * hv + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R;
   bool ground = kind == 9; int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (ground && zone == 1) zone = kd > -0.02 ? 0 : 2; if (ground && zone == 0 && max(cs.x, cs.y) > 5.5 && min(48.0 - a.x + 99.0 * (1.0 - hv.x), 48.0 - a.y + 99.0 * (1.0 - hv.y)) > 7.1) zone = 2;
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0); int la = M_concrete; vec3 ta = vec3(0.80, 0.79, 0.765), pc = vec3(0.70, 0.69, 0.67); float pk = 0.0, ao = 1.0, lamp = 0.0;
@@ -71,7 +71,7 @@ void main() {
   } else if (zone == 2 && uStyle != 0) { la = uStyle == 1 ? M_asphaltNew : M_pavers; ta = uStyle == 1 ? vec3(1.75, 1.72, 1.72) : vec3(0.79, 0.73, 0.67); }
   Mat A = mat(la, P, dx, dy); Surf s = rudSurf(mix(mix(uLo[la], uHi[la], A.tone) * ta * (0.80 + 0.26 * nB.r + 0.16 * nA.g), pc, clamp(pk, 0.0, 1.0) * 0.72), normalize(normalize(vN) + vec3(-A.slope.x, 0.0, -A.slope.y))); s.rough = mix(uLay[la].z, uLay[la].w, A.tone); s.ao = ao; float wet = uAir.w * step(float(zone), 1.5);
   if (uHurts > 0.5 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); s.albedo = mix(mix(s.albedo, vec3(0.33, 0.31, 0.27), 0.8 * smoothstep(0.04, 0.62, d.g)), vec3(0.03, 0.028, 0.026), 0.95 * smoothstep(0.05, 0.98, d.r)); }
-  s.albedo *= mix(1.0, 0.52, wet); s.rough = mix(s.rough, 0.3 * s.rough + 0.05, wet); s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * (1.6 * uAir.z * lamp); gl_FragColor = vec4(rudShade(s, vW), 1.0 - 0.3333 * smoothstep(0.3, 0.7, wet));
+  s.albedo *= mix(1.0, 0.52, wet); s.rough = mix(s.rough, 0.3 * s.rough + 0.05, wet); s.emit = s.albedo * rudLamp(lamp, 0.16 * step(vInfo.w, 0.5), f, 60.0); gl_FragColor = vec4(rudShade(s, vW), 1.0 - 0.3333 * smoothstep(0.3, 0.7, wet));
 }
 #elif defined(FAR)
 ${FAR_WILD_GLSL}
@@ -81,7 +81,7 @@ ${FAR_WILD_GLSL}
  */
 void main() {
   vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
-  if (notYet(P)) discard; int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = landAt(P); if (vInfo.z > 0.5) { coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
+  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = landAt(P); if (vInfo.z > 0.5) { coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
   vec2 cs = vec2(b.x < 0.0 ? vRoad.x : vRoad.y, b.y < 0.0 ? vRoad.z : vRoad.w), hv = step(0.5, cs); float R = hv.x * hv.y * 3.0; vec2 q = a - 64.0 + 26.0 * hv + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R;
   bool ground = kind == 9; int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (ground && zone == 1) zone = kd > -0.02 ? 0 : 2; if (ground && zone == 0 && max(cs.x, cs.y) > 5.5 && min(48.0 - a.x + 99.0 * (1.0 - hv.x), 48.0 - a.y + 99.0 * (1.0 - hv.y)) > 7.1) zone = 2;
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0); nA.a *= smoothstep(0.42, 0.68, nB.g);
@@ -141,7 +141,7 @@ void main() {
     s.albedo *= mix(1.0, 0.52, wet * por) * (1.0 - 0.35 * pud); s.rough = pud > 0.5 ? 0.025 : mix(s.rough, 0.30 * s.rough + 0.05, wet * por); s.normal = normalize(mix(s.normal, normalize(vN), 1.0 - mix(1.0, 0.55, wet) * (1.0 - 0.97 * pud))); s.ao = mix(s.ao, 1.0, pud); mirror = max(pud, (1.0 - green) * smoothstep(0.3, 0.7, uAir.w) * 0.3333); }
   if (uHurts > 0.5 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); float du = smoothstep(0.04, 0.62, d.g + (nA.g - 0.5) * 0.34 * step(0.01, d.g)); s.albedo = mix(mix(s.albedo, vec3(0.335, 0.312, 0.275) * (0.72 + 0.42 * nA.g), du * 0.80), vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * smoothstep(0.50, 0.86, nA.r * 0.62 + 0.2), 0.95 * smoothstep(0.05, 0.98, d.r * (0.78 + 0.5 * nA.g))); s.rough = mix(s.rough, 0.93, max(du, d.r)); mirror *= (1.0 - 0.85 * du) * (1.0 - d.r); }
   s.rough = min(s.rough + 0.10 * (1.0 - mirror), 1.0);
-  if (uAir.z > 0.05) { float lamp = 0.0, high = smoothstep(250.0, 800.0, cameraPosition.y); if (vInfo.w < 0.5) lamp = textureLod(tWall, (P - uSite.xy) * uSite.z, 0.0).g; else if (!ground) { vec2 sg = vec2(b.x < 0.0 ? -1.0 : 1.0, b.y < 0.0 ? -1.0 : 1.0), o = (b.yx + 48.0 + 12.0 * sg) / 48.0, r = 48.0 - a - 9.0, dice = fract((floor(o) + 2.0 * sg) * vec2(0.618, 0.755) + vInfo.y * vec2(17.0, 29.0)); o = (fract(o) - 0.5) * 48.0; o = 1.0 + (o * o + r * r) / mix(71.0, 45.0, high); o = 0.6 / (o * sqrt(o)); lamp = dot(o * hv, step(dice, vec2(lit(P, nB)))); } s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * 1.6 * uAir.z * lamp * (1.0 - 0.40 * high); }
+  if (uAir.z > 0.05) { float lamp = 0.0, mean = 0.16 * step(vInfo.w, 0.5), high = smoothstep(250.0, 800.0, cameraPosition.y); if (vInfo.w < 0.5) lamp = textureLod(tWall, (P - uSite.xy) * uSite.z, 0.0).g; else if (!ground) { vec2 sg = vec2(b.x < 0.0 ? -1.0 : 1.0, b.y < 0.0 ? -1.0 : 1.0), o = (b.yx + 48.0 + 12.0 * sg) / 48.0, r = 48.0 - a - 9.0, dice = fract((floor(o) + 2.0 * sg) * vec2(0.618, 0.755) + vInfo.y * vec2(17.0, 29.0)); o = (fract(o) - 0.5) * 48.0; o = 1.0 + (o * o + r * r) / mix(71.0, 45.0, high); o = 0.6 / (o * sqrt(o)); lamp = dot(o * hv, step(dice, vec2(lit(P, nB)))); mean = 0.12 * dot(hv, vec2(lit(P, nB))); } s.emit = s.albedo * rudLamp(lamp, mean, f, 60.0) * (1.0 - 0.40 * high); }
   gl_FragColor = vec4(rudShade(s, vW), 1.0 - mirror);
 }
 #else
@@ -155,7 +155,7 @@ int letter(int w, int i) {
 }
 void main() {
   vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), kx = dFdx(vK), ky = dFdy(vK), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
-  if (notYet(P)) discard; int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
+  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
   vec2 cs = vec2(b.x < 0.0 ? vRoad.x : vRoad.y, b.y < 0.0 ? vRoad.z : vRoad.w), sg = vec2(b.x < 0.0 ? -1.0 : 1.0, b.y < 0.0 ? -1.0 : 1.0); bvec2 has = greaterThan(cs, vec2(0.5)); vec2 ex = vec2(has.x ? 38.0 : 64.0, has.y ? 38.0 : 64.0); float R = has.x && has.y ? 3.0 : 0.0;
   vec2 q = a - ex + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R; // metres outside the kerb line
   int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (kind == 9 && zone == 1) zone = kd > -0.02 ? 0 : 2; // the first also for the skirt under a side without a street
@@ -330,9 +330,9 @@ void main() {
   vec3 N = normalize(vN); s.normal = N + vec3(-sl.x, 0.0, -sl.y); if (zone == 1) { vec2 o = max(q, 0.0) + (q.x > q.y ? vec2(1e-3, 0.0) : vec2(0.0, 1e-3)); float k = clamp(vFace, 0.0, 1.0) * smoothstep(0.07, 0.015, f); s.normal = N * (1.0 - k) + vec3(o.x * (b.x < 0.0 ? -1.0 : 1.0), 0.0, o.y * (b.y < 0.0 ? -1.0 : 1.0)) / length(o) * k + vec3(-sl.x, sl.y, -sl.y) * 0.4 * (1.0 - k * 0.6); } s.normal = normalize(s.normal);
   s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f) * (1.0 - mirror), 0.02, 1.0); s.ao = clamp(s.ao, 0.0, 1.0); s.albedo = max(s.albedo, 0.0);
   if (uAir.z > 0.05) { // under the lamps. Beyond the plan one every 48 m, left and right in turn, fewer and fewer towards the edge of the town
-    float g = 0.0, high = smoothstep(250.0, 800.0, cameraPosition.y); if (vInfo.w < 0.5) g = textureLod(tWall, (P - uSite.xy) * uSite.z, 0.0).g;
-    else if (kind != 9) { vec2 o = (b.yx + 48.0 + 12.0 * sg) / 48.0, r = 48.0 - a - 9.0; vec2 dice = fract((floor(o) + 2.0 * sg) * vec2(0.618, 0.755) + vInfo.y * vec2(17.0, 29.0)); o = (fract(o) - 0.5) * 48.0; o = 1.0 + (o * o + r * r) / mix(71.0, 45.0, high); o = 0.6 / (o * sqrt(o)); g = dot(o * vec2(has), step(dice, vec2(lit(P, nB)))); }
-    s.emit += s.albedo * vec3(1.0, 0.70, 0.40) * 1.6 * uAir.z * g * (1.0 - 0.40 * high); } // from the air a town at dusk is points and soft lines
+    float g = 0.0, mean = 0.16 * step(vInfo.w, 0.5), high = smoothstep(250.0, 800.0, cameraPosition.y); if (vInfo.w < 0.5) g = textureLod(tWall, (P - uSite.xy) * uSite.z, 0.0).g;
+    else if (kind != 9) { vec2 o = (b.yx + 48.0 + 12.0 * sg) / 48.0, r = 48.0 - a - 9.0; vec2 dice = fract((floor(o) + 2.0 * sg) * vec2(0.618, 0.755) + vInfo.y * vec2(17.0, 29.0)); o = (fract(o) - 0.5) * 48.0; o = 1.0 + (o * o + r * r) / mix(71.0, 45.0, high); o = 0.6 / (o * sqrt(o)); g = dot(o * vec2(has), step(dice, vec2(lit(P, nB)))); mean = 0.12 * dot(vec2(has), vec2(lit(P, nB))); }
+    s.emit += s.albedo * rudLamp(g, mean, f, 60.0) * (1.0 - 0.40 * high); } // from the air a town at dusk is points and soft lines
   gl_FragColor = vec4(rudShade(s, vW), 1.0 - mirror);
 }
 #endif`;

@@ -48,7 +48,7 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
   #define HG(k) ((1.0 - (k) * (k)) / pow(1.0 + (k) * (k) - 2.0 * (k) * g, 1.5) * 0.0796)
   vec3 ph = vec3(mix(HG(0.78), HG(-0.25), 0.35), mix(HG(0.42), HG(-0.15), 0.4) * 0.72, 0.0796 * 0.62);
   for (int i = 0; i < 80; i++) {
-    if (t > t1 || T < 0.015) break; vec3 p = o + d * t; float m = rudCloudIn(p), least = 5.0 + t * 0.0045; if (m < -4.0) { t += max(-m * 0.8, least); continue; }
+    if (t > t1 || T < 0.015) break; vec3 p = o + d * t; float m = rudCloudIn(p) - 95.0 * (1.0 - uThere), least = 5.0 + t * 0.0045; if (m < -4.0) { t += max(-m * 0.8, least); continue; }
     float h = clamp((p.y - uCloudB.x) * uCloudB.y, 0.0, 1.0), near = smoothstep(9000.0, 2500.0, t), f = mix(0.55, textureLod(tFine, p / 330.0, 0.0).r, 0.35 + 0.65 * near); if (near > 0.0) f = mix(f, textureLod(tFine, p / 97.0 + 0.37, 0.0).r, 0.34 * near);
     // what the billows leave of a thin part is a veil, not a crumb: density grows slowly from the skin inwards
     float in_ = m - (1.0 - f) * mix(26.0, 78.0, min(h * 3.0, 1.0)) + 10.0, den = smoothstep(0.0, 74.0, in_); den *= 0.25 + 0.75 * den;
@@ -58,7 +58,7 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
     t += least; }
   if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.35), 1.0) * al * smoothstep(14500.0, 9000.0, far);
 }
-void main() { float len = length(vD); oC = cumulus(cameraPosition, vD / len, rudSceneZ() * len) * uThere; }
+void main() { float len = length(vD); oC = cumulus(cameraPosition, vD / len, rudSceneZ() * len) * min(1.0, uThere * 4.0); }
 #endif`;
 
 /** Metres of cloud between every part of the tile and the sun, handed down from floor to floor along the sun's way, starting at the top. */

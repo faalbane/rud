@@ -21,6 +21,8 @@ export const LIGHT = {
   uAir: { value: v4(0.0002, 500, 0, 0) },
   /** For a ship that falls out of space, zero at all other times: how much of a town's own haze is not there yet, and in its place the air of the whole Earth between the ship and the ground (light added, share swallowed). The space package fills them. */
   uThin: { value: 0 }, uVeil: { value: v4(0, 0, 0, 0) },
+  /** The same ship by night: 1 = from so far up a lit town is a carpet of gold, 0 = down here it is lamps (LOOK.lamps). Whoever throws lamplight on the ground multiplies by it (land/surface.ts rudLamp, space3/earth.ts). */
+  uFar: { value: 0 },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */
   tEnv: { value: null as THREE.CubeTexture | THREE.Texture | null }, uEnv: { value: new THREE.Vector2(1, 6) },
   /** The street around the camera's subject as a mirror standing there sees it; uStreet = where that is, w = 0 none .. 1. */
