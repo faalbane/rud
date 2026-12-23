@@ -40,9 +40,7 @@ const headStart = (): Plugin => ({
       const code = (name: string | undefined, what: string) => { const c = name ? bundle[name] : undefined; if (c?.type !== 'chunk') throw new Error(`head-start: no ${what} in this build`); if (done.has(c.fileName)) return; hint(c.fileName, 'modulepreload" crossorigin="'); for (const i of c.imports) code(i, i); };
       const data = 'preload" as="fetch" crossorigin="';
       for (const name of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) { const f = files.find((x) => x.type === 'asset' && x.names.some((n) => n.startsWith(name)))?.fileName; if (f) hint(f, 'preload" as="font" type="font/woff2" crossorigin="'); }
-      code(chunk('/src/game.ts'), 'game'); const space = chunk('/render/space3/index.ts'), ship = chunk('/render/ship/index.ts');
-      if (space) code(space, 'space'); if (ship) code(ship, 'ship'); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
-      if (!space || !ship) { code(chunk('/render/standins.ts'), 'stand-ins'); for (const m of ['rocket', 'orbit', 'space', 'city']) hint(`assets/models/${m}.glb`, data); }
+      code(chunk('/src/game.ts'), 'game'); code(chunk('/render/space3/index.ts'), 'space'); code(chunk('/render/ship/index.ts'), 'ship'); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
       const styles: string[] = []; html = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (l) => { styles.push(l.trim()); return ''; });
       return html.replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
     },

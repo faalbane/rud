@@ -1,0 +1,128 @@
+/**
+ * The Earth: one full-screen triangle at the far plane, a ray against a ball for every pixel. The same material is the globe under the ship, the fall, and the
+ * far ground around a town; only the eye (eye.ts) differs. Nothing to clip, no horizon that ends, no patches that swap.
+ * Texture reads per pixel, at worst: open sea 10, land 9, land inside the close-ups 13, sky 1 (Moon 3).
+ */
+import * as THREE from 'three';
+import { AIR_GLSL, LIGHT } from '../light/index.ts';
+import { AIR_AT, SUNLIGHT_GLSL, triangle } from './air.ts';
+import { ALBEDO_GLSL } from './ground.ts';
+import type { Maps } from './maps.ts';
+
+/** Height of the clouds in radii of the Earth: 14 km, a little more than the truth, so that they stand off the ground. */
+export const CLOUD_H = 0.0022;
+const VERT = /* glsl */ `uniform mat4 uUnproject; varying vec3 vRay; void main() { gl_Position = vec4(position.xy, 1.0, 1.0); vec4 p = uUnproject * vec4(position.xy, 1.0, 1.0); vRay = p.xyz / p.w; }`;
+
+const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
+varying vec3 vRay;
+uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoon, uMoonX, uMoonY; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
+uniform float uCity, uFall; uniform vec4 uAim, uOn;
+uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
+#define PI 3.14159265
+
+// ── pictures wrapped around a ball ──
+vec2 globeUv(vec3 n) { return vec2(atan(n.x, n.z) * 0.15915494 + 0.5, 0.5 - asin(clamp(n.y, -1.0, 1.0)) * 0.31830989); }
+/** How uv changes when n changes by d: no seam at the date line, unlike dFdx(uv). */
+vec2 globeD(vec3 n, vec3 d) { float r = max(dot(n.xz, n.xz), 1e-4); return vec2((n.z * d.x - n.x * d.z) / r * 0.15915494, -d.y / sqrt(r) * 0.31830989); }
+float rise_; // left behind by tile(): how steeply the tile climbs in the direction asked for
+/** A tile that repeats, in a size that suits the pixel: two sizes, four times apart, one fading into the other (size = least and most of it; the same twice = it stands still). p = point on a cube face (z = main axis), to = a direction there. 1 tile = 102 km at size 0. */
+vec4 tile(sampler2D t, vec3 p, vec3 px, vec3 py, vec2 to, vec2 size, out float km) {
+  vec2 q = p.xy / p.z, a = (px.xy - q * px.z) / p.z * 62.2, b = (py.xy - q * py.z) / p.z * 62.2; q *= 62.2;
+  float f = sqrt(abs(a.x * b.y - a.y * b.x) + 1e-14) * 1024.0; km = f * 0.1; float l = clamp(log2(f) * 0.5 + 0.2, size.x, size.y), k = floor(l), c = cos(k * 2.4), i = sin(k * 2.4), w = smoothstep(0.1, 0.9, l - k); mat2 m = mat2(c, i, -i, c), m2 = mat2(-0.7374, 0.6755, -0.6755, -0.7374) * m; vec2 s = exp2(-2.0 * vec2(k, k + 1.0));
+  vec4 x = textureGrad(t, m * q * s.x + k * 0.37, m * a * s.x, m * b * s.x), y = textureGrad(t, m2 * q * s.y + k * 0.37 + 0.37, m2 * a * s.y, m2 * b * s.y); rise_ = mix(dot(x.gb - 0.5, m * to), dot(y.gb - 0.5, m2 * to), w); return mix(x, y, w);
+}
+vec4 cubeTile(sampler2D t, vec3 n, vec3 nx, vec3 ny, vec3 to, vec2 size, out float km) {
+  vec3 a = abs(n); int f = a.y >= a.x && a.y >= a.z ? 1 : a.x >= a.z ? 0 : 2, g = f == 1 ? (a.x > a.z ? 0 : 2) : f == 0 ? (a.y > a.z ? 1 : 2) : (a.y > a.x ? 1 : 0); // the face, and the one beyond the nearest edge
+  #define FACE(v, f) (f == 0 ? v.yzx : f == 1 ? v.xzy : v)
+  vec4 c = tile(t, FACE(n, f), FACE(nx, f), FACE(ny, f), FACE(to, f).xy, size, km); float w = 0.5 * smoothstep(0.07, 0.0, a[f] - a[g]), z, r = rise_; if (w > 0.0) { c = mix(c, tile(t, FACE(n, g), FACE(nx, g), FACE(ny, g), FACE(to, g).xy, size, z), w); rise_ = mix(r, rise_, w); } return c;
+}
+float shore(float a) { a -= 0.50196; return clamp(a / max(fwidth(a), 1e-5) + 0.5, 0.0, 1.0); }
+/** One close-up over what is there already: colour in rgb, land or sea in a, sharp at any size because the picture holds the way to the shore. Returns how much of it is seen. */
+float lay(sampler2D t, vec4 m, float on, vec2 ll, vec2 lx, vec2 ly, inout vec4 c) {
+  vec2 w = ll * m.xz + m.yw; vec4 s = textureGrad(t, w, lx * m.xz, ly * m.xz); s.a = shore(s.a); float a = on * rudInside(w); c = mix(c, s, a); return a;
+}
+
+// ── what is not the Earth ──
+vec4 airSeen(vec3 D, float c) { vec3 h = D - c * uUp; return textureLod(tAir, airAt(acos(clamp(dot(h, uSunFlat) / max(length(h), 1e-5), -1.0, 1.0)), asin(clamp(c, -1.0, 1.0)) + uEye.y), 0.0); }
+vec3 moon(vec3 D, float px) {
+  vec2 q = vec2(dot(D, uMoonX), dot(D, uMoonY)) / 0.0165; float r = length(q); if (r > 1.1 || dot(D, uMoon) < 0.0) return vec3(-1.0);
+  vec3 n = vec3(q, sqrt(max(1.0 - r * r, 0.0))); vec2 uv = clamp(n.xy / sqrt(2.0 + 2.0 * n.z) * 0.6964 + 0.5, 0.004, 0.996); uv.y = 1.0 - uv.y; uv.x /= 3.0;
+  float al = textureLod(tMoon, uv, 0.0).r; vec2 sl = vec2(textureLod(tMoon, uv + vec2(0.3333333, 0.0), 0.0).r, textureLod(tMoon, uv + vec2(0.6666667, 0.0), 0.0).r) * 2.0 - 1.0;
+  vec3 l = vec3(dot(uSun, uMoonX), dot(uSun, uMoonY), -dot(uSun, uMoon)), N = normalize(n - vec3(sl.x, -sl.y, 0.0) * 0.6); float mu = dot(n, l), nl = max(dot(N, l), 0.0) * smoothstep(-0.03, 0.10, mu);
+  return uSunE * al * al * (nl / max(nl + n.z, 0.08)) * 0.55 * clamp((1.0 - r) / px + 0.5, 0.0, 1.0) + al * al * vec3(0.004, 0.006, 0.010); // dust has no dark rim (Lommel-Seeliger); the rest is earthshine
+}
+vec3 space(vec3 D, float c, float px) {
+  vec4 a = airSeen(D, c); vec3 sky = vec3(0.0010, 0.0012, 0.0018);
+  float b = dot(D, vec3(-0.0549, 0.4941, -0.8677)), g = dot(D, vec3(-0.8734, -0.4448, -0.1984)); // the Milky Way, faint as it is: its plane and its middle
+  if (abs(b) < 0.5) { vec2 q = vec2(g, dot(D, vec3(-0.4839, 0.7470, 0.4560))); float n1 = textureLod(tBillow, q * 1.3 + b * vec2(0.7, -0.5), 2.0).r, n2 = textureLod(tBillow, q * 0.6 + b, 3.0).r; float w = exp(-b * b * mix(110.0, 28.0, smoothstep(0.3, 1.0, g))), dust = smoothstep(0.42, 0.66, n1 * 0.6 + n2 * 0.4 + 0.16 * exp(-b * b * 900.0)); sky += vec3(0.0085, 0.0080, 0.0088) * w * (0.35 + 0.9 * smoothstep(-0.4, 1.0, g)) * (0.4 + n2) * (1.0 - 0.75 * dust); }
+  float s = dot(D, uSun); vec3 m = moon(D, px / 0.0165); if (m.x >= 0.0) sky = m;
+  if (s > 0.9) { float r = acos(min(s, 1.0)); sky += uSunE * (14.0 * clamp((0.0052 - r) / px + 0.5, 0.0, 1.0) + 0.0018 / (0.0035 + r * r * 90.0) * 0.12); }
+  return sky * mix(vec3(a.a) * vec3(1.0, 0.72, 0.45), vec3(1.0), a.a) + a.rgb * uSunE;
+}
+
+void main() {
+  vec3 d = normalize(vRay), D = uToBall * d; float px = length(fwidth(d)) * 0.7;
+  float e = uEye.x, k = 1.0 + e, c = dot(D, uUp), e2 = e * (2.0 + e), below = -c * abs(c) * k * k - e2, cover = clamp(below / max(fwidth(below), 1e-12) + 0.5, 0.0, 1.0);
+  float T = c < 0.0 ? e2 / (-k * c + sqrt(max(below, 0.0))) : 1.0; vec3 n = normalize(k * uUp + T * D), nx = dFdx(n), ny = dFdy(n); // way to the ground in radii, exact however low the eye is
+  // the clouds are a ball of their own
+  float cc = (e - ${CLOUD_H}) * (2.0 + e + ${CLOUD_H}), under = k * k * c * c - cc; bool over = c < 0.0 && under > 0.0 && e > ${CLOUD_H}; float Tc = over ? cc / (-k * c + sqrt(under)) : T; vec3 m = normalize(k * uUp + Tc * D), mx = dFdx(m), my = dFdy(m);
+  vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.03;
+
+  // ── the ground: colour, shore, relief ──
+  vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
+  if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); }
+  if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.02, a); }
+  float land = g.a;
+  if (cover <= 0.0) { if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
+
+  float mu = dot(n, uSun), cv = max(-dot(n, D), 0.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
+  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
+  if (land > 0.0) {
+    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
+    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
+    if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
+  }
+  vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
+  if (land < 1.0) {
+    float deep = facts.a, shelf = smoothstep(0.55, 0.14, deep), warm = smoothstep(0.62, 0.36, abs(n.y)); vec4 b = cubeTile(tBillow, n, nx, ny, E, vec2(-1.0, 6.0), km); wave = b.rgb; float shoal = pow(smoothstep(0.125, 0.0, deep + (b.r - 0.5) * 0.05), 1.6) * (0.55 + 0.9 * (b.r - 0.2));
+    sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea *= 0.72 + 0.56 * textureLod(tBillow, n.xz * 2.1 + n.y, 3.0).r; sea = sea * (1.0 - 0.55 * seen) + (g0 - base * (1.0 - seen)) * 0.9; sea = mix(sea, vec3(0.010, 0.030, 0.040), uCity * 0.8);
+    float ice = smoothstep(0.972, 0.984, abs(n.y) + (b.r - 0.5) * 0.02) * (n.y > 0.0 ? 1.0 : 0.0); sea = mix(sea, vec3(0.55, 0.62, 0.68), ice); // the Arctic in December
+    up = normalize(n + (E * (b.g - 0.5) + N * (b.b - 0.5)) * 0.10); vec3 H = normalize(uSun - D); float nh = max(dot(up, H), 1e-3), t2 = (1.0 - nh * nh) / (nh * nh), rough = 0.020 + 0.022 * b.r, w = min(exp(-t2 / rough) / (PI * rough) / (4.0 * max(cv, 0.10) * nh * nh * nh * nh), 40.0);
+    fres = 0.02 + 0.98 * pow(1.0 - max(cv, 0.0), 5.0) * 0.55; foil = (0.02 + 0.98 * pow(1.0 - max(dot(H, -D), 0.0), 5.0)) * w * smoothstep(-0.02, 0.10, mu) * (1.0 - ice);
+  }
+  vec3 col = vec3(0.0);
+  if (uCity < 1.0) { // ── seen from space ──
+    vec3 sun = sunlight(mu, 0.0) * uSunE, sky = uSunE * vec3(0.045, 0.085, 0.165) * smoothstep(-0.16, 0.35, mu); float off = ${CLOUD_H} * sqrt(max(1.0 - mu * mu, 0.0)) / max(mu, 0.16), shade = 0.0;
+    float thin = uFall + uAim.w * smoothstep(0.978, 0.9985, dot(m, uAim.xyz)); vec2 cu = globeUv(m), cx = globeD(m, mx), cy = globeD(m, my), along = vec2(dot(flat_, E) * 0.15915494 / max(sqrt(max(1.0 - n.y * n.y, 0.0)), 0.05), -dot(flat_, N) * 0.31830989);
+    if (mu > -0.02) shade = smoothstep(0.04, 0.75, textureGrad(tCloud, uv + along * off, ux * 2.0, uy * 2.0).r - (uFall + uAim.w * smoothstep(0.978, 0.9985, dot(n, uAim.xyz))) * 0.9) * 0.66;
+    sun *= 1.0 - shade; float day = max(mu, 0.0), nl = max(dot(relief, uSun), 0.0);
+    vec3 ground = alb * (sun * mix(day, nl, smoothstep(-0.02, 0.06, mu)) + sky) / PI + lamps, water = sea * (sun * day + sky) / PI + fres * sky * 0.62 + foil * sun; col = mix(water, ground, land);
+    vec4 air = airSeen(D, c); vec3 S = air.rgb * uSunE, thru = exp(-TAU * airMass(cv) * uEye.z); col = col * thru + S;
+    if (over) { // ── clouds: the map says where, the tile says what they look like ──
+      float map = textureGrad(tCloud, cu, cx, cy).r, v = map - thin, z; if (v > 0.012) {
+        vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.52) * 1.05 * thinly, body = smoothstep(0.05, 0.70, r); // a thin deck comes apart into lumps, a thick one stays whole
+        float mc = dot(m, uSun), low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.55 * (0.40 + 0.60 * thinly); // what stands between here and the sun
+        float lit = clamp(mc - wall * (0.30 + 0.70 * low) * smoothstep(-0.05, 0.12, mc), 0.0, 1.12); vec3 cs = exp(-TAU * 0.22 * airMass(mc + 0.055)) * smoothstep(-0.066, -0.02, mc) * uSunE;
+        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, mc)); float slant = 1.0 / max(-dot(m, D), 0.06);
+        white = white * exp(-TAU * 0.28 * airMass(-dot(m, D))) + S * mix(0.34, 0.85, smoothstep(3.0, 14.0, slant)); col = mix(col, white, 1.0 - pow(1.0 - body, 1.35 * sqrt(min(slant, 4.0))));
+      }
+    }
+  }
+  if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
+    vec3 wp = cameraPosition + d * (T * uEye.w), r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
+    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); col = mix(col, far_, uCity);
+  }
+  if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
+  const v3 = () => ({ value: new THREE.Vector3() }), v4 = () => ({ value: new THREE.Vector4() }), m3 = () => ({ value: new THREE.Matrix3() }), v2 = () => ({ value: new THREE.Vector2(0.6, 0.8) }), tex = (t: THREE.Texture) => ({ value: t }), [near, mid, wide, old] = [maps.close[2], maps.close[1], maps.close[0], maps.close[3]];
+  const u = {
+    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uFall: { value: 0 }, uAim: v4(), uOn: v4(),
+    tDay: tex(maps.day.tex), tFacts: tex(maps.facts.tex), tCloud: tex(maps.cloud.tex), tBillow: tex(maps.billow.tex), tLand: tex(maps.ground.tex), tAir: tex(air), tMoon: tex(moon), tNear: tex(near.sheet.tex), tMid: tex(mid.sheet.tex), tWide: tex(wide.sheet.tex), tOld: tex(old.sheet.tex),
+    uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
+  };
+  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, /* so that it is drawn after the sky's dome, which is in the same list */ transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), mesh = new THREE.Mesh(triangle(), mat);
+  mesh.frustumCulled = false; mesh.renderOrder = -999; mesh.matrixAutoUpdate = false; mesh.name = 'earth'; return { mesh, u };
+}

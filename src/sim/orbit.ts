@@ -19,7 +19,7 @@ export interface Host {
   readonly satelliteHit: Uint8Array; readonly spaceTaken: Uint8Array; readonly pickupTaken: Uint8Array; readonly airborneHit: Uint8Array; readonly visitorHit: Uint8Array;
   emit(e: SimEvent): void; setPhase(p: Phase): void; collect(p: PickupDef): void;
   /** x, y, z in the space rocket.pos is in at the moment. */
-  satelliteDown(i: number, x: number, y: number, z: number): void; airborneDown(i: number): void; visitorDown(i: number, x: number, y: number, z: number): void;
+  satelliteDown(i: number, x: number, y: number, z: number): void; airborneDown(i: number): void; visitorDown(i: number, x: number, y: number, z: number): void; boomTrail(x: number, y: number, z: number, mach: number, delay: number): void;
   /** Down from the globe: build the city of `place`, phase 'entry', event 'arrive'. */
   arrive(place: number, from: Vec3, to: Vec3, yaw: number): void; toTheMoon(): void;
   readonly debris: { begin(): void; approach(): void }; readonly destruct: { cellAt(x: number, y: number, z: number, r: number): number }; readonly phys: { vehicleAt(x: number, y: number, z: number, r: number): boolean };
@@ -37,13 +37,21 @@ const GLIDE = 32 * DEG;
 const WANTED = 18 * DEG;
 /** How fast the nose goes down by itself, and levels off by itself at most, rad/s. */
 const NOD = 40 * DEG, LEVEL = 16 * DEG;
+/** Seconds it takes until it does. */
+const NOD_LAG = 0.4;
 /** Seconds of burning at the Moon that commit you to it, and how close to it the nose has to be. */
 const TLI = 1.5, MOON_CONE = 11 * DEG;
 /** Within this of the nose the ring ship and the Moon pull it a little, like a place does. */
 const NEAR_NOSE = 6 * DEG;
 /** Nose up by more than this is a wish; without it (or the ring ship) nobody is pulled towards the Moon in passing. */
 const MEANT = 8 * DEG;
+/** Where the nose goes by itself after so many seconds without fuel. */
+const droop = (t: number): number => GLOBE.FALL_NOSE * DEG * smooth(0, 17, t);
+/** And as far as it can be pulled up then: less and less. */
+const highest = (t: number): number => Math.max(GLOBE.FALL_NOSE, 85 - 76 * Math.min(1, t / 1.5) - 2.2 * t) * DEG;
 const GAIN = ease(2.5), DRAG = ease(0.6), PICK_UP = ease(0.8), LIMIT = ease(3);
+/** The last degrees before the nose cannot go any further, rad. */
+const SOFT_STOP = 10 * DEG;
 /** Degrees of advantage for the place that is locked already, for the one chosen in the menu, for nearer ones, and against one that has been waved off. */
 const LOYAL = 1.5, CHOSEN = 4, FAR = 0.05, WAVED = 25;
 
@@ -57,7 +65,7 @@ export class Orbit implements GlobeView {
   /** The dive has begun by itself, towards this place. */ nodding = 0;
   /** -Z of the level frame in ball space. */
   private readonly n: Vec3; private readonly own: Lock = { place: 0, angle: 0, bearing: 0, eta: 0, reach: false };
-  private fell = 0; private sink = 0; private wobble = 0; private kick = 0; private waved = 0; private chosen: number; private begged = 0; private readonly ringId: number; private passed = false; private rangeAt = -1; private rangeWas = 0;
+  private fell = 0; private sink = 0; private wobble = 0; private kick = 0; private waved = 0; private chosen: number; private begged = 0; private readonly ringId: number; private passed = false; /** Satellite right in front of the nose, -1 = none. */ private prey = -1; private rangeAt = -1; private rangeWas = 0;
 
   constructor(private sim: Host, readonly places: readonly Spot[]) {
     const s = sim.start, to = places.find((p) => p.n === s.place) ?? places[0], from = ballOf(GLOBE.START[0], GLOBE.START[1]), c = ballOf(to.lat, to.lon), g = dot3(from, c), t = unit3([c[0] - from[0] * g, c[1] - from[1] * g, c[2] - from[2] * g]);
@@ -69,6 +77,11 @@ export class Orbit implements GlobeView {
     const { rocket: r, space } = sim; r.pos[0] = r.pos[2] = 0; r.pos[1] = this.height; this.write(); this.remember();
     this.ringId = space.satellites.findIndex((q) => q.ring); if (this.ringId >= 0) { const q = space.satellites[this.ringId], p: Vec3 = [q.x, q.y, q.z], face: Vec3 = [p[0] - this.at[0], p[1] - this.at[1], p[2] - this.at[2]]; this.ring = { at: p, quat: facing(face, p) }; }
     this.find(true);
+  }
+  /** Puts the ship somewhere else, level, on course along `ahead`: for tests, films and dev pages, never in a run that counts. */
+  put(up: Vec3, ahead: Vec3, height = this.height): void {
+    const u = unit3(up), k = dot3(ahead, u), t = unit3([ahead[0] - u[0] * k, ahead[1] - u[1] * k, ahead[2] - u[2] * k]); for (let q = 0; q < 3; q++) { this.up[q] = u[q]; this.n[q] = t[q]; }
+    this.yaw = this.pitch = 0; this.height = this.sim.rocket.pos[1] = height; this.helm.still(); this.lock = null; this.chosen = this.waved = this.nodding = 0; this.write(); this.remember(); this.find(true);
   }
   /** Deep enough: the rest is a matter for the city. */
   get down(): boolean { return this.height < GLOBE.ENTRY && !this.dock; }
@@ -97,17 +110,20 @@ export class Orbit implements GlobeView {
     const sim = this.sim, h = this.helm; h.step(i.sx, i.sy, this.speed, sim.docked ? STEER.GLOBE_STACK : STEER.GLOBE); this.assist(i);
     const c = dcos(this.pitch); this.yaw -= (h.turn + h.helpX) * SIM_DT / Math.max(0.35, c) + this.kick * SIM_DT; this.kick *= 0.94;
     // a dive goes straight through space, everything flatter keeps its angle to the ground
-    const straight = smooth(WANTED * 0.6, WANTED, -this.pitch) * this.speed * c / (R + this.height); let p = this.pitch + (h.climb + h.helpY + straight) * SIM_DT;
-    const room = clamp((GLOBE.CEILING - this.height) * 0.9 / this.speed, 0, 1); let top = Math.min(GLOBE.NOSE * DEG, dasin(room)); if (this.falling) top = Math.min(top, (85 - 65 * Math.min(1, this.fell / 2) - 3 * this.fell) * DEG); top = Math.max(top, GLOBE.FALL_NOSE * DEG);
-    if (p > top) { p += (top - p) * LIMIT; h.climb = Math.min(0, h.climb); } if (p < -GLOBE.NOSE * DEG) { p = -GLOBE.NOSE * DEG; h.climb = Math.max(0, h.climb); }
+    const straight = this.straight(this.pitch, this.speed * c, this.height), low = -GLOBE.NOSE * DEG, room = clamp((GLOBE.CEILING - this.height) * 0.9 / this.speed, 0, 1); let top = Math.min(-low, dasin(room));
+    if (this.falling) top = Math.min(top, highest(this.fell));
+    let p = this.pitch, rise = h.climb + h.helpY; rise *= clamp((rise > 0 ? top - p : p - low) / SOFT_STOP, 0, 1); p += (rise + straight) * SIM_DT; if (p > top) p += (top - p) * LIMIT;
     this.pitch = p;
   }
+  /** What a steep nose gains on the horizon by going straight on over a ball, rad/s. */
+  private straight(pitch: number, along: number, height: number): number { return smooth(WANTED * 0.6, WANTED, -pitch) * along / (R + height); }
   /** Where the nose would like to go if it were left alone. */
   private assist(i: SampledInput): void {
     const { sim, lock, helm: h } = this; let x = 0, y = 0; const strong = STEER.MAGNET * DEG; this.nodding = 0;
-    const level = this.falling ? GLOBE.FALL_NOSE * DEG * smooth(0, 9, this.fell) : 0, eager = this.pitch < -WANTED && !(this.falling && this.pitch > GLOBE.FALL_NOSE * DEG);
+    const level = this.falling ? droop(this.fell) : 0, eager = this.pitch < -WANTED && !(this.falling && this.pitch > GLOBE.FALL_NOSE * DEG);
     if (!eager) y = clamp((level - this.pitch) * 1.2, -LEVEL, LEVEL);
     if (this.ring && !sim.docked && !this.passed && this.sees(this.ring.at, false) < NEAR_NOSE && !(lock && Math.abs(lock.bearing) < Math.abs(EX))) { x = clamp(EX * 1.6, -strong, strong); y = clamp(EY * 1.6, -strong, strong); }
+    else if (this.prey >= 0 && !this.window(lock ? lock.angle * DEG : 9)) { satelliteAt(sim.space.satellites[this.prey], sim.time, P); this.sees(P, false); x = clamp(EX * 5, -strong, strong); y = clamp(EY * 5, -strong, strong); }
     else if (!this.falling && (sim.docked || this.pitch > MEANT) && this.sees(sim.space.moon, true) < NEAR_NOSE) { x = clamp(EX * 1.6, -strong, strong); y = clamp(EY * 1.6, -strong, strong); }
     else if (lock) {
       const c = this.spot(lock.place)!; x = clamp(lock.bearing * 1.6, -strong, strong) * Math.min(1, lock.angle / 4);
@@ -121,7 +137,7 @@ export class Orbit implements GlobeView {
   }
   /** Close enough to a place `a` rad away for a straight dive to end in it, counting the way it takes to get the nose down; and not above it yet. */
   private window(a: number): boolean {
-    const down = sightDown(this.height, a), bend = Math.max(0, down + this.pitch), rate = Math.min(NOD, Helm.top(this.sim.docked ? STEER.GLOBE_STACK : STEER.GLOBE, this.speed) * 1.25), lead = this.speed / rate * dsin(bend / 2) / dcos(bend / 2) / (R + this.height);
+    const down = sightDown(this.height, a), bend = Math.max(0, down + this.pitch), rate = Math.min(NOD, Helm.top(this.sim.docked ? STEER.GLOBE_STACK : STEER.GLOBE, this.speed) * 1.25), lead = this.speed * (dsin(bend / 2) / dcos(bend / 2) / rate + NOD_LAG) / (R + this.height);
     return a < reachOf(this.height, GLIDE) + lead && down - a < 76 * DEG;
   }
   /** Angle between the nose and something in ball space (or in a direction, if far); leaves in EX, EY how far to turn right and up. scale: for unit vectors. */
@@ -171,9 +187,9 @@ export class Orbit implements GlobeView {
     if (!to) { this.lock = null; return; }
     const c = this.spot(to)!, l = this.own, a = angleOf(this.up, c) / DEG; l.place = to; l.angle = a; l.bearing = bearingOf(this.up, this.ahead, c); l.eta = a * DEG * (R + this.height) / Math.max(200, this.speed * dcos(this.pitch)); l.reach = a < this.range + GLOBE.CAPTURE * 0.75; this.lock = l;
   }
-  /** Where the ship is about to come down: what it was heading for, else the nearest place within reach, else 0. */
+  /** Where the ship is about to come down: what it was heading for (from a little further out, if the nose is right on it), else the nearest place within reach, else 0. */
   get landing(): number {
-    const l = this.lock; if (l && l.angle <= GLOBE.CAPTURE) return l.place; let best: number = GLOBE.CAPTURE * DEG, to = 0;
+    const l = this.lock; if (l && (l.angle <= GLOBE.CAPTURE || (l.angle < GLOBE.CAPTURE + 3.5 && this.sees(this.spot(l.place)!, false, R) < 7 * DEG))) return l.place; let best: number = GLOBE.CAPTURE * DEG, to = 0;
     for (const p of this.places) { const a = angleOf(this.up, this.spot(p.n)!); if (a <= best) { best = a; to = p.n; } } return to;
   }
   /** How far it goes if the engine burns until the tank is dry and nobody touches anything afterwards, degrees. */
@@ -182,7 +198,7 @@ export class Orbit implements GlobeView {
     if (burn > 0) { const k = Math.min(burn, (GLOBE.BURN_SPEED - v) / 600), q = Math.max(0, k); a += ((v + v + q * 600) / 2 * q + GLOBE.BURN_SPEED * (burn - q)) / (R + h); v = Math.max(v, Math.min(GLOBE.BURN_SPEED, v + burn * 600)); f = w = p = 0; burn = 0; }
     for (let k = 0; k < 900 && h > GLOBE.ENTRY; k++) {
       f += dt; w += GLOBE.FALL * dt; const want = GLOBE.SPEED + 45 * f; v += ((want - v) * (v > want ? 0.6 : 0.8) - GLOBE.PULL * dsin(p)) * dt;
-      p += clamp((GLOBE.FALL_NOSE * DEG * smooth(0, 9, f) - p) * 1.2, -LEVEL, LEVEL) * dt; a += v * dcos(p) * dt / (R + h); h += (v * dsin(p) - w) * dt;
+      const c = v * dcos(p); p += (clamp((droop(f) - p) * 1.2, -LEVEL, LEVEL) + this.straight(p, c, h)) * dt; p -= Math.max(0, p - highest(f)) * 0.26; a += c * dt / (R + h); h += (v * dsin(p) - w) * dt;
     }
     return (this.rangeWas = a / DEG);
   }
@@ -191,10 +207,10 @@ export class Orbit implements GlobeView {
   /** The ship's own direction in ball space goes into D. */
   private nose(): void { const c = dcos(this.pitch); D[0] = -dsin(this.yaw) * c; D[1] = dsin(this.pitch); D[2] = -dcos(this.yaw) * c; turnInto(this.frame, D, D); }
   private sweep(): void {
-    const sim = this.sim, S = sim.space.satellites, a = this.atPrev, b = this.at, wide = sim.docked ? STACK.RADIUS * 0.8 : SHIP.RADIUS + 5; this.nose(); const fx = D[0] * HALF, fy = D[1] * HALF, fz = D[2] * HALF;
+    const sim = this.sim, S = sim.space.satellites, a = this.atPrev, b = this.at, wide = sim.docked ? STACK.RADIUS * 0.8 : SHIP.RADIUS + 5; this.nose(); const fx = D[0] * HALF, fy = D[1] * HALF, fz = D[2] * HALF, far = this.speed * AIM_TIME; let best = AIM_CONE; this.prey = -1;
     for (let i = 0; i < S.length; i++) {
       if (sim.satelliteHit[i]) continue; const s = S[i]; if (s.ring) { if (this.ring && !sim.docked) { this.meet(s, i); if (this.dock) return; } continue; }
-      satelliteAt(s, sim.time, P); const q = s.r + wide, dx = P[0] - b[0], dy = P[1] - b[1], dz = P[2] - b[2]; if (dx * dx + dy * dy + dz * dz > (q + 80) * (q + 80)) continue;
+      satelliteAt(s, sim.time, P); const q = s.r + wide, dx = P[0] - b[0], dy = P[1] - b[1], dz = P[2] - b[2], d2 = dx * dx + dy * dy + dz * dz; if (d2 > (q + 80) * (q + 80)) { if (d2 < far * far) { const along = (dx * D[0] + dy * D[1] + dz * D[2]) / Math.sqrt(d2); if (along > best) { best = along; this.prey = i; } } continue; }
       satelliteAt(s, sim.time - SIM_DT, Q); if (segDist2(0, 0, 0, a[0] - fx - Q[0], a[1] - fy - Q[1], a[2] - fz - Q[2], b[0] + fx - P[0], b[1] + fy - P[1], b[2] + fz - P[2]) > q * q) continue;
       this.rattle(P, Math.min(1, 0.45 + s.r * 0.022) * (sim.docked ? 0.3 : 1)); this.speed *= sim.docked ? 0.98 : 0.93; toLevel(this, sim.rocket.pos, P, P); sim.satelliteDown(i, P[0], P[1], P[2]);
     }
@@ -245,6 +261,8 @@ export class Orbit implements GlobeView {
 }
 const TURN_IN = ease(4);
 let EX = 0, EY = 0;
+/** A satellite this near the nose (cosine of 2.2 degrees), no more than AIM_TIME seconds away, gets the last correction for free, if the hand is off the stick. */
+const AIM_CONE = 0.99926, AIM_TIME = 0.9;
 const V: Vec3 = [0, 0, 0], W: Vec3 = [0, 0, 0], D: Vec3 = [0, 0, 0], P: Vec3 = [0, 0, 0], Q: Vec3 = [0, 0, 0];
 const wrap = (a: number): number => a - Math.round(a / TAU) * TAU;
 /** Attitude whose +Z looks along `z`, with +Y as far up (away from the Earth) as it goes. */

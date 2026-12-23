@@ -3,7 +3,7 @@
  * luck of its own (`luck`), so that a change in one corner moves nothing in another.
  */
 import { LIMITS, WATER_Y } from '../../config.ts';
-import type { AirborneDef, AirborneType, BaseDef, BipedDef, BlockKind, BlockRecipe, ExplosionKind, GridDef, KitUse, LandField, Material, PickupDef, PickupType, PlaceDef, PlaceLayout, PropDef, PropType, Role, StructLook, StructStyle, StructureDef, Vec3, VehicleDef, VehicleType, VisitorDef, VisitorType, Zone } from '../../types.ts';
+import type { AirborneDef, AirborneType, BaseDef, BipedDef, BlockKind, BlockRecipe, GridDef, KitUse, LandField, Material, PickupDef, PickupType, PlaceDef, PlaceLayout, PropDef, PropType, Role, StructLook, StructStyle, StructureDef, Vec3, VehicleDef, VehicleType, VisitorDef, VisitorType, Zone } from '../../types.ts';
 import { AIRBORNE, PAINTS, PROPS, STYLES, VEHICLES, VISITORS } from '../catalog.ts';
 import { dcos, dsin, PI } from '../dmath.ts';
 import { hash2, Rng } from '../rng.ts';
@@ -11,7 +11,7 @@ import { heightAt, shoreAt } from './land.ts';
 
 /** How a block is filled. towers: one or two high ones. quad: four, back to back. rows: two terraces. ring: closed front around a court. sheds: a hall or two and a yard. houses: single ones with gardens. trees, bare: nothing to insure. */
 export type Plan = 'towers' | 'quad' | 'rows' | 'ring' | 'sheds' | 'houses' | 'trees' | 'bare';
-export interface Recipe extends BlockRecipe { plan: Plan; /** Share of kerb with a car at it. */ parked?: number; }
+export interface Recipe extends BlockRecipe { plan: Plan; /** Share of kerb with a car at it. */ parked?: number; /** Metres per bay, 7.5 unless said otherwise. */ bay?: number; }
 /** The eight signs, where they stand. `course`: the heading of the straight dive, degrees clockwise from local -Z; the two in the sky lie on it. */
 export interface Signs { course: number; cash: readonly [Vec3, Vec3]; x2: Vec3; x4: Vec3; heartbreaker: Vec3; crashbreaker: Vec3; }
 /** What a person writes for one place: the description everybody can read, and what only exists here. */
@@ -23,17 +23,18 @@ export interface Place {
   /** Streets full of standing cars: axis, line index, from block, to block (inclusive), how full. */ queues: readonly (readonly [0 | 2, number, number, number, number])[];
   names?: Partial<Record<StructStyle, readonly string[]>>;
   palms?: boolean;
+  /** Elevated roads by name: what stands on them if it is not the usual traffic, and what is to be said. */ decks?: Readonly<Record<string, { traffic?: readonly (readonly [VehicleType, number])[]; note?: string }>>;
   dress(b: Builder): void;
 }
 export interface Opts {
   name?: string; note?: string; hero?: boolean; y?: number; yaw?: number; tint?: Vec3; hp?: number; mat?: Material; look?: StructLook; role?: Role; /** Factor on the usual price. */ worth?: number; /** Dollars per cell, whatever its size. */ cell?: number;
-  mask?: (ix: number, iy: number, iz: number) => boolean; explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number };
+  mask?: (ix: number, iy: number, iz: number) => boolean; explosive?: StructureDef['explosive'];
 }
 
 /** Priced by the piece. Everything else by volume: 380 m3 is an ordinary cell. */
 const BY_PIECE = new Set<StructStyle>(['deck', 'tank', 'container', 'house', 'billboard', 'canopy', 'crane', 'greenhouse']);
 /** These have a front and are really turned. The others are dealt out anew, so that they stay on the axes. */
-const FRONT = new Set<StructLook>(['navy', 'hangar', 'watchtower', 'statue', 'hall', 'terminal', 'lattice']);
+const FRONT = new Set<StructLook>(['navy', 'hangar', 'watchtower', 'statue', 'hall', 'terminal', 'lattice', 'jet', 'saucer', 'bunker', 'monument']);
 const TINTS: Record<StructStyle, Vec3[]> = {
   glass: [[0.16, 0.24, 0.32], [0.12, 0.2, 0.22], [0.22, 0.25, 0.3], [0.1, 0.13, 0.19], [0.26, 0.22, 0.17]], concrete: [[0.55, 0.52, 0.47], [0.62, 0.6, 0.57], [0.46, 0.45, 0.44], [0.6, 0.52, 0.42]],
   brick: [[0.42, 0.17, 0.11], [0.36, 0.21, 0.15], [0.5, 0.3, 0.19], [0.28, 0.14, 0.11], [0.55, 0.46, 0.36]], deco: [[0.66, 0.58, 0.45], [0.58, 0.54, 0.48], [0.5, 0.38, 0.27]], brutalist: [[0.4, 0.39, 0.37], [0.35, 0.34, 0.33]],
@@ -106,7 +107,7 @@ export class Builder {
   /** Does something stand here (within `gap` metres)? Roofs on posts do not count for cars. */
   taken(x: number, z: number, gap: number, roofs = true): boolean {
     for (const id of this.built.get(Math.floor(x / TILE) * 4096 + Math.floor(z / TILE)) ?? []) {
-      const s = this.structures[id]; if (!roofs && s.style === 'canopy') continue;
+      const s = this.structures[id]; if (!roofs && s.style === 'canopy' && !s.look) continue;
       const ex = x - s.x, ez = z - s.z, c = dcos(s.yaw), n = dsin(s.yaw), lx = ex * c - ez * n, lz = ex * n + ez * c; if (Math.abs(lx) < s.nx * s.sx / 2 + gap && Math.abs(lz) < s.nz * s.sz / 2 + gap) return true;
     }
     return false;

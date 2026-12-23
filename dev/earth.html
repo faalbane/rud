@@ -1,0 +1,87 @@
+<!doctype html><meta charset="utf8"><title>the Earth, from 19,000 km up down to the street</title>
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}#t{position:fixed;left:10px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre}</style><canvas id="gl"></canvas><div id="t"></div>
+<script type="module">
+// The space module through the real engine, with a pretend ship that flies great circles exactly as design/PLAN.md section 4 says. No simulation, no town.
+// ?q=medium  &v=start|home|ny|limb|la900|...   &fly=1 (drive it: arrows, space = burn, P = nose down)   &hud=1
+// go('start')                       one of the views below
+// at(lat, lon, h, heading, { pitch, cam: [right, up, back], look: [yaw, pitch], fov })    anywhere over the globe; camera relative to the ship, look in degrees from its heading, down negative
+// fall('newyork', t)                the whole way down: t < 0 = seconds before the arrival, 0..1.2 = the change from globe to town, then the dive until 100 m over the ground
+// town('newyork', x, y, z, yaw, pitch, fov)     standing in the town's own axes, metres and degrees
+// want(n), run(seconds), cost(), programs(), state()
+import * as THREE from 'three';
+import { Engine } from '/src/render/engine.ts';
+import { setLight, PRESETS } from '/src/render/light/index.ts';
+import { createSpace } from '/src/render/space3/index.ts';
+import { GLOBE, LAUNCH } from '/src/config.ts';
+import { ballOf, cross3, dot3, frameOf, latLonOf, unit3 } from '/src/sim/globe.ts';
+import { layoutOf, PLACES } from '/src/sim/places/index.ts';
+import { spaceLayout } from '/src/sim/places/space.ts';
+import { SOON } from '/src/render/space3/places.ts';
+import { homePose } from '/src/render/director.ts';
+import { Backlog, Warmer } from '/src/boot/warm.ts';
+
+const Q = new URLSearchParams(location.search), T0 = performance.now(), DEG = Math.PI / 180, R = GLOBE.R, DEFS = [...PLACES, ...SOON], E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'), camera = E.camera, KEYS = new Set();
+E.setSize(innerWidth, innerHeight, 1); camera.near = 0.3; camera.far = 60000; const space = await createSpace({ renderer: E.renderer, quality: E.quality }); space.eager = !Q.has('fly'); E.add(space); if (Q.has('warm')) { const work = new Backlog(E.renderer.getContext()), warm = new Warmer(E, work); window.warm = warm; await work.add('space', 0, warm.ask(space.object, 'space')); await work.add('space', 0, warm.ready(space.object, 'space')); console.log(JSON.stringify(warm.built)); } console.log(`[space] first picture's maps after ${Math.round(performance.now() - T0)} ms`);
+const defOf = (id) => DEFS.find((d) => d.id === id || d.n === id), layouts = new Map(), layout = (n) => { if (!layouts.has(n)) layouts.set(n, { ...layoutOf(1), def: { ...PLACES[0], ...defOf(n) } }); return layouts.get(n); };
+const ship = new THREE.Mesh(new THREE.CapsuleGeometry(1.4, 20, 6, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.35, metalness: 0.4 })); ship.visible = Q.get('ship') !== '0'; E.add({ object: new THREE.Group().add(ship), update() {} });
+
+// ── the pretend ship ──
+const f = { u: null, t: null, h: 2000, pitch: 0, speed: GLOBE.SPEED, x: 0, z: 0, burn: false }, sim = window.sim = { layout: layout(1), space: spaceLayout(), place: 0, globe: null, scale: GLOBE.REAL, step: 0, time: 0, phase: 'orbit', phaseTime: 0, sinceImpact: -1, timeScale: 1, spaceTaken: new Uint8Array(256), satelliteHit: new Uint8Array(256), docked: false, dock: null, tli: 0, world: 'orbit', start: LAUNCH,
+  rocket: { pos: [0, 2000, 0], prev: [0, 2000, 0], vel: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], burning: false, heat: 0, fuel: 1, speed: 900, altKm: 1274, wrecked: false, live: true } };
+const ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: new THREE.Vector3() }; let events = [], city = null, view = { cam: [0, 20, 30], look: [0, -30], fov: 62 };
+const put = (lat, lon, heading) => { const b = lat * DEG, l = lon * DEG, h = heading * DEG, e = [Math.cos(l), 0, -Math.sin(l)], n = [-Math.sin(b) * Math.sin(l), Math.cos(b), -Math.sin(b) * Math.cos(l)]; f.u = ballOf(lat, lon); f.t = unit3([0, 1, 2].map((i) => n[i] * Math.cos(h) + e[i] * Math.sin(h))); };
+const headingTo = (lat, lon, c) => { const u = ballOf(lat, lon), p = ballOf(c.lat, c.lon), k = dot3(u, p), t = [0, 1, 2].map((i) => p[i] - u[i] * k), b = lat * DEG, l = lon * DEG; return Math.atan2(t[0] * Math.cos(l) - t[2] * Math.sin(l), -t[0] * Math.sin(b) * Math.sin(l) + t[1] * Math.cos(b) - t[2] * Math.sin(b) * Math.cos(l)) / DEG; };
+const globeView = () => { const fr = frameOf(f.u, f.t), r = R + f.h, at = f.u.map((v) => v * r), [lat, lon] = latLonOf(f.u); let lock = null; for (const d of DEFS) { const p = ballOf(d.lat, d.lon), a = Math.acos(Math.min(1, dot3(p, f.u))) / DEG; if (a > GLOBE.LOCK) continue; const right = cross3(f.t, f.u), b = Math.atan2(dot3(p, right), dot3(p, f.t)); if (!lock || a < lock.angle) lock = { place: d.n, angle: a, bearing: b, eta: a * DEG * R / f.speed, reach: true }; } return { at, atPrev: at, frame: fr, framePrev: fr, up: f.u, ahead: f.t, height: f.h, lat, lon, range: 180, falling: false, lock }; };
+const quatOf = (yaw, pitch) => new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).toArray();
+/** One step of flight over the globe: u = where, t = heading, both unit vectors in ball space. */
+function step(dt, turn = 0, nose = 0) {
+  const right = cross3(f.t, f.u), a = turn * dt; f.t = unit3(f.t.map((v, i) => v * Math.cos(a) + right[i] * Math.sin(a))); f.pitch = Math.max(-1.45, Math.min(1.45, f.pitch + nose * dt));
+  const run = f.speed * Math.cos(f.pitch) * dt, da = run / (R + f.h), u = f.u, t = f.t; f.u = unit3(u.map((v, i) => v * Math.cos(da) + t[i] * Math.sin(da))); f.t = t.map((v, i) => v * Math.cos(da) - u[i] * Math.sin(da)); const k = dot3(f.t, f.u); f.t = unit3(f.t.map((v, i) => v - f.u[i] * k)); f.h = Math.min(GLOBE.CEILING, f.h + f.speed * Math.sin(f.pitch) * dt); f.z -= run;
+}
+const showGlobe = () => { city = null; Object.assign(sim, { globe: globeView(), scale: GLOBE.REAL, place: 0, phase: 'orbit', world: 'orbit' }); set([f.x, f.h, f.z], quatOf(0, f.pitch)); };
+const set = (p, q) => { const r = sim.rocket; r.pos = p; r.prev = [...p]; r.quat = q; r.prevQuat = [...q]; ship.position.fromArray(p); ship.quaternion.fromArray(q); ship.updateMatrixWorld(); };
+/** From the globe into the axes of a town (PLAN section 4). */
+function arrive(d) {
+  const c = ballOf(d.lat, d.lon), b = d.lat * DEG, l = d.lon * DEG, a = d.turn * DEG, e = [Math.cos(l), 0, -Math.sin(l)], n = [-Math.sin(b) * Math.sin(l), Math.cos(b), -Math.sin(b) * Math.cos(l)], X = e.map((v, i) => v * Math.cos(a) - n[i] * Math.sin(a)), N = n.map((v, i) => v * Math.cos(a) + e[i] * Math.sin(a)), k = 2240 / 900;
+  const g = dot3(f.u, c), w = dot3(c, f.t) / (1 + g), tc = f.t.map((v, i) => v - (f.u[i] + c[i]) * w), o = f.u.map((v, i) => v - c[i] * g), m = Math.hypot(...o), s = m > 1e-9 ? R * Math.asin(Math.min(1, m)) / m : 0, from = [f.x, f.h, f.z];
+  city = { d, x: k * s * dot3(o, X), y: k * f.h, z: -k * s * dot3(o, N), yaw: Math.atan2(-dot3(tc, X), dot3(tc, N)), t: 0 }; Object.assign(sim, { globe: null, place: d.n, layout: layout(d.n), phase: 'entry', world: 'city', scale: 256 }); events.push({ t: 'arrive', place: d.n, from, to: [city.x, city.y, city.z], yaw: city.yaw });
+}
+const showCity = () => { const p = Math.min(1, city.t / 1.2); sim.scale = 256 * (city.d.squeeze / 256) ** p; sim.phase = p < 1 ? 'entry' : 'approach'; set([city.x, city.y, city.z], quatOf(city.yaw, f.pitch)); };
+
+// ── the camera: behind the ship, in its heading ──
+function place() {
+  if (view.home) { const h = homePose(camera.aspect), r = sim.rocket.pos; camera.fov = h.fov; camera.position.set(r[0], r[1], r[2]).add(h.p); camera.quaternion.copy(h.q); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); return; }
+  const r = sim.rocket.pos, y = city ? city.yaw : 0, [cx, cy, cz] = view.cam, s = Math.sin(y), c = Math.cos(y), by = y - view.look[0] * DEG, p = view.look[1] * DEG;
+  camera.fov = view.fov; camera.updateProjectionMatrix(); camera.position.set(r[0] + cx * c + cz * s, r[1] + cy, r[2] - cx * s + cz * c); camera.quaternion.setFromEuler(new THREE.Euler(p, by, 0, 'YXZ')); camera.updateMatrixWorld();
+}
+function draw(dt = 0, still = true) {
+  if (city) showCity(); else showGlobe(); place(); ctx.phase = sim.phase; ctx.dt = ctx.realDt = still ? 3 : dt; ctx.time += dt; sim.time += dt; sim.step++; if (events.length) { space.onEvents(events, ctx); events = []; }
+  space.update(ctx); const g = space.globeLight(ctx); setLight(g.preset, g.sun); E.post.space = sim.globe ? 1 : 1 - Math.min(1, (city?.t ?? 0) / 1.2); E.post.wet = 0; if (still) { E.shadowDirty = true; E.post.cut = true; E.render({ ...ctx, realDt: 0.5 }); E.post.cut = true; } E.render(still ? { ...ctx, realDt: 0.5 } : ctx); return { ...E.stats };
+}
+const settle = async () => { for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 25)); space.maps.update(1, Infinity); if (space.maps.quiet) { if (++calm > 6) break; } else calm = 0; } return draw(); }; let calm = 0;
+window.at = async (lat, lon, h, heading = 0, o = {}) => { Object.assign(f, { h, pitch: (o.pitch ?? 0) * DEG, x: 0, z: 0 }); put(lat, lon, typeof heading === 'number' ? heading : headingTo(lat, lon, defOf(heading))); city = null; view = { cam: o.cam ?? [0, 20, 30], look: o.look ?? [0, -30], fov: o.fov ?? 62, home: o.home }; draw(); calm = 0; return settle(); };
+window.fall = async (id, t, o = {}) => { // straight at the place, nose down, arriving 5 degrees short of its centre
+  const d = defOf(id), start = [d.lat - 3.2, d.lon + 5.2]; Object.assign(f, { h: 900 - t * 0, pitch: -0.62, x: 0, z: 0, speed: 1100 }); put(...start, headingTo(...start, d)); f.h = 900; view = { cam: o.cam ?? [0, 9, 34], look: o.look ?? [0, -30], fov: o.fov ?? 64 };
+  if (t < 0) { for (let s = 0; s < -t; s += 1 / 60) step(-1 / 60); city = null; } else { arrive(d); let s = 0; const aim = 0.62; for (; s < t; s += 1 / 60) { city.t = s; const v = s < 1.2 ? 560 : 330, dx = -city.x, dz = -city.z, w = Math.atan2(-dx, -dz), dy = 60 - city.y; city.yaw += (w - city.yaw) * 0.05; const p = Math.atan2(dy, Math.hypot(dx, dz)); f.pitch += (Math.max(p, -1.2) - f.pitch) * 0.04; if (city.y > 100) { city.x -= Math.sin(city.yaw) * Math.cos(f.pitch) * v / 60; city.z -= Math.cos(city.yaw) * Math.cos(f.pitch) * v / 60; city.y += Math.sin(f.pitch) * v / 60; } } city.t = t; if (!o.look) view.look = [0, f.pitch / DEG + 4]; }
+  draw(); space.want(d.n); calm = 0; return { ...(await settle()), city: city && [city.x, city.y, city.z].map(Math.round), scale: sim.scale };
+};
+window.town = async (id, x, y, z, yaw = 0, pitch = -20, fov = 60) => { const d = defOf(id); put(d.lat, d.lon, 0); arrive(d); Object.assign(city, { x, y, z, yaw: -yaw * DEG, t: 9 }); f.pitch = pitch * DEG; view = { cam: [0, 0, 0], look: [0, pitch], fov }; const was = ship.visible; ship.visible = false; draw(); space.want(d.n); calm = 0; const r = await settle(); ship.visible = was; return r; };
+const VIEWS = { // name: [lat, lon, height, heading or place, options]
+  start: [GLOBE.START[0], GLOBE.START[1], 2000, 'newyork'], home: [GLOBE.START[0], GLOBE.START[1], 2000, 'newyork', { home: true }], ny: [36, -62, 1700, 'newyork'], ny900: [38.6, -70.5, 900, 'newyork', { look: [0, -28] }], limb: [44, -60, 2600, 320, { look: [0, -26], fov: 40, cam: [0, 60, 200] }], la900: [32.6, -116.6, 900, 'losangeles', { look: [0, -34], fov: 60 }], la: [33.2, -117.4, 900, 'losangeles', { look: [0, -55], fov: 60 }],
+  europe: [44, 8, 1500, 'paris', { look: [0, -35] }], japan: [33, 142, 1200, 'tokyo', { look: [0, -30] }], alps: [44.4, 8.4, 900, 'cern', { look: [0, -38] }], ceiling: [20, -60, 30000, 300, { look: [0, -72], fov: 50 }], sahara: [24, 4, 1500, 60, { look: [0, -30] }], amazon: [-4, -60, 1500, 250, { look: [0, -35] }], glint: [28, -52, 2000, 128, { look: [0, -34], fov: 70 }], night: [38, -100, 2600, 300, { look: [0, -28] }], bahamas: [22, -74, 1100, 320, { look: [0, -45] }],
+};
+window.near = async (type, back = 90, o = {}) => { // next to something that flies: comsat, spy, telescope, cubesat, station, hotel, dish, roadster, toolbag, ringship
+  await space.hardware.ready; const t = space.hardware.things.find((x) => x.key === type), l = Math.hypot(t.def.x, t.def.y, t.def.z), u = [t.def.x / l, t.def.y / l, t.def.z / l], [lat, lon] = latLonOf(u); return window.at(lat, lon, l - R, o.heading ?? 'newyork', { cam: [o.x ?? 0, o.y ?? 6, back], look: o.look ?? [0, 0], fov: o.fov ?? 40 }); };
+window.go = (n) => { const v = VIEWS[n]; return window.at(v[0], v[1], v[2], v[3], v[4]); };
+window.run = (s, dt = 1 / 30) => { for (let t = 0; t < s; t += dt) { step(dt); draw(dt, false); } return draw(); };
+window.programs = () => { const n = {}; for (const p of E.renderer.info.programs) { const k = p.name || p.type || '?'; n[k] = (n[k] ?? 0) + 1; } return { total: E.renderer.info.programs.length, ...n }; };
+window.cost = () => { const all = draw(), v = space.object.visible; space.object.visible = false; E.render(ctx); const none = { ...E.stats }; space.object.visible = v; draw(); return { triangles: all.triangles - none.triangles, calls: all.calls - none.calls, megabytes: +(space.maps.bytes / 1e6).toFixed(1), files: space.maps.asked.length }; };
+Object.assign(window, { E, space, ctx, camera, f, want: (n) => space.want(n), draw, settle, THREE_: THREE, PRESETS });
+if (Q.has('fly')) {
+  addEventListener('keydown', (e) => { KEYS.add(e.code); if (/Arrow|Space/.test(e.code)) e.preventDefault(); }); addEventListener('keyup', (e) => KEYS.delete(e.code)); addEventListener('resize', () => E.setSize(innerWidth, innerHeight, devicePixelRatio)); put(GLOBE.START[0], GLOBE.START[1], headingTo(GLOBE.START[0], GLOBE.START[1], defOf('newyork'))); let last = performance.now();
+  const tick = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; const k = (a, b) => (KEYS.has(a) ? 1 : 0) - (KEYS.has(b) ? 1 : 0), turn = k('ArrowRight', 'ArrowLeft') * 1.1, nose = k('ArrowUp', 'ArrowDown') * 0.9; f.speed += ((KEYS.has('Space') ? GLOBE.BURN_SPEED : GLOBE.SPEED) - f.speed) * dt * 2;
+    if (!city) { step(dt, turn, nose); view.look = [0, f.pitch / DEG * 0.8 - 14]; if (f.h < GLOBE.ENTRY) { const g = sim.globe?.lock; arrive(defOf(g ? g.place : 'newyork')); } } else { city.t += dt; city.yaw -= turn * dt; f.pitch = Math.max(-1.4, Math.min(1.4, f.pitch + nose * dt)); const v = 330; city.x -= Math.sin(city.yaw) * Math.cos(f.pitch) * v * dt; city.z -= Math.cos(city.yaw) * Math.cos(f.pitch) * v * dt; city.y = Math.max(20, city.y + Math.sin(f.pitch) * v * dt); view.look = [0, f.pitch / DEG + 3]; }
+    draw(dt, false); document.getElementById('t').textContent = `${city ? 'town ' + city.d.name : sim.globe.lat.toFixed(1) + ' ' + sim.globe.lon.toFixed(1)}   h ${Math.round(city ? city.y : f.h)}   scale ${sim.scale.toFixed(1)}`; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+} else { calm = 0; await window.go(Q.get('v') ?? 'start'); }
+console.log(`[ready] ${Math.round(performance.now() - T0)} ms`); window.__ready = true;
+</script>
