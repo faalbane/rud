@@ -15,14 +15,12 @@ for (const f of readdirSync(src).filter((f) => f.endsWith('.json')).sort()) {
     const A = new Float32Array(n * 7); for (let i = 0; i < n; i++) { A.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], a[i], U[i * 2], U[i * 2 + 1], Math.min(e[i], .15) * 4], i * 7); }
     let idx = idx0;
     for (let l = 0; l < 3; l++) {
-      if (c.kind === 'farhalf' && l < 2) continue; if (c.kind === 'half' && l === 2 && j.chunks.some((x) => x.kind === 'farhalf')) continue;
-      const goal = c.budget[l]; if (!goal) continue;
-      let r = l === 0 ? idx0 : idx;
-      if (goal > 0) for (const [err, w] of [[.0006, 1], [.0015, .8], [.004, .5], [.01, .3], [.03, .12], [.12, .04]]) { if (r.length / 3 <= goal * 1.04) break; r = S.simplifyWithAttributes(r, P, 3, A, 7, W.map((x) => x * w), null, goal * 3, err, l === 0 ? ['Prune', 'ErrorAbsolute'] : ['Prune', 'ErrorAbsolute', 'Permissive'])[0]; }
+      const goal = c.budget[l]; if (!goal) continue; let r = l === 0 ? idx0 : idx;
+      if (!c.full) for (const [err, w] of l === 0 ? [[.0006, 1], [.0015, .8], [.004, .5], [.01, .3], [.03, .12]] : [[.004, .5], [.01, .3], [.02, .2], [.04, .1], [.08, .05], [.2, .02]]) { if (r.length / 3 <= goal * 1.05) break; r = S.simplifyWithAttributes(r, P, 3, A, 7, W.map((x) => x * w), null, goal * 3, err, ['Prune', 'ErrorAbsolute'])[0]; }
       idx = r; const I2 = r.slice(), [remap, nn] = E.reorderMesh(I2, true, true), at = new Map(); for (let i = 0; i < n; i++) if (remap[i] !== 0xffffffff) at.set(remap[i], i);
       for (let i = 0; i < nn; i++) { const s = at.get(i); V.push([P[s * 3], P[s * 3 + 1], P[s * 3 + 2], e[s], N[s * 3], N[s * 3 + 1], N[s * 3 + 2], U[s * 2], U[s * 2 + 1], m[s], p[s], a[s]]); }
       for (const x of I2) I.push(x); if (nn > 65535) throw new Error(j.name + ': too many vertices');
-      const copies = c.kind === 'half' || c.kind === 'farhalf' ? 2 : c.at ? c.at.length : 1; sums[l] += I2.length / 3 * copies; lods[l].push([c.kind === 'farhalf' ? 'half' : c.kind, vo, nn, io, I2.length, ...(c.at ? [c.at] : [])]); vo += nn; io += I2.length;
+      const copies = c.kind === 'half' ? 2 : c.at ? c.at.length : 1; sums[l] += I2.length / 3 * copies; lods[l].push([c.kind, vo, nn, io, I2.length, ...(c.at ? [c.at] : [])]); vo += nn; io += I2.length;
     }
   }
   cars.push({ name: j.name, info: j.info, lods }); log.push(`${j.name.padEnd(12)} ${sums.join(' / ')} triangles`);

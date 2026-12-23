@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { SIM_DT } from '../../config.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
-import { KERB } from '../land/height.ts';
+import { groundY } from '../land/height.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { loadStore } from './data.ts';
@@ -20,7 +20,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
   if (FALLEN + ODD > 512 || DYN + 512 > 65536) throw new Error('street: too many moving things');
   const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
   const draw = new Draw(store, renderer, materials(U), { lod, eye, pixel }), walls = new Walls(); let place: PlaceLayout | null = null, P: Plan | null = null, field: Field | null = null;
-  const loose = new Loose(store, moving, draw.movers, 0, walls, () => (place ? KERB : 0)), odd = new Odd(store, moving, draw.movers, FALLEN);
+  const loose = new Loose(store, moving, draw.movers, 0, walls, (x, z) => (place ? groundY(place, x, z) : 0)), odd = new Odd(store, moving, draw.movers, FALLEN);
   // ── what is standing near a point: extras by squares of 8 m
   let grid = new Map<number, number[]>(); const key = (x: number, z: number): number => Math.round(x / CELL) * 8192 + Math.round(z / CELL), hidden: number[] = []; let dirty = true, wave = 0, turn = 0;
   const gone = (i: number): void => { draw.hide(i, true); hidden.push(i); };
@@ -31,7 +31,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
   };
   /** Everything loose within r metres of (x, z) goes. */
   const sweep = (x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number, burst: number, now: number, most: number): void => {
-    if (!field) return; const f = field, n = Math.ceil(r / CELL); let left = most; for (let a = -n; a <= n && left > 0; a++) for (let b = -n; b <= n && left > 0; b++) { const list = grid.get(key(x + a * CELL, z + b * CELL)); if (!list) continue; for (const i of list) { if (f.flag[i] & 2) continue; const k = i * 16, dx = f.data[k] - x, dz = f.data[k + 2] - z, d = Math.hypot(dx, dz); if (d > r || y > f.data[k + 1] + 6) continue; const q = burst ? burst * (1 - (0.7 * d) / r) : 0, u = q / Math.max(0.6, d); fell(i, vx + dx * u, vy + q * 0.6, vz + dz * u, now, burst ? 0.6 * (1 - d / r) : 0); if (--left <= 0) break; } }
+    if (!field) return; const f = field, n = Math.ceil(r / CELL); let left = most; for (let a = -n; a <= n && left > 0; a++) for (let b = -n; b <= n && left > 0; b++) { const list = grid.get(key(x + a * CELL, z + b * CELL)); if (!list) continue; for (const i of list) { if (f.flag[i] & 2) continue; const k = i * 16, dx = f.data[k] - x, dz = f.data[k + 2] - z, d = Math.hypot(dx, dz); if (d > r || y > f.data[k + 1] + 6 || (burst && f.flag[i] & 1 && d > r * 0.45)) continue; const q = burst ? burst * (1 - (0.7 * d) / r) : 0, u = q / Math.max(0.6, d); fell(i, vx + dx * u, vy + q * 0.6, vz + dz * u, now, burst ? 0.6 * (1 - d / r) : 0); if (--left <= 0) break; } }
   };
   const set = (q: Quality): void => { draw.quality(q); U.uHard.value = q.tier === 'low' ? 1 : 0; }; set(quality);
   const reset = (): void => { for (const i of hidden) draw.hide(i, false); hidden.length = 0; loose.reset(); odd.reset(); for (const p of U.uPush.value) p.x = 0; U.uQuake.value = 0; dirty = true; };
@@ -41,7 +41,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
       place = null; draw.clear(); reset(); for (const m of draw.movers) if (m) m.on = false; const p = yield* plan(l, store); yield; still.set(p.field.data); tObj.needsUpdate = true; yield; yield* draw.take(p.field); yield* walls.load(l); grid = new Map(); for (const i of p.loose) { const k = key(p.field.data[i * 16], p.field.data[i * 16 + 2]), g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); }
       yield; place = l; P = p; field = p.field; odd.load(l); dirty = true;
     },
-    onEvents(events, f) {
+    onEvents(events) {
       if (!P) return; for (const e of events as readonly SimEvent[]) switch (e.t) {
         case 'prop': fell(P.props[e.id], e.vel[0], e.vel[1], e.vel[2], LIGHT.uTime.value, 0); break;
         case 'explosion': { if (e.kind === 'fuel' || e.kind === 'satellite') break; const B = U.uBlast.value[wave], r = Math.min(30, e.radius * 0.7); B.set(e.pos[0], e.pos[1], e.pos[2], 0); U.uPush.value[wave].x = Math.min(5, 0.4 + e.radius * 0.07); wave = (wave + 1) & 3; if (e.pos[1] < r + 6) sweep(e.pos[0], 0, e.pos[2], r, 0, 0, 0, 8 + 7 * Math.min(2, e.power), LIGHT.uTime.value, 18); break; }
@@ -49,7 +49,6 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
         case 'visitor': odd.hit(e.id); break;
         case 'biped': odd.leave(e.yaw); break;
       }
-      void f;
     },
     update(f: FrameCtx) {
       const on = !!place && f.phase !== 'orbit' && (f.sim.world ?? 'city') === 'city'; draw.object.visible = on; if (!on || !P || !field) return; const { sim } = f, now = LIGHT.uTime.value; eye.setFromMatrixPosition(f.camera.matrixWorld);

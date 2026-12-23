@@ -5,9 +5,8 @@
 import { CITY, GLOBE } from '../../config.ts';
 import type { PickupDef, PickupType, SatelliteDef, SatelliteType, SpaceLayout, Vec3 } from '../../types.ts';
 import { SATELLITES } from '../catalog.ts';
-import { PI } from '../dmath.ts';
-import { angleOf, ballOf, cross3, dot3, latLonOf, reachOf, unit3 } from '../globe.ts';
-import { dcos, dsin } from '../dmath.ts';
+import { dcos, dsin, PI } from '../dmath.ts';
+import { angleOf, ballOf, cross3, latLonOf, reachOf, unit3 } from '../globe.ts';
 import { buildMoon } from '../moon.ts';
 import { Rng } from '../rng.ts';
 
@@ -74,4 +73,3 @@ export function spaceLayout(): SpaceLayout {
 }
 /** For plots and tests: the lines, as (lat, lon) every two degrees. */
 export const lanes = (): [number, number][][] => [line(START, NEW_YORK), line(START, CALIFORNIA), line(START, EUROPE), line(EUROPE, TOKYO), line(START, TOKYO)].map((l) => Array.from({ length: Math.ceil(l.length / 2) + 1 }, (_, k) => latLonOf(on(l, Math.min(l.length, k * 2), 0, 0))));
-void dot3;

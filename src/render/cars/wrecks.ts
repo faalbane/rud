@@ -2,7 +2,7 @@
 import type { BodyState, Dent, PlaceLayout, SimView } from '../../types.ts';
 import { LIMITS } from '../../config.ts';
 import { hash2 } from '../../sim/rng.ts';
-import { Loose } from './loose.ts';
+import { footing, Loose } from './loose.ts';
 import { PART, type CarType } from './pack.ts';
 import { BODY_W, PER_LINE, type Tables } from './tables.ts';
 
@@ -30,10 +30,10 @@ export class Wrecks {
       if (s < 0) { s = this.slot[v] = this.used++; this.crumple[s] = this.burnt[s] = this.glass[s] = this.spin[s] = this.raw[s] = this.since[s] = 0; this.squash[s] = 1; this.nb[s] = this.lost[s] = this.calm[s] = 0; const u = def.mode === 1 ? def.speed * def.dir : 0; this.vel[s * 3] = def.axis === 0 ? u : 0; this.vel[s * 3 + 1] = 0; this.vel[s * 3 + 2] = def.axis === 2 ? u : 0; }
       this.seen[s] = this.stamp; this.shown[s] = b.hidden ? 0 : 1; if (b.hidden) continue; const o = ((s / PER_LINE) | 0) * PER_LINE * BODY_W * 4 + (s % PER_LINE) * BODY_W * 4;
       if (b.asleep && this.calm[s] > 12 && !b.burning && b.crumple === this.raw[s]) { this.lamps(d, o, s, seeds[v], time); continue; }
-      this.calm[s] = b.asleep ? Math.min(250, this.calm[s] + 1) : 0; this.blow(b, s, T); this.pose(b, s, T, o, alpha, dt); this.since[s] += dt;
+      this.calm[s] = b.asleep ? Math.min(250, this.calm[s] + 1) : 0; this.blow(b, s, T); this.pose(b, s, T, o, alpha, dt); const floor = footing(l, b.pos[0], b.pos[2], b.pos[1] - b.hy); d[o + 28] = (b as { bend?: number }).bend ?? 0; d[o + 29] = 1 - ease(0.05, 0.6, Math.abs(d[o + 1] - floor)); d[o + 30] = floor; this.since[s] += dt;
       const c = (this.crumple[s] += (b.crumple - this.crumple[s]) * k); this.squash[s] += (b.squash - this.squash[s]) * k; if (b.burning) this.burnt[s] = Math.min(0.96, this.burnt[s] + dt * 0.2 * (1.25 - this.burnt[s]));
       this.glass[s] += ((sim.vehicleGlass[v] ? 1 : Math.min(0.42, c * 0.9)) - this.glass[s]) * k * 0.6; d[o + 8] = c; d[o + 9] = this.squash[s]; d[o + 10] = this.burnt[s]; d[o + 11] = this.glass[s];
-      this.bend(b, s, T, o, seeds[v], c, k); this.lamps(d, o, s, seeds[v], time); this.t.touch(s);
+      this.bend(b, s, T, o, seeds[v], c, k, floor); this.lamps(d, o, s, seeds[v], time); this.t.touch(s);
     }
     this.loose.update(dt); this.t.flush();
   }
@@ -57,7 +57,7 @@ export class Wrecks {
     this.raw[s] = b.crumple; dv[i] = b.vel[0]; dv[i + 1] = b.vel[1]; dv[i + 2] = b.vel[2];
   }
   /** What the blows do to everything on hinges, and what comes off. */
-  private bend(b: BodyState, s: number, T: CarType, o: number, seed: number, c: number, k: number): void {
+  private bend(b: BodyState, s: number, T: CarType, o: number, seed: number, c: number, k: number, floor: number): void {
     const B = this.blows, d = this.t.data, h = (n: number): number => (seed * 977.13 * n) % 1; let front = 0, rear = 0, left = 0, right = 0, fs = 0, rs = 0;
     for (let j = 0; j < 4; j++) {
       const q = s * 32 + j * 8, e = o + 32 + j * 4, g = o + 48 + j * 4; if (j >= this.nb[s]) { d[e + 3] = 0; continue; } const p = (B[q + 7] += (B[q + 3] - B[q + 7]) * k); d[e] = B[q]; d[e + 1] = B[q + 1]; d[e + 2] = B[q + 2]; d[e + 3] = p; d[g] = B[q + 4]; d[g + 1] = B[q + 5]; d[g + 2] = B[q + 6]; d[g + 3] = (Math.abs(B[q + 6]) > 0.7 ? 0.85 : 0.6) + p * 1.25;
@@ -67,7 +67,7 @@ export class Wrecks {
       if (front > 0.42 && h(3) < 0.7) lost |= 1 << PART.FRONT; if (rear > 0.42 && h(5) < 0.7) lost |= 1 << PART.REAR; if (front > 0.7 && h(7) < 0.45) lost |= 1 << PART.BONNET; if (rear > 0.7 && h(11) < 0.4) lost |= 1 << PART.BOOT; if (c > 0.7 && h(13) < 0.5) lost |= 1 << PART.DOOR_L; if (c > 0.7 && h(17) < 0.5) lost |= 1 << PART.DOOR_R; if (front > 0.35) { if (h(19) < 0.35) lost |= 1; else if (h(19) > 0.7) lost |= 2; } if (c > 0.85) { if (h(23) < 0.4) lost |= 4; if (h(29) < 0.4) lost |= 8; }
     }
     if (c > 0.3 + 0.4 * h(31) || b.squash < 0.8) lost |= EXTRA.MIRROR_L; if (c > 0.3 + 0.4 * h(37) || b.squash < 0.8) lost |= EXTRA.MIRROR_R; if (c > 0.35 + 0.35 * h(41) || b.squash < 0.93) lost |= EXTRA.ROOF; lost |= this.lost[s];
-    const fresh = lost & ~this.lost[s]; if (fresh) { this.lost[s] = lost; for (let j = 0; j < 13; j++) if (fresh & (1 << j)) this.loose.drop(b, s, T, j < 10 ? j : j === 10 ? PART.ROOF : j === 11 ? PART.MIRROR_L : PART.MIRROR_R, seed); }
+    const fresh = lost & ~this.lost[s]; if (fresh) { this.lost[s] = lost; for (let j = 0; j < 13; j++) if (fresh & (1 << j)) this.loose.drop(b, s, T, j < 10 ? j : j === 10 ? PART.ROOF : j === 11 ? PART.MIRROR_L : PART.MIRROR_R, seed, floor); }
     d[o + 12] = lost; d[o + 13] = 0; d[o + 14] = (h(43) - 0.5) * Math.min(1, c * 2) * 0.9; d[o + 15] = seed;
     d[o + 16] = front > 0.1 ? Math.min(0.85, 0.12 + front * 1.15) : 0; d[o + 17] = rear > 0.1 ? Math.min(1.1, 0.12 + rear * 1.5) : 0; d[o + 18] = h(47) < 0.5 ? ease(0.35, 0.8, c) * (0.25 + h(53) * 0.9) : left > 0.25 ? 0.12 : 0; d[o + 19] = h(59) < 0.5 ? ease(0.35, 0.8, c) * (0.25 + h(61) * 0.9) : right > 0.25 ? 0.12 : 0;
     d[o + 20] = h(67) < 0.35 ? ease(0.45, 0.9, c) * (0.2 + h(71) * 0.7) : 0; d[o + 21] = h(73) < 0.35 ? ease(0.45, 0.9, c) * (0.2 + h(79) * 0.7) : 0; d[o + 22] = front > 0.08 ? Math.sign(fs) * Math.min(0.42, front * 0.8) * (0.3 + 0.7 * h(83)) : 0; d[o + 23] = rear > 0.08 ? Math.sign(rs) * Math.min(0.42, rear * 0.8) * (0.3 + 0.7 * h(89)) : 0; d[o + 27] = (front > 0.07 || c > 0.6 ? 1 : 0) + (rear > 0.07 || c > 0.6 ? 2 : 0);

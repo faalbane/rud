@@ -1,5 +1,5 @@
 """Renders every sound, packs them into MP3 sprites and writes src/audio/manifest.json.
-   python tools/audio/bake.py [sfx] [music] [hold] [--only=name,name]"""
+   python tools/audio/bake.py [sfx] [music] [hold] [rush] [--only=name,name]"""
 import json, os, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
@@ -10,7 +10,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT = 
 WAV = os.environ.get('RUD_WAV', '/tmp/rud-audio')
 GAP, MARK, WRAP = 0.09, 0.02, 0.12  # silence between sprites, position of the sync click, loop overlap on each side
 LEAD = 0.25                         # first sound starts here
-BRIGHT = set('glass glass1 glass2 glass3 rattle pickup smash1 smash2 whistle1 whistle2 crackle zap1 zap2 tick cash printer hover click clang1 clang2 stamp'.split())
+BRIGHT = set('glass glass1 glass2 glass3 rattle pickup smash1 smash2 whistle1 whistle2 crackle zap1 zap2 tick cash printer hover click clang1 clang2 stamp lock'.split())
 # Dark sounds do not need treble: half the sample rate, half the bytes.
 PACKS = {'big': ['-q:a', '8', '-ar', '32000'], 'fx': ['-q:a', '8', '-ar', '32000'], 'low': ['-q:a', '8', '-ar', '24000'], 'pads': ['-abr', '1', '-b:a', '36k', '-ar', '24000']}
 STEREO = ('big', 'pads')
@@ -18,7 +18,7 @@ home = lambda k, d: d.get('pack') or ('big' if d['stereo'] else 'fx' if k in BRI
 
 
 def table():
-    import sfx, hazards, space
+    import sfx, hazards, space, cues
     return sfx.SFX
 
 
@@ -68,7 +68,7 @@ db_ = lambda x: 20 * np.log10(x + 1e-9)
 
 
 def main():
-    a = [x for x in sys.argv[1:] if not x.startswith('--')] or ['sfx', 'music', 'hold']; t0 = time.time()
+    a = [x for x in sys.argv[1:] if not x.startswith('--')] or ['sfx', 'music', 'hold', 'rush']; t0 = time.time()
     man = json.load(open(MAN)) if os.path.exists(MAN) else {}
     if 'sfx' in a:
         SFX = table(); os.makedirs(f'{WAV}/sfx', exist_ok=True); only = next((x[7:].split(',') for x in sys.argv if x.startswith('--only=')), None); todo = [k for k in SFX if not only or k in only or not os.path.exists(f'{WAV}/sfx/{k}.wav')]  # --only= takes the rest from the last bake
@@ -84,6 +84,9 @@ def main():
     if 'hold' in a:
         import hold
         x, meta = hold.render(); w = secs(WRAP); encode('hold', np.concatenate([click(secs(LEAD), 1), fade(x[None, -w:], 0.01, 0), x[None], x[None, :w]], axis=1), ['-b:a', '32k', '-ar', '24000']); man['hold'] = {'start': LEAD + WRAP, 'length': meta['length']}
+    if 'rush' in a:
+        import rush
+        x, meta = rush.render(); encode('rush', np.concatenate([click(secs(LEAD), 2), x], axis=1), ['-b:a', '46k', '-abr', '1', '-ar', '32000']); man['rush'] = {'start': LEAD, 'length': meta['length'], 'end': meta['end']}
     json.dump(man, open(MAN, 'w'), separators=(',', ':')); print(f'{time.time() - t0:.0f}s, total', sum(os.path.getsize(f'{OUT}/{f}') for f in os.listdir(OUT)) // 1024, 'KB')
 
 
