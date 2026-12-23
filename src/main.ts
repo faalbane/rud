@@ -5,21 +5,23 @@ import { detectTier, lowerTier } from './render/quality.ts';
 
 const flags = window as unknown as { __menu?: boolean }, get = (id: string) => document.getElementById(id)!;
 const later = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+/** The page has done its part of the next picture; the rest is up to the graphics process. */
+const frame = () => (document.hidden ? Promise.resolve() : new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok))));
 /** The still picture is on the screen, not just ordered: the browser paints pages with the same graphics process that is about to build our shaders, and whoever comes first is served first. */
 const painted = async (): Promise<void> => {
   if (document.hidden) return; const shown = new Promise<void>((ok) => { try { new PerformanceObserver((l, o) => { if (l.getEntriesByName('first-contentful-paint').length) { o.disconnect(); ok(); } }).observe({ type: 'paint', buffered: true }); } catch { requestAnimationFrame(() => setTimeout(ok)); } });
-  const still = document.querySelector<HTMLImageElement>('#poster img')?.decode().catch(() => {}); await Promise.race([Promise.all([shown, still]).then(() => new Promise<void>((ok) => requestAnimationFrame(() => setTimeout(ok)))), later(1400)]);
+  const still = document.querySelector<HTMLImageElement>('#poster img')?.decode().catch(() => {}); await Promise.race([Promise.all([shown, still]).then(frame), later(1400)]);
 };
 
 async function main(): Promise<void> {
   secondChance();
-  const lobby = openLobby(get('ui')); get('boot').remove(); flags.__menu = true; performance.mark('rud:menu'); await painted(); performance.mark('rud:still');
+  const lobby = openLobby(get('ui')); get('boot').remove(); flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
   try {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});
-    let tier = detectTier();
-    try { if (sessionStorage.getItem('rud.lost')) { tier = lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }
     const { createGame } = await code; try { sessionStorage.removeItem('rud.again'); } catch { /* no storage */ }
+    await still; performance.mark('rud:still'); let tier = detectTier(); // first touch of the graphics card
+    try { if (sessionStorage.getItem('rud.lost')) { tier = lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }
     await createGame(get('app'), get('view') as HTMLCanvasElement, get('hud') as HTMLCanvasElement, lobby, tier);
   } catch (e) {
     console.error(e); const why = String((e as Error)?.message ?? e), gpu = e instanceof NoGpu || /webgl/i.test(why), lost = /HTTP|fetch|load|arrive|network|wasm|webassembly/i.test(why) || e instanceof Event;
