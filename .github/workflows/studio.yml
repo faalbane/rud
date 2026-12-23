@@ -9,16 +9,22 @@ on:
       commit: { description: 'Branch, tag or full commit id (empty = the commit this was started on)', default: '' }
       shots: { description: 'The list as JSON (empty = tools/studio.json)', default: '' }
       browser: { description: 'chrome or webkit', default: 'chrome' }
+      parts: { description: 'On how many machines side by side: 1, 2 or 3', default: '3' }
+      patch: { description: 'Work that is not on any branch yet: git diff --binary against that commit, xz, base64', default: '' }
 permissions: { contents: read }
 env: { FORCE_COLOR: 0, PLAYWRIGHT: '1.63.0' }
 jobs:
   studio:
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { part: "${{ fromJSON(inputs.parts == '1' && '[1]' || inputs.parts == '2' && '[1,2]' || '[1,2,3]') }}" } }
     runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ inputs.commit || github.sha }}', persist-credentials: false }
+      - name: Unfinished work on top, if any
+        if: inputs.patch != ''
+        env: { PATCH: '${{ inputs.patch }}' }
+        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
@@ -28,7 +34,7 @@ jobs:
           mkdir -p pw && cd pw && npm init -y >/dev/null && npm i --no-audit --no-fund "playwright@$PLAYWRIGHT"
           if [ "$BROWSER" = webkit ]; then npx playwright install webkit; fi
       - name: Pictures
-        env: { SHOTS: '${{ inputs.shots }}', BROWSER: '${{ inputs.browser }}', PART: '${{ matrix.part }}/3' }
+        env: { SHOTS: '${{ inputs.shots }}', BROWSER: '${{ inputs.browser }}', PART: '${{ matrix.part }}/${{ inputs.parts }}' }
         run: node tools/studio.mjs --json "$SHOTS" --part "$PART" --browser "$BROWSER" --out studio --log-pictures
       - if: always()
         uses: actions/upload-artifact@v4

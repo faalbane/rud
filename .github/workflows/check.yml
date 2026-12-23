@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit: { description: "What to check", default: main }
+      patch: { description: 'Work that is not on any branch yet: git diff --binary against that commit, xz, base64', default: '' }
 permissions: { contents: read }
 jobs:
   test:
@@ -15,6 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.commit }}" }
+      - name: Unfinished work on top, if any
+        if: inputs.patch != ''
+        env: { PATCH: '${{ inputs.patch }}' }
+        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -25,6 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.commit }}" }
+      - name: Unfinished work on top, if any
+        if: inputs.patch != ''
+        env: { PATCH: '${{ inputs.patch }}' }
+        run: printf %s "$PATCH" | python3 -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
