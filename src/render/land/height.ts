@@ -63,6 +63,9 @@ export class Plots {
   static of(l: PlaceLayout): Plots { let p = cache.get(l); if (!p) cache.set(l, (p = new Plots(l))); return p; }
 }
 
+/** Decks of bridges whose top lies as high as the street (y = 0). They reach a few metres onto the land at both ends: middle and half sizes. */
+export const lowDecks = (l: PlaceLayout): { x: number; z: number; w: number; d: number }[] => l.structures.filter((s) => s.style === 'deck' && Math.abs(s.y + s.ny * s.sy) < 0.3).map((s) => ({ x: s.x, z: s.z, w: (s.nx * s.sx) / 2, d: (s.nz * s.sz) / 2 }));
+
 /** Share of town in the cover around a point, 0..1, without steps. */
 function townAt(l: PlaceLayout, x: number, z: number): number {
   const f = l.land, m = f.n - 1, u = Math.min(m - 1e-4, Math.max(0, x / f.cell + m / 2)), v = Math.min(m - 1e-4, Math.max(0, z / f.cell + m / 2)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + f.n * j, t = (n: number) => (f.cover[n] === TOWN ? 1 : 0);

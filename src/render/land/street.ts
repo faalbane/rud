@@ -29,6 +29,7 @@ void main() {
     if (kind == 3 || kind == 4 || kind == 5 || kind == 8) low = max(low, 1.0 - smoothstep(4.0, 5.0, al));
     y *= ${KERB.toFixed(3)} * (kind == 9 ? 0.0 : 1.0 - 0.88 * low * smoothstep(-1.5, -0.16, uv.y) * step(-15.0, uv.y));
   }
+  { vec2 k = clamp((48.0 - a.yx) / 3.25, 0.0, 1.0) * step(37.995, a) * vec2(has); y += 0.05 * max(k.x * step(1.5, p.x < 0.0 ? vSeed.x : vSeed.y), k.y * step(1.5, p.y < 0.0 ? vSeed.z : vSeed.w)); } // the deck of a bridge ends under this street, at the same height
   vec4 l = landAt(w); vN = vec3(0.0, 1.0, 0.0); if (vInfo.w > 0.5) { y += heightOf(l); vN = normalize(vec3(heightOf(landAt(w - vec2(9.0, 0.0))) - heightOf(landAt(w + vec2(9.0, 0.0))), 18.0, heightOf(landAt(w - vec2(0.0, 9.0))) - heightOf(landAt(w + vec2(0.0, 9.0))))); }
   if (kind == 9 && vInfo.z > 0.5) y -= wildDrop(l); if (uHurts > 0.5 && hurtEdge(w, 2) < 0.99) y += dent(hurtLevel(w, 2).a);
   vB = b; vK = vec2(uv.x * s.x * s.y, uv.y); vZone = aZone; vFace = 1.0 - normal.y; vW = vec3(w.x, y, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
@@ -69,7 +70,7 @@ void main() {
   if (zone == 0) { // ───────── the carriageway
     kd = max(kd, 0.0);
     bool inX = has.x && a.x > 38.0, inZ = has.y && a.y > 38.0, cross_ = inX == inZ, ns = inX;
-    vec2 cj = b.x > 0.0 ? vCross.yw : vCross.xz; float jc = b.y > 0.0 ? cj.y : cj.x, seed = ns ? (b.x < 0.0 ? vSeed.x : vSeed.y) : (b.y < 0.0 ? vSeed.z : vSeed.w); int cls = int((ns ? cs.x : cs.y) - 0.5);
+    vec2 cj = b.x > 0.0 ? vCross.yw : vCross.xz; float jc = b.y > 0.0 ? cj.y : cj.x, seed = fract(ns ? (b.x < 0.0 ? vSeed.x : vSeed.y) : (b.y < 0.0 ? vSeed.z : vSeed.w)); int cls = int((ns ? cs.x : cs.y) - 0.5);
     float lat = ns ? b.x - 48.0 * sg.x : b.y - 48.0 * sg.y, t = ns ? -b.y : b.x, al = 48.0 - abs(t), ax = abs(lat), end = t > 0.0 ? 1.0 : 0.0; vec2 fa = ns ? fw : fw.yx; // lat: across, from the centre line; t: along, forwards for whoever keeps on the positive side
     bool appr = lat * t * uHand > 0.0; if (cross_) { seed = fract(jc * 0.377); cls = jc > 4.5 ? 1 : jc > 2.5 ? 0 : 2; al = 0.0; }
     float s2 = fract(seed * 57.31), s3 = fract(seed * 131.7), s4 = fract(seed * 311.9 + end * 0.37), lx = ax < 3.43 ? ax - 1.75 : ax - 5.1; bool body = !cross_ && ax < 7.3, open_ = cls == 5, snow = uTile.w > 0.5, sett = uStyle == 1 && (cls == 2 || (!cross_ && ax > 7.42)), old = open_ || !(cls == 1 || (cls == 0 && s2 > 0.62) || (uStyle == 2 && cls != 4));
