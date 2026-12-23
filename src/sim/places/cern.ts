@@ -80,7 +80,7 @@ export const CERN: Place = {
       '....hM##TTTTM.',
       '......MMTTTTT.',
     ],
-    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [100e6, 400e6, 1200e6], kits: [],
+    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [800e6, 3000e6, 5000e6], kits: [],
     roads: [
       { kind: 'bridge', axis: 2, line: -240, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route du Boson' }, { kind: 'bridge', axis: 0, line: -912, lo: -240, hi: 240, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' }, { kind: 'bridge', axis: 0, line: -816, lo: 144, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' },
       { kind: 'bridge', axis: 2, line: 528, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' }, { kind: 'bridge', axis: 0, line: -48, lo: -240, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de Meyrin' }, { kind: 'bridge', axis: 0, line: -336, lo: -240, hi: -144, y: 0, width: 14, lanes: 4, name: 'Chemin Vert' }, { kind: 'bridge', axis: 0, line: -240, lo: 528, hi: 624, y: 0, width: 14, lanes: 4, name: 'Chemin du Lac' }, { kind: 'bridge', axis: 0, line: 144, lo: 528, hi: 816, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' },

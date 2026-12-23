@@ -48,7 +48,7 @@ export const LOS_ANGELES: Place = {
   def: {
     id: 'losangeles', n: 1, name: 'LOS ANGELES', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, turn: 0, squeeze: 8, seed: CITY.SEED, light: 'gold',
     blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#M#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
-    legend, prices: 1.15, traffic: { density: 0.45, left: false, mix: {} }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.15, traffic: { density: 0.45, left: false, mix: {} }, medals: [800e6, 3000e6, 5000e6],
     kits: [
       { kit: 'stadium', col: 1, row: 2 }, { kit: 'refinery', col: 8, row: 5 }, { kit: 'fireworks', col: 9, row: 3 }, { kit: 'tnt', col: 9, row: 4 }, { kit: 'reactor', col: 9, row: 2 }, { kit: 'grain', col: 8, row: 0 }, { kit: 'substation', col: 9, row: 1 },
       { kit: 'datacentre', col: 7, row: 6 }, { kit: 'dealership', col: 6, row: 6 }, { kit: 'gas', col: 2, row: 5 }, { kit: 'gas', col: 7, row: 1 }, { kit: 'gas', col: 3, row: 7 }, { kit: 'gas', col: 6, row: 7 },

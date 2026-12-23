@@ -19,7 +19,7 @@ function dress(b: Builder): void {
   b.luck(1, 1); b.at(-30, 0); const deck = 15, hull = b.add('ship', 0, 0, 27, 3, 5, 7, 6, 6.6, { name: 'The Continuing Resolution', note: 'Flat on purpose. Now flatter', hero: true, y: -3, tint: [0.4, 0.43, 0.45], worth: 1.4, hp: 1.2, mask: (ix, iy, iz) => iy > 0 || (ix > 0 && ix < 26 && iz > 0 && iz < 4) || (ix > 1 && ix < 26) });
   b.add('ship', 14, -13.4, 4, 3, 1, 7, 6, 6, { name: 'The Island (of the ship)', y: deck, tint: [0.42, 0.45, 0.47], worth: 2, mask: (ix, iy) => iy < 2 || ix === 1 }); if (hull.y !== -3) return;
   for (let i = 0; i < 8; i++) jet(b, -80 + i * 17.4, 7.6, 0, deck, { name: 'Museum Jet', note: 'Not for sale. Not any more' }); for (let i = 0; i < 4; i++) jet(b, -72 + i * 18, -8.4, PI, deck, { name: 'Museum Jet' });
-  b.lot(COMMUTER, 72, 9, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 73, 0, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 66, -12, 12, 1, 3, 8, 0.95, 0, deck);
+  b.lot(COMMUTER, 72, 9, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 73, 0, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 66, -12, 12, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 41.5, -3.4, 8, 1, 3, 8, 1, 0, deck); b.lot(COMMUTER, 38, -10.2, 6, 1, 3, 8, 1, 0, deck);
   b.zone('flattop', 'THE FLAT ONE', 'Aircraft in rows. Domino, anyone', 0, 0, 110, 1, 'star');
   // the navy, at anchor, at length
   const magazine = (power: number) => ({ explosive: { kind: 'tnt' as const, power, radius: power * 13 + 14, delay: 0.35 } }); b.at(0, 0);
@@ -65,7 +65,7 @@ export const SAN_DIEGO: Place = {
       '~~~~~~~~,,~,N',
       '~~~~~~~~~,~~,',
     ],
-    legend, prices: 1.3, traffic: { density: 0.7, left: false, mix: { taxi: 6, pickup: 16, police: 3.5 } }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.3, traffic: { density: 0.7, left: false, mix: { taxi: 6, pickup: 16, police: 3.5 } }, medals: [600e6, 2000e6, 4000e6],
     kits: [{ kit: 'stadium', col: 9, row: 4, name: 'Ballpark', note: 'Seventh-inning stretch marks' }, { kit: 'gas', col: 11, row: 8, note: '$6.89 / gallon, plus the bridge' }],
     roads: [{ kind: 'elevated', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 18, lanes: 4, name: 'The Big Blue Bridge' }, { kind: 'bridge', axis: 0, line: -240, lo: -336, hi: 48, y: 0, width: 20, lanes: 4, name: 'Harbor Drive' }, { kind: 'runway', axis: 0, line: -318, lo: -330, hi: 30, y: 0, width: 26, lanes: 0, name: 'Runway 27' }, { kind: 'runway', axis: 2, line: -350, lo: 80, hi: 380, y: 0, width: 26, lanes: 0, name: 'Runway 18' }],
   },
