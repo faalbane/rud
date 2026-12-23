@@ -358,7 +358,8 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
   async makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
-    const tall = o.format === 'tall', { exportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
+    const tall = o.format === 'tall', { exportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')), [long, short] = tall && !PHONE ? [1920, 1080] : [1280, 720]; // a phone holds four copies of every picture while it films, and X makes 720 of it anyway
+    return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? short : long, h: tall ? long : short, fps: 30, onProgress: o.onProgress, signal: o.signal });
   }
   clipHost(): ClipHost {
     return {
