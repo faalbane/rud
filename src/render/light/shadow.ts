@@ -22,6 +22,14 @@ type Caster = THREE.Mesh & { count?: number; boundingSphere?: THREE.Sphere | nul
 interface Props { get(o: object): { __webglTexture?: WebGLTexture } }
 
 const GHOST: PropertyDescriptorMap = { children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, material: { value: new THREE.MeshBasicMaterial({ visible: false }) }, boundingSphere: { value: new THREE.Sphere(), writable: true }, onBeforeRender: { value: () => {} } };
+/** A stand-in for a first draw: in sight, and one of its kind, even while the list of what there is to draw is still empty; or the card would meet the program later, in front of the player. The mesh itself is not touched. */
+function some(m: Caster): Caster {
+  const is = (value: unknown): PropertyDescriptor => ({ value, writable: true }), own: PropertyDescriptorMap = { frustumCulled: is(false), material: is([m.material].flat()[0]) }, g = m.geometry as THREE.InstancedBufferGeometry;
+  if (g.isInstancedBufferGeometry && Number.isFinite(g.instanceCount)) own.geometry = is(Object.create(g, { instanceCount: is(1) }));
+  if (m.count !== undefined) own.count = is(1);
+  if ((m as unknown as THREE.BatchedMesh).isBatchedMesh) Object.assign(own, { _multiDrawStarts: is(new Int32Array(1)), _multiDrawCounts: is(new Int32Array([3])), _multiDrawCount: is(1) });
+  return Object.create(m, own) as Caster;
+}
 
 /** Half sizes (m) a map may have; discrete, so that the edges of shadows do not crawl while the camera breathes. */
 const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
@@ -116,7 +124,7 @@ export class Shadows {
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));
     for (const [m, d] of all) { this.build.ask(m, d, this.none); yield; } while (!all.every(([m, d]) => this.build.ready(m, d, this.none))) yield pause(8);
-    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [Object.create(m, { frustumCulled: { value: false }, material: { value: Array.isArray(m.material) ? m.material[0] : m.material } }) as Caster]), [m]); }
+    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); }
   }
   private tiny: WebGLFramebuffer | null = null;
   dispose(): void { this.configure(0); this.none.dispose(); this.plain.dispose(); }
