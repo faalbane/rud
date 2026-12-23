@@ -1,3 +1,4 @@
+import { work } from '../boot/crew.ts';
 import type { RunSummary } from '../contracts.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
 import { COND, PAINT, SANS, loadFonts } from './fonts.ts';
@@ -72,8 +73,8 @@ export const fileStem = (s: RunSummary): string => isDoom(s.total) ? `rud-total-
 
 const image = (src: string) => new Promise<HTMLImageElement | null>((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
-/** 1200x675 PNG: the money shot, the number, and the paperwork. */
-export async function renderShareImage(s: RunSummary): Promise<Blob> {
+/** 1200x675: the money shot, the number, and the paperwork. */
+export async function paintShare(s: RunSummary): Promise<HTMLCanvasElement> {
   await loadFonts();
   const W = 1200, H = 675, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', PAINT)!, still = s.still ? await image(s.still) : null, m = invoiceModel(s, 6);
   const sky = c.createLinearGradient(0, 0, 0, H); for (const [a, b] of [[0, '#0a1633'], [0.5, '#4a3458'], [0.72, '#d9682f'], [0.76, '#241c28'], [1, '#07090f']] as const) sky.addColorStop(a, b); c.fillStyle = sky; c.fillRect(0, 0, W, H);
@@ -95,5 +96,10 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : `DAMAGE ${inPlace(s.place) || 'CAUSED'}`.toUpperCase(), 46, y - size * 0.92); c.letterSpacing = '0px';
   if (isDoom(s.total)) { c.font = `600 21px ${COND}`; c.letterSpacing = '3px'; const label = 'IMAGE WITHHELD BY THE ADJUSTER', lw = c.measureText(label).width; c.fillStyle = '#0a0c12'; c.fillRect(40, H * 0.37 - 25, lw + 26, 36); c.fillStyle = '#fff'; c.fillText(label, 54, H * 0.37); c.letterSpacing = '0px'; }
   slam(c, 1, 'R.U.D.', 40, 74, 58, 'white', { exact: true }); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { const line = `That is ${m.scale}.`; c.font = `500 27px ${SANS}`; c.font = `500 ${27 * Math.min(1, (max - 12) / c.measureText(line).width)}px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(line, 46, H - 66); } // not under the paper
+  return cv;
+}
+/** That as a file. Chrome puts canvas.toBlob off until the page has nothing to do, and one that draws all the time never has: it took seconds. A worker has nothing else to do. */
+export async function asPng(cv: HTMLCanvasElement): Promise<Blob> {
+  try { let b: Blob | null = null; const p = await createImageBitmap(cv); await work('png', p, (r) => { b = r; }, [p]); if (b) return b; } catch { /* no workers, or none that can draw */ }
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('PNG encoding failed'))), 'image/png'));
 }

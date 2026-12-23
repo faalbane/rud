@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import { GAME } from './src/config.ts';
 
 /**
  * The physics package carries its WebAssembly as four megabytes of base64, and both the game and the referee worker would
@@ -57,10 +58,27 @@ const headStart = (): Plugin => ({
   },
 });
 
+/**
+ * What this page may do, told to the browser: run its own files and the inline scripts that stand here (by their fingerprints), and talk to nobody but the referee's files and the board's database.
+ * Whatever slips in through a name on the board stays text, and nothing that ever gets into a package can call home. GitHub Pages sends no headers of ours, so it stands in the page.
+ * unsafe-eval is there for Safari 15 alone, which knows no other word for WebAssembly.
+ */
+const policy = (): Plugin => ({
+  name: 'policy', apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      const own = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`), db = new URL(GAME.DB_URL).origin; if (/<[^>]+\son\w+=/.test(html.replace(/<script>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, ''))) throw new Error('policy: a handler inside the markup (onclick=) will not run, use a script');
+      const says = { 'default-src': "'self'", 'script-src': `'self' 'wasm-unsafe-eval' 'unsafe-eval' ${own.join(' ')}`, 'style-src': "'self' 'unsafe-inline'", 'img-src': "'self' data: blob:", 'media-src': "'self' data: blob:", 'font-src': "'self' data:", 'connect-src': `'self' data: blob: https://raw.githubusercontent.com ${db}`, 'worker-src': "'self' blob:", 'object-src': "'none'", 'frame-src': "'none'", 'base-uri': "'none'", 'form-action': "'none'" };
+      const at = '<meta charset="utf-8">'; if (!html.includes(at)) throw new Error('policy: where does the page begin?'); return html.replace(at, () => `${at}\n<meta http-equiv="Content-Security-Policy" content="${Object.entries(says).map(([k, v]) => `${k} ${v}`).join('; ')}">`);
+    },
+  },
+});
+
 // Relative base: works at https://<user>.github.io/<repo>/ and at a custom domain unchanged.
 export default defineConfig({
   base: './',
-  plugins: [sharedWasm(), headStart()],
+  plugins: [sharedWasm(), headStart(), policy()],
   build: { target: 'es2022', chunkSizeWarningLimit: 4000, assetsInlineLimit: 2048 },
   worker: { format: 'es', plugins: () => [sharedWasm()] },
   server: { hmr: false, watch: { ignored: ['**/tools/**', '**/shots/**'] } },
