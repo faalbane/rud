@@ -251,7 +251,7 @@ async function watchFreeze() {
   while (watching && opt.browser !== 'chrome') {
     await sleep(400); if (!asked || secs() - asked < 2.5 || !pids || !was0) continue; const at = asked; frozen = `the page has not answered since ${at.toFixed(1)} s (${was0})\n`;
     const look = async (what, pid) => { const f = join(OUT, `sample-${what}.txt`), said = await run('sudo', '-n', 'sample', pid, '1', '10', '-mayDie', '-file', f); await run('sudo', '-n', 'chmod', '644', f); let o = ''; try { o = readFileSync(f, 'utf8'); } catch { o = said; }
-      const lines = o.split('Total number in stack')[0].split('\n').filter((l) => /^\s+[+!:| ]*\s*\d+ /.test(l)).map((l) => l.replace(/\s+\(in ([^)]+)\).*$/, ' ($1)')); return `-- ${what} ${pid}, looked at until ${secs().toFixed(1)} s, ${o.length} characters\n${lines.length ? lines.slice(0, what === 'page' ? 170 : 420).join('\n') : o.slice(0, 1500)}`; };
+      const lines = o.split('Total number in stack')[0].split('\n').filter((l) => /^\s+[+!:| ]*\s*\d+ /.test(l)).map((l) => l.replace(/\s+\(in ([^)]+)\).*$/, ' ($1)')); return `-- ${what} ${pid}, looked at until ${secs().toFixed(1)} s, ${o.length} characters, taken ${o.match(/^Date\/Time:\s*(.*)$/m)?.[1] ?? '?'}\n${lines.length ? lines.slice(0, what === 'page' ? 170 : 420).join('\n') : o.slice(0, 1500)}`; };
     frozen += (await Promise.all([look('page', pids[0]), look('card', pids[1])])).join('\n'); while (asked === at) await sleep(200); frozen += `\nthe page answered again, or not, at ${secs().toFixed(1)} s`; return;
   }
 }

@@ -151,6 +151,7 @@ jobs:
         if: always() && matrix.browser == 'safari' && env.WANTED == 'yes'
         run: |
           log show --predicate 'process IN {"Safari", "safaridriver", "kernel", "runningboardd", "ReportCrash", "WindowServer"} OR process BEGINSWITH "com.apple.WebKit"' --last 15m --style compact 2>/dev/null > said.txt || true
+          grep -E 'RemoteLayerBuffers|returned error|failed, name|RemoteGraphicsContextGL|WebGL' said.txt | cut -c1-330 | tail -60 || true
           grep -iE 'gpuProcess|GPUProcessProxy|WebProcessProxy.*(terminat|crash|exit)|unresponsive|jetsam|memorystatus|exceeded|SIGKILL|Insufficient|OutOfMemory|corpse|context.?lost|command buffer' said.txt | cut -c1-300 | tail -70 || true
           for f in "$HOME"/Library/Logs/DiagnosticReports/*WebKit*.ips /Library/Logs/DiagnosticReports/*WebKit*.ips; do [ -f "$f" ] && node probe/tools/ips.mjs "$f"; done || true
       - *keep
