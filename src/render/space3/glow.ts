@@ -12,7 +12,7 @@ const MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, P
 /** Colours of the signs; fx3 uses the same ones at a place. */
 export const COIN_COLOR: Record<PickupType, readonly [number, number, number]> = { x2: [1.0, 0.62, 0.16], x3: [1.0, 0.42, 0.10], x4: [1.0, 0.36, 0.11], x5: [1.0, 0.30, 0.12], half: [0.8, 0.2, 0.2], heartbreaker: [0.8, 0.2, 0.2], crashbreaker: [1.0, 0.42, 0.10], fuel: [0.45, 1.0, 0.6], cash: [0.25, 0.9, 0.35] };
 const GLYPH: Record<PickupType, number> = { x2: 0, x3: 1, x4: 2, x5: 2, half: 3, heartbreaker: 3, fuel: 4, crashbreaker: 4, cash: 5 };
-const VERT = /* glsl */ `attribute vec4 aAt, aAxis, aTint; uniform vec3 uSunW; uniform vec4 uView; uniform sampler2D uSceneDepth; varying vec2 vQ; varying vec4 vTint; varying vec3 vW; varying float vKind, vZ, vPx; // uView: metres per pixel at one metre, angle down to the horizon, seconds
+const VERT = /* glsl */ `attribute vec4 aAt, aAxis, aTint; uniform vec3 uSunW; uniform vec4 uView; uniform sampler2D uSceneDepth; varying vec2 vQ; varying vec4 vTint; varying vec3 vW; varying float vKind, vZ, vPx; // uView: metres per pixel at one metre, angle down to the horizon, seconds, half the height of the picture at one metre
 void main() {
   float kind = floor(aAt.w), glyph = fract(aAt.w) * 16.0; vec3 c = aAt.xyz, X = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), Y = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 q = position.xy; vQ = q; vTint = aTint; vKind = kind + glyph / 16.0; vPx = 1.0; float dist = distance(c, cameraPosition), px = uView.x * dist;
   if (kind < 0.5) { // the sun: how much of it is not behind something, asked at nine points around its middle
@@ -21,7 +21,7 @@ void main() {
   }
   vec3 w; if (kind < 1.5) { vec3 up = aAxis.xyz, side = normalize(cross(up, cameraPosition - c)); float wide = max(aTint.a * 0.0 + 26.0, px * 7.0); vPx = 26.0 / wide; w = c + up * (q.y * 0.5 + 0.5) * aAxis.w + side * q.x * wide; }
   else if (kind < 2.5) { vec3 up = aAxis.xyz, side = normalize(cross(up, vec3(up.z, up.x, up.y))); w = c + (side * q.x + cross(up, side) * q.y) * aAxis.w; vPx = px / aAxis.w; }
-  else { float r = kind < 3.5 ? max(aAxis.w, px * 13.0) : kind < 4.5 ? max(aAxis.w, px * 5.0) : aAxis.w; w = c + (X * q.x + Y * q.y) * r; vPx = px / r; }
+  else { float r = kind < 3.5 ? max(aAxis.w, uView.w * dist * 0.026) : kind < 4.5 ? max(aAxis.w, px * 4.5) : aAxis.w; w = c + (X * q.x + Y * q.y) * r; vPx = px / r; }
   vW = w; vec4 e = viewMatrix * vec4(w, 1.0); vZ = -e.z; gl_Position = projectionMatrix * e;
 }`;
 const FRAG = /* glsl */ `${DEPTH_GLSL}
@@ -40,7 +40,7 @@ void main() {
   else if (vKind < 4.0) { // a coin that is always turned towards you: dark glass, a bright rim, a number
     if (r > 1.0) discard; float w = max(0.035, vPx * 1.2), rim = exp(-sq((r - 0.80) / w)) * 1.4 + exp(-sq((r - 0.80) / 0.13)) * 0.20, face = smoothstep(0.80, 0.77, r), t = atan(vQ.y, vQ.x), arc = exp(-sq((r - 0.93) / (w * 0.9))) * smoothstep(0.35, 0.40, abs(fract((t + T * 0.5) * 0.4774648) - 0.5) * 2.0); vec2 q = vQ / 0.62; float cell = floor(fract(vKind) * 16.0 + 0.5), in_ = step(max(abs(q.x), abs(q.y)), 0.98); vec2 g = texture2D(uGlyph, vec2((cell + clamp(q.x, -0.98, 0.98) * 0.5 + 0.5) / 6.0, 0.5 + q.y * 0.5)).rg * in_;
     e = (c * (rim * 1.5 + arc * 0.9 + 0.10 * face) + mix(c, vec3(1.0), 0.72) * g.r * 1.9 + c * max(g.g - g.r, 0.0) * 0.5) * vTint.a; a = (face * 0.62 + rim * 0.25) * vTint.a; }
-  else if (vKind < 5.0) { if (r > 1.0) discard; e = c * vTint.a * (exp(-sq(r / 0.16)) * 1.8 + 0.25 * sq(1.0 - r) + (exp(-sq(vQ.x / 0.05)) + exp(-sq(vQ.y / 0.05))) * sq(1.0 - r) * 0.5); }
+  else if (vKind < 5.0) { if (r > 1.0) discard; e = c * vTint.a * (exp(-sq(r / 0.22)) * 1.5 + 0.12 * sq(1.0 - r)); }
   else { if (r > 1.0) discard; float k = vTint.a; e = c * (exp(-sq((r - k * 0.95) / 0.035)) * 2.5 + exp(-sq(r / 0.3)) * 1.5 * (1.0 - k)) * sq(1.0 - k); }
   gl_FragColor = vec4(e * s, clamp(a, 0.0, 1.0) * s);
 }`;
@@ -61,7 +61,7 @@ export class Glow {
   }
   private add(x: number, y: number, z: number, kind: number, ax: number, ay: number, az: number, size: number, r: number, g: number, b: number, a: number): void { if (this.n >= MAX) return; const A = this.buf.array as Float32Array, o = this.n++ * STRIDE; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = kind; A[o + 4] = ax; A[o + 5] = ay; A[o + 6] = az; A[o + 7] = size; A[o + 8] = r; A[o + 9] = g; A[o + 10] = b; A[o + 11] = a; }
   update(f: FrameCtx, eye: Eye, sun: THREE.Vector3, hardware: Hardware, glare: number): void {
-    const { sim, camera: c } = f, u = this.u, R = GLOBE.R, v = this.v; this.n = 0; u.uSunW.value.copy(sun); u.uView.value.set(2 * Math.tan(c.fov * Math.PI / 360) / Math.max(f.renderer.domElement.height, 1), Math.atan(Math.sqrt(eye.e * (2 + eye.e))), f.time, 0); eye.level([0, 0, 0], u.uCentre.value);
+    const { sim, camera: c } = f, u = this.u, R = GLOBE.R, v = this.v; this.n = 0; u.uSunW.value.copy(sun); u.uView.value.set(2 * Math.tan(c.fov * Math.PI / 360) / Math.max(f.renderer.domElement.height, 1), Math.atan(Math.sqrt(eye.e * (2 + eye.e))), f.time, Math.tan(c.fov * Math.PI / 360) * 2); eye.level([0, 0, 0], u.uCentre.value);
     if (glare > 0) this.add(0, 0, 0, SUN, 0, 0, 0, 0.75, 1, 0.94, 0.84, glare);
     if (sim.globe) {
       const lock = sim.globe.lock?.place ?? 0, p = this.p;

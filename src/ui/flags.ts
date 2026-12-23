@@ -5,7 +5,7 @@ import { TAU, clamp, easeOut, lerp, text, type Ctx, type Rect, type Stage } from
 import { slam, slamWidth } from './slam.ts';
 
 interface Flag {
-  name: string; note: string; count: number; value: number; shown: number; pos: Vec3; born: number; touched: number; life: number; hero: boolean; tour: boolean;
+  name: string; note: string; count: number; value: number; shown: number; pos: Vec3; born: number; touched: number; life: number; hero: boolean; tour: boolean; /** The tour names what it shows even when the thing itself is behind smoke, a tree or the camera: then the label stands in the corner. */ docked: boolean;
   /** Totalled more than once. */ again: boolean;
   alpha: number; side: 1 | -1; lift: number; pr: number;
   /** Pixels from the anchor up to the top of the text: where it is, and where it wants to be. */
@@ -22,7 +22,7 @@ export class Flags {
   clear(): void { this.list.length = 0; this.owner.clear(); }
 
   private add(key: string, now: number, o: Partial<Flag> & Pick<Flag, 'name' | 'value' | 'pos' | 'life'>): Flag {
-    const f: Flag = { note: '', count: 1, shown: 0, born: now, touched: now, hero: false, tour: false, again: false, alpha: 0, side: 1, lift: 0.6 + (this.owner.size * 0.37) % 0.6, pr: 0, off: NaN, goal: NaN, ax: 0, ay: 0, top: 0, bx: 0, tw: 0, nsz: 0, vs: 0, k: 1, ...o };
+    const f: Flag = { note: '', count: 1, shown: 0, born: now, touched: now, hero: false, tour: false, docked: false, again: false, alpha: 0, side: 1, lift: 0.6 + (this.owner.size * 0.37) % 0.6, pr: 0, off: NaN, goal: NaN, ax: 0, ay: 0, top: 0, bx: 0, tw: 0, nsz: 0, vs: 0, k: 1, ...o };
     this.owner.set(key, f); this.list.push(f); return f;
   }
   damage(now: number, key: string, label: string, add: number, value: number, pos: Vec3, hero: boolean): void {
@@ -54,6 +54,7 @@ export class Flags {
       l.shown += (l.value - l.shown) * Math.min(1, dt * 9); if (l.value - l.shown < Math.max(1, l.value * 1e-3)) l.shown = l.value;
       const newest = l.tour && l === L[0], big = newest ? 1.55 : l.hero || l.value > 2e7 ? 1.18 : l.value < 3e4 && !l.again ? 0.86 : 1, title = this.title(l), nw = slamWidth(title, { weight: 700 }), note = newest ? l.note : '';
       l.k = k; l.nsz = Math.min(18.5 * k * big, (W - 40) / nw); l.vs = 25 * k * big; l.tw = Math.max(nw * l.nsz, slamWidth(money(l.value), { tabular: true }) * l.vs); const bh = l.nsz + l.vs * 1.02 + (note ? 19 * k : 0), gap = 8 * k;
+      if (l.docked) { const out = l === L[0] ? clamp((l.life + 0.35 - (now - l.touched)) / 0.35) : 0; l.alpha = out ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) l.alpha = 0; if (out) { st.take(l.bx - 4, l.top - 3, l.tw + 9, bh + 7); n++; } continue; }
       const seen = st.project(l.pos[0], l.pos[1], l.pos[2]), ax = st.x, ground = Math.min(st.y, H + 10), rim = l.tour ? 0.02 : 0.06; let ay = ground; for (const t of solid) if (ax > t.x && ax < t.x + t.w && ay > t.y) ay = t.y;
       let want = n < max && seen && ax > W * rim && ax < W * (1 - rim) && st.y > st.mt && st.y < H * 1.2;
       if (l.alpha < 0.05) l.side = ax + gap + l.tw > W - st.mr && ax - gap - l.tw > st.ml ? -1 : 1;
@@ -65,6 +66,7 @@ export class Flags {
         if (Number.isNaN(goal)) want = false;
         else { l.goal = goal; l.off = Number.isNaN(l.off) || l.alpha < 0.05 ? goal : l.off + (goal - l.off) * Math.min(1, dt * 9); if (!fits(l.off)) l.off = goal; st.take(l.bx - 4, ground - l.off - 3, l.tw + 9, bh + 7); st.take(ax - 3, ground - l.off + bh, 6, ay - ground + l.off - bh); n++; }
       }
+      if (newest && !want && l.alpha < 0.05 && now - l.born > 0.1) { l.docked = true; l.side = 1; l.bx = st.ml; l.top = Math.max(st.mt, H * 0.115); while (l.top < H * 0.4 && !st.free(l.bx - 4, l.top - 3, l.tw + 9, bh + 7)) l.top += 8; l.alpha = 0; l.born = now; continue; }
       const out = clamp((l.life + 0.35 - (now - l.touched)) / 0.35), lost = !want && !st.free(l.bx, ground - l.off, l.tw, bh, first); // whoever lost its spot leaves at once
       l.alpha = want ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : lost ? 0 : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) { l.alpha = 0; continue; }
       l.top = ground - l.off; const from = l.top + (ax >= l.bx && ax <= l.bx + l.tw ? bh + 2 : 2), y = lerp(ay, from, easeOut((now - l.born) / 0.16));

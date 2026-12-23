@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
-import { CORNER, HALF, hash, KINDS, Plots, WALK } from './height.ts';
+import { CORNER, diceOf, HALF, hash, KINDS, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
 export const SPAN = 36;
@@ -79,16 +79,18 @@ export class Tiles {
     const P = Plots.of(l), g = l.grid, d = this.tTile.image.data as unknown as Float32Array, W = SPAN * TEXELS * 4; d.fill(0); this.n = 0; const nc = Math.min(P.nc, SPAN), nr = Math.min(P.nr, SPAN), kindAt = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? -1 : P.kind[c + P.nc * r]);
     this.uTile.value.set(g.x0 + P.c0 * g.pitch, g.z0 + P.r0 * g.pitch, g.pitch, 0);
     const klass = (axis: number, i: number, a: number, b: number) => streetClass(l, axis, i, a, b), stadium = KINDS.indexOf('stadium');
+    /** Does something cross at the north-west corner of square (c, r), or does a street only run straight on? */
+    const side = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? 0 : P.sides[c + P.nc * r]), joint = (c: number, r: number) => { const a = side(c - 1, r - 1), b = side(c, r - 1), d = side(c - 1, r), e = side(c, r); return ((a | d) & 2 || (b | e) & 1) && ((a | b) & 8 || (d | e) & 4); };
     for (let r = 0; r < nr; r++) {
       for (let c = 0; c < nc; c++) {
         const k = P.kind[c + P.nc * r]; if (k < 0) continue; const s = P.sides[c + P.nc * r], o = r * W + c * TEXELS * 4, C0 = c + P.c0, R0 = r + P.r0, x = g.x0 + (C0 + 0.5) * g.pitch, z = g.z0 + (R0 + 0.5) * g.pitch;
         const w = s & 1 ? 1 + klass(2, C0, kindAt(c - 1, r), k) : 0, e = s & 2 ? 1 + klass(2, C0 + 1, k, kindAt(c + 1, r)) : 0, n = s & 4 ? 1 + klass(0, R0, kindAt(c, r - 1), k) : 0, u = s & 8 ? 1 + klass(0, R0 + 1, k, kindAt(c, r + 1)) : 0;
         d[o] = w; d[o + 1] = e; d[o + 2] = n; d[o + 3] = u; let wet = 1e9, lo = 1e9, hi = -1e9; for (let a = -48; a <= 48; a += 24) for (let b = -48; b <= 48; b += 24) { wet = Math.min(wet, shore(x + a, z + b)); const y = lift(x + a, z + b); lo = Math.min(lo, y); hi = Math.max(hi, y); }
-        d[o + 4] = k; d[o + 5] = hash(C0 * 13 + l.def.n, R0 * 7 + l.seed); d[o + 6] = wet < 14 ? 1 : 0; d[o + 7] = C0 < 0 || R0 < 0 || C0 >= g.cols || R0 >= g.rows ? 1 : 0;
+        d[o + 4] = k; d[o + 5] = diceOf(l, C0, R0); d[o + 6] = wet < 14 ? 1 : 0; d[o + 7] = C0 < 0 || R0 < 0 || C0 >= g.cols || R0 >= g.rows ? 1 : 0;
         let a0 = c, a1 = c, b0 = r, b1 = r; if (k === stadium) { while (kindAt(a0 - 1, r) === k) a0--; while (kindAt(a1 + 1, r) === k) a1++; while (kindAt(c, b0 - 1) === k) b0--; while (kindAt(c, b1 + 1) === k) b1++; }
         d[o + 8] = g.x0 + (P.c0 + (a0 + a1 + 1) / 2) * g.pitch; d[o + 9] = g.z0 + (P.r0 + (b0 + b1 + 1) / 2) * g.pitch; d[o + 10] = ((a1 - a0 + 1) * g.pitch) / 2; d[o + 11] = ((b1 - b0 + 1) * g.pitch) / 2;
         d[o + 12] = hash(C0 * 2, R0 * 91 + 5); d[o + 13] = hash(C0 * 2 + 2, R0 * 91 + 5); d[o + 14] = hash(C0 * 91 + 3, R0 * 2 + 1); d[o + 15] = hash(C0 * 91 + 3, R0 * 2 + 3);
-        for (let q = 0; q < 4; q++) d[o + 16 + q] = Math.max(q & 1 ? e : w, q & 2 ? u : n) ? 1 + Math.floor(hash(C0 + (q & 1) + 400, R0 + (q >> 1) + 77) * 6) : 0;
+        for (let q = 0; q < 4; q++) d[o + 16 + q] = joint(c + (q & 1), r + (q >> 1)) ? 1 + Math.floor(hash(C0 + (q & 1) + 400, R0 + (q >> 1) + 77) * 6) : 0;
         const i = this.n++; this.ids[i] = c + r * SPAN; this.x[i] = x; this.z[i] = z; this.h[i] = hi - Math.min(lo, 0) > 1 ? hi : 0;
       }
       yield;
@@ -102,8 +104,8 @@ export class Tiles {
     const n = [a, b, c]; for (let k = 0; k < 3; k++) { (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n[k]; meshes[k].visible = n[k] > 0; if (n[k]) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n[k]); attr[k].needsUpdate = true; } }
   }
 }
-/** 0 ordinary, 1 avenue (new asphalt, bus lane), 2 old (patched; cobbles in Paris), 3 industrial (concrete), 4 residential. The same along a whole line unless the plots on both sides say otherwise. */
+/** 0 ordinary, 1 avenue (new asphalt, bus lane), 2 old (patched; cobbles in Paris), 3 industrial (concrete), 4 residential, 5 country road. The same along a whole line unless the plots on both sides say otherwise. */
 function streetClass(l: PlaceLayout, axis: number, i: number, a: number, b: number): number {
   const K = (k: number) => KINDS[k], yard = (k: number) => k >= 0 && (K(k) === 'refinery' || K(k) === 'port' || K(k) === 'substation'), home = (k: number) => k < 0 || K(k) === 'suburb' || k > 8;
-  if (yard(a) && yard(b)) return 3; if (home(a) && home(b)) return 4; const h = hash(i * 7 + axis * 131, l.def.n * 977 + 13); return h < 0.24 ? 1 : h < 0.52 ? 2 : 0;
+  if (a === 9 && b === 9) return 5; if (yard(a) && yard(b)) return 3; if (home(a) && home(b)) return 4; const h = hash(i * 7 + axis * 131, l.def.n * 977 + 13); return h < 0.24 ? 1 : h < 0.52 ? 2 : 0;
 }

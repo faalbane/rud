@@ -13,7 +13,7 @@ let pw; try { pw = require('playwright'); } catch { pw = createRequire('/opt/nod
 const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a[i + 1]; };
 const [page, out] = a; const evals = []; a.forEach((x, i) => { if (x === '--eval') evals.push(a[i + 1]); });
 const slotDir = '/tmp/rud-slots'; mkdirSync(slotDir, { recursive: true });
-let slot; for (;;) { for (let i = 0; i < 2 && !slot; i++) { const f = `${slotDir}/${i}`; try { closeSync(openSync(f, 'wx')); slot = f; } catch { try { if (Date.now() - statSync(f).mtimeMs > 240e3) unlinkSync(f); } catch {} } } if (slot) break; await new Promise((r) => setTimeout(r, 400)); }
+const since = +(process.env.RUD_SINCE ?? Date.now()); let slot; for (;;) { for (let i = 0; i < 2 && !slot; i++) { const f = `${slotDir}/${i}`; try { closeSync(openSync(f, 'wx')); slot = f; } catch { try { if (Date.now() - statSync(f).mtimeMs > 240e3) unlinkSync(f); } catch {} } } if (slot) break; await new Promise((r) => setTimeout(r, Date.now() - since > 60e3 ? 60 : 400)); } // whoever has waited longest looks most often
 const release = () => { try { if (slot && existsSync(slot)) unlinkSync(slot); } catch {} slot = null; };
 process.on('exit', release); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { release(); process.exit(1); });
 const limit = +opt('timeout', 90) * 1000; const killer = setTimeout(() => { console.error('TIMEOUT after', limit, 'ms'); release(); process.exit(2); }, limit);
@@ -24,6 +24,8 @@ const ctx = await browser.newContext({ viewport: { width: +opt('w', 960), height
 const p = await ctx.newPage(); let errs = 0;
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) || m.text().startsWith('[')) console.log(m.type() + ':', m.text().slice(0, 1200)); }); p.on('pageerror', (e) => { errs++; console.log('PAGEERROR', e.stack?.slice(0, 1200)); });
 if (opt('mbit')) { const c = await ctx.newCDPSession(p); await c.send('Network.enable'); const b = +opt('mbit') * 125000; await c.send('Network.emulateNetworkConditions', { offline: false, latency: +opt('ping', 30), downloadThroughput: b, uploadThroughput: b }); }
+/** An expression, or a few statements with a return. */
+const body = (e) => { const x = `return (${e}\n)`; try { new (async () => {}).constructor(x); return x; } catch { return e; } };
 const t0 = Date.now(); let code = 0;
 try {
   await p.goto(`${server.url}${page}`, { waitUntil: 'load' });
@@ -33,7 +35,7 @@ try {
     for (const [n, b, from, to, whole] of w.files.sort((x, y) => x[2] - y[2])) console.log(`${String(Math.round(b / 1024)).padStart(6)} kB  ${String(from).padStart(5)} - ${String(to).padStart(5)} ms ${whole ? ' ' : '*'} ${n.slice(0, 90)}`);
     console.log('[weigh]', Math.round(w.files.reduce((s, f) => s + f[1], 0) / 1024), 'kB asked for before LAUNCH,', Math.round(w.files.filter((f) => f[4]).reduce((s, f) => s + f[1], 0) / 1024), 'kB of it there. Marks (ms):', w.marks.join(', '));
   }
-  for (const e of evals) { if (e.startsWith('@')) { mkdirSync(dirname(resolve(e.slice(1))), { recursive: true }); await p.screenshot({ path: e.slice(1), timeout: 60000 }); console.log('saved', e.slice(1)); } else { const r = await p.evaluate(`(async()=>{ return (${e}) })()`); if (r !== undefined) console.log('=>', JSON.stringify(r)?.slice(0, 3000)); } }
+  for (const e of evals) { if (e.startsWith('@')) { mkdirSync(dirname(resolve(e.slice(1))), { recursive: true }); await p.screenshot({ path: e.slice(1), timeout: 60000 }); console.log('saved', e.slice(1)); } else { const r = await p.evaluate(`(async()=>{ ${body(e)} })()`); if (r !== undefined) console.log('=>', JSON.stringify(r)?.slice(0, 3000)); } }
   await p.waitForTimeout(+opt('wait', 0)); mkdirSync(dirname(resolve(out)), { recursive: true });
   await p.screenshot({ path: out, timeout: 60000 }); console.log('saved', out, `${Date.now() - t0}ms`, errs ? `${errs} page errors` : 'no page errors');
 } catch (e) { console.error('FAILED', e.message.slice(0, 800)); code = 1; }
