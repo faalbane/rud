@@ -37,7 +37,7 @@ export class Crash {
   heading = 0; since = 0; /** Metres to the wreck, metres of wreck. */ range = 30; size: number = SHIP.LENGTH; /** Seconds since the last cut. */ calm = 9;
   private clock = 0; private side = 1; private az = new Spring(); private el = new Spring(0.3); private r = new Spring(30); private wantAz = 0; private wantEl = 0.2; private wantR = 24; private radius = 24; private score = 9;
   private lag = new THREE.Vector3(); private hub = new Spring3(); private aim = new Spring3(); private dodge = new Spring3(); private pullY = new Spring(); private pullP = new Spring(); private fov = new Spring(58); private kick = 0; private hush = 0; private dead = 0;
-  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number } | null = null; private rested = 9; private fars = 0; private move = false; private idle = 0; /** Metres of wall between the lens and the wreck. */ private gap = 0; private wheel: BodyState | null = null;
+  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number; /** Metres per second towards what it looks at. */ v: number } | null = null; private rested = 9; private fars = 0; private move = false; private idle = 0; /** Metres of wall between the lens and the wreck. */ private gap = 0; private wheel: BodyState | null = null;
   private readonly interests: Interest[] = Array.from({ length: 6 }, () => ({ at: new THREE.Vector3(), w: 0, until: -1, size: 0, cluster: -1, body: -1 })); private hot: Interest | null = null; private hotW = 0; private stage = new THREE.Vector3();
   private trail = new Float64Array(TRAIL * 3); private trailN = 0;
   private T = new THREE.Vector3(); private V = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private d = new THREE.Vector3(); private eye = new THREE.Vector3(); private was = new THREE.Vector3();
@@ -199,7 +199,11 @@ export class Crash {
   // ── From far away, two seconds at most ──
   /** A tower comes down, or a chain goes up: look for a place far enough back to see all of it (75 to 175 m), along the same line of sight, so that away stays away. No such place: then the wreck is the better picture. */
   stepBack(S: Scene, at: THREE.Vector3, size: number): boolean {
-    const { sim, probe, haze, street, aspect } = S; if (this.far || this.since < 2.6 || this.rested < 4.5 || this.calm < CALM || this.fars >= 3 || sim.world !== 'city') return false; const T = this.T, p = this.a, top = this.b.copy(at), c = this.c; let best = 1.6; const out = { p: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, t: 0, dur: 1.75 }, ideal = clamp(size * 1.9, 85, 160);
+    const { sim, probe, haze, street, aspect } = S;
+    if (sim.world === 'moon') { // the core has gone up, and the Moon with it: nothing else is worth looking at any more
+      if (this.far || size < 300 || this.since < 1.3) return false; const a = this.heading + this.az.x, x = at.x + Math.sin(a) * 330, z = at.z + Math.cos(a) * 330; this.far = { p: new THREE.Vector3(x, Math.max(probe.ground(x, z) + 45, at.y + 90), z), look: new THREE.Vector3(at.x, at.y + 45, at.z), fov: 54, t: 0, dur: 1e3, v: -200 }; this.leap = true; this.why = 'core'; this.calm = 0; return true;
+    }
+    if (this.far || this.since < 2.6 || this.rested < 4.5 || this.calm < CALM || this.fars >= 3 || sim.world !== 'city') return false; const T = this.T, p = this.a, top = this.b.copy(at), c = this.c; let best = 1.6; const out = { p: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, t: 0, dur: 1.75, v: 7 }, ideal = clamp(size * 1.9, 85, 160);
     top.y = Math.max(at.y, size * 0.6); const share = clamp(1 - top.distanceTo(T) / 70, 0.12, 0.42), mid = this.d.copy(top).lerp(T, share), slack = size * 0.25 + 4, sees = (x: number, y: number, z: number, m: number) => (1 - probe.ray(sim, p.x, p.y, p.z, x, y, z)) * Math.hypot(x - p.x, y - p.y, z - p.z) < m; // the wreck shares the picture if it is near
     for (const D of [ideal, ideal * 1.15, ideal * 0.86]) for (let k = 0; k < AZ.length; k++) for (const h of [7, 15, 28, 48]) {
       const az = AZ[k], base = Math.abs(wrap(az - this.az.x)) * 0.5 + h * 0.012 + Math.abs(D - ideal) * 0.006; if (base > best) continue; const a = this.heading + az, g = probe.ground(mid.x + Math.sin(a) * D, mid.z + Math.cos(a) * D); p.set(mid.x + Math.sin(a) * D, g + h, mid.z + Math.cos(a) * D);
@@ -210,7 +214,7 @@ export class Crash {
     }
     this.i = 0; street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); if (best >= 1.6) return false; this.far = out; this.fars++; this.leap = true; this.why = 'wide'; this.calm = 0; return true;
   }
-  private distant(dt: number, r: Rig): void { const F = this.far!; F.p.addScaledVector(this.a.copy(F.look).sub(F.p).normalize(), 7 * dt); r.p.copy(F.p); const d = this.a.copy(F.look).sub(F.p); headTo(r, Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)), 0); r.fov = F.fov; }
+  private distant(dt: number, r: Rig): void { const F = this.far!; F.p.addScaledVector(this.a.copy(F.look).sub(F.p).normalize(), F.v * dt); if (F.v < 0) F.v *= Math.exp(-0.6 * dt); r.p.copy(F.p); const d = this.a.copy(F.look).sub(F.p); headTo(r, Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)), 0); r.fov = F.fov; }
   /** How much of a blast the hand feels: all of it close up, a third from far away. */
   get steadiness(): number { return this.far ? 0.35 : 1; }
 }

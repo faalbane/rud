@@ -75,7 +75,7 @@ export class Voyage {
   denied(now: number): void { this.d.hero('offline', now, 0.55); this.d.hero('dud', now, 0.4, { delay: 0.35, rate: 0.8 }); }
   /** Over the Moon, and in what is left of it afterwards. The organ stays on the sunny side. */
   lunar(sim: SimView, now: number, dt: number, crashed: boolean): void {
-    const { d } = this, M = sim.layout.lunar, p = sim.rocket.pos, L = this.loops, far = smooth(M.terminatorZ + 260 - p[2], 0, 420); this.dark += (far - this.dark) * Math.min(1, dt * 1.6); const sun = 1 - this.dark;
+    const { d } = this, M = sim.space.lunar, p = sim.rocket.pos, L = this.loops, far = smooth(M.terminatorZ + 260 - p[2], 0, 420); this.dark += (far - this.dark) * Math.min(1, dt * 1.6); const sun = 1 - this.dark;
     if (!crashed && sim.phase === 'lunar') { if (sun > 0.03) { this.score.choir(now, 0.46 * sun, (sim.rocket.burning ? 0.24 : 0.07) * sun, 0.5); d.mix.musicCut.to(mixf(500, 3400, sun), now, 0.3); } else this.score.stopChoir(now, 0.3); }
     const c = M.targets[M.core], q = c ? Math.hypot(p[0] - c.x, p[1] - c.y - c.r, p[2] - c.z) : 9e3, alive = c && !sim.lunarHit[M.core] ? 1 : 0, close = 1 / (1 + (q / 900) ** 2); // the hum comes in on every radio at once
     L.pad.set(now, 0.62 * this.dark * (crashed ? 0.6 : 1), 1, 7000); L.hum.set(now, alive * this.dark * (0.08 + 0.62 * close), 0.8 + 0.42 * close, mixf(500, 7000, close)); if (!crashed) this.loops.cabin.set(now, 0.2, 1, 700);
@@ -87,7 +87,7 @@ export class Voyage {
     if (first || !d.every('moonhit', 0.16, now) || d.v.playing('moonhit') > 3) return; d.one('moonhit', now, { gain: clamp(0.4 + big * 0.12, 0.4, 1), rate: d.rnd(0.9, 1.3), bus: 'hero', pan: d.locate(e.pos).pan * 0.5, prio: 5 });
   }
   lunarHit(e: Ev<'lunarHit'>, sim: SimView, now: number): void {
-    const { d } = this, T = sim.layout.lunar.targets[e.id], alien = T.z < sim.layout.lunar.terminatorZ, small = T.r < 7, pan = d.locate(e.pos).pan * 0.6;
+    const { d } = this, T = sim.space.lunar.targets[e.id], alien = T.z < sim.space.lunar.terminatorZ, small = T.r < 7, pan = d.locate(e.pos).pan * 0.6;
     if (d.every('lunarHit', 0.07, now) && d.v.playing('lunarHit') < 5) d.one(alien ? d.pick('alien') : d.pick(small ? 'knock' : 'smash'), now, { gain: alien ? 0.5 : small ? 0.5 : 0.6, rate: alien ? d.rnd(0.6, 1.2) * (T.h > 60 ? 0.7 : 1) : d.rnd(0.6, 0.8), bus: alien ? 'hero' : 'near', pan, prio: 5 }, 'lunarHit');
     if (e.value > 1e6 && d.every('till', 0.7, now)) d.hero('cash', now, 0.16, { rate: d.rnd(1, 1.15), delay: 0.2, prio: 1 });
   }

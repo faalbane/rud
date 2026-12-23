@@ -39,6 +39,15 @@ export function reach(L: PlaceLayout, p: { x: number; y: number; z: number }, co
   }
   return free / all;
 }
+/** What goes on by itself once it has begun: everything that explodes, joined where one blast reaches the next or a fuse leads there. The longest first. */
+export function chains(L: PlaceLayout): { at: string; links: number }[] {
+  const all = [...L.structures.filter((s) => s.explosive).map((s) => ({ id: s.id, x: s.x, z: s.z, w: Math.max(s.nx * s.sx, s.nz * s.sz) / 2, r: s.explosive!.radius, to: s.explosive!.lights ?? [] })),
+    ...L.vehicles.filter((v) => v.mode !== 1 && VEHICLES[v.type].explosive).map((v) => ({ id: -1, x: v.x, z: v.z, w: 3, r: VEHICLES[v.type].explosive!.radius, to: [] as { id: number }[] }))];
+  const root = all.map((_, i) => i), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  for (const [i, a] of all.entries()) for (const [j, b] of all.entries()) if (i !== j && (Math.hypot(a.x - b.x, a.z - b.z) < 0.8 * a.r + b.w || (b.id >= 0 && a.to.some((q) => q.id === b.id)))) root[find(i)] = find(j);
+  const groups = new Map<number, typeof all>(); for (const [i, a] of all.entries()) { const k = find(i); groups.set(k, [...(groups.get(k) ?? []), a]); }
+  return [...groups.values()].sort((a, b) => b.length - a.length).map((g) => { let best = L.zones[0], near = Infinity; for (const z of L.zones) for (const a of g) { const d = Math.hypot(a.x - z.x, a.z - z.z); if (d < near) { near = d; best = z; } } return { at: best.name, links: g.length }; });
+}
 export function audit(L: PlaceLayout): string[] {
   const out: string[] = [], S = L.structures, at = (x: number, z: number) => `(${Math.round(x)}, ${Math.round(z)})`, name = (s: StructureDef) => `${s.name} ${at(s.x, s.z)}`;
   const over = (what: string, n: number, max: number) => { if (n > max) out.push(`${what}: ${n} of ${max}`); };

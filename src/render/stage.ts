@@ -40,8 +40,8 @@ interface Part { slot: Slot; rank: number; /** Has to be filled with a place, an
 const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/index.ts', './sky/index.ts', './land/index.ts', './build/index.ts', './cars/index.ts', './street/index.ts']) as Record<string, () => Promise<Record<string, PlaceModuleFactory>>>;
 /** File, factory, its turn (ranks up to 9 belong to the place somebody is falling towards), whether it is filled with a place, and whether it is only seen there. */
 const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number, local: boolean, city: boolean]> = {
-  space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], fx: ['./fx3/index.ts', 'createFx', 2, true, false],
-  sky: ['./sky/index.ts', 'createSky', 3, true, true], land: ['./land/index.ts', 'createLand', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
+  space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], sky: ['./sky/index.ts', 'createSky', 2, true, true],
+  land: ['./land/index.ts', 'createLand', 3, true, true], buildings: ['./build/index.ts', 'createBuildings', 4, true, true], cars: ['./cars/index.ts', 'createCars', 5, true, true], fx: ['./fx3/index.ts', 'createFx', 6, true, false], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
 };
 const HIDDEN = 0.5, LENS = 1, DUSK = 9, EXTRA = 20;
 /** Materials that nobody misses in the first picture: the fire of engines that are off, satellites on their way here, signs of pickups. */
@@ -67,9 +67,9 @@ export class Stage {
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
-  async home(): Promise<void> { void this.basics(); await Promise.all([this.make('space'), this.make('ship')]); }
+  async home(): Promise<void> { await Promise.all([this.basics(), this.make('space'), this.make('ship')]); }
   /** What light and lens need for a picture without a town. No files, so the driver has it before anything else. */
-  private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')); }
+  private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')).catch((e: unknown) => console.warn('[stage] light', e)); }
   /** And all the rest of it. */
   private lenses(): Promise<void> { return this.work.add('lenses', LENS, this.warm.watch(this.engine.warm() as Work, 'light')).catch((e: unknown) => console.warn('[stage] lenses', e)); }
   /** Everything else. Resolves when the last lamp stands. */
@@ -77,7 +77,7 @@ export class Stage {
     for (const s of ['ship', 'space'] as const) { const o = this.parts[s].m!.object; void this.work.add(`${s}: later`, HIDDEN, this.warm.ready(o, s, true)).then(() => this.work.add(`${s}: shadows`, HIDDEN, this.warm.watch(this.engine.prime(o) as Work, s))).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); } void this.lenses();
     const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     // In the order of need, never more than a few at a time: a laptop has four quick cores, and decoding, parsing and shader building want all of them.
-    const going = new Set<Promise<unknown>>(), done: Promise<void>[] = []; for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); done.push(this.make(s)); const p: Promise<unknown> = this.parts[s].here.finally(() => going.delete(p)); going.add(p); } await Promise.allSettled(done);
+    const going = new Set<Promise<unknown>>(), done: Promise<void>[] = []; for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); done.push(this.make(s).catch(() => {})); const p: Promise<unknown> = this.parts[s].here.finally(() => going.delete(p)); going.add(p); } await Promise.all(done);
     for (const s of ['space', 'ship'] as const) void this.work.add(`${s}: models`, HIDDEN, this.warm.ready(this.parts[s].m!.object, s)).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); // what came after them by itself
   }
   /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */
@@ -115,6 +115,8 @@ export class Stage {
   /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
   prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.lost) this.make(p.slot).catch(() => {}); else if (p.local && p.m) void this.fill(p); }
   get ready(): number { return Object.values(this.parts).every((p) => p.lost || (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
+  /** Enough of it to come down on: a sky, the ground, and something standing on it. What will not come is not waited for. */
+  stands(n: number): boolean { return (['sky', 'land', 'buildings'] as const).every((s) => { const p = this.parts[s]; return p.lost || p.lame === n || (p.built && p.place === n) || (!!this.only && !p.made); }); }
   async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────

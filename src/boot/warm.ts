@@ -31,6 +31,8 @@ const PACES: Record<Pace, { least: number; most: number; gap: number; rank: numb
 };
 /** Of every frame, ms the browser wants for itself. Deliveries the card may still be chewing on when the next one is sent. */
 const SELF = 5.5, OPEN = 3;
+/** Programs the driver may be working on at the same time while somebody is looking. */
+const MANY = 3;
 /** From this rank on nothing is urgent, unless the picture waits for it: pause between two first draws, ms. */
 const IDLE = 20, CALM = 350;
 /** Seconds before the ship arrives by which everything should have been drawn once. */
@@ -69,7 +71,7 @@ export class Backlog {
   }
   /** Once per frame, after it has been drawn, which took the main thread `own` ms. beat: ms from frame to frame, as a rule. */
   tick(own: number, beat = 16.7): void {
-    this.spent = 0; this.did = ''; if (this.pace_ === 'blank' || !this.jobs.length) return;
+    this.spent = 0; this.did = ''; this.look(); if (this.pace_ === 'blank' || !this.jobs.length) return;
     const t = performance.now(), P = PACES[this.pace_], k = Math.max(1, Math.min(3, beat / 16.7)); this.slice(Math.max(P.least * k, Math.min(P.most * k, beat - SELF - own))); this.spent = performance.now() - t;
   }
 
@@ -116,9 +118,11 @@ export class Warmer {
   get pending(): number { let n = 0; for (const b of this.asked.values()) if (!b.drawn) n++; return n; }
 
   /** Hand the programs of these meshes to the driver. Needs neither pictures nor numbers, so do it as early as possible. */
-  *ask(o: THREE.Object3D, of: string): Work { if (this.off) return; shareLight(o); for (const m of this.veil(drawables(o))) { yield this.one; this.compile(m, of); } }
-  /** The driver translates a shader on the very thread that shows the frames: one per frame, once there are frames. */
-  private get one(): Step { return this.work.pace === 'blank' ? undefined : 'card'; }
+  *ask(o: THREE.Object3D, of: string): Work { if (this.off) return; shareLight(o); for (const m of this.veil(drawables(o))) { yield* this.turn(); this.compile(m, of); } }
+  /** Before every order to the driver, once there are frames to be drawn: one per frame, and never more than a few under way. It has threads of its own, but so have the browser, the physics and whoever unpacks our files. */
+  private *turn(): Work { if (this.work.pace === 'blank') { yield; return; } while (this.busy() >= MANY) yield pause(8); yield 'card'; }
+  /** Programs the driver is working on. */
+  private busy(): number { let n = 0; for (const [p, b] of this.asked) if (!b.linked) { if (p.isReady()) b.linked = performance.now(); else n++; } return n; }
 
   /** What the first picture can do without stays out of it until it is ready, whatever its module says, and the driver does not even hear of it before the rest is done. */
   private veiled = new Map<Drawable, number>();
@@ -131,7 +135,7 @@ export class Warmer {
   *ready(o: THREE.Object3D, of: string, late = false): Work {
     if (this.off) return; shareLight(o); if (late) this.later = null; const list = late ? drawables(o).filter((m) => this.veiled.has(m)) : this.veil(drawables(o));
     for (const x of new Set(list.flatMap((m) => this.pictures(m)))) if (this.sent.get(x) !== x.version && x.version) { yield 'card'; this.sent.set(x, x.version); this.E.renderer.initTexture(x); }
-    for (const m of list) if (!this.met.has(m)) { yield this.one; this.compile(m, of); }
+    for (const m of list) if (this.met.get(m) !== version(m)) { yield* this.turn(); this.compile(m, of); }
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
@@ -166,13 +170,13 @@ export class Warmer {
   /** Same pipeline, same key: program, what it draws into, and the shape of the numbers it is fed. */
   private key(m: Drawable): string {
     const G = m.geometry.attributes, a = Object.keys(G).sort().map((k) => { const x = G[k] as THREE.BufferAttribute; return `${k}${x.itemSize}${x.normalized ? 'n' : ''}${(x.array ?? (x as unknown as THREE.InterleavedBufferAttribute).data?.array)?.constructor.name}`; }).join();
-    return `${materials(m).map((x) => x.uuid).join()}|${this.mask(m) & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
+    return `${version(m)}|${this.mask(m) & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
   }
 
-  /** Meshes the driver has heard of. */
-  private met = new WeakSet<Drawable>();
+  /** Meshes the driver has heard of, and which edition of their materials. */
+  private met = new WeakMap<Drawable, string>();
   private compile(m: Drawable, of: string): void {
-    this.met.add(m);
+    this.met.set(m, version(m));
     const { renderer: r, scene, camera } = this.E, had = new Set(this.programs), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
     if (this.mask(m) & 1) materials(m).forEach(encodeOutput); r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
     try { r.compile(alias(m), camera, scene); } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; } for (const p of this.programs) if (!had.has(p)) this.write(p, of, t);
@@ -213,6 +217,7 @@ export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.M
 const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
+const version = (m: Drawable): string => materials(m).map((x) => `${x.uuid} ${x.version}`).join();
 const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
 /** The same mesh without its children. */
 const alias = (m: Drawable): Drawable => Object.create(m, { children: { value: [] } }) as Drawable;

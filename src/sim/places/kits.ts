@@ -81,7 +81,7 @@ export function port(b: Builder, k: KitUse, off = 0): void {
   for (let i = 0; i < 10; i++) b.car('forklift', -34 + (i % 5) * 14 + (i > 4 ? 7 : 0), i > 4 ? 39 : 33.4, b.rng.range(0, 6)); b.lot(TRUCKS, 0, -33, 4, 1, 18.4, 9, 0.9, PI / 2); b.lot([['boxtruck', 2], ['forklift', 2], ['van', 1]], 0, 2, 3, 4, 18, 11, 0.9); b.zone('port', k.name ?? 'PORT', 'Free shipping', 0, 20, 70, 0.6, 'port');
 }
 /** Grey ship, bow towards local -X. */
-export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3,
+export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false, more: Opts = {}) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3, ...more,
   mask: (ix, iy, iz) => (iy < 2 ? true : iy === 2 ? ix > nx * 0.3 && ix < nx * 0.8 : iy === 3 ? ix > nx * 0.36 && ix < nx * 0.62 : iz === 0 && ix === Math.floor(nx * 0.5)) });
 function navy(b: Builder, k: KitUse): void {
   b.kit(k); navyShip(b, 0, 0, 0.2, 18, 'The Cost Overrun', 'Delivered nine years late', true); navyShip(b, -130, -100, -0.35, 14, 'The Strongly Worded Letter', 'Crew on shore leave'); navyShip(b, 100, 120, 0.55, 14, 'The Undisclosed Amount', 'Crew also on shore leave'); b.zone('navy', k.name ?? 'THE NAVY', k.note ?? 'On patrol since breakfast', 0, 0, 90, 0.8, 'port');
