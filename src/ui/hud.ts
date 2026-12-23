@@ -14,7 +14,7 @@ import { Coach, keepThumbs, startLine, thumbs } from './coach.ts';
 import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
 import { DockScope } from './dockscope.ts';
-import { LAST, brand, endCard, replayTag, verdict } from './finale.ts';
+import { LAST, brand, endCard, replayTag, title, verdict } from './finale.ts';
 import { Flags, wreckIn } from './flags.ts';
 import { Gauges } from './gauges.ts';
 import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
@@ -78,7 +78,7 @@ export function createHud(): Hud {
       if (over) { if (overAt < 0) { overAt = now; said.clear(); const S = sim.layout.structures.find((s) => s.style === 'silo'), D = sim.bodies.find((b) => b.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else events(f);
       quiet = over ? Math.min(1, quiet + dt * 4) : 0; if ((doomed || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9)))) && silentAt < 0) silentAt = now;
       const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
-      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = clamp(globeA + (orbit ? dt * 4 : -dt * 5));
+      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
 
       const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, cut = sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - LUNAR.TRANSFER * 0.8) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {
@@ -86,6 +86,7 @@ export function createHud(): Hud {
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
         let line = H * 0.62, left = false; const claim = (y: number, beside: boolean) => { line = y; left = beside; if (said.busy) st.take(left ? 0 : W / 2 - 26 * q, y - q, left && !tall ? W * 0.41 : 52 * q, 14 * q); };
         if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(tall ? clamp(signs.bottom + 2 * q, H * 0.3, H * 0.42) : H * 0.33, !tall); globe(c, f, globeA * (1 - docking), up, quit, hands); }
+        if (f.clip && !crashed && sim.world === 'orbit') { title(c, st, f, 1 - docking); line = H * 0.36; } // the first picture of a video is its cover
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; left = false; }
         if (sim.world === 'city' && !crashed) { // entry and dive
           const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, true);

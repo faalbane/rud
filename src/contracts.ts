@@ -24,6 +24,7 @@ export interface HudFrame {
   tour: TourState | null;
   touch: boolean;                   // draw touch controls instead of key hints
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
+  /** In a video: the place it is going to come down in, for its title. */ where?: number;
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
   /** On the start line: time stands still until somebody touches a control, and the display says so. */
