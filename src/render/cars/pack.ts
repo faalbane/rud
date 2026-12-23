@@ -1,7 +1,6 @@
-/** cars.glb (tools/cars) -> one vertex buffer and one index buffer for every type and every level of detail. Halves are mirrored and wheels multiplied here, so the file stays small. */
-import * as THREE from 'three';
+/** cars.glb (tools/cars) -> one vertex buffer and one index buffer for every type and every level of detail. Halves are mirrored and wheels multiplied here, so the file stays small. Runs in a worker (boot/crew.ts): on a small PC it is a quarter of a second. load.ts makes three's geometry of it. */
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { free, once } from '../../boot/once.ts';
+import { bytes } from '../../boot/webp/read.ts';
 
 /** Parts by number, as in tools/cars/mats.py. The first ten are the bits of BodyState.lost. */
 export const PART = { WHEEL: 0, BONNET: 4, BOOT: 5, FRONT: 6, REAR: 7, DOOR_L: 8, DOOR_R: 9, BODY: 10, MIRROR_L: 11, MIRROR_R: 12, ROOF: 13, DOOR_RL: 14, DOOR_RR: 15, COUNT: 26 } as const;
@@ -10,17 +9,18 @@ const SWAP: Record<number, number> = { 9: 8, 12: 11, 15: 14, 17: 16, 19: 18 };
 export const LODS = 5, SHUT = 2;
 /** A stretch of the index buffer: first index, number of indices. */
 export type Range = [start: number, count: number];
+export interface Point { x: number; y: number; z: number }
 export interface CarType {
   name: string; L: number; W: number; H: number;
   /** Per level of detail; `clear` (panes one can look through) only for the first SHUT levels. */ solid: Range[]; clear: Range[];
-  /** Per part, near level: bodywork, and where it sits on the car. */ parts: Range[]; at: THREE.Vector3[]; size: THREE.Vector3[];
+  /** Per part, near level: bodywork, and where it sits on the car. */ parts: Range[]; at: Point[]; size: Point[];
   wheels: [x: number, y: number, z: number, steers: number][]; info: Info;
 }
 interface Info { L: number; W: number; H: number; ax: number[]; R: number; belt: number; hood: [number, number]; doorz: [number, number]; rdoorz: number; /** Along the car: foot of the windscreen, front and rear end of the roof, foot of the rear window. */ line: [number, number, number, number]; /** Pictures on the flanks, u0 v0 u1 v1: turned round on the left side so that they read. */ cells: number[][] }
 type Piece = [kind: 'half' | 'whole' | 'wheel', vo: number, vn: number, io: number, in_: number, at?: [number, number, number, number][]];
 interface View { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string }
 export type Mat = [name: string, albedo: [number, number, number], rough: number, metal: number, coat: number, kind: number];
-export interface Pack { geometry: THREE.BufferGeometry; types: CarType[]; mats: Mat[]; span: number; triangles: number; /** The soft shadow on the ground, the same six corners for every car (the shader knows how large it is), and with the light of the headlamps behind it. */ card: Range; beam: Range; /** The stand-in, see FAR. */ far: Range }
+export interface Pack { /** Corners: place and piece, direction, place in the picture, then material, part, shade, wheel. */ pos: Int16Array<ArrayBuffer>; nor: Int16Array<ArrayBuffer>; uv: Int16Array<ArrayBuffer>; info: Uint8Array<ArrayBuffer>; index: Uint32Array<ArrayBuffer>; types: CarType[]; mats: Mat[]; span: number; triangles: number; /** The soft shadow on the ground, the same six corners for every car (the shader knows how large it is), and with the light of the headlamps behind it. */ card: Range; beam: Range; /** The stand-in, see FAR. */ far: Range }
 
 /** Materials that are drawn by the glass pass. */
 const CLEAR = new Set(['GLASS', 'PRIVACY', 'LENS']);
@@ -29,9 +29,8 @@ export const SHADE = 63, BEAM = 62; // material numbers of the soft shadow under
 /** Part number of the stand-in for cars that are a few pixels long: two boxes, the same 20 triangles for every type; the shader gives them the outline of the type in hand. */
 export const FAR = 26;
 
-export async function loadPack(url: string): Promise<Pack> {
-  const [res] = await Promise.all([fetch(url), MeshoptDecoder.ready]); if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const buf = await res.arrayBuffer(), n = new DataView(buf).getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))), bin = 28 + n;
+export async function pack(url: string): Promise<Pack> {
+  const [buf] = await Promise.all([bytes(url), MeshoptDecoder.ready]), n = new DataView(buf).getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))), bin = 28 + n;
   const [pos, nor, uv, info, idx] = g.bufferViews.map((b: { extensions: { EXT_meshopt_compression: View } }) => { const v = b.extensions.EXT_meshopt_compression, t = new Uint8Array(v.count * v.byteStride); MeshoptDecoder.decodeGltfBuffer(t, v.count, v.byteStride, new Uint8Array(buf, bin + v.byteOffset, v.byteLength), v.mode); return t; }) as Uint8Array[];
   const P = new Int16Array(pos.buffer), N = new Int16Array(nor.buffer), U = new Int16Array(uv.buffer), F = info, I = new Uint16Array(idx.buffer), { cars, mats, span } = g.extras as { cars: { name: string; info: Info; lods: Piece[][] }[]; mats: Mat[]; span: number };
   for (const c of cars) if (c.lods.length < LODS) c.lods = [c.lods[0], c.lods[1], c.lods[1], c.lods[2], c.lods[2]]; // a file tools/cars/more.mjs has not seen yet
@@ -52,7 +51,7 @@ export async function loadPack(url: string): Promise<Pack> {
         vo += p[2];
       };
       for (const p of pieces) if (p[0] === 'half') { put(p, false, null, 0); put(p, true, null, 0); } else if (p[0] === 'wheel') p[5]!.forEach((a) => { wheel.push(a); put(p, a[0] < 0, a, wheel.length - 1); }); else put(p, false, null, 0);
-      const from = io; for (let q = 0; q < PART.COUNT; q++) { if (l === 0) { t.parts.push([io, bins[q].length]); const box = new THREE.Box3(), v = new THREE.Vector3(); for (const i of bins[q]) box.expandByPoint(v.set(oP[i * 4], oP[i * 4 + 1], oP[i * 4 + 2]).divideScalar(K)); t.at.push(box.getCenter(new THREE.Vector3())); t.size.push(box.getSize(new THREE.Vector3())); } oI.set(bins[q], io); io += bins[q].length; }
+      const from = io; for (let q = 0; q < PART.COUNT; q++) { if (l === 0) { t.parts.push([io, bins[q].length]); const [x, y, z] = [0, 1, 2].map((k): [number, number] => { let a = Infinity, b = -Infinity; for (const i of bins[q]) { const v = oP[i * 4 + k]; if (v < a) a = v; if (v > b) b = v; } return a > b ? [0, 0] : [(a + b) / 2 / K, (b - a) / K]; }); t.at.push({ x: x[0], y: y[0], z: z[0] }); t.size.push({ x: x[1], y: y[1], z: z[1] }); } oI.set(bins[q], io); io += bins[q].length; }
       t.solid.push([from, io - from]); if (l >= SHUT) return; const c0 = io; for (let q = 0; q < PART.COUNT; q++) { oI.set(bins[q + PART.COUNT], io); io += bins[q + PART.COUNT].length; } t.clear.push([c0, io - c0]);
     });
     c.info.line = outline(t, oP, oI, K); return t;
@@ -68,9 +67,7 @@ export async function loadPack(url: string): Promise<Pack> {
   for (const x of [-1, 1]) { face(paint, x, 0, 0, [[x, 0, 0], [x, 0, 5], [x, 1, 5], [x, 1, 0]]); face(pane, x, 0.25, 0, [[x, 1, 1], [x, 1, 4], [x, 2, 3], [x, 2, 2]]); }
   face(paint, 0, 0, -1, [[-1, 0, 0], [1, 0, 0], [1, 1, 0], [-1, 1, 0]]); face(paint, 0, 0, 1, [[-1, 0, 5], [1, 0, 5], [1, 1, 5], [-1, 1, 5]]); face(paint, 0, 1, 0, [[-1, 1, 0], [1, 1, 0], [1, 1, 5], [-1, 1, 5]]);
   face(pane, 0, 0.8, -0.6, [[-1, 1, 1], [1, 1, 1], [1, 2, 2], [-1, 2, 2]]); face(paint, 0, 1, 0, [[-1, 2, 2], [1, 2, 2], [1, 2, 3], [-1, 2, 3]]); face(pane, 0, 0.7, 0.7, [[-1, 2, 3], [1, 2, 3], [1, 1, 4], [-1, 1, 4]]);
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('aPos', new THREE.BufferAttribute(oP, 4, true)); geo.setAttribute('aNor', new THREE.BufferAttribute(oN, 2, true)); geo.setAttribute('aUv', new THREE.BufferAttribute(oU, 2, true)); geo.setAttribute('aInfo', new THREE.BufferAttribute(oF, 4, true)); /* as fractions: Direct3D 11 cannot read whole numbers as floats, and Chrome would compile everything a second time at the first car */ geo.setIndex(new THREE.BufferAttribute(oI, 1));
-  free(buf, pos, nor, uv, info, idx);
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return { geometry: once(geo), types, mats, span, triangles: ni / 3, card: [c0, 6], beam: [c0, 12], far: [f0, 60] };
+  return { pos: oP, nor: oN, uv: oU, info: oF, index: oI, types, mats, span, triangles: ni / 3, card: [c0, 6], beam: [c0, 12], far: [f0, 60] };
 }
 
 /** Side view of a car, read off its coarsest level: how high it is in each of 48 slices. */

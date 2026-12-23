@@ -1,5 +1,6 @@
 /** Renderer, scene, the order of a frame, render targets, dynamic resolution. Knows nothing about game rules. What the light does is in light/, what the lens does in post.ts. */
 import * as THREE from 'three';
+import { askable } from '../boot/driver.ts';
 import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
@@ -37,6 +38,8 @@ export class Engine {
   hold = false;
   /** Finish light volume and reflections within the frame that needs them, however long it takes. For test pages and stills. */
   eager = typeof location !== 'undefined' && location.pathname.startsWith('/dev/');
+  /** The driver compiles on the side and says when it is done. False in Firefox: there it does one thing after the other. */
+  readonly askable: boolean;
   onLost: (() => void) | null = null; onRestored: (() => void) | null = null;
 
   private modules: RenderModule[] = []; private lamps: { light: THREE.Light; of: THREE.Object3D }[] = [];
@@ -48,7 +51,7 @@ export class Engine {
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-    const r = this.renderer; r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
+    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
     // Metal and Direct3D take a flat value from the first corner of a triangle, WebGL from the last. Left alone, the browser makes up for it at every single draw call: with a new
     // index buffer each time on Apple's cards (Safari ran out of memory over it), with a geometry shader behind every program on Windows. Ours are the same at all three corners.
     const flat = r.getContext().getExtension('WEBGL_provoking_vertex') as { FIRST_VERTEX_CONVENTION_WEBGL: number; provokingVertexWEBGL(k: number): void } | null; flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
@@ -122,7 +125,7 @@ export class Engine {
   }
 
   /** Call with raw frame intervals, and the share of them our own code took. Only a run is judged (`playing`); the quiet screens before it tell how fast the display is. */
-  adapt(frameMs: number, ownMs: number, playing = true): void { display.playing = true; display.tick(frameMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
+  adapt(frameMs: number, ownMs: number, playing = true, /** From one picture of the display to the next, where not all of them are drawn. */ beatMs = frameMs): void { display.playing = true; display.tick(beatMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {

@@ -130,15 +130,15 @@ def young():
     def stakes(m):
         for x in (-.42, .42): m.add(tube([(x, -.05, 0), (x * .96, 1.75, 0)], .032, seg(7, 4), STAKE))
         if not LOD: m.add(plank(.86, .07, .028, STAKE).at(0, 1.62, .035)); [m.add(tube([(x * .40, 1.50, .02), (0, 1.52, .055), (-x * .02, 1.50, -.05), (x * .40, 1.50, -.02)], .011, 4, STRAP)) for x in (-1, 1)]
-    return broadleaf('young0', 81, 4.7, blob([(0, 3.35, 0, .85, 1.15, .85), (.1, 2.9, 0, .95, .6, .9)]), .042, 'smooth', ['limeB', 'small'], 330, .62, 1.75, lean=.04, dens=170, lift=.35, extra=stakes)
+    return broadleaf('young0', 81, 4.7, blob([(0, 3.35, 0, .90, 1.20, .90), (.1, 2.85, 0, 1.0, .62, .95), (-.05, 3.1, 0, .55, .95, .55)]), .042, 'smooth', ['limeB', 'small'], 470, .66, 1.75, lean=.04, dens=170, lift=.25, extra=stakes)
 def cherry(): return broadleaf('cherry0', 101, 5.7, blob([(0, 4.0, 0, 2.6, 1.25, 2.5), (1.6, 3.7, .8, 1.5, .95, 1.4), (-1.6, 3.6, -.5, 1.5, .95, 1.5), (.2, 3.7, -1.7, 1.4, .95, 1.3), (-.4, 4.6, .9, 1.5, .9, 1.4)]), .15, 'smooth', ['blossom'], 1240, .88, 1.55, lean=.25)
 
 def conifer(v):
-    rnd = np.random.default_rng(121 + v); H = (11.2, 9.4)[v]; W = (2.35, 2.2)[v]; C, F, U, S_, P, par, rr = [], [], [], [], [(0, -.06, 0)], [-1], [.17]; n = 26
+    rnd = np.random.default_rng(121 + v); H = (11.2, 9.4)[v]; W = (2.35, 2.2)[v]; low = (.08, .20)[v]; C, F, U, S_, P, par, rr = [], [], [], [], [(0, -.06, 0)], [-1], [.17]; n = 26
     for i in range(1, n + 1): t = i / n; P.append((.05 * math.sin(t * 5 + v), H * .985 * t, .05 * math.cos(t * 4))); par.append(i - 1); rr.append(.165 * (1 - t) ** .9 + .012)
     turn = 0.
     for k in range(34):
-        t = .07 + .92 * (k / 33) ** .95; y = H * t; L = W * (1 - t) ** .80 * rnd.uniform(.86, 1.12) + .18; turn += 2.4; m = 8 if t < .6 else 6 if t < .85 else 4
+        t = low + (.99 - low) * (k / 33) ** .95; y = H * t; L = W * (1 - t) ** .80 * rnd.uniform(.86, 1.12) + .18; turn += 2.4; m = 8 if t < .6 else 6 if t < .85 else 4
         for j in range(m):
             a = turn + j * 2 * math.pi / m + rnd.normal() * .16; l = L * rnd.uniform(.78, 1.10); down = -.20 - .24 * (1 - t) + .80 * max(0, t - .74); d = np.array([math.cos(a), down, math.sin(a)]); d /= np.linalg.norm(d); base = np.array([0, y + rnd.normal() * .06, 0]); near = min(int(t * n), n); P.append(tuple(base + d * l * .60)); par.append(near); rr.append(.012 + .010 * (1 - t)); sd = np.array([-d[2], 0, d[0]])
             for q, sz, out in ((.72, .56, 0.), (.40, .46, .5), (.40, .46, -.5), (.16, .40, 0.)) if l > 1.3 else ((.66, .56, 0.), (.26, .50, 0.)) if l > .7 else ((.52, .60, 0.),):
@@ -234,7 +234,8 @@ def impostor(m, atlas, barks):
     if sol.any(): q = s['P'][sol]; col = pal[s['m'][sol]] * np.array([barks.get(int(l), (.5, .5, .5)) for l in lay[s['m'][sol]]]) * 2; sh = np.clip(.30 + .5 * (1 - q[..., 1:2] / (2 * H)), 0, 1); P.append(q); C.append(col[:, None] * sh); U.append(np.zeros((len(q), 3, 2))); tx.append(np.zeros(len(q)))
     if (~sol).any(): q = s['P'][~sol]; P.append(q); C.append(np.full(q.shape, .80) * np.clip(.55 + .5 * s['N'][~sol][..., 1:2], .35, 1)); U.append(s['U'][~sol] / 8 * [2048, 1024]); tx.append(np.ones(len(q)))
     if m.cards is not None:
-        q, u = corners(m.cards); sh = (.30 + .70 * m.cards['ao'])[:, None, None]
+        # a crown seen from afar is light clusters and black gaps between them; averaged down to 64 pixels little of that is left, so it goes in with more contrast and the same mean
+        q, u = corners(m.cards); ao, area = m.cards['ao'], np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 3] - q[:, 0]), axis=1); sh = (.10 + ao ** 1.7) * (.62 + .50 * np.clip(m.cards['N'][:, 1], -.4, 1)); seen = area * ao ** 2; sh = (sh * ((.30 + .70 * ao) @ seen) / (sh @ seen))[:, None, None]
         for t in ([0, 1, 2], [0, 2, 3]): P.append(q[:, t]); U.append(u[:, t]); C.append(np.broadcast_to(sh, (len(q), 3, 3))); tx.append(np.ones(len(q)))
     P, C, U, tx = [np.concatenate(x) for x in (P, C, U, tx)]; out = np.zeros((FRAME * 4, FRAME * AZ, 4), np.float32)
     for j, el in enumerate(EL):

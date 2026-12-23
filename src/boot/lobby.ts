@@ -3,8 +3,9 @@
  * the game behind them is still arriving. Everything the screens may ask for goes through here: from the settings while there is no game,
  * from the game once there is one. LAUNCH pressed early is remembered by the screens and carried out by ready().
  */
-import type { GameHost, Leaderboard } from '../contracts.ts';
+import type { GameHost, Leaderboard, RunSummary } from '../contracts.ts';
 import { createScreens, type GameScreens, type ReplayHost } from '../ui/screens.ts';
+import { drawer } from './bill.ts';
 import { createBoard } from './board.ts';
 import { readLink, type Link } from './link.ts';
 import { settings } from './settings.ts';
@@ -14,6 +15,8 @@ export interface Lobby {
   readonly screens: GameScreens; readonly board: Leaderboard;
   /** The crash in the address bar, if any. */
   readonly link: Link | null;
+  /** The invoice this page was thrown away with, up again already. */
+  readonly bill: RunSummary | null;
   progress(p: number, label: string): void;
   /** The game takes over from the stand-in behind the buttons. */
   attach(game: GameHost & ReplayHost): void;
@@ -32,17 +35,16 @@ export function openLobby(ui: HTMLElement): Lobby {
     name: () => settings.name, setName: (n) => { settings.name = n; },
     sign: (code, name) => game?.sign?.(code, name) ?? code,
   };
-  const screens = createScreens(ui, host), link = readLink(location.hash);
-  if (!/[?&]freeze\b/.test(location.search)) requestAnimationFrame(() => setTimeout(sound.open)); // the still is ordered, the code on its way: nobody waits for this page now
+  const bill = location.hash || (window as { __go?: number }).__go ? null : drawer.find(), screens = createScreens(ui, host), link = readLink(location.hash);
   // The gesture that starts the sound may be the one that starts the countdown.
   const wake = () => sound.unlock(), gestures = ['pointerdown', 'keydown', 'touchend'] as const; for (const g of gestures) addEventListener(g, wake, { passive: true, capture: true });
   const lobby: Lobby = {
-    screens, board, link,
+    screens, board, link, bill,
     progress: () => {}, // nobody is shown how far it is: the opening screen works, and that is all it says
     attach(g) { game = g; },
     ready() { for (const g of gestures) removeEventListener(g, wake, { capture: true }); screens.setReady(); },
     menu(c) { screens.show('menu', { challenge: c ?? undefined }); },
   };
-  screens.setLoading(0, ''); lobby.menu(link); if (location.hash === '#board') screens.show('board');
+  screens.setLoading(0, ''); if (bill) screens.show('invoice', { summary: bill }); else lobby.menu(link); if (location.hash === '#board') screens.show('board');
   return lobby;
 }

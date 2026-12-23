@@ -14,7 +14,8 @@ import { LIGHT, rudDepth, rudMaterial, standIns } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
 import { floorAt, Loose } from './loose.ts';
-import { loadPack, LODS, PART, SHUT, type CarType, type Pack, type Range } from './pack.ts';
+import { loadPack } from './load.ts';
+import { LODS, PART, SHUT, type CarType, type Range } from './pack.ts';
 import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
 import { pixels } from '../sight.ts';
 import { Wrecks } from './wrecks.ts';
@@ -36,10 +37,10 @@ export async function createCars(c: StageCtx): Promise<PlaceModule> {
 }
 /** Real traffic is mostly white, silver, grey and black. The layout has more colours than that: some of its coloured cars turn grey here, the rest lose a little of their sweetness. */
 const GREYS = [0xf0f1ef, 0xd9dbdd, 0xb9bdc1, 0x8d9297, 0x4a4f56, 0x1b1d20];
-/** Coaches that stand somewhere belong to as many firms as there are coaches; the ones in traffic wear the colours of the town. */
+/** Coaches that stand somewhere belong to as many firms as there are coaches, and so do half of those that stand in for a train; the ones in traffic wear the colours of the town. */
 const COACH = [0xf2f2ee, 0xe9e4d6, 0xc9ccd0, 0x1d2b4a, 0x6d1f2b, 0xc98a1c, 0x2c6f86, 0xf2f2ee, 0xa8341f, 0x35513a, 0xd7d9da, 0x3a3e45, 0x7f9fb8, 0xd9b48a];
-export function paintOf(v: { type: string; color: number; mode?: number }, i: number): number {
-  if (v.type === 'bus' && v.mode === 0 && hash2(i, 41) < 0.86) return COACH[Math.floor(hash2(i, 43) * COACH.length)];
+export function paintOf(v: { type: string; color: number; mode?: number; onDeck?: boolean }, i: number): number {
+  if (v.type === 'bus' && hash2(i, 41) < (v.mode === 0 ? 0.86 : v.onDeck ? 0.62 : 0)) return COACH[Math.floor(hash2(i, 43) * COACH.length)];
   const c = v.color, r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255, sweet = Math.max(r, g, b) - Math.min(r, g, b); if (sweet < 24 || !CIVIL.has(v.type)) return c;
   if (hash2(i, 31) < (sweet > 90 && r < 1.6 * b + 90 || sweet > 135 ? 0.75 : 0.32)) return GREYS[Math.floor(hash2(i, 37) * GREYS.length)]; const m = 0.18 * (r * 0.3 + g * 0.59 + b * 0.11), k = (x: number): number => Math.round(x * 0.82 + m); return (k(r) << 16) | (k(g) << 8) | k(b);
 }
@@ -55,7 +56,7 @@ class Cars implements PlaceModule {
   /** Where every vehicle is this frame: x, y, z, and what the lists need to know: 0 = not there, 1 = in the traffic, 2 = hit. */
   private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; private most = 0; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly F = new Float64Array(20); /** Pixels per metre at one metre. */ private px = 900; private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
-  constructor(c: StageCtx, { geometry: geo, types, span, card, beam, far }: Pack, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
+  constructor(c: StageCtx, { geometry: geo, types, span, card, beam, far }: Awaited<ReturnType<typeof loadPack>>, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
     this.types = types; this.parts = types.length * LODS; const bodies = [...types.flatMap((x) => x.solid), ...types.flatMap((x) => x.parts), far]; this.dot = bodies.length - 1; this.seen = new DrawList(bodies); this.sun = new DrawList(bodies); this.cards = [card, beam]; this.glass = new DrawList([(this.card = [...card]), ...types.flatMap((x) => x.clear)]);
     this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
     const { solid, clear, depth } = skins((pass) => ({ ...this.u, tWho: { value: (pass === 'solid' ? this.seen : pass === 'clear' ? this.glass : this.sun).who }, uFirst: { value: 0 } }));

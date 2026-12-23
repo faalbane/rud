@@ -1,6 +1,6 @@
 """The crash. Recordings (real.py) carry the grain of steel, glass, stone and wood, synthesis the weight under it. Two rules: the loudest moment is the first one, and a third of a second later there is room for the next."""
 import numpy as np
-from dsp import SR, bp, crack, curve, db, echoes, exp_env, fade, hp, lp, noise, norm, rng, secs, seg, sub, tline
+from dsp import SR, crack, curve, db, echoes, exp_env, fade, hp, lp, noise, rng, secs, seg
 from real import air, body, pile, rec, shape
 from sfx import SFX, sfx
 
@@ -31,15 +31,16 @@ def impact():
     return fade(np.tanh(x * 1.1), 0, 0.5)
 
 
-def rend(seed, parts, d=1.5):
-    """Something large made of steel is taken apart: single tears, each one duller."""
-    n = secs(d); r = rng(seed); L = [(rec(f, q, tau=t, hold=h), a, g, p) for f, q, t, h, a, g, p in parts]; x = pile(n, *L); return fade(warm(x, 1.3), 0, 0.25)
+def rend(blow, first, second, third, creak, scrape, top):
+    """Something large made of steel is taken apart: one fold after the other, and what holds them together complains. No low end of its own: two of those in one blow eat each other, and the one of 'impact' is the better."""
+    n = secs(1.5); (a, qa), (b, qb, tb), (c, qc, tc), (d, qd, td) = blow, first, second, third
+    return fade(lp(hp(warm(pile(n, (rec(a, qa, tau=0.16, hold=0.06), 0, 3, 0), (rec(b, qb, tau=0.18, hold=0.08), tb, 1, -0.5), (rec(c, qc, tau=0.2, hold=0.08), tc, 0, 0.5), (rec(d, qd, tau=0.25, hold=0.1), td, -2, -0.2), (rec('wood_squeak_01', creak[0], tau=0.7, hold=0.5), 0.04, creak[1], 0.3), (rec('scrape_5', scrape[0], tau=0.6, hold=0.5), 0.06, scrape[1], -0.3)), 1.4), 170, 2), top, 1), 0, 0.25)
 
 
 @sfx('rend1', stereo=True, db=0)
-def rend1(): return rend(1, [('metal_falling_01', 0.55, 0.5, 0.3, 0, 0, -0.3), ('bfh1_metal_falling_01', 0.42, 0.6, 0.5, 0.05, 2, 0.5), ('metal_sheet_03', 0.5, 0.4, 0.3, 0.28, 0, -0.6), ('qubodup_crash', 0.6, 0.3, 0.05, 0.12, 0, 0.2), ('metal_open_01', 0.42, 0.5, 0.3, 0.5, -3, 0.6)])
+def rend1(): return rend(('metal_sheet_05', 0.535), ('metal_close_01', 0.518, 0.158), ('impactcrunch05', 0.568, 0.448), ('impactcrunch05', 0.687, 0.556), (0.36, -18.7), (0.488, -6.7), 10200)
 @sfx('rend2', stereo=True, db=0)
-def rend2(): return rend(2, [('bfh1_metal_falling_02', 0.5, 0.5, 0.3, 0, 1, 0.3), ('metal_sheet_06', 0.42, 0.5, 0.35, 0.06, 0, -0.6), ('impactcrunch05', 0.62, 0.5, 0.6, 0, 0, 0.1), ('metal_slam_01', 0.6, 0.3, 0.1, 0.42, 0, 0.6), ('metal_falling_01', 0.4, 0.6, 0.5, 0.3, -4, -0.4)])
+def rend2(): return rend(('metal_sheet_01', 0.607), ('metal_sheet_01', 0.764, 0.17), ('qubodup_crash', 0.436, 0.27), ('metal_slam_01', 0.616, 0.56), (0.592, -16.7), (0.8, -10), 10600)
 
 
 @sfx('shatter', stereo=True, db=-1)
@@ -52,10 +53,13 @@ def shatter():
 
 @sfx('rubble', stereo=True, db=0)
 def rubble():
-    """A storey and a half lands in the street."""
-    n = secs(2.6); r = rng(91); L = [(rec('boulder_drop_0', 0.7, tau=0.4), 0, 3, 0), (rec('cave_in___starninjas_0', 0.8, 0.3, tau=0.9, hold=0.3), 0.04, -2, -0.4), (rec('cave_in___starninjas_0', 0.62, 1.4, tau=0.9, hold=0.3), 0.1, -3, 0.5), (rec('bfh1_falling_04', 0.55, tau=0.7, hold=0.4), 0.03, 0, 0.2)]
-    for i in range(16): t = 0.08 + r.exponential(0.5); L.append((rec(['bfh1_rock_falling_01', 'bfh1_rock_falling_02', 'bfh1_rock_falling_03', 'bfh1_rock_breaking_01', 'rock_break_0'][i % 5], r.uniform(0.42, 0.8), tau=0.3), min(t, 2.0), -3 - 4 * t + r.uniform(-4, 2), r.uniform(-0.9, 0.9)))
-    return fade(warm(pile(n, *L), 1.2), 0, 0.5)
+    """A storey and a half lands in the street, one wall after the other."""
+    n = secs(2.6); r = rng(79); L = [(rec('cave_in___starninjas_0', 0.8, 0.3, tau=0.9, hold=0.3), 0.04, -12, -0.4), (rec('cave_in___starninjas_0', 0.62, 1.4, tau=0.9, hold=0.3), 0.1, -13, 0.5)]; t = 0.0
+    B = ['boulder_drop_0', 'rock_break_0', 'bfh1_falling_06', 'bfh1_falling_04', 'bfh1_rock_falling_03', 'bfh1_rock_falling_08', 'bfh1_rock_falling_01', 'bfh1_breaking_01']
+    for i in range(12):
+        if t >= 2.0: break
+        q = 0.541 * r.uniform(0.684, 1.316) * (1 + 0.12 * t); L += [(rec(B[r.integers(8)], q, tau=0.12, hold=0.04), t, 2 - 2.63 * t + r.uniform(-3, 1), r.uniform(-0.8, 0.8) * (i > 0)), (rec(B[r.integers(8)], q * 1.2, tau=0.2), t + 0.012, -1 - 2.63 * t + r.uniform(-3, 1), r.uniform(-0.8, 0.8) * (i > 0))]; t += r.exponential(0.167) + 0.05
+    return fade(lp(hp(warm(pile(n, *L), 1.3), 90, 2), 7300, 1), 0, 0.5)
 
 
 # ───────────────────────────── cars ─────────────────────────────
@@ -70,32 +74,17 @@ takes('crunch', [lambda: car(4001, 'car_hood_close', ('metal_sheet_01', 'qubodup
                  lambda: car(4003, 'door_close_01', ('metal_hit_03', 'bfh1_metal_hit_06', 'metal_sheet_02'), 'bfh1_glass_breaking_02'), lambda: car(4004, 'slam_07', ('qubodup_crash', 'metal_sheet_06', 'metal_06'), 'bfh1_glass_falling_04'), lambda: car(4005, 'car_door_close', ('metal_slam_01', 'bfh1_metal_hit_03', 'metal_hit_01'), 'bfh1_glass_breaking_05')], db=0)
 
 
-def panel(seed, a, b):
-    """The second and third time: no glass left, no mass behind it, only sheet."""
-    n = secs(0.42); r = rng(seed); x = pile(n, (rec(a, r.uniform(0.72, 0.9), tau=0.07, hold=0.03), 0, 2), (rec(b, r.uniform(0.65, 0.85), tau=0.06, hold=0.02), r.uniform(0.02, 0.05), 0), (body(210, 95, 0.02, 0.03, 0.15, 2), 0, -7)); return fade(warm(x, 1.4), 0, 0.12)
-
-
-takes('fold', [lambda: panel(4101, 'metal_sheet_02', 'metal_hit_01'), lambda: panel(4102, 'metal_sheet_05', 'bfh1_metal_falling_03'), lambda: panel(4103, 'bfh1_metal_hit_03', 'metal_sheet_04'), lambda: panel(4104, 'metal_hit_03', 'misc_13')], db=-1)
-
-
 def truck(seed, a, b, c):
     """Buses, tankers, anything with an axle too many: an octave lower, and hollow."""
     n = secs(1.05); r = rng(seed); x = pile(n, (body(120, 44, 0.04, 0.06, 0.3, 2.6), 0, -3), (air(0.8, 0.14, seed, 66, 260), 0, -2), (rec(a, r.uniform(0.42, 0.52), tau=0.16, hold=0.06), 0, 3), (rec(b, r.uniform(0.44, 0.55), tau=0.2, hold=0.08), 0.004, 2), (rec(c, r.uniform(0.5, 0.62), tau=0.2, hold=0.1), 0.07, 0), (rec('metal_sheet_01', 0.7, tau=0.07), 0, 0), (crack(secs(0.03), seed, 0.005, 5), 0, -9))
     return fade(shape(warm(x, 1.5), (0, 0), (0.16, 0), (0.45, -8), (1.05, -22)), 0, 0.2)
 
 
-takes('truck', [lambda: truck(4201, 'metal_08', 'metal_sheet_06', 'bfh1_metal_falling_02'), lambda: truck(4202, 'metal_09', 'metal_slam_01', 'metal_falling_01'), lambda: truck(4203, 'slam_03', 'metal_sheet_03', 'bfh1_metal_falling_01')], db=1)
-
-
 def thud(seed, a, f):
     n = secs(0.45); x = pile(n, (body(f, f * 0.42, 0.03, 0.04, 0.2, 2.4), 0, -2), (air(0.4, 0.07, seed, 80, 300), 0, 0), (rec(a, 0.6, tau=0.07, hold=0.02), 0, 3), (rec('bfh1_hit_03', 0.6, tau=0.05), 0, 0)); return fade(warm(x, 1.4), 0, 0.12)
 
 
-takes('thud', [lambda: thud(4301, 'slam_02', 150), lambda: thud(4302, 'slam_04', 135), lambda: thud(4303, 'door_close_04', 165)], db=0)
-
-
 # ───────────────────────────── steel, stone, wood, glass ─────────────────────────────
-takes('clang', [lambda: fade(pile(secs(0.6), (rec('metal_05', 1.0, tau=0.16), 0, 2), (rec('bfh1_metal_hit_05', 0.9, tau=0.05), 0, 0)), 0, 0.15), lambda: fade(pile(secs(0.55), (rec('metal_06', 0.9, tau=0.14), 0, 2), (rec('metal_hit_04', 0.8, tau=0.1), 0, 0)), 0, 0.15), lambda: fade(pile(secs(0.6), (rec('metal_04', 1.1, tau=0.16), 0, 2), (rec('bfh1_metal_hit_01', 0.7, tau=0.06), 0, 0)), 0, 0.15)], db=-3)
 
 
 def beam(seed, a, b, q):
@@ -103,32 +92,17 @@ def beam(seed, a, b, q):
     n = secs(1.15); x = pile(n, (body(130, 58, 0.03, 0.04, 0.2, 2.2), 0, -5), (air(0.4, 0.07, seed, 85, 300), 0, -6), (rec(a, q, tau=0.3, hold=0.05), 0, 3), (rec(b, q * 1.2, tau=0.18, hold=0.03), 0.002, 0), (rec('bfh1_metal_hit_04', 0.7, tau=0.05), 0, -1)); return fade(warm(x, 1.3), 0, 0.3)
 
 
-takes('beam', [lambda: beam(4401, 'metal_05', 'metal_07', 0.5), lambda: beam(4402, 'metal_04', 'metal_03', 0.46), lambda: beam(4403, 'metal_10', 'metal_09', 0.55)], db=-1)
-takes('knock', [lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_02', 0.85, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_08', 0.75, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_hit_01', 0.7, tau=0.06), 0, 0), (rec('bfh1_hit_05', 0.8, tau=0.03), 0, -3)), 0, 0.08)], db=-3)
+takes('knock', [lambda: fade(pile(secs(0.3), (rec('metal_hit_03', 0.5, tau=0.096), 0, 2), (rec('metal_08', 0.53, tau=0.058), 0.004, 1), (body(260, 130, 0.012, 0.02, 0.1, 2), 0, -10.6)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_08', 0.75, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_hit_01', 0.7, tau=0.06), 0, 0), (rec('bfh1_hit_05', 0.8, tau=0.03), 0, -3)), 0, 0.08)], db=-3)
 
 
-def block(seed, a, b, f):
-    """A piece of wall the size of a wardrobe."""
-    n = secs(0.62); r = rng(seed); x = pile(n, (body(f, f * 0.42, 0.025, 0.035, 0.2, 2.2), 0, -4), (air(0.4, 0.07, seed, 85, 320), 0, -3), (rec(a, r.uniform(0.55, 0.7), tau=0.09, hold=0.02), 0, 3), (rec(b, r.uniform(0.5, 0.66), tau=0.14), 0.012, 0), (rec('bfh1_rock_falling_05', 0.8, tau=0.12), 0.1, -8)); return fade(warm(x, 1.4), 0, 0.15)
-
-
-takes('block', [lambda: block(4501, 'rock_break_0', 'bfh1_rock_breaking_01', 140), lambda: block(4502, 'bfh1_rock_breaking_01', 'bfh1_breaking_02', 155), lambda: block(4503, 'boulder_drop_0', 'bfh1_rock_falling_02', 125), lambda: block(4504, 'bfh1_hit_12', 'rock_break_0', 148)], db=-1)
-
-
-def slab(seed, a, b, c, f):
+def slab(a, b, c, f, mass, air_, gb, gc, top, tau):
     """A floor arrives: one blow, then its own crumbs."""
-    n = secs(1.3); r = rng(seed); x = pile(n, (body(f, f * 0.4, 0.05, 0.06, 0.3, 2.6), 0, -3), (air(0.9, 0.16, seed, 64, 260), 0, 0), (rec(a, 0.5, tau=0.16, hold=0.05), 0, 3), (rec(b, r.uniform(0.5, 0.6), tau=0.3, hold=0.1), 0.01, 0), (rec(c, r.uniform(0.6, 0.75), tau=0.35, hold=0.1), 0.12, -7)); return fade(shape(warm(x, 1.4), (0, 0), (0.14, 0), (0.4, -7), (1.3, -20)), 0, 0.3)
+    n = secs(1.3); x = pile(n, (body(f, f * 0.4, 0.05, 0.06, 0.3, 2.6), 0, mass), (air(0.9, 0.16, 46, 64, 260), 0, air_), (rec(*a, tau=tau, hold=0.05), 0, 3), (rec(*b, tau=0.3, hold=0.1), 0.01, gb), (rec(*c, tau=0.35, hold=0.1), 0.12, gc)); return fade(shape(lp(warm(x, 1.4), top, 1), (0, 0), (0.1, 0), (0.35, -7), (1.3, -22)), 0, 0.35)
 
 
-takes('slab', [lambda: slab(4601, 'boulder_drop_0', 'bfh1_falling_04', 'bfh1_rock_falling_03', 110), lambda: slab(4602, 'rock_break_0', 'bfh1_breaking_01', 'bfh1_falling_01', 98), lambda: slab(4603, 'slam_03', 'bfh1_falling_05', 'bfh1_rock_falling_01', 120)], db=1)
+takes('slab', [lambda: slab(('bfh1_rock_falling_03', 0.607), ('bfh1_breaking_02', 0.645), ('bfh1_falling_01', 0.851), 115, -9, -10.4, -2.9, -5.3, 10000, 0.155), lambda: slab(('bfh1_falling_05', 0.688), ('bfh1_rock_falling_09', 0.558), ('bfh1_falling_01', 0.574), 126, -6.9, -13.2, -6, -2.6, 9200, 0.221), lambda: slab(('bfh1_hit_01', 0.487), ('bfh1_falling_01', 0.701), ('bfh1_breaking_02', 0.729), 100, -14, -11.2, 3.4, -5.4, 11100, 0.238)], db=1)
 
 
-def pour(seed, a, b, q):
-    """Rubble that has not finished yet."""
-    n = secs(1.9); x = pile(n, (rec(a, q, tau=0.8, hold=0.4), 0, 0), (rec(b, q * 0.9, tau=0.7, hold=0.3), 0.15, 0), (rec('cave_in___starninjas_0', 0.9 * q, 0.8, tau=0.7, hold=0.3), 0, -4)); return fade(x, 0.02, 0.5)
-
-
-takes('pour', [lambda: pour(4701, 'bfh1_falling_04', 'bfh1_falling_01', 0.6), lambda: pour(4702, 'bfh1_falling_05', 'bfh1_breaking_01', 0.55)], db=-1)
 takes('brick', [lambda: fade(pile(secs(0.75), (rec('bfh1_rock_falling_01', 0.8, tau=0.3), 0, 0), (rec('bfh1_hit_08', 0.7, tau=0.05), 0, 2), (body(170, 80, 0.02, 0.04, 0.2, 2), 0, -4)), 0, 0.2), lambda: fade(pile(secs(0.75), (rec('bfh1_falling_06', 0.75, tau=0.2), 0, 1), (rec('bfh1_rock_falling_09', 0.8, tau=0.25), 0.02, -2), (body(155, 76, 0.02, 0.04, 0.2, 2), 0, -4)), 0, 0.2)], db=-1)
 
 
@@ -145,7 +119,6 @@ def pane(seed, a, b, c):
 
 
 takes('glass', [lambda: pane(4901, 'bfh1_glass_breaking_02', 'bfh1_glass_breaking_01', 'bfh1_glass_falling_02'), lambda: pane(4902, 'bfh1_glass_breaking_03', 'glass_breaking', 'bfh1_glass_falling_03'), lambda: pane(4903, 'bfh1_glass_breaking_05', 'ledasluzta33', 'bfh1_glass_falling_04')], db=-1, pack='fx')
-takes('rain', [lambda: fade(pile(secs(1.2), (rec('bfh1_glass_falling_02', 0.9), 0, 0), (rec('bfh1_glass_breaking_06', 0.85), 0.2, 0)), 0.002, 0.3), lambda: fade(pile(secs(1.1), (rec('bfh1_glass_breaking_06', 1.0), 0, 0), (rec('bfh1_glass_falling_03', 0.8), 0.3, 0)), 0.002, 0.3)], db=-4, pack='fx')
 
 
 # ───────────────────────────── bangs ─────────────────────────────
@@ -157,32 +130,34 @@ def bang(size, seed, shot, blast, tail):
     return fade(shape(np.tanh(x), (0, 0), ([0.06, 0.1, 0.14][size], 0), ([0.25, 0.42, 0.6][size], -9), (n / SR, -24)), 0, 0.2)
 
 
-BANGS = [('shot_02', 'cannon_03', 'fw_01'), ('shot_03', 'cannon_05', 'fw_03'), ('shot_01', 'explosion_1', 'fw_06'), ('bang_06', 'cannon_01', 'explosion3'), ('bang_02', 'mechanical_explosion', 'cannon_02'), ('shot_03', 'cannon_04', 'explosion1_0'), ('bang_06', 'cannon_01', 'explosion1_0'), ('bang_02', 'explosion2', 'cannon_hit_0'), ('shot_01', 'mechanical_explosion', 'chunky_explosion')]
-for _s, _n in enumerate(['boomS', 'boomM', 'boomL']): takes(_n, [(lambda s=_s, k=_k: bang(s, 5000 + s * 100 + k * 17, *BANGS[s * 3 + k])) for _k in range(3)], db=[-1, 1, 3][_s])
+def blast(size, a, b, c, ga, gb, gc, mass, air_, snap, drive, tb, tc, dip, end):
+    """A car, or a tank: a shot, the fire that eats the air, and the same thing coming back from the houses."""
+    d = [0.9, 1.4][size]; n = secs(d); f = [140, 112][size]; x = pile(n, (crack(secs(0.05), 51 + size, 0.006, 6), 0, snap), (rec(*a, tau=0.08, hold=0.03), 0, ga), (body(f, f * 0.4, 0.04, 0.05, 0.4, 2.8), 0, mass), (air(d * 0.8, [0.12, 0.2][size], 61, [90, 70][size], [460, 380][size]), 0.002, air_), (rec(*b, tau=tb, hold=0.06), 0, gb), (rec(*c, tau=tc, lp=3200), 0.03, gc))
+    return fade(shape(np.tanh(warm(x, drive)), (0, 0), (0.08, 0), ([0.3, 0.45][size], dip), (d, end)), 0, 0.2)
 
 
-def distant(seed, a, q):
+takes('boomS', [lambda: blast(0, ('bang_06', 0.912), ('cannon_03', 0.726), ('chunky_explosion', 0.824), -1.4, -1.2, 3.2, -9.4, -2.2, -15.4, 2.53, 0.284, 0.397, -4.5, -26), lambda: blast(0, ('cannon_fire_0', 0.936), ('chunky_explosion', 0.693), ('explosion3', 0.688), -6.4, -0.8, 0, -2.2, -1.2, -12.6, 2, 0.25, 0.575, -6.7, -24), lambda: blast(0, ('bang_06', 0.607), ('cannon_05', 0.857), ('cannon_01', 0.906), -1.5, 3.8, -2.4, -0.9, 0.6, -20, 2.4, 0.128, 0.492, -7.9, -15.6)], db=-1)
+takes('boomM', [lambda: blast(1, ('bang_06', 0.951), ('cannon_02', 0.8), ('mechanical_explosion', 0.802), -3.7, -0.8, 2.1, -8.5, -2.6, -11.8, 2.54, 0.301, 0.358, -5.8, -25.9), lambda: blast(1, ('bang_03', 0.717), ('mechanical_explosion', 0.584), ('fw_06', 0.475), -6.3, -1.5, -9.4, -6.3, -7.6, -18.5, 2.48, 0.154, 0.238, -3.2, -18), lambda: blast(1, ('cannon_fire_0', 0.69), ('cannon_04', 0.827), ('chunky_explosion', 0.811), -9.3, 3.4, 2.8, -0.8, -3.3, -17.9, 1.2, 0.336, 0.539, -7.1, -14.6)], db=1)
+BANGS = [('bang_06', 'cannon_01', 'explosion1_0'), ('bang_02', 'explosion2', 'cannon_hit_0'), ('shot_01', 'mechanical_explosion', 'chunky_explosion')]
+takes('boomL', [(lambda k=_k: bang(2, 5200 + k * 17, *BANGS[k])) for _k in range(3)], db=3)
+
+
+def distant(a, b, ta, tb, low, gb, air_, slow, near, far, top):
     """From across town: the crack got lost on the way, the walls did not."""
-    n = secs(2.2); x = pile(n, (rec(a, q, tau=0.5, hold=0.1, lp=900), 0, 2), (rec('explosion1_0', q, tau=0.6, lp=700), 0.05, 0), (air(1.8, 0.35, seed, 74, 320, 0.02), 0, 1)); return fade(np.tanh(echoes(x, [(0.23, 0.35, 700), (0.41, 0.22, 500)])), 0.012, 0.6)
+    n = secs(2.2); x = pile(n, (rec(*a, tau=ta, hold=0.08, lp=low), 0, 2), (rec(*b, tau=tb, lp=low * 0.8), 0.05, gb), (air(1.8, slow, 54, 70, 300, 0.02), 0, air_)); return fade(lp(np.tanh(echoes(x, [(0.23, near, 700), (0.41, far, 500)])), top, 1), 0.004, 0.6)
 
 
-takes('far', [lambda: distant(5401, 'bang_03', 0.7), lambda: distant(5402, 'cannon_02', 0.55), lambda: distant(5403, 'bang_10', 0.62)], db=0)
+takes('far', [lambda: distant(('cannon_hit_0', 0.754), ('chunky_explosion', 0.835), 0.692, 0.421, 2065, -3.3, -7.6, 0.291, 0.16, 0.35, 1536), lambda: distant(('bang_05', 0.789), ('cannon_04', 0.496), 0.313, 0.904, 1562, 3.5, -1.5, 0.529, 0.157, 0.188, 2369), lambda: distant(('cannon_hit_0', 0.732), ('cannon_fire_0', 0.771), 0.615, 0.3, 2369, 2, -10.6, 0.588, 0.1, 0.217, 3057)], db=0)
 
 
 # ───────────────────────────── what holds a house up ─────────────────────────────
-def moan(seed, a, q, d, top):
-    """Steel that has carried forty floors for forty years, and is telling somebody. (Two doors that nobody oiled, a long way down.)"""
-    n = secs(d); x = rec(a, q, lp=top, hp=45); x = np.pad(x, (0, max(0, n - len(x))))[:n]; low = rec(a, q * 0.5, lp=top * 0.6); low = np.pad(low, (0, max(0, n - len(low))))[:n]
-    return fade(np.tanh(echoes(x + 0.5 * low, [(0.13, 0.3, 1200), (0.27, 0.2, 700)]) * 1.6)[:n], 0.05, 0.5)
-
-
-for _k, _a in enumerate([('door_01', 0.62, 2.4, 1900), ('door_02', 0.7, 2.1, 2300), ('iron_door_0', 0.5, 1.5, 2600)]): SFX[f'moan{_k + 1}'] = dict(fn=(lambda k=_k, a=_a: moan(5500 + k, *a)), loop=False, stereo=False, db=-2, pack=None)
 
 
 @sfx('grind', db=-3)
 def grind():
     """The wreck being dragged across something expensive."""
-    n = secs(1.25); return fade(warm(pile(n, (rec('scrape_1', 0.8), 0, 0), (rec('scrape_5', 0.62), 0, 0), (rec('metal_grit_01_44k_32bit_stereo', 0.7), 0, -2)), 1.3) * seg(n, [(0, 0), (0.03, 1), (0.8, 0.8), (1.25, 0)]), 0, 0.2)
+    n = secs(1.25); x = pile(n, (rec('metal_open_01', 0.55), 0, 0), (rec('scrape_5', 0.783), 0, -10), (rec('metal_grit_01_44k_32bit_stereo', 1.1), 0, -14), (rec('wood_squeak_02', 0.6), 0, -7))
+    return fade(warm(x * np.clip(0.67 + 0.66 * noise(n, 77, curve((0.5, 0), (12, 0), (37, -18))), 0.15, 3), 1.3) * seg(n, [(0, 0), (0.03, 1), (0.8, 0.8), (1.25, 0)]), 0, 0.2)
 
 
 def smash(seed, a, b, c):
@@ -194,15 +169,3 @@ def smash(seed, a, b, c):
 takes('smash', [lambda: smash(5601, 'metal_sheet_01', 'bfh1_metal_falling_02', 'bfh1_glass_falling_02'), lambda: smash(5611, 'metal_sheet_04', 'metal_falling_01', 'bfh1_glass_breaking_06')], db=0, pack='fx')
 
 
-@sfx('splash', db=0)
-def splash():
-    """A column of water goes up, and comes down again."""
-    n = secs(2.3); r = rng(5700); L = [(body(120, 50, 0.04, 0.06, 0.4, 2.2), 0, 0), (air(0.8, 0.15, 5701, 70, 260), 0, 0), (rec('sfx100v2_air_01', 0.6, tau=0.5, hold=0.1), 0, 1), (rec('splash_08', 0.5, tau=0.5, hold=0.3), 0, 2), (rec('splash_13', 0.42, tau=0.6, hold=0.3), 0.02, 2)]
-    for i in range(14): t = 0.45 + r.exponential(0.4); L.append((rec(['splash_01', 'splash_07', 'splash_08', 'splash_02', 'splash_14'][i % 5], r.uniform(0.6, 1.0), tau=0.4), min(t, 1.7), -5 - 3 * t + r.uniform(-3, 2)))
-    return fade(warm(pile(n, *L), 1.2), 0, 0.5)
-
-
-def spit(seed, a): n = secs(0.6); return fade(pile(n, (rec(a, 0.85, tau=0.2, hold=0.1), 0, 0), (body(230, 120, 0.02, 0.03, 0.1, 1.6), 0, -8)), 0, 0.2)
-
-
-takes('splish', [lambda: spit(5801, 'splash_13'), lambda: spit(5802, 'splash_08')], db=-3)

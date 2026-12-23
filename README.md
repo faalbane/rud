@@ -57,7 +57,7 @@ npm run build
 Changing anything that affects the simulation (physics, an existing place, prices)? Bump `SIM_VERSION` in `src/config.ts`: it starts a new leaderboard season, because old
 replays no longer produce the same crash. To hide a player, run or name from the board, add it to `moderation.json`.
 
-`docs/DESIGN.md` has the design and architecture.
+`docs/DESIGN.md` has the design and architecture, `docs/TESTING.md` what is checked where, and how.
 
 ## Credits
 
@@ -71,8 +71,8 @@ Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman t
 [AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence). Pictures are read by the decoder of
 [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.5.0, compiled to WebAssembly (Copyright (c) 2010, Google Inc., [BSD licence](src/boot/webp/LICENSE.txt); recipe in `tools/webp`).
 
-Sound: music, engines, signals and radio are our own. The ignition, the crash, the sea and the paperwork are built from recordings as well, all of them CC0 (public domain) from OpenGameArt: by
-rubberduck, qubodup, EZduzziteh, GGBotNet, IgnasD, themightyglider, Joth, Kutejnikov, Spring Spring, StarNinjas, Thimras, TinyWorlds, AntumDeluge, Black Lodge Games, Cassie of Orbit Games,
-Cleyton Kauffman, Musheran, PWL, Rango Mango and Vinrax. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
+Sound: music, signals, radio and everything electronic are our own. Engines, wind, fire, water, the crash and the paperwork are built from recordings as well, all of them CC0 (public domain) from OpenGameArt: by
+rubberduck, qubodup, Cassie of Orbit Games, StarNinjas, EZduzziteh, themightyglider, Thimras, AntumDeluge, Black Lodge Games, GGBotNet, IgnasD, Rango Mango, bart, Cleyton Kauffman, Joth, Kutejnikov, laleksic,
+Longor, Musheran, PWL, Spring Spring, theMinesAreShakin, TinyWorlds, TyberiusGames, Vinrax, YCbCr and yd. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed. Every last one of them was at a mandatory company picnic.

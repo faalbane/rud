@@ -1,7 +1,8 @@
 """Where there is no air: the docking and its organ, the Moon, what lives on the far side of it, and the end of the world."""
 from dsp import *
-from sfx import sfx, shard, bell
+from sfx import sfx, bell
 from hazards import whole, flutter, crumbs, takes
+from nature import ring, st
 from real import pile, rec
 
 mid = lambda m: 440.0 * 2 ** ((m - 69) / 12)
@@ -18,7 +19,7 @@ def cabin():
 @sfx('jet', loop=True, db=-3)
 def jet():
     """Cold-gas thrusters, heard through the wall they are bolted to."""
-    n = secs(1.3); x = noise(n, 2011, curve((80, -16), (240, 0), (700, -3), (1800, -14), (6000, -34))) * flutter(n, 2012, 28, 60, 0.45, 0.2); f = whole(np.full(n, 146.0)); return np.tanh(0.5 * x + 0.12 * osc(f, 'tri') * flutter(n, 2013, 6, 20, 0.4, 0.2))
+    n = secs(1.7); x = noise(n, 2011, curve((80, -24), (564, -11.7), (1200, 0), (3000, -4.5), (9000, -18.5))); return np.tanh((st(x) + 0.87 * ring('sfx100v2_air_01', n, 1.03)) * np.clip(0.9 + 0.19 * noise(n, 2012, curve((1, 0), (6.8, 0), (20, -18))), 0.2, 2) * 0.4)
 
 
 def valve(seed):
@@ -26,17 +27,6 @@ def valve(seed):
 
 
 takes('valve', valve, (2021, 2032, 2043), db=-6)
-
-
-@sfx('clamps', stereo=True, db=0)
-def clamps():
-    """Contact. Then twelve latches in four groups, all the way round, and the hiss of two pressures becoming one."""
-    n = secs(2.3); r = rng(2051); out = np.zeros((2, n)); k = secs(0.55)
-    for t, g, p, f0 in ((0.0, 0.55, 0.5, 150), (0.13, 0.8, 0.2, 112), (0.25, 0.85, 0.8, 121), (0.36, 0.9, 0.3, 104), (0.47, 1.0, 0.7, 116), (0.66, 1.15, 0.5, 74)):
-        e = np.zeros(k); add(e, r.standard_normal(k) * exp_env(k, 0.002), 0); add(e, r.standard_normal(k) * exp_env(k, 0.0015), 0.022, 0.6)
-        x = norm(modes(e, f0 * np.array([1, 1.83, 2.9, 4.4, 6.7, 10.3, 15]), 0.15 / (1 + 0.35 * np.arange(7)), 1 / (1 + 0.2 * np.arange(7)))) + 0.75 * sub(k, f0 * 1.3, f0 * 0.45, 0.03, 0.1, 2.4) + 0.25 * lp(e, 3500); add(out[0], x, t, g * (1.2 - p)); add(out[1], x, t + 0.0004, g * (0.2 + p))
-    for c in range(2): add(out[c], svf(noise(secs(1.5), 2052 + c), expseg(secs(1.5), [(0, 5200), (0.5, 2600), (1.5, 700)]), 1.1, 'bp') * expseg(secs(1.5), [(0, 0.05), (0.06, 1), (0.5, 0.35), (1.5, 0.005)]), 0.7, 0.4)
-    return fade(np.tanh(reverb(out, ir(0.7, 2055, 1400), 0.22)[:, :n] * 1.1), 0, 0.2)
 
 
 # ───────────────────────────── the organ ─────────────────────────────

@@ -1,6 +1,6 @@
 """What version 3 says out loud: a place in reach, the way down, a dry tank, traffic that is late, medals, the last five seconds, and a town with nobody in it."""
 from dsp import *
-from sfx import sfx, bell
+from sfx import cone, sfx
 
 
 @sfx('lock', db=-4)
@@ -22,17 +22,6 @@ def arrive():
     return np.array(out) * seg(n, [(0, 0), (0.008, 1), (1.2, 1), (1.32, 0)])
 
 
-@sfx('dry')
-def dry():
-    """The last of the fuel goes through a pump that was built for liquids. Then pressure leaves, a valve gives up, and a turbine has nothing left to do."""
-    n = secs(2.7); x = np.zeros(n); r = rng(3020)
-    for i, (at, g, d) in enumerate([(0, 1, 0.16), (0.23, 0.8, 0.13), (0.41, 0.9, 0.1), (0.62, 0.55, 0.12), (0.92, 0.34, 0.09)]):
-        k = secs(d + 0.12); add(x, (boom(k, 3021 + i, 1500, 140, 0.05, 0.2, 3) + 0.5 * sub(k, 120, 48, 0.03, 0.06)) * seg(k, [(0, 0), (0.006, 1), (d, 0.5), (d + 0.12, 0)]), at, g)
-    k = secs(1.55); u = np.linspace(0, 1, k); add(x, norm(svf(noise(k, 3030), 3000 * 2 ** (-u * 2.6), 1.5, 'bp')) * (1 - u) ** 1.6 * np.minimum(1, u * 30), 1.02, 0.5)
-    k = secs(0.45); add(x, norm(modes(r.standard_normal(k) * exp_env(k, 0.0015), [310, 742, 1190, 1933], [0.09, 0.06, 0.04, 0.02])), 1.05, 0.6)
-    k = secs(2.1); u = np.linspace(0, 1, k); f = 330 * 2 ** (-u ** 0.7 * 2.4); add(x, svf(osc(f, 'saw') + 0.5 * osc(f * 1.5, 'tri'), f * 3 + 80, 1.4) * (1 - u) ** 1.3, 0.08, 0.3); return np.tanh(x * 1.1)
-
-
 def horn(fs, blasts, seed):
     """Reeds in a metal throat, heard down a street."""
     n = secs(blasts[-1][0] + blasts[-1][1] + 0.3); out = np.zeros(n); r = rng(seed)
@@ -43,11 +32,14 @@ def horn(fs, blasts, seed):
 
 
 @sfx('horn1', db=-2)
-def horn1(): return horn([233.1, 277.2, 349.2], [(0, 0.2), (0.32, 0.85)], 3040)
+def horn1():
+    """Three notes, twice: one to say that you are there, one to say that you should not be."""
+    f, n = 516.9, secs(1.58); r = rng(3040); out = np.zeros(n)
+    for at, d in ((0, 0.151), (0.301, 0.975)):
+        k = secs(d + 0.1); t = tline(k); y = np.tanh(1.26 * sum(osc(f * q * (1 - 0.04 * np.exp(-t / 0.02)) * (1 + r.uniform(-0.004, 0.004)), 'saw', r.random()) for q in (1, 1.166, 1.448))); add(out, cone(svf(y, 4930, 0.9) + 0.69 * svf(y, 1500, 2, 'bp')) * seg(k, [(0, 0), (0.012, 1), (d, 0.95), (d + 0.1, 0)]), at, 0.5)
+    return echoes(out, [(0.09, 0.2, 2000), (0.21, 0.1, 1300)])[:n]
 @sfx('horn2', db=-3)
 def horn2(): return horn([415.3, 523.3], [(0, 0.1), (0.19, 0.42)], 3041)
-@sfx('horn3', db=-2)
-def horn3(): return horn([185.0, 220.0, 277.2, 370.0], [(0, 1.0)], 3042)
 
 
 def medal(k):
@@ -76,9 +68,3 @@ def tock():
     n = secs(0.5); r = rng(3060); return np.tanh(1.15 * norm(modes(r.standard_normal(n) * exp_env(n, 0.0012), [392, 1046, 1870, 3120], [0.09, 0.06, 0.035, 0.018])) + 0.55 * sub(n, 140, 62, 0.03, 0.08, 2.2))
 
 
-@sfx('city', loop=True, db=-4)
-def city():
-    """A town that runs by itself: ventilation, and traffic a few streets away. No sirens, nobody is left to call them."""
-    n = secs(5.2); base = noise(n, 3070, curve((40, -10), (90, 0), (260, -4), (700, -13), (2500, -30))); wash = noise(n, 3071, curve((150, -14), (420, 0), (900, -4), (2600, -20))); e = np.zeros(n); r = rng(3072); t = tline(n)
-    for i in range(9): c, w, g = r.uniform(0, n / SR), r.uniform(0.28, 0.6), r.uniform(0.3, 1); d = (t - c + n / SR / 2) % (n / SR) - n / SR / 2; e += g * np.exp(-0.5 * (d / w) ** 2)
-    return np.tanh((0.7 * base + 0.6 * wash * e) * 0.5)

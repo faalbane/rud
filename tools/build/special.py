@@ -172,22 +172,80 @@ m.box(-4.7, 3.9, -4.7, 4.7, 4.3, 4.7, 'metal', 'white'); m.box(-1.5, 4.3, -1.5, 
 m = flat('bb_post', 8); m.beam((0, 0, 0), (0, 1, 0), .5, 'steel', 'steel'); flat('bb_back', 8).box(-.5, -.5, -.5, .5, .5, .42, 'steel', 'dark', 'xXyYz'); m = flat('ad_face', 8); m.quad([(-.5, -.5, 0), (.5, -.5, 0), (.5, .5, 0), (-.5, .5, 0)], 'ad', T, uv=S); m = flat('sign_face', 8); m.quad([(-.5, -.5, 0), (.5, -.5, 0), (.5, .5, 0), (-.5, .5, 0)], 'sign', T, uv=V)
 m = flat('bb_walk', 32); m.box(-.5, -.03, 0, .5, .0, 1.0, 'net', 'galv', 'yYZ'); rail(m, [(-.5, 0, 1.0), (.5, 0, 1.0)], 1.0); [m.beam((x, 0, .9), (x, .5, 1.5), .05, 'steel', 'dark', faces=2) for x in (-.4, -.13, .13, .4)]; [m.box(x - .035, .45, 1.35, x + .035, .62, 1.6, 'metal', 'dark', 'xXYZ') for x in (-.4, -.13, .13, .4)]
 
-# ── aircraft, 16 m, nose towards -x, wheels on the ground ───────────────────────────────────────────
-def body(name, x0, x1, prof, n=8, mat='metal', col=T, k=4):
-    """A piece of fuselage: prof(x) -> half width, half height, height of the middle."""
-    def f(u, v): x = x1 + (x0 - x1) * v; a, b, c = prof(x); w = u * tau; q = lambda t: math.copysign(abs(t) ** .8, t); return (x, c + b * q(cos(w)), a * q(sin(w)))
-    return flat(name).grid(f, n, k, mat, col)
-def jet_(x):
-    if x < -2.6: t = max(0, min(1, (x + 8.2) / 5.6)); return .05 + .95 * t ** .7, .05 + .75 * t ** .8, 1.75 - .25 * (1 - t) + .1 * t
-    if x < 2.6: return 1.0 + .15 * (1 - abs(x) / 2.6), .8, 1.85
-    t = (x - 2.6) / 5.0; return 1.0 - .35 * t, .8 - .25 * t, 1.85 + .05 * t
-body('jet_nose', -8.2, -2.6, jet_); body('jet_mid', -2.6, 2.6, jet_); body('jet_tail', 2.6, 7.6, jet_)
-m = flat('jet_cockpit'); m.grid(lambda u, v: (-6.0 + 3.6 * v, 2.2 + .78 * max(math.sin(v * pi), 0) ** .7 * cos((u - .5) * pi) , .52 * sin((u - .5) * pi) * -1 * max(math.sin(v * pi), .02) ** .5), 6, 4, 'glass', 'glassy'); m.box(-3.4, 1.3, -1.45, -.6, 2.3, -.9, 'metal', T, 'xYyz'); m.box(-3.4, 1.3, .9, -.6, 2.3, 1.45, 'metal', T, 'xYyZ')
+# ── aircraft, 16 m, nose towards -x, wheels on the ground: a fighter (jet_*) and a small airliner (liner_*). T = the paint of the one, the livery of the other ──
+arr = lambda *a: np.array(a, np.float32); power = lambda t, e: math.copysign(abs(t) ** e, t)
+def rings(table):
+    """A body from a table of rings (x, half width, up, down, height of the middle, 1 = round .. 0.5 = boxy): point at x and the angle w from the underside, d metres outside."""
+    X = [r[0] for r in table]
+    def at(x, w, d=0.0): a, up, dn, c, e = (float(np.interp(x, X, [r[i] for r in table])) for i in range(1, 6)); k = -cos(w); return (x, c + ((up if k > 0 else dn) + d) * power(k, e), -(a + d) * power(sin(w), e))
+    return at
+def loft(m, at, xs, n, mat, col, w0=0.0, w1=tau, d=0.0): k = len(xs) - 1; return m.grid(lambda u, v: at(xs[round(v * k)], w0 + (w1 - w0) * u, d), n, k, mat, col)
+def cuts(at, xs, n, mat, col, parts, paint=None):
+    """One smooth body, dealt out to several models: parts = (name, first ring, last ring)."""
+    g = Model('_'); MODELS.pop(); loft(g, at, xs, n, mat, col)
+    for name, a, b in parts:
+        m = flat(name)
+        for k in range(a * n, b * n): q = g.q[k]; c, l = paint(k // n, k % n) if paint else (q[3], 1.0); m.q.append((*q[:3], c if isinstance(c, int) else PAL[c], q[4], l))
+def face(m, p, out, mat, col, lum=1.0):
+    """Any four corners, turned so that they face `out`."""
+    p = [arr(*a) for a in p]; n = np.cross(p[1] - p[0], p[2] - p[0]) + np.cross(p[2] - p[0], p[3] - p[0]); m.quad(p if n @ arr(*out) > 0 else p[::-1], mat, col, lum=lum)
+SECTION = [(1, .05), (.62, .42), (.28, .5), (.05, .22), (0, 0), (.05, -.16), (.28, -.34), (.62, -.26), (1, -.05)]
+def foil(m, A, B, D, C, up, t0, t1, mat, col, k=2, tip=None, flap=True):
+    """A wing or a fin: front and back edge at the root (A, B) and at the tip (D, C), as thick as t0 and t1 towards `up`."""
+    A, B, C, D, up = arr(*A), arr(*B), arr(*C), arr(*D), arr(*up); S_ = SECTION if np.cross(A - B, D - A) @ up > 0 else SECTION[::-1]; P = lambda c, v: A + (D - A) * v + (B + (C - B) * v - A - (D - A) * v) * c[0] + up * c[1] * (t0 + (t1 - t0) * v); i = len(m.q); m.grid(lambda u, v: P(S_[round(u * 8)], v), 8, k, mat, col)
+    for j in range(i, len(m.q)): q = m.q[j]; u, v = (j - i) % 8, (j - i) // 8; m.q[j] = (*q[:3], q[3] if tip is None or v < k - 1 else PAL[tip] if isinstance(tip, str) else tip, q[4], (.80 if u in (3, 4) else .90 if flap and u in (0, 7) else 1.0) * (.97 + .05 * (v % 2)))
+    for a, b, c, d in ((0, 1, 7, 8), (1, 2, 6, 7), (2, 3, 5, 6), (3, 4, 4, 5)): face(m, [P(SECTION[x], 1) for x in (a, b, c, d)], (D - A) + (C - B), mat, col, .9)
+def wheel(m, x, z, r, w):
+    m.tube((x, r, z - w / 2), r, w, 10, 'steel', 'black', axis='z')
+    for s_ in (-1, 1):
+        for q, col, d in ((r * .97, 'black', 0), (r * .52, 'galv', .012)):
+            for i in range(0, 10, 2): a = [tau * k / 10 for k in (i, i + 1, i + 2)]; face(m, [(x, r, z + s_ * (w / 2 + d))] + [(x + q * sin(t), r + q * cos(t), z + s_ * (w / 2 + d)) for t in a], (0, 0, s_), 'steel', col)
+def pod(m, x, y, z, prof, n, mat, col):
+    """A body of revolution along x: prof = (metres from its nose, radius)."""
+    at = lambda x_, w, d=0.0: (x_, y - (float(np.interp(x_ - x, [p[0] for p in prof], [p[1] for p in prof])) + d) * cos(w), z - (float(np.interp(x_ - x, [p[0] for p in prof], [p[1] for p in prof])) + d) * sin(w)); loft(m, at, [x + p[0] for p in prof], n, mat, col)
+def hole(m, x, y, z, r, n, side, mat, col):
+    """A disc across x, seen from side * x."""
+    for i in range(0, n, 2): face(m, [(x, y, z)] + [(x, y + r * cos(tau * k / n), z + r * sin(tau * k / n)) for k in (i, i + 1, i + 2)], (side, 0, 0), mat, col)
+# the fighter
+JET = [(-8.2, .03, .03, .03, 1.70, 1), (-7.5, .24, .22, .20, 1.74, 1), (-6.5, .44, .42, .36, 1.80, .95), (-5.4, .58, .58, .48, 1.86, .9), (-4.0, .70, .66, .56, 1.90, .85), (-2.6, .82, .68, .60, 1.92, .8), (-.6, 1.02, .66, .60, 1.92, .7), (1.2, 1.12, .62, .56, 1.92, .65), (2.8, 1.12, .57, .52, 1.93, .65), (4.9, 1.02, .46, .42, 1.97, .7), (6.6, .92, .38, .38, 1.99, .75)]; at = rings(JET)
+cuts(at, [r[0] for r in JET], 12, 'metal', T, (('jet_nose', 0, 5), ('jet_mid', 5, 8), ('jet_tail', 8, 10)), lambda j, i: (T, .62 if j == 0 else (.82 if 3 <= i <= 8 else 1.16) * (.97 + .06 * ((i * 5 + j * 3) % 4) / 3)))   # a darker back, a pale belly, no two panels alike
+m = flat('jet_cockpit'); G = lambda x: (sin(max(0, min(1, (x + 6.35) / 3.75)) ** .72 * pi)) ** .62; bub = lambda x, u, d=0.0: (x, 2.26 + (.06 if x < -4.5 else 0) + (.70 * G(x) + d) * sin(pi * u), -(.50 * G(x) + d) * cos(pi * u)); XS = [-6.34, -6.1, -5.7, -5.1, -4.4, -3.7, -3.05, -2.62]
+m.grid(lambda u, v: bub(XS[round(v * 7)], u), 8, 7, 'glass', 'glassy'); [m.grid(lambda u, v: bub(x + (v - .5) * .10, u, .015), 8, 1, 'metal', T) for x in (-5.45, -3.35)]
+m.beam((-2.45, 2.5, 0), (-1.2, 2.62, 0), .5, 'metal', T, .36)   # the hump behind it
+m = flat('jet_mid2')
+for s_ in (-1, 1):
+    a = [(-2.0, 1.28, s_ * .74), (-2.0, 1.28, s_ * 1.50), (-2.3, 2.06, s_ * 1.50), (-2.3, 2.06, s_ * .74)]; b = [(2.6, 1.46, s_ * .74), (2.6, 1.46, s_ * 1.10), (2.6, 1.98, s_ * 1.14), (2.6, 1.98, s_ * .74)]   # intakes
+    [face(m, [a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]], o, 'metal', T, l) for i, o, l in ((0, (0, -1, 0), 1.1), (1, (0, 0, s_), .95), (2, (0, 1, 0), .82))]; face(m, a, (-1, 0, 0), 'metal', T, .7); face(m, [(p[0] - .02, 1.67 + (p[1] - 1.67) * .86, s_ * 1.12 + (p[2] - s_ * 1.12) * .84) for p in a], (-1, 0, 0), 'steel', 'black')
+    foil(m, (-4.9, 2.10, s_ * .45), (-1.0, 2.10, s_ * .7), (-1.75, 2.10, s_ * 1.62), (-1.0, 2.10, s_ * 1.62), (0, 1, 0), .09, .05, 'metal', T, 1, flap=False)
 def wing(name, s_):
-    m = flat(name); A, B, C, D = (-2.0, 1.95, s_ * .9), (2.6, 1.95, s_ * .9), (2.4, 1.85, s_ * 5.1), (1.2, 1.85, s_ * 5.1); up = [A, D, C, B] if s_ < 0 else [A, B, C, D]; f = lambda p, y: (p[0], p[1] + y, p[2]); m.quad([f(p, .09) for p in (up if s_ < 0 else up[::-1])][::-1] if s_ < 0 else [f(B, .09), f(A, .09), f(D, .09), f(C, .09)][::-1], 'metal', T, n=(0, 1, 0)); m.quad([f(p, -.09) for p in ((A, B, C, D) if s_ > 0 else (B, A, D, C))], 'metal', 'zinc', n=(0, -1, 0)); m.quad([f(A, -.09), f(D, -.09), f(D, .09), f(A, .09)][::s_], 'metal', T); m.quad([f(B, .09), f(C, .09), f(C, -.09), f(B, -.09)][::s_], 'metal', T)
-    m.box(1.0, 1.75, s_ * 5.05 - .06, 2.6, 1.95, s_ * 5.05 + .06, 'metal', T); m.box(.9, 0, s_ * 1.6 - .14, 1.7, .75, s_ * 1.6 + .14, 'steel', 'black'); m.box(1.2, .6, s_ * 1.6 - .06, 1.35, 1.8, s_ * 1.6 + .06, 'steel', 'white'); m.box(.0, 1.25, s_ * 3.0 - .2, 2.2, 1.6, s_ * 3.0 + .2, 'metal', 'white')
+    m = flat(name); foil(m, (-1.5, 2.06, s_ * .9), (3.1, 2.06, s_ * .9), (1.35, 1.98, s_ * 5.6), (2.75, 1.98, s_ * 5.6), (0, 1, 0), .24, .10, 'metal', T, 3); m.box(2.14, 2.16, s_ * 1.2, 2.17, 2.175, s_ * 4.0, 'metal', 'dark', 'Y') if s_ > 0 else m.box(2.14, 2.16, -4.0, 2.17, 2.175, -1.2, 'metal', 'dark', 'Y')
+    m = flat(name + '2'); pod(m, .55, 2.0, s_ * 5.70, [(0, .01), (.35, .085), (2.5, .085), (2.75, .06)], 6, 'metal', 'white'); [face(m, [(2.35, 2.0, s_ * 5.7), (2.85, 2.0, s_ * 5.7), (2.85, 2.0 + dy, s_ * 5.7 + dz), (2.6, 2.0 + dy, s_ * 5.7 + dz)], (0, dz, -dy), 'metal', 'white') for dy, dz in ((.24, .24), (-.24, .24), (.24, -.24), (-.24, -.24))]
+    pod(m, -.9, 1.36, s_ * 3.0, [(0, .02), (.5, .20), (1.1, .29), (2.9, .29), (3.6, .17), (4.0, .05)], 8, 'metal', T); m.box(.2, 1.6, s_ * 3.0 - .05, 1.9, 2.0, s_ * 3.0 + .05, 'metal', T, 'xXzZ')
+    wheel(m, 1.35, s_ * 1.55, .42, .28); m.beam((1.35, .42, s_ * 1.38), (1.2, 1.6, s_ * 1.0), .15, 'metal', 'white'); m.beam((1.35, .5, s_ * 1.38), (.5, 1.5, s_ * 1.05), .09, 'metal', 'white'); m.box(.7, .75, s_ * 1.72 - .02, 1.75, 1.42, s_ * 1.72 + .02, 'metal', T, 'xXyzZ')
 wing('jet_wing_l', -1); wing('jet_wing_r', 1)
-m = flat('jet_fins'); [m.quad([(p[0], p[1], s_ * p[2] + d) for p in ((3.6, 2.4, .75), (7.2, 2.4, .75), (8.0, 5.2, 1.5), (6.4, 5.2, 1.5))][::1 if d > 0 else -1], 'metal', T) for s_ in (-1, 1) for d in (-.05, .05)]; [m.box(5.6, 1.85, min(s_ * .7, s_ * 3.1), 7.9, 1.97, max(s_ * .7, s_ * 3.1), 'metal', T) for s_ in (-1, 1)]; [m.tube((7.5, 1.9, z), .42, .7, 6, 'steel', 'dark', axis='x') for z in (-.45, .45)]; m.box(-5.2, 0, -.1, -4.7, .55, .1, 'steel', 'black', 'xXzZ')
+m = flat('jet_fins')
+for s_ in (-1, 1): foil(m, (3.2, 2.26, s_ * .72), (6.5, 2.30, s_ * .80), (5.55, 5.0, s_ * 1.66), (7.1, 5.0, s_ * 1.70), (0, -.31, s_ * .95), .17, .07, 'metal', T, 4, 'dark'); foil(m, (5.0, 1.93, s_ * .85), (7.1, 1.93, s_ * .85), (6.95, 1.88, s_ * 3.35), (7.95, 1.88, s_ * 3.35), (0, 1, 0), .13, .05, 'metal', T, 2, flap=False)
+m = flat('jet_tail2')
+for s_ in (-1, 1): m.tube((6.3, 1.98, s_ * .45), .45, 1.25, 12, 'steel', 'steel', r2=.35, axis='x'); m.tube((6.9, 1.98, s_ * .45), .38, .65, 12, 'steel', 'char', r2=.33, axis='x', inside=True); hole(m, 7.0, 1.98, s_ * .45, .38, 12, 1, 'steel', 'black')
+m = flat('jet_nose2'); [wheel(m, -5.1, z, .27, .15) for z in (-.17, .17)]; m.beam((-5.1, .27, 0), (-4.85, 1.45, 0), .12, 'metal', 'white'); m.beam((-5.0, .6, 0), (-5.7, 1.45, 0), .07, 'metal', 'white'); [m.box(-5.6, .85, z - .02, -4.6, 1.42, z + .02, 'metal', T, 'xXyzZ') for z in (-.34, .34)]; m.beam((-8.9, 1.70, 0), (-8.15, 1.70, 0), .035, 'steel', 'dark')
+# the small airliner
+LINER = [(-8.1, .04, .04, .04, 1.70, 1), (-7.75, .34, .30, .30, 1.72, 1), (-7.1, .62, .56, .54, 1.80, 1), (-6.2, .87, .92, .74, 1.88, 1), (-5.2, 1.0, 1.05, .90, 1.95, 1), (-3.9, 1.05, 1.07, .98, 1.98, 1), (-2.7, 1.05, 1.07, .98, 1.98, 1), (2.7, 1.05, 1.07, .98, 1.98, 1), (4.4, .95, .98, .74, 2.05, 1), (6.0, .66, .74, .44, 2.26, 1), (7.4, .30, .38, .20, 2.52, 1), (8.1, .06, .08, .05, 2.68, 1)]; at = rings(LINER); deg = pi / 180
+cuts(at, [r[0] for r in LINER], 16, 'metal', 'white', (('liner_nose', 0, 6), ('liner_mid', 6, 7), ('liner_tail', 7, 11)), lambda j, i: ('zinc' if i < 3 or i > 12 else 'white', 1.0))
+def belt(m, xs, a, b, mat, col, n=1, d=.012):
+    for w0, w1 in ((a, b), (360 - b, 360 - a)): loft(m, at, xs, n, mat, col, w0 * deg, w1 * deg, d)
+def panes(m, X_, mat='glass', col='glassy'):
+    for x in X_: belt(m, [x - .15, x + .15], 94, 114, mat, col)
+def door(m, x): [belt(m, [x + a, x + b], c, d, 'metal', 'dark') for a, b, c, d in ((-.42, -.39, 62, 132), (.39, .42, 62, 132), (-.42, .42, 131, 133), (-.42, .42, 61, 63))]; belt(m, [x - .1, x + .1], 104, 116, 'glass', 'glassy')
+m = flat('liner_nose2'); belt(m, [-7.0, -6.2, -5.2, -3.9, -2.7], 66, 82, 'metal', T); belt(m, [-7.35, -6.8, -6.35], 140, 157, 'glass', 'glassy', 2, .014); belt(m, [-7.42, -6.9, -6.42], 160, 178.5, 'glass', 'glassy', 2, .014); door(m, -5.35); panes(m, [-4.35, -3.75, -3.15])
+[wheel(m, -5.9, z, .24, .14) for z in (-.15, .15)]; m.beam((-5.9, .24, 0), (-5.75, 1.3, 0), .11, 'metal', 'white'); m.box(-6.3, .72, -.27, -5.3, 1.2, -.24, 'metal', 'white', 'xXyzZ'); m.box(-6.3, .72, .24, -5.3, 1.2, .27, 'metal', 'white', 'xXyzZ')
+m = flat('liner_mid2'); belt(m, [-2.7, 2.7], 66, 82, 'metal', T); panes(m, [-2.4 + .6 * k for k in range(9)]); m.box(-1.9, .86, -.72, 2.1, 1.3, .72, 'metal', 'zinc', 'xXyzZ')
+m = flat('liner_tail2'); belt(m, [2.7, 4.4, 5.6], 66, 82, 'metal', T); panes(m, [3.0, 3.6])
+for s_ in (-1, 1): pod(m, 2.9, 2.62, s_ * 1.62, [(0, .40), (.10, .47), (.6, .53), (1.7, .52), (2.6, .38)], 12, 'metal', 'white'); m.tube((2.9, 2.62, s_ * 1.62), .40, .35, 12, 'metal', 'galv', r2=.38, axis='x', inside=True); hole(m, 3.2, 2.62, s_ * 1.62, .39, 12, -1, 'steel', 'dark'); pod(m, 2.98, 2.62, s_ * 1.62, [(0, .01), (.24, .13)], 6, 'steel', 'galv'); hole(m, 5.42, 2.62, s_ * 1.62, .37, 12, 1, 'steel', 'black'); foil(m, (3.4, 2.55, s_ * .7), (5.2, 2.55, s_ * .6), (3.5, 2.6, s_ * 1.3), (5.0, 2.6, s_ * 1.3), (0, 1, 0), .16, .14, 'metal', 'white', 1, flap=False)
+m = flat('liner_fin'); foil(m, (4.5, 2.95, 0), (7.6, 2.70, 0), (6.6, 5.15, 0), (8.0, 5.15, 0), (0, 0, 1), .28, .18, 'metal', T, 2); [foil(m, (6.5, 5.18, 0), (7.95, 5.18, 0), (7.35, 5.24, s_ * 2.9), (8.1, 5.24, s_ * 2.9), (0, 1, 0), .16, .07, 'metal', 'white', 1) for s_ in (-1, 1)]
+def wing2(name, s_):
+    m = flat(name); foil(m, (-1.7, 1.25, s_ * .6), (1.8, 1.25, s_ * .6), (1.0, 1.72, s_ * 7.15), (2.15, 1.72, s_ * 7.15), (0, 1, 0), .38, .13, 'metal', 'zinc', 3); foil(m, (1.05, 1.72, s_ * 7.15), (2.15, 1.72, s_ * 7.15), (1.95, 2.62, s_ * 7.42), (2.5, 2.62, s_ * 7.42), (0, -.25, s_), .10, .05, 'metal', T, 1, flap=False)
+    m = flat(name + '2'); wheel(m, .95, s_ * 1.45, .34, .20); wheel(m, .95, s_ * 1.78, .34, .20); m.beam((.95, .34, s_ * 1.61), (.85, 1.4, s_ * 1.5), .15, 'metal', 'white'); m.box(.5, .62, s_ * 1.98 - .02, 1.4, 1.3, s_ * 1.98 + .02, 'metal', 'zinc', 'xXyzZ'); [m.box(1.2 + .1 * k, 1.22 + .10 * k, s_ * (2.4 + 1.7 * k) - .07, 2.3 + .1 * k, 1.42 + .10 * k, s_ * (2.4 + 1.7 * k) + .07, 'metal', 'zinc', 'xXyzZ') for k in range(3)]
+wing2('liner_wing_l', -1); wing2('liner_wing_r', 1)
 # a disc, 18 m, on three legs
 prof_ = [(0.6, 1.35), (6.0, 1.5), (8.7, 2.15), (9.0, 2.4), (8.7, 2.62), (6.0, 3.1), (3.2, 3.55)]
 for k in range(4): m = flat(f'saucer_{k}'); lathe(m, prof_, 5, 'metal', T, k * pi / 2 - pi / 4, k * pi / 2 + pi / 4)

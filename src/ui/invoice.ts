@@ -97,10 +97,14 @@ function paintSheet(sheet: HTMLCanvasElement, w: number, h: number): void {
 /** Ink that falls onto the paper: a picture, twice as large as it is shown, so that it moves by transform alone. */
 const inked = (c: HTMLCanvasElement, cls: string, label: string): HTMLCanvasElement => { c.className = cls; c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); c.style.setProperty('--w', `${c.width / 2}px`); return c; };
 
+const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
+const billRow = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
+const billRows = (m: InvoiceModel): HTMLElement[] => [...m.rows, ...(m.rest.count ? [{ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }] : [])].map(billRow);
+/** The same bill with fewer rows: small screens. */
+export const rebill = (paper: HTMLElement, m: InvoiceModel): void => paper.querySelector('.inv-rows')!.replaceChildren(...billRows(m));
+
 /** The paper itself. Purely presentational: animation classes are applied by the invoice screen. Plain type on pictures, nothing the graphics card has to learn first. */
 export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLElement {
-  const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
-  const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
   const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
   const sheet = el('canvas', { class: 'sheet', 'aria-hidden': true }), n = m.rank.stamp;
@@ -110,7 +114,7 @@ export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLEle
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)), // the corner right of it belongs to the medal
     el('dl', {}, ...FACTS(m).flatMap(([k, v, more]) => [el('dt', {}, k), el('dd', {}, v, more ? el('span', { class: 'town' }, more) : null)])),
     seal?.tier ? inked(sealSheet(seal, 96), 'seal', `${MEDALS[seal.tier]} medal, ${seal.place}`) : '',
-    el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }) : null),
+    el('ul', { class: 'inv-rows' }, ...billRows(m)),
     el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       inked(stampSheet(n, n.length > 10 ? 52 : 100 * Math.min(1, 7 / n.length)), `stamp${n.length > 10 ? ' long' : ''}`, `Stamped: ${n}`)),
     el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),

@@ -5,7 +5,7 @@ import { GAME } from './src/config.ts';
 
 /**
  * The physics package carries its WebAssembly as four megabytes of base64, and both the game and the referee worker would
- * bundle it. Point them at one real .wasm file instead: a third smaller, compiled while it streams in, cached once.
+ * bundle it. Point them at one real .wasm file instead: a third smaller, compiled while it streams in, cached once. (The game itself has a hand in that: __physics, src/boot/engine.ts.)
  */
 const sharedWasm = (): Plugin => ({
   name: 'shared-rapier-wasm', apply: 'build', enforce: 'pre',
@@ -15,7 +15,7 @@ const sharedWasm = (): Plugin => ({
     let found = 0;
     const out = code.replace(/\w+\.toByteArray\((["'])([A-Za-z0-9+/=]{100000,})\1\)\.buffer/g, (_, _q, b64: string) => {
       if (sha(Buffer.from(b64, 'base64')) !== sha(readFileSync(wasm))) this.error('embedded physics differs from the .wasm next to it');
-      found++; return '__wasm';
+      found++; return '(globalThis.__physics?.(__wasm) ?? __wasm)';
     });
     if (found !== 1) this.error(`expected one embedded physics binary, found ${found}`);
     return { code: `import __wasm from ${JSON.stringify(wasm + '?url')};\n${out}`, map: null };

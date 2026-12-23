@@ -1,7 +1,7 @@
 /** What the referee decides, without files or network (those are in sync-board.ts), so that tests can throw anything at it. */
 import { peek } from '../src/boot/link.ts';
 import { GAME } from '../src/config.ts';
-import { copyFinder } from '../src/net/copies.ts';
+import { copyIndex } from '../src/net/copies.ts';
 import { SHORT, type BoardFile, type Files } from '../src/net/list.ts';
 import type { Submission } from '../src/net/protocol.ts';
 import { DOOM_BASE, isDoom, MAX_DOLLARS } from '../src/sim/score.ts';
@@ -71,9 +71,9 @@ export function referee(p: Pass): Files & { memory: Memory; good: number; bad: n
   const newest = [...known.values(), ...fresh].sort((a, b) => b.at - a.at)[RECENT - 1]?.at ?? 0;
   for (const s of fresh) if (s.at >= newest && !seen.has(s.id) && !fakes.has(s.id) && !p.over()) fly(s);
 
-  const finder = copyFinder(), all: Row[] = [];
+  const finder = copyIndex<Row>(), all: Row[] = [];
   for (const e of [...known.values(), ...added].filter((x) => !banned(x)).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
-    const from = finder.source(e, all); if (from) { bad++; fakes.set(e.id, e.score); say(`rejected ${e.id.slice(0, 8)}: a copy of ${from.id.slice(0, 8)}`); } else all.push(e);
+    const from = finder.source(e); if (from) { bad++; fakes.set(e.id, e.score); say(`rejected ${e.id.slice(0, 8)}: a copy of ${from.id.slice(0, 8)}`); } else all.push(e);
   }
   const now = lists(all), recent = [...all].sort((a, b) => b.at - a.at).slice(0, RECENT), listed = new Map([...now.top, ...now.doom, ...recent, ...Object.values(now.places).flat()].map((e) => [e.id, e]));
 

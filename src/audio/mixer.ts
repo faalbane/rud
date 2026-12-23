@@ -53,6 +53,8 @@ export class Mixer {
   /** The same three distances for whatever may push everything else aside. */
   readonly big: Record<Range, AudioNode>;
   readonly beds: GainNode; readonly music: GainNode;
+  /** Engine and wind. They live in the basement, so on a telephone they are brought upstairs. */
+  readonly ride: AudioNode;
   readonly worldCut: Knob; readonly worldGain: Knob; readonly musicCut: Knob; readonly detail: Knob; readonly blast: Knob; readonly bedding: Knob;
   /** Echo off the buildings: 1 in the street, 0 where there are none. */
   readonly wet: Knob;
@@ -74,7 +76,7 @@ export class Mixer {
     const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; this.echo(verb); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
     const tight = eq('highpass', 220, 0, verb), sends = [gain(0.2, tight), gain(0.36, tight), gain(0.5, tight)], ranges = (to: AudioNode): Record<Range, AudioNode> => { const near = gain(1, to), mid = low(8500, to), far = low(2300, to); near.connect(sends[0]); mid.connect(sends[1]); far.connect(sends[2]); return { near, mid, far }; };
     this.big = ranges(blast); this.bus = { ...ranges(detail), hero: gain(1, master), ui: gain(1, master) };
-    this.beds = gain(1, bedding); const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
+    this.beds = gain(1, bedding); this.ride = small ? eq('highshelf', 450, 7, this.beds) : this.beds; const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
   }
   /** A film needs its echo from the first sample. Live there is none in orbit, where all of this begins: it is worked out bit by bit, long before the first street. */
   private echo(verb: ConvolverNode): void {
@@ -96,7 +98,7 @@ export class Voices {
   private list: Voice[] = []; private rate = 1;
   constructor(private mix: Mixer, private max = 32) {}
   get count(): number { return this.list.length; }
-  playing(tag: string): number { let n = 0; for (const v of this.list) if (v.tag === tag) n++; return n; }
+  playing(tag: string): number { let n = 0; for (let i = 0; i < this.list.length; i++) if (this.list[i].tag === tag) n++; return n; }
 
   play(s: Sample, now: number, o: PlayOpts = {}, tag = ''): Voice | null {
     const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero', big = false } = o; if (gain < 0.004 || !s.buffer) return null;
@@ -110,9 +112,9 @@ export class Voices {
   }
   kill(v: Voice, now: number, tau = 0.012): void { const i = this.list.indexOf(v); if (i < 0) return; this.list.splice(i, 1); v.amp.gain.cancelScheduledValues(now); v.amp.gain.setTargetAtTime(0, now, tau); v.src.stop(now + tau * 8); }
   /** Somebody else is speaking now: what these had left to say goes on far behind. The blow that makes it necessary also covers it up. */
-  back(now: number, tags: ReadonlySet<string>, older = 0.09): void { for (const v of this.list) if (!v.back && now - v.at > older && tags.has(v.tag)) { v.back = true; v.amp.gain.setTargetAtTime(v.gain * 0.16, now, 0.035); } }
+  back(now: number, tags: ReadonlySet<string>, older = 0.09): void { for (let i = 0; i < this.list.length; i++) { const v = this.list[i]; if (!v.back && now - v.at > older && tags.has(v.tag)) { v.back = true; v.amp.gain.setTargetAtTime(v.gain * 0.16, now, 0.035); } } }
   update(now: number, slow: number): void {
-    let k = 0; for (const v of this.list) if (v.end > now) this.list[k++] = v; this.list.length = k;
+    const L = this.list; let k = 0; for (let i = 0; i < L.length; i++) if (L[i].end > now) L[k++] = L[i]; if (k < L.length) L.length = k;
     if (Math.abs(slow - this.rate) > 0.012) { this.rate = slow; for (const v of this.list) if (v.world) { v.src.playbackRate.setTargetAtTime(v.rate * slow, now, 0.03); if (slow < 1) v.end = Math.max(v.end, now + (v.end - now) / slow); } }
   }
   /** Kill everything below a priority. */
