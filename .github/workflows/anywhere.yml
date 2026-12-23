@@ -1,0 +1,42 @@
+# Runs one command of ours on one of GitHub's machines: the repository, its packages and Playwright are in place, nothing is written back. By hand only:
+#   gh workflow run anywhere.yml --ref main -f os=windows-latest -f run='node tools/lab/run.mjs --browser chrome'
+name: Anywhere
+on:
+  workflow_dispatch:
+    inputs:
+      os: { description: 'ubuntu-latest, windows-latest, macos-26, macos-15, xcode-27', default: ubuntu-latest }
+      run: { description: 'What to run (bash)', required: true }
+      browsers: { description: "Browsers of Playwright's own to install first, such as firefox or webkit", default: '' }
+      build: { description: 'yes = build the site into dist first', default: 'no' }
+      commit: { description: 'Branch, tag or full commit id (empty = the commit this was started on)', default: '' }
+      patch: { description: 'Work that is not on any branch yet: git diff --binary against that commit, xz, base64', default: '' }
+permissions: { contents: read }
+env: { FORCE_COLOR: 0, PLAYWRIGHT: '1.63.0' }
+defaults: { run: { shell: bash } }
+jobs:
+  run:
+    name: ${{ inputs.os }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.commit || github.sha }}', persist-credentials: false }
+      - name: Unfinished work on top, if any
+        if: inputs.patch != ''
+        env: { PATCH: '${{ inputs.patch }}' }
+        run: printf %s "$PATCH" | "$(command -v python3 || command -v python)" -c "import sys,base64,lzma;sys.stdout.buffer.write(lzma.decompress(base64.b64decode(sys.stdin.read())))" > ../my.patch && git apply --index --allow-empty --whitespace=nowarn ../my.patch && git diff --cached --stat | tail -5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Playwright, and the browsers asked for
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', BROWSERS: '${{ inputs.browsers }}' }
+        run: |
+          mkdir -p pw && cd pw && npm init -y >/dev/null && npm i --no-audit --no-fund "playwright@$PLAYWRIGHT"
+          # shellcheck disable=SC2086
+          if [ -n "$BROWSERS" ]; then unset PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD; if [ "$RUNNER_OS" = Linux ]; then npx playwright install --with-deps $BROWSERS; else npx playwright install $BROWSERS; fi; fi
+      - if: inputs.build == 'yes'
+        run: npx vite build | tail -3
+      - name: The command
+        env: { RUN: '${{ inputs.run }}' }
+        run: bash -eo pipefail -c "$RUN"
