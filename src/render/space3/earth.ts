@@ -16,7 +16,7 @@ const VERT = /* glsl */ `uniform mat4 uUnproject; varying vec3 vRay; void main()
 const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
 varying vec3 vRay;
 uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoon, uMoonX, uMoonY; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
-uniform float uCity, uFall, uGrain; // the last: kilometres per pixel of tOld uniform vec4 uAim, uOn;
+uniform float uCity, uFall, uGrain; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
 

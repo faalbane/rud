@@ -65,7 +65,7 @@ export const SAN_DIEGO: Place = {
       '~~~~~~~~,,~,N',
       '~~~~~~~~~,~~,',
     ],
-    legend, prices: 1.15, traffic: { density: 0.7, left: false, mix: { taxi: 6, pickup: 16, police: 3.5 } }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.3, traffic: { density: 0.7, left: false, mix: { taxi: 6, pickup: 16, police: 3.5 } }, medals: [100e6, 400e6, 1200e6],
     kits: [{ kit: 'stadium', col: 9, row: 4, name: 'Ballpark', note: 'Seventh-inning stretch marks' }, { kit: 'gas', col: 11, row: 8, note: '$6.89 / gallon, plus the bridge' }],
     roads: [{ kind: 'elevated', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 18, lanes: 4, name: 'The Big Blue Bridge' }, { kind: 'bridge', axis: 0, line: -240, lo: -336, hi: 48, y: 0, width: 20, lanes: 4, name: 'Harbor Drive' }, { kind: 'runway', axis: 0, line: -318, lo: -330, hi: 30, y: 0, width: 26, lanes: 0, name: 'Runway 27' }, { kind: 'runway', axis: 2, line: -350, lo: 80, hi: 380, y: 0, width: 26, lanes: 0, name: 'Runway 18' }],
   },

@@ -40,8 +40,8 @@ interface Part { slot: Slot; rank: number; /** Has to be filled with a place, an
 const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/index.ts', './sky/index.ts', './land/index.ts', './build/index.ts', './cars/index.ts', './street/index.ts']) as Record<string, () => Promise<Record<string, PlaceModuleFactory>>>;
 /** File, factory, its turn (ranks up to 9 belong to the place somebody is falling towards), whether it is filled with a place, and whether it is only seen there. */
 const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number, local: boolean, city: boolean]> = {
-  space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], fx: ['./fx3/index.ts', 'createFx', 2, true, false],
-  sky: ['./sky/index.ts', 'createSky', 3, true, true], land: ['./land/index.ts', 'createLand', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
+  space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], sky: ['./sky/index.ts', 'createSky', 2, true, true],
+  land: ['./land/index.ts', 'createLand', 3, true, true], buildings: ['./build/index.ts', 'createBuildings', 4, true, true], cars: ['./cars/index.ts', 'createCars', 5, true, true], fx: ['./fx3/index.ts', 'createFx', 6, true, false], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
 };
 const HIDDEN = 0.5, LENS = 1, DUSK = 9, EXTRA = 20;
 /** Materials that nobody misses in the first picture: the fire of engines that are off, satellites on their way here, signs of pickups. */
@@ -115,6 +115,8 @@ export class Stage {
   /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
   prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.lost) this.make(p.slot).catch(() => {}); else if (p.local && p.m) void this.fill(p); }
   get ready(): number { return Object.values(this.parts).every((p) => p.lost || (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
+  /** Enough of it to come down on: a sky, the ground, and something standing on it. What will not come is not waited for. */
+  stands(n: number): boolean { return (['sky', 'land', 'buildings'] as const).every((s) => { const p = this.parts[s]; return p.lost || p.lame === n || (p.built && p.place === n) || (!!this.only && !p.made); }); }
   async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
