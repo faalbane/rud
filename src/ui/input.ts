@@ -16,9 +16,11 @@ export interface PadState {
   watching: boolean;
   /** Written by the screens: DOM on top of a replay (the tag in the lower left corner first), CSS px. */
   cover: { x: number; y: number; w: number; h: number }[];
+  /** Written by the screens: the way out during a flight by touch. */
+  quit: { x: number; y: number; w: number; h: number } | null;
 }
 /** One player, one pair of thumbs: the HUD reads this directly so HudFrame does not need to carry it. */
-export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, docking: false, watching: false, cover: [] };
+export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, docking: false, watching: false, cover: [], quit: null };
 
 export interface Box { t: number; r: number; b: number; l: number; }
 /** Where the big round button sits (CSS px). Shared by the HUD (draws it) and the hit test (whole right half counts). */

@@ -45,7 +45,8 @@ float landH(vec2 p) {
   float d = dryD(p); if (d < ${f1(DRY.r)}) return d <= ${f1(DRY.flat)} ? 0.0 : ${f1(DRY.h)} * smoothstep(${f1(DRY.flat)}, ${f1(DRY.crest)}, d) * (1.0 - smoothstep(${f1(DRY.crest)}, ${f1(DRY.r)}, d)) * (0.78 + 0.16 * sin(p.x * 0.031 + p.y * 0.012) + 0.12 * sin(p.y * 0.043 - p.x * 0.009));
   d = woodD(p); return d >= ${f1(WOODS.r)} ? 0.0 : ${f1(WOODS.h)} * (1.0 - smoothstep(30.0, ${f1(WOODS.r)}, d)) * (0.8 + 0.2 * sin(p.x * 0.019 + 1.0) * sin(p.y * 0.023));
 }
-vec3 landN(vec2 p) { float h = landH(p); return normalize(vec3(h - landH(p + vec2(0.7, 0.0)), 0.7, h - landH(p + vec2(0.0, 0.7)))); }
+/** h = landH(p) */
+vec3 landN(vec2 p, float h) { return normalize(vec3(h - landH(p + vec2(0.7, 0.0)), 0.7, h - landH(p + vec2(0.0, 0.7)))); }
 /** The hills in the way of the evening sun: 1 = full sun at height y. */
 float hillSun(vec2 p, float y) { float s = 1.0; for (int i = 0; i < 6; i++) { float t = 16.0 + 44.0 * float(i); s = min(s, 1.0 - smoothstep(-1.5 - t * 0.022, 1.0 + t * 0.022, landH(p + vec2(${f1(SX)}, ${f1(SZ)}) * t) - y - t * ${EL.toFixed(4)})); } return s; }
 /** Metres from the middle of the dirt road, and the distance travelled along it. */
@@ -65,9 +66,9 @@ void wildMask(vec2 p) {
   float n = texture2D(tFbm, p / 260.0 + 0.13).r * 0.65 + texture2D(tFbm, p / 61.0).g * 0.35; n = clamp((n - 0.32) * 2.8, 0.0, 1.0); // tongues of it reach in between the last houses
   float fr = texture2D(tFbm, p / 7.0).b * 9.0; gWild = 1.0 - smoothstep(vec2(0.0), vec2(9.0, 7.0), vec2(a, b) - 6.0 - 50.0 * n - max(gBay, 0.0) + fr);
 }
-/** Round tufts with the evening shadow they throw: x = plant, y = shadow. */
-vec2 tufts(vec2 p, float cell, float dens, float fm) {
-  p += (texture2D(tDetail, p / 1.9).rg - 0.5) * 0.85 * clamp(1.4 - fm * 4.0, 0.0, 1.0); vec2 g = p / cell, id = floor(g), o = vec2(0.0); float k = clamp(1.5 - fm / cell * 1.6, 0.0, 1.0); if (k <= 0.0) return vec2(dens * 0.22, dens * 0.30);
+/** Round tufts with the evening shadow they throw: x = plant, y = shadow. ragged = texture2D(tDetail, p / 1.9), read by the caller because some call from a loop. */
+vec2 tufts(vec2 p, vec2 ragged, float cell, float dens, float fm) {
+  p += (ragged - 0.5) * 0.85 * clamp(1.4 - fm * 4.0, 0.0, 1.0); vec2 g = p / cell, id = floor(g), o = vec2(0.0); float k = clamp(1.5 - fm / cell * 1.6, 0.0, 1.0); if (k <= 0.0) return vec2(dens * 0.22, dens * 0.30);
   for (int j = 0; j < 2; j++) { vec2 c = id + vec2(float(j) * ${SX < 0 ? '-1.0' : '1.0'}, 0.0); float h = h21(c + 0.7); if (h > dens) continue; vec2 q = p - (c + 0.3 + 0.4 * vec2(h21(c + 3.1), h21(c + 5.9))) * cell; float r = cell * (0.07 + 0.13 * fract(h * 71.0)); o.x = max(o.x, smoothstep(r, r * 0.75 - fm, length(q)));
     float l = dot(q, vec2(${f1(-SX)}, ${f1(-SZ)})), w = abs(dot(q, vec2(${f1(SZ)}, ${f1(-SX)}))); o.y = max(o.y, smoothstep(r, r * 0.5 - fm, w) * smoothstep(0.0, r, l) * smoothstep(r * 5.0, r * 1.5, l)); }
   return mix(vec2(dens * 0.22, dens * 0.30), o, k);
@@ -78,8 +79,8 @@ void stones(vec2 p, float cell, float dens, float fm, vec3 tint, inout vec3 alb,
   vec2 u = vec2(q.x * cos(an) - q.y * sin(an), (q.x * sin(an) + q.y * cos(an)) * 1.45); float d = max(length(u), max(abs(u.x) * 0.95 + abs(u.y) * 0.45, abs(u.y) * 1.12)) / r, in_ = smoothstep(1.0 + fm / r, 1.0 - fm / r, d), l = dot(q, vec2(${f1(-SX)}, ${f1(-SZ)})), w = abs(dot(q, vec2(${f1(SZ)}, ${f1(-SX)}))), sh = smoothstep(r, r * 0.7, w) * smoothstep(0.0, r * 0.5, l) * smoothstep(r * 4.5, r * 1.2, l) * (1.0 - in_);
   alb *= 1.0 - 0.5 * sh * k; alb = mix(alb, tint * (0.65 + 0.7 * a), in_ * k * 0.9); bump = mix(bump, -q / r * 0.85, in_ * k); // the slope of a dome
 }
-void desert(vec2 p, float y, float fm, inout vec3 alb, inout vec2 bump, inout float open_) {
-  vec2 q = (p - DRYC.xy) * vec2(1.0, DRYC.z); float d = length(q), ang = atan(q.y, q.x) / 6.2831853; vec2 T = vec2(-q.y, q.x) / max(d, 1.0); float steep = 1.0 - landN(p).y, side = smoothstep(0.012, 0.12, steep);
+void desert(vec2 p, float y, float steep, float fm, inout vec3 alb, inout vec2 bump, inout float open_) {
+  vec2 q = (p - DRYC.xy) * vec2(1.0, DRYC.z); float d = length(q), ang = atan(q.y, q.x) / 6.2831853; vec2 T = vec2(-q.y, q.x) / max(d, 1.0); float side = smoothstep(0.012, 0.12, steep);
   vec4 a = texture2D(tFbm, p / 210.0), b = texture2D(tFbm, p / 43.0), c = texture2D(tFbm, p / 9.7), e = texture2D(tDetail, p / 3.3);
   // gullies: water runs down here once a year and makes the most of it
   float lod = max(2.0, log2(fm * 10.0)); float wander = (a.r - 0.5) * 0.55; vec2 gu = vec2(ang * 26.0 + wander, d / 230.0 + a.g * 0.12), gv = vec2(ang * 83.0 + wander * 2.0, d / 95.0); float g1 = textureLod(tFbm, gu, lod).r, g2 = textureLod(tFbm, gv, lod + 1.8).g, G = (g1 - 0.5) * 1.5 + (g2 - 0.5) * 0.9;
@@ -91,8 +92,9 @@ void desert(vec2 p, float y, float fm, inout vec3 alb, inout vec2 bump, inout fl
   alb = mix(alb, vec3(0.300, 0.246, 0.190) * (0.74 + 0.40 * c.b + 0.45 * stone), scree * 0.85); alb *= 1.0 - 0.38 * smoothstep(0.35, 0.8, e.a) * clamp(1.2 - fm * 3.0, 0.0, 1.0); alb *= mix(1.0, 0.74 + 0.52 * smoothstep(-0.5, 0.45, G), side);
   // what grows: grey sage and dead grass, more of it where the water ends up
   float wet = smoothstep(0.40, 0.66, b.g * 0.5 + a.b * 0.5 + 0.14 * smoothstep(0.1, -0.4, G) * side) * (1.0 - rock) * smoothstep(${f1(DRY.flat + 4)}, ${f1(DRY.flat + 40)}, d); alb = mix(alb, vec3(0.235, 0.195, 0.098), wet * 0.45);
-  vec2 t1 = tufts(p, 3.1, 0.20 + 0.45 * wet, fm), t2 = tufts(p + 40.0, 7.3, 0.15 + 0.5 * wet, fm), t = max(t1, t2) * step(${f1(DRY.flat + 2)}, d); alb = mix(alb * (1.0 - 0.55 * t.y), mix(vec3(0.060, 0.062, 0.034), vec3(0.135, 0.125, 0.070), c.r), t.x * 0.8); bump *= 1.0 - 0.4 * t.x;
-  float loose = step(${f1(DRY.flat)}, d) * (0.10 + 0.55 * scree + 0.25 * side * (1.0 - wet)); stones(p, 0.55, loose * 1.2, fm, vec3(0.270, 0.200, 0.145), alb, bump); stones(p + 9.0, 1.7, loose * 0.9, fm, vec3(0.250, 0.180, 0.125), alb, bump); stones(p + 31.0, 5.3, loose * 0.7, fm, vec3(0.215, 0.150, 0.102), alb, bump);
+  vec2 r1 = texture2D(tDetail, p / 1.9).rg, r2 = texture2D(tDetail, (p + 40.0) / 1.9).rg, t = vec2(0.0); for (int i = 0; i < 2; i++) t = max(t, tufts(i == 0 ? p : p + 40.0, i == 0 ? r1 : r2, i == 0 ? 3.1 : 7.3, i == 0 ? 0.20 + 0.45 * wet : 0.15 + 0.5 * wet, fm)); t *= step(${f1(DRY.flat + 2)}, d); alb = mix(alb * (1.0 - 0.55 * t.y), mix(vec3(0.060, 0.062, 0.034), vec3(0.135, 0.125, 0.070), c.r), t.x * 0.8); bump *= 1.0 - 0.4 * t.x;
+  float loose = step(${f1(DRY.flat)}, d) * (0.10 + 0.55 * scree + 0.25 * side * (1.0 - wet));
+  for (int i = 0; i < 3; i++) stones(p + (i == 0 ? 0.0 : i == 1 ? 9.0 : 31.0), i == 0 ? 0.55 : i == 1 ? 1.7 : 5.3, loose * (i == 0 ? 1.2 : i == 1 ? 0.9 : 0.7), fm, i == 0 ? vec3(0.270, 0.200, 0.145) : i == 1 ? vec3(0.250, 0.180, 0.125) : vec3(0.215, 0.150, 0.102), alb, bump);
   // the lake's edge: the same mud and salt as the bed that oddBase.ts lays over it
   float in_ = d / ${f1(DRY.flat)} + (b.r - 0.5) * 0.10; alb = mix(mix(vec3(0.33, 0.285, 0.225), vec3(0.42, 0.395, 0.355), 0.5 * smoothstep(0.7, 0.93, in_)), alb, smoothstep(0.93, 1.06, in_)); bump *= mix(0.25, 1.0, smoothstep(0.93, 1.06, in_));
   // two ruts, a crown of weeds, and the bank the grader left
@@ -104,14 +106,15 @@ void forest(vec2 p, float y, float fm, inout vec3 alb, inout vec2 bump, inout fl
   vec4 a = texture2D(tFbm, p / 120.0), b = texture2D(tFbm, p / 23.0), c = texture2D(tFbm, p / 5.1), e = texture2D(tDetail, p / 1.7); float r = woodD(p) - ${f1(WOODS.r)} - gBay, deep = smoothstep(22.0, -26.0, r + (a.g - 0.5) * 50.0), moss = smoothstep(0.42, 0.60, b.r * 0.6 + a.r * 0.4), near_ = clamp(1.3 - fm * 1.6, 0.0, 1.0);
   vec3 litter = mix(vec3(0.074, 0.046, 0.026), vec3(0.118, 0.078, 0.043), c.r * 0.6 + e.b * 0.5 * near_), green = mix(vec3(0.030, 0.043, 0.013), vec3(0.058, 0.074, 0.022), c.g); alb = mix(litter, green, moss * 0.85); alb *= 1.0 - 0.45 * smoothstep(0.4, 0.8, e.a) * near_;
   alb = mix(mix(vec3(0.088, 0.092, 0.036), vec3(0.135, 0.120, 0.055), c.b) * (0.75 + 0.4 * b.g), alb, deep); // rough grass out in the open
-  vec2 t = tufts(p, 2.3, 0.55, fm); alb = mix(alb, vec3(0.026, 0.044, 0.014), t.x * 0.65); alb *= 1.0 - 0.3 * t.y * (1.0 - deep); stones(p + 13.0, 0.7, 0.35 * deep, fm, vec3(0.070, 0.046, 0.028), alb, bump);
+  vec2 t = tufts(p, texture2D(tDetail, p / 1.9).rg, 2.3, 0.55, fm); alb = mix(alb, vec3(0.026, 0.044, 0.014), t.x * 0.65); alb *= 1.0 - 0.3 * t.y * (1.0 - deep); stones(p + 13.0, 0.7, 0.35 * deep, fm, vec3(0.070, 0.046, 0.028), alb, bump);
   // from high up the floor is what one sees between the crowns: nearly nothing
   alb = mix(alb, vec3(0.012, 0.018, 0.008), deep * smoothstep(0.35, 1.6, fm) * 0.75); float far_ = smoothstep(0.25, 1.4, fm); open_ = mix(1.0, mix(1.55, 0.34, far_), deep); alb *= mix(1.35, 1.0, far_); bump += (b.rg - 0.5) * 0.7 + (c.rg - 0.5) * 0.6 * near_ + (e.rg - 0.5) * 0.7 * near_;
 }
 /** To be called after groundSurf(); mesh = the normal and height of the triangle, which a crater has of its own. */
 void wild(vec3 wp, vec3 mesh, float fm, inout vec3 gn) {
-  float k = max(gWild.x, gWild.y); if (k <= 0.0) return; vec2 p = wp.xz, bump = vec2(0.0); float y = landH(p), open_ = 1.0, sun; vec3 alb = vec3(0.1), N = normalize(mix(landN(p), mesh, smoothstep(0.35, 0.9, abs(wp.y - y))));
-  if (gWild.x > gWild.y) { desert(p, y, fm, alb, bump, open_); sun = hillSun(p, wp.y); } else { forest(p, y, fm, alb, bump, open_); float r = woodD(p) - ${f1(WOODS.r)} - gBay; sun = hillSun(p, wp.y) * mix(1.0, 0.9 * smoothstep(0.54, 0.64, texture2D(tFbm, vec2(dot(p, vec2(${f1(SZ)}, ${f1(-SX)})) / 11.0, dot(p, vec2(${f1(SX)}, ${f1(SZ)})) / 70.0)).r), smoothstep(30.0, -20.0, r)); }
+  float k = max(gWild.x, gWild.y); if (k <= 0.0) return; vec2 p = wp.xz, bump = vec2(0.0); float y = landH(p), open_ = 1.0, sun; vec3 alb = vec3(0.1), slope = landN(p, y), N = normalize(mix(slope, mesh, smoothstep(0.35, 0.9, abs(wp.y - y))));
+  sun = hillSun(p, wp.y);
+  if (gWild.x > gWild.y) desert(p, y, 1.0 - slope.y, fm, alb, bump, open_); else { forest(p, y, fm, alb, bump, open_); float r = woodD(p) - ${f1(WOODS.r)} - gBay; sun *= mix(1.0, 0.9 * smoothstep(0.54, 0.64, texture2D(tFbm, vec2(dot(p, vec2(${f1(SZ)}, ${f1(-SX)})) / 11.0, dot(p, vec2(${f1(SX)}, ${f1(SZ)})) / 70.0)).r), smoothstep(30.0, -20.0, r)); }
   gS.alb = mix(gS.alb, alb, k); gS.n = mix(gS.n, bump, k); gS.rough = mix(gS.rough, 0.96, k); gS.puddle *= 1.0 - k; gS.metal *= 1.0 - k; gS.road *= 1.0 - k; gDamp *= 1.0 - k; gn = normalize(mix(gn, N, k)); gLight = mix(gLight, vec4(0.0, 0.0, 0.0, open_), k); gEmit *= 1.0 - k; gSun = mix(gSun, sun, k);
 }
 `;

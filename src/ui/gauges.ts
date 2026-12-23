@@ -46,14 +46,14 @@ export class Gauges {
     return y;
   }
 
-  /** The Moon's orbit, seen from the side by somebody who is supposed to be keeping an eye on it. (x, y) is the top right corner. */
-  moon(c: Ctx, st: Stage, sim: SimView, x1: number, y0: number, alpha: number): void {
+  /** The Moon's orbit, seen from the side by somebody who is supposed to be keeping an eye on it. (x, y) is the top right corner; room: what the number leaves free there, for the way out on a phone. */
+  moon(c: Ctx, st: Stage, sim: SimView, x1: number, y0: number, alpha: number, room = 0): void {
     const m = sim.moonMeter ?? 0, { now, dt } = st; this.moonA += (alpha - this.moonA) * Math.min(1, dt * 5); if (this.moonA < 0.02) return; this.shown += (m - this.shown) * Math.min(1, dt * 3.2);
     const k = st.tall ? st.p * 0.82 : clamp(st.u, st.small ? 0.68 : 0.72, 2.4), w = 236 * k, h = 172 * k, x0 = x1 - w, v = this.shown, hit = clamp(1 - (now - this.nudgeAt) / 0.9), jit = CALM ? 0 : hit * hit * 5 * k, col = v < 0.3 ? '#fff' : v < 0.65 ? GOLD : RED;
-    c.save(); c.globalAlpha *= this.moonA; c.translate(Math.sin(now * 80) * jit, Math.cos(now * 67) * jit); scrim(c, x0 + w / 2, y0 + h / 2, w * 0.95, 0.5, 0.78); st.take(x0 - 6, y0 - 4, w + 12, h + 10);
+    c.save(); c.globalAlpha *= this.moonA; c.translate(Math.sin(now * 80) * jit, Math.cos(now * 67) * jit); scrim(c, x0 + w / 2, y0 + h / 2, w * 0.95, 0.5, 0.78); st.take(x0 - 6, y0 - 4, w + 12, h + (room ? 24 * k : 0) + 10);
     text(c, 'ORBITAL STABILITY', x1, y0 + 14 * k, Math.max(11, 13.5 * k), { w: 600, track: 0.16, align: 'right', a: 0.8 });
-    const pct = Math.max(0, Math.round((1 - v) * 100)), z = 40 * k, nw = numeral(c, String(pct), x1 - z * 0.52, y0 + 54 * k, z, 'right', col); text(c, '%', x1, y0 + 54 * k, z * 0.45, { align: 'right', color: col });
-    text(c, v < 0.02 ? 'as usual' : v < 0.3 ? 'slightly off' : v < 0.65 ? 'wobbly' : v < 0.985 ? 'very wobbly' : 'not applicable', x1 - nw - z * 0.8, y0 + 54 * k, Math.max(12, 15 * k), { align: 'right', a: 0.85 });
+    const pct = Math.max(0, Math.round((1 - v) * 100)), z = 40 * k, nw = numeral(c, String(pct), x1 - room - z * 0.52, y0 + 54 * k, z, 'right', col); text(c, '%', x1 - room, y0 + 54 * k, z * 0.45, { align: 'right', color: col });
+    text(c, v < 0.02 ? 'as usual' : v < 0.3 ? 'slightly off' : v < 0.65 ? 'wobbly' : v < 0.985 ? 'very wobbly' : 'not applicable', room ? x1 : x1 - nw - z * 0.8, y0 + (room ? 184 : 54) * k, Math.max(12, 15 * k), { align: 'right', a: 0.85 });
     // Ellipse with the Earth in one focus; the Moon sits at the far end and the near end comes closer with every shove.
     const ra = w * 0.47, rp = ra * Math.max(0.004, 1 - v) ** 1.35, A = (ra + rp) / 2, B = Math.sqrt(ra * rp) * 0.36, ex = x1 - ra - 10 * k, ey = y0 + 112 * k, cx = ex + ra - A;
     c.setLineDash([3, 4]); c.strokeStyle = 'rgba(255,255,255,.3)'; c.lineWidth = 1; c.beginPath(); c.ellipse(ex, ey, ra, ra * 0.36, 0, 0, TAU); c.stroke(); c.setLineDash([]); c.beginPath(); c.ellipse(cx, ey, A, B, 0, 0, TAU); cased(c, col, 1.8);

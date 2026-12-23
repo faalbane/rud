@@ -93,8 +93,7 @@ uint ihash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca6
 float hh(int a, int b, int c) { return float(ihash(uint(a) * 73856093u ^ uint(b) * 19349663u ^ uint(c) * 83492791u) & 0xffffffu) / 16777215.0; }
 vec4 hh4(int a, int b, int c) { uint h = ihash(uint(a) * 73856093u ^ uint(b) * 19349663u ^ uint(c) * 83492791u); uint k = ihash(h + 0x9e3779b9u); return vec4(h & 0xffffu, h >> 16, k & 0xffffu, k >> 16) / 65535.0; }
 /** Box-filtered pulse train of period 1 that is on for fract(x) in [a,b]; w = pixel footprint in periods. */
-float ipulse(float x, float a, float b) { float f = floor(x); return f * (b - a) + clamp(x - f - a, 0.0, b - a); }
-float pulse(float x, float a, float b, float w) { w = max(w, 1.5e-3); a = clamp(a, 0.0, 1.0); b = clamp(b, 0.0, 1.0); return b <= a ? 0.0 : clamp((ipulse(x + 0.5 * w, a, b) - ipulse(x - 0.5 * w, a, b)) / w, 0.0, 1.0); }
+float pulse(float x, float a, float b, float w) { w = max(w, 1.5e-3); a = clamp(a, 0.0, 1.0); b = clamp(b, 0.0, 1.0); float on = b - a; if (on <= 0.0) return 0.0; vec2 e = vec2(x + 0.5 * w, x - 0.5 * w), f = floor(e); e = f * on + clamp(e - f - a, 0.0, on); return clamp((e.x - e.y) / w, 0.0, 1.0); }
 /** Thin line of half-width h centred on integers. */
 float lines(float x, float h, float w) { return pulse(x + 0.5, 0.5 - h, 0.5 + h, w); }
 /** Single filtered interval. */
@@ -149,10 +148,10 @@ varying vec3 vL; varying vec3 vRay; varying float vTorn; flat varying uvec4 vId;
 
 struct Surf { vec3 alb; vec3 emi; float rough; float metal; float ao; float sun; float env; float h; vec3 n; };
 Surf S; bool gHeli;
-int gSid, gFace, gStyle, gExt, gDead, gSlot, gVar, gK, gMat; ivec3 gC, gN; vec3 gDim, gSz, gTint, gRd; float gSeed, gFail, gDmg, gNear, gW, gCw, gWin; vec2 gUV, gFp; mat3 gFrame; bool gHurt;
+int gSid, gFace, gStyle, gExt, gDead, gSlot, gVar, gK, gMat, gCell0; ivec3 gC, gN; vec3 gDim, gSz, gTint, gRd; float gSeed, gFail, gDmg, gNear, gW, gCw, gWin; vec2 gUV, gFp; mat3 gFrame; bool gHurt;
 vec4 P(int i) { return texelFetch(uStruct, ivec2(i, gSid), 0); }
 vec4 noiseAt(vec2 p) { return texture(uNoise, p); }
-ivec4 cellTexel(ivec3 c) { int i = int(P(13).x) + c.x + gN.x * (c.z + gN.z * c.y); return ivec4(texelFetch(uCell, ivec2(i & 127, i >> 7), 0) * 255.0 + 0.5); }
+ivec4 cellTexel(ivec3 c) { int i = gCell0 + c.x + gN.x * (c.z + gN.z * c.y); return ivec4(texelFetch(uCell, ivec2(i & 127, i >> 7), 0) * 255.0 + 0.5); }
 float cellDmg(ivec3 c, float own) { if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, gN))) return own; ivec4 t = cellTexel(c); return t.a == 255 ? own : t.r != gSlot ? 1.0 : float(t.b) / 255.0; }
 /** Damage at a point of this wall, smooth from cell to cell; a hole counts as 1. */
 float dmgAt(vec2 uv) {
@@ -161,8 +160,9 @@ float dmgAt(vec2 uv) {
   ivec3 c = gC; c[a] = int(floor(q.x)); c[b] = int(floor(q.y)); ivec3 da = ivec3(0), db = ivec3(0); da[a] = 1; db[b] = 1;
   return mix(mix(cellDmg(c, gDmg), cellDmg(c + da, gDmg), f.x), mix(cellDmg(c + db, gDmg), cellDmg(c + da + db, gDmg), f.x), f.y);
 }
+vec3 gHaze; // the sky it catches: rudShade() works it out where glass is broken
 /** Crazed glass: lets the room through as an even glow and catches the sky. */
-vec3 milky(vec3 rad) { return vec3(0.66, 0.76, 0.80) * (dot(rad, vec3(0.28)) + rad * 0.30 + rudSky(normalize(gFrame * vec3(0.2, 0.5, 0.8))) * 1.25 + 0.05); }
+vec3 milky(vec3 rad) { return vec3(0.66, 0.76, 0.80) * (dot(rad, vec3(0.28)) + rad * 0.30 + gHaze * 1.25 + 0.05); }
 /** A pane after d worth of shaking. x: white with cracks, y: fallen out. p = position in the pane (m), e = its size, r = its luck. */
 vec2 shattered(vec2 p, vec2 e, vec4 r, float d) {
   float s = d * 1.3 - r.y * 0.85 - 0.04; if (s <= 0.0) return vec2(0.0);
@@ -247,32 +247,6 @@ void room(vec2 p, vec3 sz, vec3 d, vec4 r, vec3 lamp, out vec3 alb, out vec3 emi
   alb *= exp(-t * 0.28);
 }
 
-/** Pane radiance. rp = position in the room (m) seen through the pane, rs = room size, id = pane id, w = window texel, f0 = coating. */
-vec3 pane(vec2 rp, vec3 rs, vec2 id, vec4 w, float lit, float f0, vec3 coat, float tilt, float broken) {
-  vec4 r = hh4(int(id.x), int(id.y), gSid * 8 + gFace);
-  float avg = 1.0 - gNear; vec3 lamp = lampColor(w.b) * lit * mains(r.w, avg), in3 = lamp * vec3(0.92, 0.88, 0.84);
-#ifndef RUD_LOW
-  if (gNear > 0.0) {
-    vec3 a, e; vec3 d = vec3(gRd.xy, -gRd.z); room(clamp(rp, vec2(0.0), rs.xy), rs, d, r, lamp, a, e);
-    vec3 c = e + a * vec3(0.05, 0.055, 0.08);
-    float cut = rs.y * (1.0 - fract(r.w * 5.7) * 0.9) * step(0.45, r.z) + rs.y * step(r.z, 0.45); // blind lowered to here
-    float bl = smoothstep(cut - gFp.y, cut + gFp.y, rp.y) * (1.0 - broken);
-    float slat = 0.75 + 0.35 * pulse(rp.y / 0.09, 0.0, 0.6, gFp.y / 0.09);
-    c = mix(c, (lamp * vec3(1.05, 0.95, 0.8) * 0.62 + vec3(0.022, 0.023, 0.03)) * slat, bl);
-    in3 = mix(in3, c, gNear);
-  }
-#else
-  in3 *= (0.7 + 0.5 * clamp(rp.y / rs.y, 0.0, 1.0)) * (1.0 - 0.45 * (1.0 - smoothstep(-0.02, 0.02 + gFp.y, rp.y - 0.25 - 1.0 * r.z)));
-#endif
-  float sharp = 1.0 - smoothstep(0.25, 1.1, max(gFp.x, gFp.y));
-  vec2 warp = (textureLod(uNoise, gUV * 0.031 + r.zy * 3.0, 4.5).rg - 0.5) * 0.05;
-  vec3 n = normalize(vec3(((r.xy - 0.5) * tilt + warp) * sharp, 1.0)), rr = reflect(gRd, n); rr.z = abs(rr.z);
-  S.n = n;
-  float c1 = 1.0 - clamp(dot(-gRd, n), 0.0, 1.0), F = f0 + (1.0 - f0) * c1 * c1 * c1 * c1 * c1;
-  F *= 1.0 - broken;
-  return in3 * mix(vec3(1.0), coat * 1.5, 0.35 * step(0.1, f0)) * (1.0 - F) + cityMirror(rr, gFrame * rr) * F * mix(coat * 3.6, vec3(1.0), 0.25 + 0.75 * c1 * c1 * c1);
-}
-
 // ── wall materials ──────────────────────────────────────────────────────────────────────────
 /** 0 concrete · 1 brick · 2 ashlar · 3 metal panel · 4 corrugated · 5 clapboard · 6 board-formed · 7 stucco */
 vec3 wallMat(int kind, vec3 base) {
@@ -311,37 +285,69 @@ vec2 fins(float x, float hw, float depth, float period, float slope, float w) {
   return vec2(front, max(any - front, 0.0));
 }
 
-/** Street level behind glass. kind 1: stocked shops · 2: tower lobbies · 4: car showroom. rp = position in the bay, rs = bay size. */
-vec3 shopfront(vec2 rp, vec3 rs, vec2 id, int kind) {
-  bool shop = kind == 1; vec4 r = hh4(shop ? int(id.x) + 700 : 7, 3, gSid * 8 + gFace); float on = (!shop || r.x < 0.82 ? 1.0 : 0.05) * mains(r.w, 1.0 - gNear);
-  vec3 lamp = lampColor(kind == 2 ? 0.16 + 0.14 * r.y : kind == 4 ? 0.62 : r.y * r.y) * on, c = lamp * (kind == 4 ? 1.7 : 1.05), d = vec3(gRd.xy, -gRd.z);
-#ifndef RUD_LOW
-  if (gNear > 0.0) {
-    vec3 e, a; float iz = 1.0 / max(d.z, 0.05);
-    if (shop) {
-      room(rp, rs, d, vec4(r.x, r.y, 0.9, 0.2), lamp * 0.95, a, e);
+/**
+ * What a facade asks for, and what it gets. Compilers copy a function to every place that calls it, and a room behind glass with the city mirrored in front of it is
+ * half this shader: so each facade comes in two halves, and rudShade() goes through the glass once in between, for whoever asked.
+ */
+const int NOTHING = 0, PANE = 1, SHOP = 2, MIRROR = 3, ROOM = 4;
+int qLook, qKind; vec2 qAt; vec3 qRoom; vec2 qId; vec4 qWin, qLuck; float qLit, qF0, qTilt, qBroken; vec3 qCoat, qRay;
+/** Radiance of a window. A pane: position in the room (m) seen through it, room size, pane id, window texel, light, coating at 0°, its colour, how crooked it hangs, broken. */
+void askPane(vec2 at, vec3 size, vec2 id, vec4 w, float lit, float f0, vec3 coat, float tilt) { qLook = PANE; qAt = at; qRoom = size; qId = id; qWin = w; qLit = lit; qF0 = f0; qCoat = coat; qTilt = tilt; }
+/** Street level behind glass. kind 1: stocked shops · 2: tower lobbies · 4: car showroom. at = position in the bay, size = of the bay. */
+void askShop(vec2 at, vec3 size, vec2 id, int kind) { qLook = SHOP; qAt = at; qRoom = size; qId = id; qKind = kind; }
+/** Only what is mirrored along a ray in the facade frame. */
+void askMirror(vec3 r) { qLook = MIRROR; qRay = r; }
+/** Only a lit room. */
+void askRoom(vec2 at, vec3 size, vec4 luck) { qLook = ROOM; qAt = at; qRoom = size; qLuck = luck; }
+
+vec3 look() {
+  bool pane = qLook == PANE, shop = qLook == SHOP && qKind == 1, open_ = qLook == ROOM; vec2 rp = qAt; vec3 rs = qRoom, d = vec3(gRd.xy, -gRd.z), n = vec3(0.0, 0.0, 1.0), lamp = vec3(0.0), c = vec3(0.0), a = vec3(0.0), e = vec3(0.0);
+  vec4 r = open_ ? qLuck : hh4(pane ? int(qId.x) : shop ? int(qId.x) + 700 : 7, pane ? int(qId.y) : 3, gSid * 8 + gFace);
+  if (qLook != MIRROR) lamp = lampColor(pane ? qWin.b : open_ ? 0.55 : qKind == 2 ? 0.16 + 0.14 * r.y : qKind == 4 ? 0.62 : r.y * r.y) * (pane ? qLit : shop && r.x >= 0.82 ? 0.05 : 1.0) * mains(r.w, open_ ? 0.0 : 1.0 - gNear);
+  c = pane ? lamp * vec3(0.92, 0.88, 0.84) : lamp * (qKind == 4 ? 1.7 : 1.05);
+#ifdef RUD_LOW
+  if (open_) room(rp, rs, d, r, lamp, a, e);
+  else if (pane) c *= (0.7 + 0.5 * clamp(rp.y / rs.y, 0.0, 1.0)) * (1.0 - 0.45 * (1.0 - smoothstep(-0.02, 0.02 + gFp.y, rp.y - 0.25 - 1.0 * r.z)));
+  else if (qLook == SHOP) c *= (0.45 + 0.75 * rp.y / rs.y) * (1.0 - 0.5 * step(rp.y, 0.5 + 1.1 * hh(int(floor(gUV.x / 1.3)), gSid, 3)));
+#else
+  if (open_ || (gNear > 0.0 && (pane || shop))) room(pane ? clamp(rp, vec2(0.0), rs.xy) : rp, rs, d, shop ? vec4(r.x, r.y, 0.9, 0.2) : r, shop ? lamp * 0.95 : lamp, a, e);
+  if (gNear > 0.0 && qLook <= SHOP) {
+    float iz = 1.0 / max(d.z, 0.05);
+    if (pane) {
+      e += a * vec3(0.05, 0.055, 0.08);
+      float cut = rs.y * (1.0 - fract(r.w * 5.7) * 0.9) * step(0.45, r.z) + rs.y * step(r.z, 0.45); // blind lowered to here
+      float bl = smoothstep(cut - gFp.y, cut + gFp.y, rp.y) * (1.0 - qBroken);
+      float slat = 0.75 + 0.35 * pulse(rp.y / 0.09, 0.0, 0.6, gFp.y / 0.09);
+      e = mix(e, (lamp * vec3(1.05, 0.95, 0.8) * 0.62 + vec3(0.022, 0.023, 0.03)) * slat, bl);
+    } else if (shop) {
       for (int k = 0; k < 2; k++) { // gondola shelving, two aisles deep
         vec2 q = rp + d.xy * iz * (1.3 + 1.7 * float(k)); float x = q.x / 1.5 + 0.37 * float(k) + r.z, rk = fract(x) * 1.5, H = k == 0 ? 1.35 : 2.0; if (rk > 1.18 || q.y > H || q.y < 0.0) continue;
         vec2 g = vec2(q.x / (0.12 + 0.14 * hh(int(floor(q.y / 0.38)), int(floor(x)), 6)), q.y / 0.38); vec4 h = hh4(int(floor(g.x)) + 40, int(floor(g.y)) + 9 * k, int(r.x * 999.0) + int(floor(x))); float board = step(fract(g.y), 0.10), it = step(fract(g.y), 0.35 + 0.55 * h.w) * step(0.08, fract(g.x)) * step(0.12, h.x);
         vec3 goods = mix(vec3(dot(h.xyz, vec3(0.33))), h.xyz, 0.24); goods *= goods * 0.8; float gf = smoothstep(0.03, 0.09, max(gFp.x, gFp.y)); goods = mix(goods, vec3(0.16, 0.13, 0.11), 0.25 + 0.75 * gf); it = mix(it, 0.6, gf); board = mix(board, 0.1, gf); e = mix(vec3(0.05), goods, it) * lamp * (0.9 + 0.7 * q.y / H); e = mix(e, lamp * 0.42, board); break;
       }
     } else {
-      float D = kind == 4 ? 9.0 : 7.0, ty = (d.y > 0.0 ? rs.y - rp.y : rp.y) / max(abs(d.y), 1e-3), t = min(D * iz, ty); vec3 q = vec3(gUV.x, rp.y, 0.0) + d * t; float hy = clamp(q.y / rs.y, 0.0, 1.0);
+      float D = qKind == 4 ? 9.0 : 7.0, ty = (d.y > 0.0 ? rs.y - rp.y : rp.y) / max(abs(d.y), 1e-3), t = min(D * iz, ty); vec3 q = vec3(gUV.x, rp.y, 0.0) + d * t; float hy = clamp(q.y / rs.y, 0.0, 1.0);
       if (t < D * iz) e = d.y > 0.0 ? lamp * (0.30 + 7.0 * pulse(q.x / 2.4, 0.42, 0.58, 0.04) * pulse(q.z / 2.4, 0.42, 0.58, 0.04)) : lamp * vec3(0.30, 0.27, 0.24) * (0.35 + 0.5 * q.z / D) * (1.0 - 0.3 * lines(q.x / 1.2, 0.01, 0.03) - 0.3 * lines(q.z / 1.2, 0.01, 0.03));
       else { // back wall: timber or stone, lift doors, light slots
-        float bay = q.x / 5.4, f = fract(bay); vec3 w = kind == 4 ? vec3(0.72) : r.x < 0.5 ? vec3(0.42, 0.26, 0.15) * (0.75 + 0.4 * pulse(q.x / 0.16, 0.0, 0.7, 0.2)) : vec3(0.55, 0.51, 0.46);
-        e = w * lamp * (0.40 + 0.85 * hy * hy); if (kind == 2) { float dr = pulse(bay, 0.30, 0.70, 0.02) * step(q.y, 2.5); e = mix(e, lamp * vec3(0.32, 0.31, 0.30) * (0.35 + 0.35 * abs(f - 0.5)), dr); e += lamp * 2.6 * pulse(bay, 0.02, 0.055, 0.012); }
+        float bay = q.x / 5.4, f = fract(bay); vec3 w = qKind == 4 ? vec3(0.72) : r.x < 0.5 ? vec3(0.42, 0.26, 0.15) * (0.75 + 0.4 * pulse(q.x / 0.16, 0.0, 0.7, 0.2)) : vec3(0.55, 0.51, 0.46);
+        e = w * lamp * (0.40 + 0.85 * hy * hy); if (qKind == 2) { float dr = pulse(bay, 0.30, 0.70, 0.02) * step(q.y, 2.5); e = mix(e, lamp * vec3(0.32, 0.31, 0.30) * (0.35 + 0.35 * abs(f - 0.5)), dr); e += lamp * 2.6 * pulse(bay, 0.02, 0.055, 0.012); }
         e = mix(e, lamp * 0.10, step(q.y, 0.95) * pulse(q.x / 16.0, 0.35, 0.62, 0.01));
       }
       vec2 pl = vec2(gUV.x, rp.y) + d.xy * iz * 2.2; if (2.2 * iz < t && abs(fract(pl.x / gCw) - 0.5) < 0.035) e = lamp * vec3(0.30, 0.28, 0.26) * (0.5 + 0.7 * pl.y / rs.y);
-      if (kind == 4) for (int k = 0; k < 2; k++) { vec2 p = vec2(gUV.x, rp.y) + d.xy * iz * (1.4 + 3.2 * float(k)); float s = p.x / 5.6 + 0.43 * float(k), x = (fract(s) - 0.5) * 5.6; if (abs(x) > 2.25 || p.y < 0.0) continue; float top = 0.62 + 0.55 * smoothstep(1.7, 0.6, abs(x + 0.15)); if (p.y > top) continue; vec4 h = hh4(int(floor(s)), k, 77); vec3 pc = h.x < 0.4 ? vec3(0.65, 0.02, 0.01) : h.x < 0.6 ? vec3(0.7, 0.42, 0.0) : h.x < 0.8 ? vec3(0.01, 0.12, 0.5) : vec3(0.5); float wh = length(vec2(abs(x) - 1.35, p.y - 0.33)); e = wh < 0.33 ? vec3(0.02) + 0.12 * step(wh, 0.2) : p.y > 0.72 ? vec3(0.03, 0.04, 0.05) : p.y < 0.16 ? vec3(0.01) : pc * lamp * (0.35 + 1.5 * smoothstep(0.35, 0.75, p.y)); break; }
+      if (qKind == 4) for (int k = 0; k < 2; k++) { vec2 p = vec2(gUV.x, rp.y) + d.xy * iz * (1.4 + 3.2 * float(k)); float s = p.x / 5.6 + 0.43 * float(k), x = (fract(s) - 0.5) * 5.6; if (abs(x) > 2.25 || p.y < 0.0) continue; float top = 0.62 + 0.55 * smoothstep(1.7, 0.6, abs(x + 0.15)); if (p.y > top) continue; vec4 h = hh4(int(floor(s)), k, 77); vec3 pc = h.x < 0.4 ? vec3(0.65, 0.02, 0.01) : h.x < 0.6 ? vec3(0.7, 0.42, 0.0) : h.x < 0.8 ? vec3(0.01, 0.12, 0.5) : vec3(0.5); float wh = length(vec2(abs(x) - 1.35, p.y - 0.33)); e = wh < 0.33 ? vec3(0.02) + 0.12 * step(wh, 0.2) : p.y > 0.72 ? vec3(0.03, 0.04, 0.05) : p.y < 0.16 ? vec3(0.01) : pc * lamp * (0.35 + 1.5 * smoothstep(0.35, 0.75, p.y)); break; }
     }
     c = mix(c, e, gNear);
   }
-#else
-  c *= (0.45 + 0.75 * rp.y / rs.y) * (1.0 - 0.5 * step(rp.y, 0.5 + 1.1 * hh(int(floor(gUV.x / 1.3)), gSid, 3)));
 #endif
-  vec3 n = normalize(vec3((textureLod(uNoise, gUV * 0.05, 4.0).rg - 0.5) * 0.02, 1.0)), rr = reflect(gRd, n); rr.z = abs(rr.z); float c1 = 1.0 - clamp(-gRd.z, 0.0, 1.0), F = 0.06 + 0.94 * c1 * c1 * c1 * c1 * c1;
-  return c * (1.0 - F) + cityMirror(rr, gFrame * rr) * F;
+  if (open_) return e;
+  vec3 rr = qRay; float c1 = 1.0, F = 1.0;
+  if (qLook != MIRROR) { // old glass is never quite flat
+    vec2 warp = textureLod(uNoise, pane ? gUV * 0.031 + r.zy * 3.0 : gUV * 0.05, pane ? 4.5 : 4.0).rg - 0.5;
+    n = normalize(vec3(pane ? ((r.xy - 0.5) * qTilt + warp * 0.05) * (1.0 - smoothstep(0.25, 1.1, max(gFp.x, gFp.y))) : warp * 0.02, 1.0)); rr = reflect(gRd, n); rr.z = abs(rr.z);
+    c1 = 1.0 - clamp(pane ? dot(-gRd, n) : -gRd.z, 0.0, 1.0); float f0 = pane ? qF0 : 0.06; F = f0 + (1.0 - f0) * c1 * c1 * c1 * c1 * c1;
+  }
+  vec3 m = cityMirror(rr, gFrame * rr); if (!pane) return c * (1.0 - F) + m * F;
+  S.n = n; F *= 1.0 - qBroken;
+  return c * mix(vec3(1.0), qCoat * 1.5, 0.35 * step(0.1, qF0)) * (1.0 - F) + m * F * mix(qCoat * 3.6, vec3(1.0), 0.25 + 0.75 * c1 * c1 * c1);
 }
 `;

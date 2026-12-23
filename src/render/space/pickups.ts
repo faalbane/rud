@@ -34,17 +34,21 @@ function makeRings(defs: PickupDef[]) {
   const pos = new Float32Array(n * 4), dir = new Float32Array(n * 4), col = new Float32Array(n * 4), t0 = new THREE.InstancedBufferAttribute(new Float32Array(n).fill(-1), 1); t0.setUsage(THREE.DynamicDrawUsage); const v = new THREE.Vector3();
   defs.forEach((p, i) => { for (let k = 0; k < LAYERS; k++) { const j = i * LAYERS + k; if (p.stage === 'orbit') v.set(0, 0, 1); else v.set(APPROACH.X - p.x, APPROACH.Y - p.y, APPROACH.Z - p.z).normalize(); pos.set([p.x, p.y, p.z, p.r], j * 4); dir.set([v.x, v.y, v.z, k], j * 4); col.set([...COLOR[p.type], CELL[p.type]], j * 4); } });
   g.setAttribute('aPos', new THREE.InstancedBufferAttribute(pos, 4)); g.setAttribute('aDir', new THREE.InstancedBufferAttribute(dir, 4)); g.setAttribute('aCol', new THREE.InstancedBufferAttribute(col, 4)); g.setAttribute('aT0', t0);
-  const uniforms = { uShip: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) }, uGlyph: { value: glyphs() } };
+  const uniforms = { uShip: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) }, /** The ring ship while it is still to be found: xyz, w = 1. */ uHub: { value: new THREE.Vector4() }, uGlyph: { value: glyphs() } };
   // Drawn with the opaque layer (full resolution, MSAA, real depth test) so hairlines and numerals stay crisp; still pure light.
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uTime: ENV_UNIFORMS.uTime }, toneMapped: false, vertexShader: /* glsl */ `attribute vec4 aPos, aDir, aCol; attribute float aT0; uniform vec3 uShip, uFwd; uniform float uTime; varying vec2 vQ; varying vec4 vCol; varying float vR; varying float vK; varying float vFade; varying float vHit; varying float vDist; varying float vAge;
+    uniforms: { ...uniforms, uTime: ENV_UNIFORMS.uTime }, toneMapped: false, vertexShader: /* glsl */ `attribute vec4 aPos, aDir, aCol; attribute float aT0; uniform vec3 uShip, uFwd; uniform vec4 uHub; uniform float uTime; varying vec2 vQ; varying vec4 vCol; varying float vR; varying float vK; varying float vFade; varying float vHit; varying float vDist; varying float vAge;
 void main() {
   float k = aDir.w, age = aT0 >= 0.0 ? uTime - aT0 : -1.0; vec3 c = aPos.xyz, F = aDir.xyz; float r = aPos.w; vHit = 0.0; vFade = 1.0; vAge = max(age, 0.0);
   if (age > 0.62 || aPos.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   if (age >= 0.0) { float a = age / 0.62, e = 1.0 - pow(1.0 - a, 3.0); F = -uFwd; c = uShip + uFwd * mix(-6.0 - k * 5.0, 58.0 + k * 16.0, e); r = mix(r, 6.5 + k * 1.2, smoothstep(0.0, 0.45, a)) * (1.0 + 1.6 * smoothstep(0.55, 1.0, a)); vHit = 1.0; vFade = (1.0 - a) * (1.0 - a); if (k > 3.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } }
   else c -= F * (k < 3.5 ? k * k * 3.4 : -0.5);
-  vec3 R = normalize(cross(vec3(0.0, 1.0, 0.0), F)), U = cross(F, R); float dist = distance(cameraPosition, c); vDist = dist; if (age < 0.0) r = max(r, min(dist, 1250.0) * 0.037); float s = r * 1.30; // never smaller on screen than you can read; true size well before contact
-  if (k > 3.5) { s = r * 0.72; vFade = smoothstep(26.0, 130.0, dist); R = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); U = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); }
+  vec3 R = normalize(cross(vec3(0.0, 1.0, 0.0), F)), U = cross(F, R); float dist = distance(cameraPosition, c); vDist = dist; if (age < 0.0) { // never smaller on screen than you can read; true size well before contact
+    float big = max(r, min(dist, 1250.0) * 0.037); vec3 a = c - cameraPosition, b = uHub.xyz - cameraPosition; float veil = uHub.w * step(dist, length(b)) * smoothstep(350.0, 650.0, dist) * (1.0 - smoothstep(1.0, 1.5, length(cross(a, normalize(b))) / big));
+    r = mix(big, r, veil); vFade = 1.0 - veil * (k > 3.5 ? 0.88 : 0.6); // but not in front of the ship whose sign says: line up with the hub
+  }
+  float s = r * 1.30;
+  if (k > 3.5) { s = r * 0.72; vFade *= smoothstep(26.0, 130.0, dist); R = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); U = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); }
   if (dot(cameraPosition - c, F) < 0.0 && age < 0.0) vFade *= 0.35; vFade *= 1.0 - smoothstep(2600.0, 3300.0, dist);
   vec3 w = c + (R * position.x + U * position.y) * s; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); vQ = position.xy * (k > 3.5 ? 1.0 : 1.30 * r); vCol = aCol; vR = r; vK = k;
 }`,
@@ -141,12 +145,12 @@ export function createPickups(layout: CityLayout, quality: Quality, models: Mode
       const rich = s > afford[1] && left >= best.cost, m = rich ? best.near : best.far; if (rich) left -= best.cost; pose(best.list[k], f.time); dummy.scale.setScalar(1); dummy.updateMatrix(); m.setMatrixAt(m.count++, dummy.matrix); m.instanceMatrix.needsUpdate = true;
     }
   };
-  const shown: (boolean | null)[] = defs.map(() => null), fwd = new THREE.Vector3(), ship = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const hub = layout.satellites.find((q) => q.ring), shown: (boolean | null)[] = defs.map(() => null), fwd = new THREE.Vector3(), ship = new THREE.Vector3(), tmp = new THREE.Vector3();
   return {
     object,
     update(f: FrameCtx) {
       const space = worldOf(f.sim) !== 'city', { sim } = f, r = sim.rocket; rings.mesh.visible = f.phase !== 'crash' && f.phase !== 'settled' && f.phase !== 'entry' && f.phase !== 'docking' && f.sim.world !== 'moon';
-      ship.fromArray(r.prev).lerp(tmp.fromArray(r.pos), f.alpha); fwd.fromArray(r.vel).normalize(); rings.uniforms.uShip.value.copy(ship); rings.uniforms.uFwd.value.copy(fwd);
+      ship.fromArray(r.prev).lerp(tmp.fromArray(r.pos), f.alpha); fwd.fromArray(r.vel).normalize(); rings.uniforms.uShip.value.copy(ship); rings.uniforms.uFwd.value.copy(fwd); if (hub) rings.uniforms.uHub.value.set(hub.x, hub.y, hub.z, space && !sim.docked && !sim.satelliteHit[hub.id] ? 1 : 0);
       // both stages share one coordinate range near z = 0, so only the current stage's instances may show
       for (let i = 0; i < defs.length; i++) {
         const p = defs[i], here = (p.stage === 'orbit') === space, taken = !!sim.pickupTaken[p.id]; if (taken && when[i] < 0) { when[i] = f.time - 1; rings.take(i, f.time - 1); }

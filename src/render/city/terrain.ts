@@ -167,6 +167,23 @@ class Blocks {
   }
 }
 
+/** What groundMaterial() has to know about the land beyond the maps; range = as far as the instanced blocks reach. */
+export const farGround = (range: number) => ({ pars: LAND_GLSL + DISTRICT_GLSL + WILD_GLSL + WILD_HOLE_GLSL, uniforms: {}, skip: 'max(gWild.x, gWild.y) >= 1.0', pre: /* glsl */ `
+  float landD = landSDF(vWp.xz); if (landD < 0.0 && vWn.y > 0.9) discard; if (vZone > -1.5 && abs(vWp.y) < 0.01 && wildHole(vWp.xz)) discard; wildMask(vWp.xz);
+  int dist_ = districtOf(vWp.xz); gP = districtP(vWp.xz, dist_); gSouth = dist_ == 0 && abs(vWp.x) < 1300.0 ? 1.0 : 0.0;`,
+  post: /* glsl */ `// beyond the instanced blocks the city is painted: roofs, window light and street light per block, thinning out into woodland below the hills
+  float R_ = length(vWp.xz * vec2(1.0, vWp.z > 0.0 ? 0.8 : 1.0)), carpet = smoothstep(${(range * 0.7).toFixed(1)}, ${(range * 1.02).toFixed(1)}, R_);
+  if (carpet > 0.0) {
+    float town = texture2D(tFbm, vWp.xz / 5200.0 + 0.2).r * 0.7 + texture2D(tFbm, vWp.xz / 1500.0).g * 0.3, wood = smoothstep(-0.06, 0.12, smoothstep(5200.0, 9800.0, R_) - town + 0.16);
+    vec2 c0 = gP / 96.0, c1 = gP / 32.0; float a0 = h21(floor(c0) + 3.7), a1 = h21(floor(c1) + 1.3), k0 = clamp(1.6 - gFm / 60.0, 0.0, 1.0), k1 = clamp(1.6 - gFm / 20.0, 0.0, 1.0); vec2 e1 = abs(fract(c1) - 0.5);
+    float roof = mix(0.45, step(max(e1.x, e1.y), 0.36) * step(0.25, a1), k1); vec3 blk = mix(gS.alb, vec3(0.13, 0.11, 0.095) * (0.5 + a1), roof * 0.8);
+    gS.alb = mix(gS.alb, mix(blk, vec3(0.020, 0.030, 0.013) * (0.7 + 0.6 * a1 * k1), wood), carpet);
+    vec3 tint = mix(vec3(1.0, 0.50, 0.20), vec3(1.0, 0.80, 0.55), step(0.6, h21(floor(c0 / 3.0) + 5.0)));
+    gLight.rgb *= 1.0 - carpet * mix(0.35, 1.0, wood); gEmit += tint * carpet * (1.0 - wood) * mix(0.030, 0.42 * pow(a1, 7.0) * step(max(e1.x, e1.y), 0.3) + 0.02 * a0, k1) * mix(1.0, 0.35 + 1.3 * a0, k0);
+    gS.puddle *= 1.0 - carpet; gSun = mix(gSun, 0.35, carpet * wood);
+  }
+  wild(vWp, normalize(vWn), gFm, gn);` });
+
 export function createTerrain(layout: CityLayout, quality: Quality): RenderModule {
   const maps = cityMaps(layout, quality), object = new THREE.Group(), rng = new Rng(7331), low = quality.tier === 'low'; object.name = 'terrain';
   const NEAR = low ? 760 : quality.tier === 'medium' ? 950 : 1150; // more lamps per block inside this radius
@@ -184,21 +201,7 @@ export function createTerrain(layout: CityLayout, quality: Quality): RenderModul
     for (let x = -9000; x < 9000; x += 30) { const m = x + 15; if (Math.abs(m) < 576 || Math.abs(m - riverX(shoreZ(m))) < riverW(456)) continue; bank(x, shoreZ(x), x + 30, shoreZ(x + 30), 0, 1); }
     for (let z = -5500; z < 900; z += 40) for (const s of [-1, 1]) { const a = riverX(z) + s * riverW(z), b = riverX(z + 40) + s * riverW(z + 40); if (z < shoreZ(a)) (s < 0 ? bank(a, z, b, z + 40, 1, 0) : bank(b, z + 40, a, z, -1, 0)); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aZone', new THREE.BufferAttribute(new Float32Array(P.length / 3), 1));
-    const mat = landMat = groundMaterial(maps, quality, { pars: LAND_GLSL + DISTRICT_GLSL + WILD_GLSL + WILD_HOLE_GLSL, uniforms: {}, skip: 'max(gWild.x, gWild.y) >= 1.0', pre: /* glsl */ `
-      float landD = landSDF(vWp.xz); if (landD < 0.0 && vWn.y > 0.9) discard; if (vZone > -1.5 && abs(vWp.y) < 0.01 && wildHole(vWp.xz)) discard; wildMask(vWp.xz);
-      int dist_ = districtOf(vWp.xz); gP = districtP(vWp.xz, dist_); gSouth = dist_ == 0 && abs(vWp.x) < 1300.0 ? 1.0 : 0.0;`,
-      post: /* glsl */ `// beyond the instanced blocks the city is painted: roofs, window light and street light per block, thinning out into woodland below the hills
-      float R_ = length(vWp.xz * vec2(1.0, vWp.z > 0.0 ? 0.8 : 1.0)), carpet = smoothstep(${(RANGE * 0.7).toFixed(1)}, ${(RANGE * 1.02).toFixed(1)}, R_);
-      if (carpet > 0.0) {
-        float town = texture2D(tFbm, vWp.xz / 5200.0 + 0.2).r * 0.7 + texture2D(tFbm, vWp.xz / 1500.0).g * 0.3, wood = smoothstep(-0.06, 0.12, smoothstep(5200.0, 9800.0, R_) - town + 0.16);
-        vec2 c0 = gP / 96.0, c1 = gP / 32.0; float a0 = h21(floor(c0) + 3.7), a1 = h21(floor(c1) + 1.3), k0 = clamp(1.6 - gFm / 60.0, 0.0, 1.0), k1 = clamp(1.6 - gFm / 20.0, 0.0, 1.0); vec2 e1 = abs(fract(c1) - 0.5);
-        float roof = mix(0.45, step(max(e1.x, e1.y), 0.36) * step(0.25, a1), k1); vec3 blk = mix(gS.alb, vec3(0.13, 0.11, 0.095) * (0.5 + a1), roof * 0.8);
-        gS.alb = mix(gS.alb, mix(blk, vec3(0.020, 0.030, 0.013) * (0.7 + 0.6 * a1 * k1), wood), carpet);
-        vec3 tint = mix(vec3(1.0, 0.50, 0.20), vec3(1.0, 0.80, 0.55), step(0.6, h21(floor(c0 / 3.0) + 5.0)));
-        gLight.rgb *= 1.0 - carpet * mix(0.35, 1.0, wood); gEmit += tint * carpet * (1.0 - wood) * mix(0.030, 0.42 * pow(a1, 7.0) * step(max(e1.x, e1.y), 0.3) + 0.02 * a0, k1) * mix(1.0, 0.35 + 1.3 * a0, k0);
-        gS.puddle *= 1.0 - carpet; gSun = mix(gSun, 0.35, carpet * wood);
-      }
-      wild(vWp, normalize(vWn), gFm, gn);` });
+    const mat = landMat = groundMaterial(maps, quality, farGround(RANGE));
     const land = new THREE.Mesh(g, mat); land.frustumCulled = false; land.receiveShadow = true; object.add(land, ...wildPatches(mat, low));
   }
 

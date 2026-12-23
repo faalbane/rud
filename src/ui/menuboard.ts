@@ -47,7 +47,7 @@ export function createMenuBoard(d: Deps): MenuBoard {
   const you = () => {
     const s = state[tab], own = prefs.own(tab), score = own?.score ?? 0; youBtn.disabled = !own; youBtn.classList.toggle('blank', !score);
     if (!score) { youRank.replaceChildren(el('em', {}, 'You: '), NOTHING[tab]); youSum.textContent = ''; return; }
-    youRank.replaceChildren(...(!prefs.filed(own!.code) ? [el('em', {}, 'Unfiled')] : s.ranked === score ? [el('em', {}, 'You: '), s.rank > 100 ? '#100+' : `#${commas(s.rank)}`] : [el('em', {}, 'Your best')])); youSum.textContent = tally(score); youBtn.setAttribute('aria-label', `Your best: ${tally(score)}${s.ranked === score ? `, number ${s.rank}` : ''}. Watch`);
+    youRank.replaceChildren(...(!prefs.filed(own!.code) ? [el('em', {}, 'You: '), 'unfiled'] : s.ranked === score ? [el('em', {}, 'You: '), s.rank > 100 ? '#100+' : `#${commas(s.rank)}`] : [el('em', {}, 'Your best')])); youSum.textContent = tally(score); youBtn.setAttribute('aria-label', `Your best: ${tally(score)}${s.ranked === score ? `, number ${s.rank}` : ''}. Watch`);
     if ((s.ranked !== score || s.stale) && s.at) { const c = tab; s.stale = false; d.board.rank(score).then((n) => { if (n > 0) { state[c].rank = n; state[c].ranked = score; if (c === tab) you(); } }).catch(() => undefined); }
   };
   const load = async (c: Class, force: boolean) => {

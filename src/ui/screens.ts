@@ -124,7 +124,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const ours = (s: RunSummary) => s.mine || flown.has(s.code) || prefs.own(classOf(s.total))?.code === s.code; let nameBox: HTMLInputElement | null = null;
   const buildInvoice = (s: RunSummary) => {
     nameBox = null;
-    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 900 ? 5 : 7) : innerHeight <= 480 ? 4 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
+    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 600 ? 3 : innerHeight < 900 ? 5 : 7) : innerHeight <= 480 ? 4 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
     const rival = s.mine && challenge && challenge.code !== s.code && !outdated(challenge.code) ? challenge : null, gap = rival ? s.total - rival.score : 0, gold = s.mine && (rival ? gap > 0 : s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, !s.mine ? (ours(s) ? 'Your crash, once more' : `Filed by ${who}`) : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`) : s.isBest ? 'New personal best' : (s.best ?? 0) > s.total ? `Your best: ${tally(s.best!)}` : 'Claim assessed');
     const side = el('div', { class: 'inv-side' }, flag, el('h2', { class: `rank${r.title.length > 22 ? ' long' : ''}` }, r.title), el('p', { class: 'quip' }, r.quip),
@@ -213,7 +213,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     tagBtns.replaceChildren(btn('slab line', back ? () => host.retry() : quitFilm, back ? 'Fly again' : 'Exit'), btn('slab', takeOver, back ? 'Invoice' : go2)); measure();
   };
   /** The HUD keeps its numbers and price labels out of these. */
-  const measure = () => { const at = ui.getBoundingClientRect(); pad.cover.length = 0; if (current === 'replay') for (const e of [tag, tagBtns]) { const r = e.getBoundingClientRect(); if (r.width) pad.cover.push({ x: r.x - at.x, y: r.y - at.y, w: r.width, h: r.height }); } };
+  const measure = () => { const at = ui.getBoundingClientRect(); pad.cover.length = 0; if (current === 'replay') for (const e of [tag, tagBtns]) { const r = e.getBoundingClientRect(); if (r.width) pad.cover.push({ x: r.x - at.x, y: r.y - at.y, w: r.width, h: r.height }); }
+    const q = current === 'run' ? menuBtn.getBoundingClientRect() : null; pad.quit = q?.width ? { x: q.x - at.x, y: q.y - at.y, w: q.width, h: q.height } : null; };
   addEventListener('resize', measure); void loadFonts().then(measure);
   ui.append(toastBox);
 

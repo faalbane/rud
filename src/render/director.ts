@@ -234,7 +234,7 @@ export class Director {
       case 'cluster': if (e.cells >= 90 && f.sim.sinceImpact >= 0 && Math.hypot(e.pos[0] - f.sim.rocket.pos[0], e.pos[2] - f.sim.rocket.pos[2]) > 170) this.notice(f, e.pos, clamp(20 + e.cells * 0.16, 40, 85), 1.7, 4, e.id); else if (e.cells >= 24 && f.sim.sinceImpact >= 0) { this.wide = Math.max(this.wide, clamp(1.6 + e.cells / 90, 1.8, 3.4)); this.wideAt.fromArray(e.pos); } break;
       case 'damage': if (f.sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); if (!this.gone && e.add > 1e7 && !f.sim.rocket.live && f.sim.world === 'city' && remote(this.rp) && Math.hypot(e.pos[0] - this.rp.x, e.pos[2] - this.rp.z) > FAR) { this.gone = true; this.weight = 0; }
         const ship = f.sim.rocket.pos; if (!this.gone && f.sim.world === 'city' && e.add > 1e6 && Math.hypot(e.pos[0] - ship[0], e.pos[2] - ship[2]) > 150) { // a fortune burning somewhere else deserves a look
-          this.hotN += e.add; this.hot.lerp(this.a.fromArray(e.pos), e.add / this.hotN); if (this.hotN > 2.5e8 && !this.glance) { this.notice(f, this.hot, 95, 1.9, 5); this.hotN = 0; } }
+          this.hotN += e.add; this.hot.lerp(this.a.fromArray(e.pos), e.add / this.hotN); if (this.hotN > 2.5e8 && !this.glance) { if (!f.sim.boomReady && this.sinceBoom > 1) this.notice(f, this.hot, 95, 1.9, 5); this.hotN = 0; } } // but not while the crashbreaker waits for its moment, and not in place of its bang
         this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
     }
   }
@@ -248,6 +248,8 @@ export class Director {
   /** Something big happens away from the wreck. Take a short look if it is worth it: letterboxed, one clean frame, then straight back. Aftertouch goes on meanwhile, so if at all possible the wreck stays in the foreground. */
   private notice(f: FrameCtx, pos: Vec3 | THREE.Vector3, size: number, dur: number, weight: number, id = -1): void {
     const { sim } = f; if (this.film || this.mode === 'tour' || this.mode === 'menu' || sim.world !== 'city' || sim.sinceImpact < 0 || sim.doom || sim.phase === 'settled') return;
+    const G = this.glance, gx = pos instanceof THREE.Vector3 ? pos.x : pos[0], gz = pos instanceof THREE.Vector3 ? pos.z : pos[2];
+    if (G && G.t <= G.dur && Math.hypot(G.at.x - gx, G.at.z - gz) < G.size * 1.2 && (weight <= G.weight || size <= G.size)) { if (weight > G.weight) { G.weight = weight; G.dur = Math.max(G.dur, G.t + dur); } return; } // the camera is on it already: no second look at the same ruin
     if (weight >= 8 && (this.glance ? weight <= this.glance.weight : this.sinceBoom < 1)) { this.queued = { at: pos instanceof THREE.Vector3 ? pos.clone() : new THREE.Vector3().fromArray(pos), size, dur, weight, id, until: sim.time + 1.5 }; return; } // one thing at a time: it gets its look in a moment
     if (this.glance ? weight <= this.glance.weight : weight < 8 && (this.rested < 2.8 || this.since < 1.4 || this.glances >= 6)) return;
     const at = pos instanceof THREE.Vector3 ? pos.clone() : new THREE.Vector3().fromArray(pos), aim = at.clone().setY(clamp(at.y, 8, 90) + (id < 0 ? size * 0.3 : 0)); if (!this.glance && this.inFrame(sim, aim, size)) return;
@@ -359,7 +361,7 @@ export class Director {
     if (wheel) this.rp.set(lerp(wheel.prev[0], wheel.pos[0], f.alpha), Math.max(18, lerp(wheel.prev[1], wheel.pos[1], f.alpha) * 0.8), lerp(wheel.prev[2], wheel.pos[2], f.alpha));
     const slow = sim.timeScale < 0.6, v = this.a.fromArray(wheel ? wheel.vel : R.vel), speed = v.length(); this.dead = R.live || wheel ? 0 : this.dead + dt;
     // Anchor: the live wreck, then the centre of the damage. During slow-mo hold on the hit point so the blast is the subject.
-    if (this.gone && !wheel) { this.rp.copy(this.centre); if (!this.tripod && this.anchor.distanceTo(this.rp) > FAR) { this.anchor.copy(this.rp); this.pickView(sim, 156, true); this.snap(); this.near = 1; } }
+    if (this.gone && !wheel) { this.rp.copy(this.centre); if (this.anchor.distanceTo(this.rp) > FAR * 0.8) { this.tripod = false; /* one clean cut, no swish across the bay */ this.anchor.copy(this.rp); this.pickView(sim, 156, true); this.snap(); this.near = 1; } }
     const target = this.b.copy(this.rp).addScaledVector(v, R.live || wheel ? 0.02 + 0.2 * Math.min(1, sim.timeScale) ** 2 : 0); target.y = Math.max(3, target.y + 3);
     if (this.dead > 0.4 && Math.hypot(this.centre.x - this.rp.x, this.centre.z - this.rp.z) < FAR) target.lerp(this.centre, smooth(this.dead, 0.4, 2.2) * 0.65);
     let radius = (wheel ? 128 : 86) * (1 - 0.1 * this.hush) + Math.min(70, speed * 0.7) + this.kick * 60 + smooth(this.dead, 0.3, 3) * 70, rate = slow ? 1.4 : 5;
@@ -425,7 +427,7 @@ export class Director {
   private planning: Generator<boolean, TourState> | null = null; private planned = false;
   /** Yields false after each slice of work, true once when all that is left is to roll the cameras. */
   private *tourPlan(sim: SimView, short: boolean): Generator<boolean, TourState> {
-    this.survey(sim); this.planned = false; const earthly = [...sim.ledger.values()].filter((i) => i.kind !== 'satellite' && i.kind !== 'airborne' && i.kind !== 'bonus' && i.value > 0);
+    this.survey(sim); this.planned = false; this.brief = short; const earthly = [...sim.ledger.values()].filter((i) => i.kind !== 'satellite' && i.kind !== 'airborne' && i.kind !== 'bonus' && i.value > 0);
     const score = (i: LedgerItem) => Math.log10(i.value + 1) + (i.hero ? 2.2 : 0) + (i.kind === 'donut' ? 4 : 0) + (i.kind === 'vehicle' ? 1.6 : i.kind === 'prop' ? 2.1 : 0) - this.a.fromArray(i.pos).distanceTo(this.centre) / 260;
     const cap: Record<string, number> = short ? { structure: 3, vehicle: 1, donut: 1 } : { structure: 6, vehicle: 4, prop: 2, donut: 1 }, seen = new Map<string, number>(), chosen: LedgerItem[] = [];
     for (const i of earthly.sort((x, y) => score(y) - score(x) || (x.key < y.key ? -1 : 1))) {
@@ -504,6 +506,8 @@ export class Director {
     T.active = false; T.t = T.duration; T.counted = T.final; this.p.set(c.x + Math.sin(a) * this.restR, this.restH, c.z + Math.cos(a) * this.restR); this.look.set(c.x, this.restLook, c.z); this.fov = 47; this.snap(); this.near = 1; this.skipCut = true;
   }
   private skipCut = false;
+  /** The tally of a clip: it ends with the clip, and so do the bars. */
+  private brief = false;
   /** Settle straight into the drifting wide shot over an already finished crash. */
   restOver(sim: SimView): void {
     let w = 0; for (const i of sim.ledger.values()) if (i.kind === 'structure' || i.kind === 'vehicle') { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); }
@@ -551,7 +555,7 @@ export class Director {
     p.aberration = damp(p.aberration, Math.min(1, smooth(this.trauma, 0.45, 1) * 0.9 + R.heat * R.heat * 0.2 * (ph === 'entry' ? 1 : 0) + this.kick * 0.25 * (sim.sinceImpact >= 0 ? 1 : 0) + this.punch * 0.8), 12, dt);
     if (!this.film && sim.sinceImpact >= 0 && this.mode !== 'tour' && (f.quality.tier === 'high' || f.quality.tier === 'ultra') && this.hush > 0.05 && !this.glance) { this.lens.focus = this.p.distanceTo(this.look); this.lens.aperture = 0.34 * this.hush; } // slow motion looks like a long, fast lens
     p.rush = this.mode === 'chase' ? Math.min(1.3, this.rush + this.punch * 0.35) : damp(p.rush, 0, 12, dt); p.aperture = this.lens.aperture; p.focusAt = this.lens.focus;
-    const barsOn = this.glance ? 1 : this.mode === 'tour' ? (this.tour?.active ? 1 : 0) : this.mode === 'impact' ? 1 : this.mode === 'cinematic' && !R.live ? 1 : 0;
+    const barsOn = this.glance ? 1 : this.mode === 'tour' ? (this.tour?.active || this.brief ? 1 : 0) : this.mode === 'impact' ? 1 : this.mode === 'cinematic' && !R.live ? 1 : 0;
     p.bars = (this.film?.clip && this.mode !== 'tour') || (this.cut && (this.mode === 'impact' || this.glance)) ? 1 : damp(p.bars, barsOn, 5, dt); p.focus = damp(p.focus, slow * (0.35 + 0.65 * this.hush), slow ? 9 : 4, dt); p.fade = this.mode === 'menu' ? this.dip : damp(p.fade, 0, 8, dt);
     p.sharpWithin = this.mode === 'chase' && this.view !== 2 ? this.dist + this.lag + 40 + this.stack * 60 : 8;
   }

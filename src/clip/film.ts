@@ -4,7 +4,7 @@
  * light behind the subject. Used for watching a run and for exporting a clip; live play never comes near it.
  */
 import * as THREE from 'three';
-import { SIM_DT, STACK } from '../config.ts';
+import { CITY, SIM_DT, STACK } from '../config.ts';
 import type { CityLayout, InputFrame, SimView, Vec3, World } from '../types.ts';
 import type { Probe } from '../render/director.ts';
 import { SUN_DIR } from '../render/env.ts';
@@ -82,7 +82,7 @@ export class Film {
     const dive = Math.max(S.start(S.lunar >= 0 ? 'lunar' : 'approach') + (S.lunar >= 0 ? 200 : 45), 0), flat: Moment = { kind: 'flyby', step: Math.max(dive + 50, hit - (clip ? 118 : 200)), pos: [...S.ship(Math.max(dive + 50, hit - (clip ? 118 : 200)), [0, 0, 0])] as Vec3, world: first.world, size: 30, weight: 5, id: -1 };
     const strike = of(first), dash = clip ? 0.62 : 1.6; if (flat.step < strike.from - 30 && !(clip && strikes.length)) { const c = of(flat, undefined, clip ? 0.75 : 1); if (clip) c.from = flat.step + 2; c.to = Math.min(c.to, strike.from - Math.round(dash / SIM_DT / 2)); cuts.push(c); } if (strike.from - Math.round(dash / SIM_DT) > (cuts[cuts.length - 1]?.to ?? 0) || !clip) cuts.push(live(Math.max(strike.from - Math.round(dash / SIM_DT), cuts[cuts.length - 1]?.to ?? 0), strike.from));
     // First contact: the nose at a crawl, then the same bang from where one can see what it did.
-    const split = hit + 6, core = down.find((m) => m.kind === 'core' && m.step < hit + 60); cuts.push({ ...strike, to: split }, { from: split, to: strike.to, hit: hit + 14, kinds: core ? ['crane', 'drone'] : first.world === 'moon' ? ['side', 'drone'] : ['side', 'street', 'drone', 'long'], m: core ?? first, lo: 0.17, hi: strike.hi });
+    const split = hit + 6, core = down.find((m) => m.kind === 'core' && m.step < hit + 60); cuts.push({ ...strike, to: split }, { from: split, to: strike.to, hit: hit + 14, kinds: core ? ['drone', 'crane'] : first.world === 'moon' ? ['side', 'drone'] : ['side', 'street', 'drone', 'long'], m: core ?? first, lo: 0.17, hi: strike.hi });
 
     // Then the best of the rest.
     const end = S.doom >= 0 ? S.doom : S.done ? n : hit + 120; if (S.done) {
@@ -120,7 +120,8 @@ export class Film {
 
   /** Sim seconds per real second at a fractional step. */
   speed(step: number): number { const i = Math.max(0, Math.min(this.rate.length - 2, Math.floor(step))); return lerp(this.rate[i], this.rate[i + 1], clamp(step - i, 0, 1)); }
-  private left(a: number, b: number): number { let t = 0; for (let s = Math.floor(a); s < b; s++) t += SIM_DT / this.speed(s); return t; }
+  /** Real seconds until step b. `a` is what frame() is told: one behind the simulation, and at the speeds of an impact a step is a quarter of a second. */
+  private left(a: number, b: number): number { let t = 0; for (let s = a + 1; s < b; s++) t += (SIM_DT * Math.min(1, b - s)) / this.speed(s); return t; }
   /** Clips only: the step to jump to when nothing worth showing happens now, else -1. */
   skipTo(step: number): number { if (!this.clip) return -1; for (const c of this.cuts) { if (step < c.from) return c.from; if (step < c.to) return -1; } return this.scout.doom >= 0 ? (step < this.scout.doom ? this.scout.doom : -1) : this.scout.n; }
   /** Length of the finished clip in seconds. */
@@ -135,8 +136,9 @@ export class Film {
     if (!this.fresh) { T.p.addScaledVector(T.drift, dt); if (T.orbit) { const dx = T.p.x - R.look.x, dz = T.p.z - R.look.z, c = Math.cos(T.orbit * dt), s = Math.sin(T.orbit * dt); T.p.x = R.look.x + dx * c - dz * s; T.p.z = R.look.z + dx * s + dz * c; } }
     T.at(step, sim, this.s); if (this.fresh) R.look.copy(this.s); else R.look.lerp(this.s, 1 - Math.exp(-T.chase * dt)); R.p.copy(T.p); R.shake = T.shake; R.aperture = T.aperture; R.focus = R.p.distanceTo(this.s); R.fov = T.kind === 'flyby' || (T.kind === 'nose' && step < C[i].hit) ? clamp((2 * Math.atan(46 / R.focus) * 180) / Math.PI, 9, T.fov) : T.fov; // the long end first: a clip must not open on an empty sky
     // Something moved into the picture: look for a better place, but not every other frame.
-    const d = R.focus, seen = probe.ray(sim, R.p.x, R.p.y, R.p.z, this.s.x, this.s.y, this.s.z) * d > d - (C[i].m?.size ?? 40) - 14 && !(worldOf(sim) === 'city' && behindSprawl(R.p, this.s)) && !bodyInWay(sim, R.p, this.s, C[i].m?.id ?? -1), inside = probe.roof(sim, R.p.x, R.p.y, R.p.z, 1) > -Infinity; this.blind = seen && !inside && haze.along(R.p, this.s) < 1.25 ? 0 : this.blind + dt; /* smoke that rolls in counts as a wall */ this.stale -= dt;
-    if ((inside || (this.blind > 0.45 && this.left(step, C[i].to) > 1.1)) && this.stale <= 0 && this.redone < 2) { this.compose(C[i], sim, step, probe, haze, aspect, T.kind); this.stale = 0.9; this.blind = 0; this.redone++; const N = this.take as Take | null; if (!N || (!inside && N.p.distanceTo(T.p) < 25)) this.take = T; /* nowhere better: a cut to the same place is only a stutter */ else { this.fresh = true; N.at(step, sim, this.s); R.look.copy(this.s); R.p.copy(N.p); R.fov = N.fov; R.aperture = N.aperture; R.focus = R.p.distanceTo(this.s); R.shake = N.shake; } }
+    const d = R.focus, open = probe.ray(sim, R.p.x, R.p.y, R.p.z, this.s.x, this.s.y, this.s.z) * d > d - (C[i].m?.size ?? 40) - 14, seen = open && !(worldOf(sim) === 'city' && behindSprawl(R.p, this.s)) && !bodyInWay(sim, R.p, this.s, C[i].m?.id ?? -1), inside = probe.roof(sim, R.p.x, R.p.y, R.p.z, 1) > -Infinity; this.blind = seen && !inside && (worldOf(sim) === 'moon' || haze.along(R.p, this.s) < 1.25) ? 0 : this.blind + dt; /* smoke that rolls in counts as a wall; up there nothing rolls */ this.stale -= dt;
+    if (this.fresh && open && this.blind) { this.stale = 0; this.blind = 9; } // something in the way from the start: look for another place now, before anybody has seen this one
+    if (((inside && this.left(step, C[i].to) > 0.35 /* never for the last two frames of a cut */) || (this.blind > 0.45 && C[i].m?.kind !== 'fall' /* what hides a falling tower is the tower */ && this.left(step, C[i].to) > (open ? 1.1 : 0.55 /* a wall is worse than a short shot */))) && this.stale <= 0 && this.redone < 2) { this.compose(C[i], sim, step, probe, haze, aspect, T.kind); this.stale = 0.9; this.blind = 0; this.redone++; const N = this.take as Take | null; if (!N || (!inside && N.p.distanceTo(T.p) < 25)) this.take = T; /* nowhere better: a cut to the same place is only a stutter */ else { this.fresh = true; N.at(step, sim, this.s); R.look.copy(this.s); R.p.copy(N.p); R.fov = N.fov; R.aperture = N.aperture; R.focus = R.p.distanceTo(this.s); R.shake = N.shake; } }
     return R;
   }
 
@@ -165,11 +167,19 @@ export class Film {
     const offer = (kind: ShotKind, p: THREE.Vector3, o: { fov: number; like: number; drift?: THREE.Vector3; orbit?: number; aperture?: number; shake?: number; chase?: number; near?: number; margin?: number }) => {
       const margin = o.margin ?? Math.min(size * 0.6 + 10, 32), near = o.near ?? 5; let s = o.like - (kind === not ? 1.5 : 0); const r = this.recent.lastIndexOf(kind); if (r >= 0) s -= 0.75 * 0.6 ** (this.recent.length - 1 - r); if (s + 0.43 <= best.s) return; // cannot win: spare the ray casts
       if (!space) {
-        if (p.y < 1.2 || (world === 'city' && behindSprawl(p, H)) || bodyInWay(sim, p, H, m?.id ?? -1)) return; if (p.y < 9 && world === 'city') { const b = this.clutter.inTheWay(p, H); if (b > 2) return; s -= b; } if (probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return;
+        if (p.y < 1.2 || (world === 'city' && behindSprawl(p, H)) || bodyInWay(sim, p, H, m?.id ?? -1)) return; if (p.y < 15 && world === 'city') { const b = this.clutter.inTheWay(p, H); if (b > 2) return; s -= b; } if (probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return;
         const from = this.w; for (const [q, w] of [[H, 1.6], [A, 0.8], [Z, 0.8]] as const) { const d = p.distanceTo(q); from.copy(q); const free = probe.ray(sim, p.x, p.y, p.z, from.x, from.y, from.z) * d; if (free < d - margin) { if (q === H) return; s -= w; } s -= haze.along(p, q) * 1.5; }
         for (let i = 0; i < dirt.length; i += 5) { const when = dirt[i + 4]; if (when < step || when > c.to) continue; const d = Math.hypot(p.x - dirt[i], p.y - dirt[i + 1], p.z - dirt[i + 2]), r = dirt[i + 3]; if (d < r * 1.05 + 3) { s -= kind === 'roof' || kind === 'nose' ? 0.25 : when < hitStep + 8 ? 1.6 : 0.7; } }
         for (const f of S.falls.values()) if (f.cells > 40 && f.to >= step && f.from <= c.to) { const l = f.path.length - 3, d = Math.hypot(p.x - f.path[l], p.z - f.path[l + 2]); if (d < f.half * 0.8 + 14 && p.y < 60) s -= 1.6; }
         const l = Math.hypot(H.x - p.x, H.z - p.z) + 1e-6; s += (((H.x - p.x) * SUN_DIR.x + (H.z - p.z) * SUN_DIR.z) / l) * (kind === 'long' ? 0.2 : 0.42);
+      }
+      if (s > best.s && world === 'moon') { // nor behind the rim of a crater that fills the lower half of the frame
+        const d = p.distanceTo(H), l = Math.hypot(H.x - p.x, H.z - p.z) + 1e-6, t = Math.tan(rad(o.fov) / 2) * 0.35 * d, rx = -(H.z - p.z) / l, rz = (H.x - p.x) / l;
+        for (const u of [-0.5, 0, 0.5]) if (probe.ray(sim, p.x, p.y, p.z, lerp(p.x, H.x, 0.35) + rx * u * t * aspect, lerp(p.y, H.y, 0.35) - 0.5 * t, lerp(p.z, H.z, 0.35) + rz * u * t * aspect) < 0.999) s -= 0.4;
+      }
+      if (not && s > best.s && world === 'city' && (m?.kind === 'boom' || m?.kind === 'blast')) { // a change of mind must be worth it: a clear line to the middle can still be a slit between two houses
+        const l = Math.hypot(H.x - p.x, H.z - p.z) + 1e-6, half = Math.tan(rad(o.fov) / 2) * aspect * 0.72 * p.distanceTo(H), rx = -(H.z - p.z) / l, rz = (H.x - p.x) / l; let walls = 0;
+        for (const u of [-0.6, -0.25, 0.25, 0.6]) if (probe.ray(sim, p.x, p.y, p.z, lerp(p.x, H.x, 0.72) + rx * u * half, lerp(p.y, H.y, 0.72), lerp(p.z, H.z, 0.72) + rz * u * half) < 0.999) walls++; s -= Math.max(0, walls - 1) * 0.35;
       }
       if (s <= best.s) return; best.s = s; best.t = { kind, score: s, p: p.clone(), drift: o.drift?.clone() ?? new THREE.Vector3(), orbit: o.orbit ?? 0, fov: o.fov, aperture: o.aperture ?? 0, shake: o.shake ?? 0.6, chase: o.chase ?? 9, at: (q, _, out) => at(q, out) };
     };
@@ -200,20 +210,20 @@ export class Film {
   get label(): string { const c = this.cuts[this.now]; return c ? `${c.m?.kind ?? '-'}:${this.take?.kind ?? 'live'}` : '-'; }
 }
 
-/** Street furniture, trees and traffic around a subject: x, z, half width, height. Cameras at street level must not stand behind a bus or in a hedge. */
+/** Street furniture, trees and traffic around a subject: x, z, half width, top, bottom (the freeway deck has traffic of its own). Cameras at street level must not stand behind a bus or in a hedge. */
 export class Clutter {
   private list: number[] = [];
   survey(L: CityLayout, sim: SimView, c: THREE.Vector3): void {
     const C = this.list, near = (x: number, z: number) => Math.abs(x - c.x) < 170 && Math.abs(z - c.z) < 170; C.length = 0;
-    for (const v of L.vehicles) if (!sim.vehicleAwake[v.id] && !v.onDeck) { const a = v.mode ? laneX(v, sim.time) : 0, x = v.mode && v.axis === 0 ? a : v.x, z = v.mode && v.axis === 2 ? a : v.z; if (near(x, z)) { const s = VEHICLES[v.type]; C.push(x, z, s.l / 2, s.h); } }
-    for (const b of sim.bodies) if (!b.hidden && b.pos[1] < 8 && near(b.pos[0], b.pos[2])) C.push(b.pos[0], b.pos[2], Math.max(b.hx, b.hz), b.pos[1] + b.hy);
-    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; C.push(p.x, p.z, tree ? 2.7 * p.scale : 0.6, tree ? 7.8 * p.scale : p.type === 'lamp' || p.type === 'signal' || p.type === 'billboardpost' ? 8.6 : 3); }
+    for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const a = v.mode ? laneX(v, sim.time) : 0, x = v.mode && v.axis === 0 ? a : v.x, z = v.mode && v.axis === 2 ? a : v.z; if (near(x, z)) { const s = VEHICLES[v.type], y = v.onDeck ? v.y : 0; C.push(x, z, s.l / 2, y + s.h, y); } }
+    for (const b of sim.bodies) if (!b.hidden && (b.pos[1] < 8 || (b.pos[1] < 15 && Math.abs(b.pos[2] - CITY.FREEWAY_Z) < CITY.FREEWAY_W / 2)) && near(b.pos[0], b.pos[2])) C.push(b.pos[0], b.pos[2], Math.max(b.hx, b.hz), b.pos[1] + b.hy, b.pos[1] < 8 ? 0 : b.pos[1] - b.hy);
+    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; C.push(p.x, p.z, tree ? 2.7 * p.scale : 0.6, tree ? 7.8 * p.scale : p.type === 'lamp' || p.type === 'signal' || p.type === 'billboardpost' ? 8.6 : 3, 0); }
   }
   /** 0 = open view, up to 2 = something large in the first few metres, 3 = inside it. */
   inTheWay(p: THREE.Vector3, to: THREE.Vector3): number {
     const C = this.list, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l; let worst = 0;
-    for (let i = 0; i < C.length; i += 4) {
-      const x = C[i] - p.x, z = C[i + 1] - p.z, r = C[i + 2]; if (C[i + 3] < p.y - 0.4) continue; if (x * x + z * z < (r + 1.4) ** 2) return 3;
+    for (let i = 0; i < C.length; i += 5) {
+      const x = C[i] - p.x, z = C[i + 1] - p.z, r = C[i + 2]; if (C[i + 3] < p.y - 0.4 || C[i + 4] > p.y + 0.6) continue; if (x * x + z * z < (r + 1.4) ** 2) return 3;
       const along = x * dx + z * dz; if (along < 0 || along > Math.min(l - 6, 26)) continue; const off = Math.abs(x * dz - z * dx); if (off < r + along * 0.12) worst = Math.max(worst, Math.min(2, (r * 5) / along));
     }
     return worst;
@@ -221,8 +231,8 @@ export class Clutter {
   /** How much of the picture is taken by things standing about within 45 m of the lens, beside the line of sight too: a hedge in the corner is a black blob in the corner. half = tangent of half the horizontal angle of view. */
   foreground(p: THREE.Vector3, to: THREE.Vector3, half: number): number {
     const C = this.list, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l, fall = (to.y - p.y) / l; let sum = 0;
-    for (let i = 0; i < C.length; i += 4) {
-      const x = C[i] - p.x, z = C[i + 1] - p.z, r = C[i + 2], along = x * dx + z * dz; if (along < 1 || along > Math.min(l - 8, 45)) continue; if (Math.abs(x * dz - z * dx) > along * half + r || C[i + 3] < p.y + (fall - half * 0.5) * along) continue;
+    for (let i = 0; i < C.length; i += 5) {
+      const x = C[i] - p.x, z = C[i + 1] - p.z, r = C[i + 2], along = x * dx + z * dz; if (along < 1 || along > Math.min(l - 8, 45)) continue; if (Math.abs(x * dz - z * dx) > along * half + r || C[i + 3] < p.y + (fall - half * 0.5) * along || C[i + 4] > p.y + 0.6) continue;
       const share = r / (along * half); if (share > 0.05) sum += share;
     }
     return Math.min(2, sum);

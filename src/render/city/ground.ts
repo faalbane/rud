@@ -98,9 +98,8 @@ export const NOISE_GLSL = /* glsl */ `
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /** Box-filtered |d| < hw, w = filter width. */
 float bar(float d, float hw, float w) { return max(0.0, min(d + 0.5 * w, hw) - max(d - 0.5 * w, -hw)) / w; }
-float dashI(float x, float per, float on) { return floor(x / per) * on + min(mod(x, per), on); }
 /** Box-filtered periodic dash: 'on' metres every 'per'. */
-float dash(float s, float per, float on, float w) { return (dashI(s + 0.5 * w, per, on) - dashI(s - 0.5 * w, per, on)) / w; }
+float dash(float s, float per, float on, float w) { vec2 e = vec2(s + 0.5 * w, s - 0.5 * w); e = floor(e / per) * on + min(mod(e, per), on); return (e.x - e.y) / w; }
 #endif
 `;
 
@@ -176,7 +175,8 @@ export const GROUND_GLSL = /* glsl */ `
 uniform sampler2D tDetail, tFbm; uniform highp sampler2D tBlocks; uniform vec4 uPond;
 struct Surf { vec3 alb; float rough; float puddle; vec2 n; float metal; float road; };
 const vec2 ORG = vec2(${CITY.X0}.0, ${CITY.Z0}.0);
-const vec2 STAD = vec2(-288.0, -96.0);
+const vec2 STAD = vec2(-288.0, -96.0), DINER = vec2(3.0, 5.0); // the latter: which park has the donuts
+const float PORT_X = -236.0; // containers west of it, a promenade east
 float gDamp, gZone = -1.0; // gZone: 0 road, 1 pavement, 2 plot (set per triangle so MSAA smooths the boundary), -1 = work it out
 float gSouth; // 1 = the harbour front exists in this district
 int blockKind(vec2 id) {
@@ -188,7 +188,7 @@ float puddles(vec2 p, float bias) {
   float f = texture2D(tFbm, p / 83.0).r * 0.6 + texture2D(tFbm, p / 21.0 + 0.37).g * 0.4;
   gDamp = smoothstep(0.42, 0.63, f + bias); return smoothstep(0.60, 0.68, f + bias);
 }
-Surf asphalt(vec2 p, float lod) {
+Surf asphalt(vec2 p) {
   vec4 d = texture2D(tDetail, p / 2.6), m = texture2D(tFbm, p / 13.0), c = texture2D(tDetail, p / 17.0 + 0.21), big = texture2D(tFbm, p / 140.0);
   Surf s;
   float v = 0.050 + 0.030 * (d.b - 0.5) + 0.030 * (m.r - 0.5) + 0.035 * (big.g - 0.5);
@@ -201,7 +201,7 @@ Surf asphalt(vec2 p, float lod) {
   return s;
 }
 /** Square paving slabs of size 'z' with recessed, slightly tilted joints. */
-void slabs(inout Surf s, vec2 p, vec2 fw, vec2 z, vec3 col, float vary, float joint) {
+void slabs(out Surf s, vec2 p, vec2 fw, vec2 z, vec3 col, float vary, float joint) {
   vec2 id = floor(p / z); float h = h21(id), j = 1.0 - (1.0 - dash(p.x + joint, z.x, joint * 2.0, fw.x)) * (1.0 - dash(p.y + joint, z.y, joint * 2.0, fw.y));
   float fade = clamp(1.4 - max(fw.x / z.x, fw.y / z.y) * 1.6, 0.0, 1.0);
   vec4 m = texture2D(tFbm, p / 9.0), d = texture2D(tDetail, p / 1.9);
@@ -209,14 +209,15 @@ void slabs(inout Surf s, vec2 p, vec2 fw, vec2 z, vec3 col, float vary, float jo
   s.alb *= 1.0 - 0.14 * smoothstep(0.5, 0.75, texture2D(tFbm, p / 4.3 + 0.5).g);
   s.n = (d.rg - 0.5) * 0.16 + (vec2(h, h21(id + 7.7)) - 0.5) * 0.035 * fade; s.rough = 0.50 - 0.16 * m.b; s.road = 0.0; s.metal = 0.0; s.puddle = 0.0;
 }
-void grass(inout Surf s, vec2 p, vec2 fw) {
+void grass(out Surf s, vec2 p) {
   vec4 d = texture2D(tFbm, p / 2.3), m = texture2D(tFbm, p / 17.0), l = texture2D(tFbm, p / 71.0);
   s.alb = mix(vec3(0.020, 0.036, 0.011), vec3(0.052, 0.068, 0.022), d.b * 0.6 + m.r * 0.5) * (0.65 + 0.7 * l.r);
   s.n = (d.rg - 0.5) * 0.7; s.rough = 0.72; s.puddle = 0.0; s.road = 0.0; s.metal = 0.0;
 }
-void paint(inout Surf s, vec3 c, float k, vec2 p) {
-  float wear = smoothstep(0.24, 0.52, texture2D(tFbm, p / 3.7).r * 0.7 + texture2D(tDetail, p / 2.6).b * 0.35) * (1.0 - 0.8 * smoothstep(0.4, 0.7, texture2D(tDetail, p / 17.0 + 0.21).a));
-  k *= 0.25 + 0.75 * wear; s.alb = mix(s.alb, c, k); s.rough = mix(s.rough, 0.34, k); s.n *= 1.0 - 0.6 * k;
+float gWear; // what is left of the paint here
+float wear(vec2 p) { return smoothstep(0.24, 0.52, texture2D(tFbm, p / 3.7).r * 0.7 + texture2D(tDetail, p / 2.6).b * 0.35) * (1.0 - 0.8 * smoothstep(0.4, 0.7, texture2D(tDetail, p / 17.0 + 0.21).a)); }
+void paint(inout Surf s, vec3 c, float k) {
+  k *= 0.25 + 0.75 * gWear; s.alb = mix(s.alb, c, k); s.rough = mix(s.rough, 0.34, k); s.n *= 1.0 - 0.6 * k;
 }
 const vec3 WHITE = vec3(0.56, 0.56, 0.54), YELLOW = vec3(0.60, 0.36, 0.045);
 
@@ -238,7 +239,7 @@ void roadMarks(inout Surf s, vec2 a, vec2 fw, vec2 p, float seed) {
     w += min(shaft + head, 1.0);
   }
   float y = (bar(ax - 0.17, 0.055, fw.x)) * body;
-  paint(s, WHITE, min(w, 1.0), p); paint(s, YELLOW, min(y, 1.0), p);
+  paint(s, WHITE, min(w, 1.0)); paint(s, YELLOW, min(y, 1.0));
   // polished wheel tracks, rubber before the stop line, oil down the middle of the lane
   float lx = ax < 3.43 ? ax - 1.75 : ax - 5.1, tr = exp(-pow((abs(lx) - 0.78) * 3.2, 2.0)) * step(ax, 7.3), brake = side * smoothstep(34.0, 16.0, al) * step(10.0, al);
   s.alb *= 1.0 - tr * (0.12 + 0.35 * brake); s.rough -= tr * 0.07; s.alb *= 1.0 - 0.35 * exp(-lx * lx * 5.0) * (0.3 + brake) * step(ax, 7.3) * texture2D(tFbm, p / 5.0).g;
@@ -249,18 +250,17 @@ void roadMarks(inout Surf s, vec2 a, vec2 fw, vec2 p, float seed) {
   vec2 gq = vec2(ax - 9.62, al - 30.0); float gr = bar(gq.x, 0.24, fw.x) * bar(gq.y, 0.5, fw.y); s.alb = mix(s.alb, vec3(0.012) + 0.05 * dash(gq.y + 4.0, 0.1, 0.045, fw.y), gr);
 }
 
-void parkSurf(inout Surf s, vec2 b, vec2 p, vec2 fw, vec2 id) {
-  grass(s, p, fw);
-  bool diner = id == vec2(3.0, 5.0), glassh = id == vec2(0.0, 1.0);
+// These finish what groundDetail() has laid. s = the ground, g = the paving that goes on it, wet = puddles
+void parkSurf(inout Surf s, Surf g, float wet, vec2 b, vec2 p, vec2 fw, vec2 id) {
+  bool diner = id == DINER, glassh = id == vec2(0.0, 1.0);
   vec2 wob = (texture2D(tFbm, p / 60.0).rg - 0.5) * 9.0; float f = max(fw.x, fw.y), r;
   r = abs(length((b + wob * 0.6) * vec2(1.0, 1.08)) - 24.0) - 1.6;                             // loop
   r = min(r, abs(b.x - b.y + wob.x * 0.7) * 0.7071 - 1.3);                                     // diagonal
   if (glassh) r = min(min(abs(abs(b.x) - 11.0) - 2.2, abs(abs(b.y) - 27.5) - 2.0), 9.0);
   if (diner) r = min(r, roundBox(abs(b - vec2(0.0, 9.0)) - vec2(19.0, 14.5), 4.0));
   float k = clamp(0.5 - r / f, 0.0, 1.0), edge = bar(r - 0.08, 0.09, f);
-  Surf g = s; slabs(g, p, fw, vec2(0.9, 0.6), diner ? vec3(0.20, 0.15, 0.13) : vec3(0.21, 0.185, 0.15), 0.5, 0.012);
   s.alb = mix(s.alb, g.alb, k); s.rough = mix(s.rough, g.rough, k); s.n = mix(s.n, g.n, k); s.alb = mix(s.alb, vec3(0.24), edge * 0.7);
-  s.puddle = k * puddles(p, 0.02);
+  s.puddle = k * wet;
   // pond
   vec2 pq = (p - uPond.xy) / uPond.zw; float pr = (length(pq) - 1.0) * min(uPond.z, uPond.w) + wob.x * 0.25;
   float w = clamp(0.5 - pr / f, 0.0, 1.0), rim = bar(pr - 0.35, 0.35, f);
@@ -268,14 +268,13 @@ void parkSurf(inout Surf s, vec2 b, vec2 p, vec2 fw, vec2 id) {
 }
 void stadiumSurf(inout Surf s, vec2 q, vec2 p, vec2 fw) {
   float e = length(q / vec2(62.0, 50.0)), f = max(fw.x, fw.y);
-  slabs(s, p, fw, vec2(2.4), vec3(0.20, 0.195, 0.19), 0.25, 0.02); s.puddle = puddles(p, 0.0);
   if (e < 1.04) {
     s.alb = mix(vec3(0.17, 0.045, 0.03), s.alb, smoothstep(1.0 - f * 0.02, 1.0 + f * 0.02, e)); s.rough = 0.6; s.puddle = 0.0;  // running track colour surround
     float trk = dash((1.0 - e) * 50.0, 1.25, 0.09, f); s.alb = mix(s.alb, vec3(0.5), trk * step(0.88, e) * step(e, 1.0) * 0.6);
     vec2 h = vec2(45.0, 28.5); float g = roundBox(abs(q) - h, 2.0), gk = clamp(0.5 - g / f, 0.0, 1.0);
     if (gk > 0.0) {
-      Surf t = s; grass(t, p, fw); float st = dash(q.x + 180.0, 11.25, 5.625, fw.x), st2 = dash(q.y + 180.0, 11.4, 5.7, fw.y);
-      t.alb = vec3(0.045, 0.115, 0.026) * (0.72 + 0.36 * st + 0.16 * st2) * (0.8 + 0.4 * texture2D(tFbm, p / 2.3).b); t.n *= 0.35; t.rough = 0.6;
+      Surf t = s; vec4 lawn = texture2D(tFbm, p / 2.3); float st = dash(q.x + 180.0, 11.25, 5.625, fw.x), st2 = dash(q.y + 180.0, 11.4, 5.7, fw.y);
+      t.alb = vec3(0.045, 0.115, 0.026) * (0.72 + 0.36 * st + 0.16 * st2) * (0.8 + 0.4 * lawn.b); t.n = (lawn.rg - 0.5) * 0.7 * 0.35; t.rough = 0.6;
       vec2 a = abs(q); vec2 L = vec2(42.0, 26.0); float ln = 0.0, lw = 0.07;
       float ins = step(a.x, L.x + 0.1) * step(a.y, L.y + 0.1);
       ln += (bar(a.x - L.x, lw, fw.x) + bar(a.y - L.y, lw, fw.y) + bar(q.x, lw, fw.x)) * ins;
@@ -289,49 +288,46 @@ void stadiumSurf(inout Surf s, vec2 q, vec2 p, vec2 fw) {
   }
 }
 void yard(inout Surf s, vec2 b, vec2 p, vec2 fw, int kind) { // refinery, port and substation concrete
-  slabs(s, p, fw, vec2(6.0), kind == 4 ? vec3(0.115, 0.112, 0.108) : vec3(0.150, 0.140, 0.125), 0.34, 0.03);
   float st = texture2D(tFbm, p / 27.0).r * texture2D(tFbm, p / 7.0).g; s.alb *= mix(1.0, 0.35, smoothstep(0.26, 0.40, st)); s.rough -= 0.15 * smoothstep(0.26, 0.4, st);
-  s.alb *= 1.0 - 0.5 * smoothstep(0.35, 0.8, texture2D(tDetail, p / 23.0).a); s.puddle = puddles(p, 0.025); s.road = 0.6;
+  s.alb *= 1.0 - 0.5 * smoothstep(0.35, 0.8, texture2D(tDetail, p / 23.0).a); s.road = 0.6;
   if (kind == 3) { // bund walls and hazard hatching around the tank bays
     vec2 q = abs(mod(b + 48.0, 32.0) - 16.0); float e = 14.6 - max(q.x, q.y); float wall = bar(e, 0.18, max(fw.x, fw.y));
     s.alb = mix(s.alb, vec3(0.30, 0.285, 0.25), wall); s.alb *= 1.0 - 0.45 * exp(-max(e, 0.0) * 1.6) * step(0.18, e);
-    float hz = bar(e + 0.75, 0.35, max(fw.x, fw.y)) * dash(p.x + p.y, 1.4, 0.7, fw.x + fw.y); paint(s, YELLOW, hz, p);
+    float hz = bar(e + 0.75, 0.35, max(fw.x, fw.y)) * dash(p.x + p.y, 1.4, 0.7, fw.x + fw.y); paint(s, YELLOW, hz);
   }
   if (kind == 4) { // slot grid and straddle lanes
-    float g = max(dash(b.x + 48.0, 18.5, 0.12, fw.x), dash(b.y + 48.0, 12.6, 0.12, fw.y)); paint(s, WHITE, g * 0.8, p);
-    paint(s, YELLOW, (bar(mod(b.x + 48.0, 18.5) - 9.2, 0.09, fw.x) + bar(mod(b.x + 48.0, 18.5) - 11.6, 0.09, fw.x)), p);
+    float g = max(dash(b.x + 48.0, 18.5, 0.12, fw.x), dash(b.y + 48.0, 12.6, 0.12, fw.y)); paint(s, WHITE, g * 0.8);
+    paint(s, YELLOW, (bar(mod(b.x + 48.0, 18.5) - 9.2, 0.09, fw.x) + bar(mod(b.x + 48.0, 18.5) - 11.6, 0.09, fw.x)));
     float tr = dash(b.x + 49.0, 18.5, 1.2, fw.x); s.alb *= 1.0 - 0.35 * tr * texture2D(tFbm, p / 11.0).g * 1.6;
   }
   if (kind == 8) { float gv = texture2D(tFbm, p / 1.7).b; s.alb = mix(vec3(0.10, 0.10, 0.105), vec3(0.24, 0.235, 0.23), gv) * (0.7 + 0.5 * texture2D(tFbm, p / 19.0).r); s.n = (texture2D(tFbm, p / 1.7).rg - 0.5) * 0.9; s.rough = 0.7; s.puddle = 0.0; s.road = 0.0; }
 }
-void lotSurf(inout Surf s, vec2 b, vec2 p, vec2 fw) {
-  s = asphalt(p + 31.0, 0.0); s.alb *= 1.2; s.road = 0.8; s.puddle = puddles(p, 0.02);
+void lotSurf(inout Surf s, vec2 b, vec2 fw) {
+  s.alb *= 1.2; s.road = 0.8;
   float row = mod(b.y + 48.0, 17.0) - 8.5; // double-loaded bays, 2.7 m stalls
   float l = dash(b.x + 48.0 + 0.05, 2.7, 0.1, fw.x) * bar(abs(row) - 2.6, 2.6, fw.y) + bar(row, 0.05, fw.y);
-  l *= step(abs(b.x), 32.0) * step(abs(b.y), 32.0); paint(s, WHITE, min(l, 1.0) * 0.85, p);
+  l *= step(abs(b.x), 32.0) * step(abs(b.y), 32.0); paint(s, WHITE, min(l, 1.0) * 0.85);
 }
-void suburbSurf(inout Surf s, vec2 b, vec2 p, vec2 fw, vec2 id) {
-  grass(s, p, fw); s.alb *= 1.25; float f = max(fw.x, fw.y);
+void suburbSurf(inout Surf s, Surf c, float wet, vec2 b, vec2 fw) {
+  s.alb *= 1.25; float f = max(fw.x, fw.y);
   float mow = dash(b.x + b.y * 0.2 + 48.0, 1.6, 0.8, f); s.alb *= 0.9 + 0.2 * mow;
   vec2 h = vec2(mod(b.x + 37.5, 25.0) - 12.5, b.y); // houses at x = -25, 0, 25, z = -18, 18
   float dr = roundBox(abs(vec2(h.x - 9.3, abs(b.y) - 25.0)) - vec2(1.75, 10.5), 0.2); // drive to the street
   float pa = roundBox(abs(vec2(h.x - 0.5, abs(b.y) - 29.0)) - vec2(0.6, 6.0), 0.1);
   float k = clamp(0.5 - dr / f, 0.0, 1.0) * step(abs(b.x), 37.5), k2 = clamp(0.5 - pa / f, 0.0, 1.0);
-  Surf c = s; slabs(c, p, fw, vec2(3.5, 3.0), vec3(0.23, 0.22, 0.205), 0.2, 0.012); s.alb = mix(s.alb, c.alb, max(k, k2)); s.rough = mix(s.rough, c.rough, max(k, k2)); s.n = mix(s.n, c.n, max(k, k2)); s.puddle = max(k, k2) * puddles(p, 0.0);
+  s.alb = mix(s.alb, c.alb, max(k, k2)); s.rough = mix(s.rough, c.rough, max(k, k2)); s.n = mix(s.n, c.n, max(k, k2)); s.puddle = max(k, k2) * wet;
   float hedge = bar(abs(h.x) - 12.5, 0.45, fw.x) * step(abs(b.y), 33.0) + bar(b.y, 0.5, fw.y); s.alb = mix(s.alb, vec3(0.012, 0.022, 0.008), clamp(hedge, 0.0, 1.0));
 }
 /** Freeway shadow, promenade and quay. q.y = metres south of the last street's centre line. */
 void waterfront(inout Surf s, vec2 q, vec2 p, vec2 fw) {
   float z = q.y;
-  if (z < 14.5) { slabs(s, p, fw, vec2(1.5), vec3(0.20, 0.195, 0.19), 0.22, 0.014); s.puddle = puddles(p, -0.01); return; }
+  if (z < 14.5) return;
   if (z < 49.0) { // service road and lot below the deck
-    s = asphalt(p + 7.0, 0.0); s.alb *= 0.95; s.puddle = puddles(p, -0.05);
-    float l = dash(p.x + 600.05, 2.8, 0.1, fw.x) * (bar(z - 20.0, 2.5, fw.y) + bar(z - 44.0, 2.5, fw.y)); paint(s, WHITE, min(l, 1.0) * 0.8, p); return;
+    s.alb *= 0.95;
+    float l = dash(p.x + 600.05, 2.8, 0.1, fw.x) * (bar(z - 20.0, 2.5, fw.y) + bar(z - 44.0, 2.5, fw.y)); paint(s, WHITE, min(l, 1.0) * 0.8); return;
   }
-  bool port = p.x < -236.0;
-  if (port) { yard(s, vec2(p.x, z), p, fw, 0); float r = bar(abs(z - 63.0) - 3.6, 0.045, fw.y); s.alb = mix(s.alb, vec3(0.32), r); s.metal = r * 0.8; s.rough = mix(s.rough, 0.25, r); paint(s, YELLOW, bar(z - 69.6, 0.2, fw.y) * dash(p.x + 600.0, 3.0, 2.0, fw.x), p); }
-  else { slabs(s, p, fw, z < 56.0 || z > 62.5 ? vec2(1.8, 0.9) : vec2(0.9), z < 56.0 || z > 62.5 ? vec3(0.225, 0.20, 0.17) : vec3(0.135, 0.125, 0.12), 0.35, 0.014); s.puddle = puddles(p, 0.012);
-    vec2 tq = vec2(mod(p.x + 552.0, 24.0) - 12.0, z - 59.0); float pit = roundBox(abs(tq) - 1.1, 0.2); s.alb = mix(vec3(0.03, 0.025, 0.018), s.alb, clamp(0.5 + pit / max(fw.x, fw.y), 0.0, 1.0)); }
+  if (p.x < PORT_X) { float r = bar(abs(z - 63.0) - 3.6, 0.045, fw.y); s.alb = mix(s.alb, vec3(0.32), r); s.metal = r * 0.8; s.rough = mix(s.rough, 0.25, r); paint(s, YELLOW, bar(z - 69.6, 0.2, fw.y) * dash(p.x + 600.0, 3.0, 2.0, fw.x)); }
+  else { vec2 tq = vec2(mod(p.x + 552.0, 24.0) - 12.0, z - 59.0); float pit = roundBox(abs(tq) - 1.1, 0.2); s.alb = mix(vec3(0.03, 0.025, 0.018), s.alb, clamp(0.5 + pit / max(fw.x, fw.y), 0.0, 1.0)); }
   float cope = smoothstep(70.9, 70.9 + fw.y, z); s.alb = mix(s.alb, vec3(0.30, 0.29, 0.27) * (0.85 + 0.3 * h21(vec2(floor(p.x / 2.4), 1.0))) * (1.0 - 0.6 * dash(p.x + 600.0, 2.4, 0.03, fw.x)), cope);
 }
 
@@ -345,33 +341,44 @@ Surf groundDetail(vec2 p, vec2 fw) {
   if (south) { kd = off.y - 10.0; if (b.y > 0.0) kd = 90.0; }
   gKd = kd;
   if (gZone > -0.5 && !south) kd = gZone < 0.5 ? min(kd, -1e-3) : gZone < 1.5 ? clamp(kd, 0.0, 4.5) : max(kd, 6.1);
+  // What it is laid with. Compilers copy a function to every place that calls it, so there is one place for slabs, one for grass, one for puddles, and the plots only say what kind they want.
+  // The offset of the tarmac belongs to the whole block, pavement included: a jump between two neighbouring pixels would blur its texture.
+  bool street = kd < 0.0, walk = !street && !south && (kd < 4.6 || (kind == 2 && kd < 6.0)), green = !street && !south && !walk && (kind == 1 || kind == 6), city = kind < 1 || kind > 8, diner = kind == 1 && id == DINER;
+  float z = off.y, damp, tarAt = south ? 7.0 : kind == 5 ? 31.0 : 53.0, vary = 0.24, joint = 0.013; vec2 size = vec2(1.5); vec3 col = vec3(0.205, 0.198, 0.19); bool nx = e.x < 10.0, nz = e.y < 10.0, tar = !street && !walk && (south ? z >= 14.5 && z < 49.0 : kind == 5 || city), port = south && z >= 49.0 && p.x < PORT_X;
+  if (street) damp = 0.075 * exp(-min(-kd, 9.0) * 0.8) - 0.012 * smoothstep(3.0, 0.0, min(nx ? e.x : 99.0, nz ? e.y : 99.0));
+  else if (walk) damp = -0.02;
+  else if (tar) damp = south ? -0.05 : 0.02;
+  else if (port || (!south && (kind == 3 || kind == 4 || kind == 8))) { damp = 0.025; size = vec2(6.0); col = !south && kind == 4 ? vec3(0.115, 0.112, 0.108) : vec3(0.150, 0.140, 0.125); vary = 0.34; joint = 0.03; }
+  else if (south) { bool strip = z < 56.0 || z > 62.5; if (z < 14.5) { damp = -0.01; col = vec3(0.20, 0.195, 0.19); vary = 0.22; } else { damp = 0.012; size = strip ? vec2(1.8, 0.9) : vec2(0.9); col = strip ? vec3(0.225, 0.20, 0.17) : vec3(0.135, 0.125, 0.12); vary = 0.35; } joint = 0.014; }
+  else if (kind == 1) { damp = 0.02; size = vec2(0.9, 0.6); col = diner ? vec3(0.20, 0.15, 0.13) : vec3(0.21, 0.185, 0.15); vary = 0.5; joint = 0.012; }
+  else if (kind == 2) { damp = 0.0; size = vec2(2.4); col = vec3(0.20, 0.195, 0.19); vary = 0.25; joint = 0.02; }
+  else if (kind == 6) { damp = 0.0; size = vec2(3.5, 3.0); col = vec3(0.23, 0.22, 0.205); vary = 0.2; joint = 0.012; }
+  else { damp = 0.02; size = vec2(1.2); col = vec3(0.24, 0.225, 0.21); vary = 0.3; joint = 0.012; }
+  Surf pave; if (street) s = asphalt(p); else if (tar) s = asphalt(p + tarAt); else { slabs(pave, p, fw, size, col, vary, joint); if (green) grass(s, p); else s = pave; }
+  float wet = puddles(p, damp); if (!green) s.puddle = wet; gWear = street || tar || port || kind == 3 || kind == 4 ? wear(p) : 0.0;
   if (kd < 0.0) {
-    s = asphalt(p, 0.0); bool nx = e.x < 10.0, nz = e.y < 10.0;
-    float ke = min(-kd, 9.0);
-    s.puddle = puddles(p, 0.075 * exp(-ke * 0.8) - 0.012 * smoothstep(3.0, 0.0, min(nx ? e.x : 99.0, nz ? e.y : 99.0)));
     if (!(nx && nz)) { bool ns = nx; vec2 a = ns ? off : vec2(-off.y, off.x); if (!(south || (gSouth > 0.5 && g.y > 766.0 && ns))) roadMarks(s, a, ns ? fw : fw.yx, p, h21(id + (ns ? 0.3 : 0.6) + step(0.0, a.y) * 11.0)); }
     else { vec2 q = abs(off); float arc = abs(length(off - vec2(10.0, -10.0)) - 13.0); s.alb *= 1.0 - 0.3 * exp(-arc * arc * 1.5) * texture2D(tFbm, p / 6.0).r - 0.12 * smoothstep(6.0, 0.0, min(q.x, q.y)); }
     float gut = bar(kd + 0.22, 0.2, f); s.alb = mix(s.alb, vec3(0.17, 0.165, 0.155), gut * 0.75); s.alb *= 1.0 - 0.45 * exp(kd * 7.0);
     return s;
   }
-  if (south) { waterfront(s, vec2(off.x, off.y), p, fw); }
-  else if (kd < 4.6 || (kind == 2 && kd < 6.0)) {
-    slabs(s, p, fw, vec2(1.5), vec3(0.205, 0.198, 0.19), 0.24, 0.013); s.puddle = puddles(p, -0.02);
+  if (port || (!south && !walk && (kind == 3 || kind == 4 || kind == 8))) yard(s, b, p, fw, south ? 0 : kind);
+  if (south) waterfront(s, off, p, fw);
+  else if (walk) {
     float tz = mod(b.y + 48.0 - 20.0 + 8.5, 17.0) - 8.5; vec2 tq = vec2(b.x - 35.8, tz); // tree pits on the west side of each street
     if (kind != 2 && b.y > -30.0 && b.y < 26.0 + 2.0) { float pit = roundBox(abs(tq) - 0.75, 0.05); float k = clamp(0.5 - pit / f, 0.0, 1.0); s.alb = mix(s.alb, vec3(0.022, 0.018, 0.012) + 0.05 * dash(length(tq), 0.16, 0.08, f), k); s.rough = mix(s.rough, 0.8, k); }
     vec2 cq = abs(b) - vec2(36.4); float tac = roundBox(vec2(max(cq.x, cq.y), 0.0), 0.0) ; // tactile corners
     vec2 cr = abs(b) - 33.5; if (min(cr.x, cr.y) > 0.0) { float tk = bar(kd - 0.75, 0.32, f); s.alb = mix(s.alb, vec3(0.42, 0.29, 0.06) * (0.7 + 0.5 * dash(p.x, 0.12, 0.06, fw.x) * dash(p.y, 0.12, 0.06, fw.y)), tk); }
   }
-  else if (kind == 1) parkSurf(s, b, p, fw, id);
+  else if (kind == 1) parkSurf(s, pave, wet, b, p, fw, id);
   else if (kind == 2) stadiumSurf(s, p - STAD, p, fw);
-  else if (kind == 3 || kind == 4 || kind == 8) yard(s, b, p, fw, kind);
-  else if (kind == 5) lotSurf(s, b, p, fw);
-  else if (kind == 6) suburbSurf(s, b, p, fw, id);
-  else if (kind == 7) { slabs(s, p, fw, vec2(1.2), vec3(0.24, 0.225, 0.21), 0.3, 0.012); float r = max(abs(b.x), abs(b.y)); float band = dash(r, 7.0, 1.2, f); s.alb *= mix(1.0, 0.42, band); s.rough -= 0.12; s.puddle = puddles(p, 0.02); }
-  else { // city: service yards between buildings
-    s = asphalt(p + 53.0, 0.0); s.alb *= 1.15; s.road = 0.7; s.puddle = puddles(p, 0.02);
+  else if (kind == 5) lotSurf(s, b, fw);
+  else if (kind == 6) suburbSurf(s, pave, wet, b, fw);
+  else if (kind == 7) { float r = max(abs(b.x), abs(b.y)); float band = dash(r, 7.0, 1.2, f); s.alb *= mix(1.0, 0.42, band); s.rough -= 0.12; }
+  else if (city) { // service yards between buildings
+    s.alb *= 1.15; s.road = 0.7;
     vec2 sl = abs(mod(b, 3.4) - 1.7); s.alb *= 1.0 - 0.25 * (bar(sl.x - 1.7, 0.03, fw.x) + bar(sl.y - 1.7, 0.03, fw.y));
-    float l = dash(b.x + 48.0 + 0.05, 3.5, 0.1, fw.x) * bar(abs(b.y) - 24.0, 2.6, fw.y); paint(s, WHITE, min(l, 1.0) * 0.7, p);
+    float l = dash(b.x + 48.0 + 0.05, 3.5, 0.1, fw.x) * bar(abs(b.y) - 24.0, 2.6, fw.y); paint(s, WHITE, min(l, 1.0) * 0.7);
   }
   if (kind != 2 || kd < 6.0) { float ks = clamp((0.22 - kd) / f + 0.5, 0.0, 1.0); if (!south || kd < 1.0) { s.alb = mix(s.alb, vec3(0.27, 0.262, 0.25) * (1.0 - 0.5 * max(dash(p.x, 1.8, 0.025, fw.x) * step(e.y, 11.0), dash(p.y, 1.8, 0.025, fw.y) * step(e.x, 11.0))), ks); s.puddle *= 1.0 - ks; } }
   return s;
