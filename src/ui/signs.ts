@@ -48,8 +48,8 @@ export class Signs {
     const says = wrap(c, info.hint, max), z = says.length > 1 ? full * 0.87 : full, line = Math.max(14, z * 0.29), cash = Math.max(17, z * 0.42), rows = line * (0.25 + 1.2 * says.length), w = Math.max(slamWidth(name) * z, z * 3.4, ...says.map((l) => c.measureText(l).width)), h = z * 0.8 + rows + cash * 1.5;
     // Above the pin if there is room, beside the ship if not; it follows slowly, so the eye can read while the world turns.
     const px = pin ? pin.x : W / 2, py = pin ? pin.y : H * 0.3, inside = !!pin?.visible, ringR = Math.max(9, q * 1.7), head = (corner ? corner.y + 8 : st.mt) + h; let tx = clamp(px, st.ml + w / 2, W - st.mr - w / 2), ty = clamp(py - H * 0.045, head, Math.max(head, H * 0.56)); const hits = (x: number, y: number) => x + w / 2 > ship.x - ship.r && x - w / 2 < ship.x + ship.r && y > ship.y - ship.r && y - h < ship.y + ship.r; if (hits(tx, ty)) ty = Math.max(head, ship.y - ship.r - 8);
-    // Under the little globe it would stand on its own target, which waits at the horizon for most of the flight: then it goes up beside the globe.
-    const clear = py - ringR - 3; if (corner && inside && ty > clear) { tx = Math.min(tx, lerp(W - st.mr - w / 2, corner.x - 8 - w / 2, clamp((ty - clear) / 14))); ty = Math.max(corner.left + 4 + h, clear); }
+    // Under the little globe it would stand on its own target, which waits at the horizon for most of the flight, or on our nose before that has risen: then it goes up beside the globe.
+    const clear = (inside ? py : H * 0.337) - ringR - 3; if (corner && ty > clear) { tx = Math.min(tx, lerp(W - st.mr - w / 2, corner.x - 8 - w / 2, clamp((ty - clear) / 14))); ty = Math.max(corner.left + 4 + h, clear); }
     if (b.fresh || Number.isNaN(b.x)) { b.x = tx; b.y = ty; b.fresh = false; } else { const k = Math.min(1, dt * 5); b.x += (tx - b.x) * k; b.y += (ty - b.y) * k; }
     const inn = easeOut(age / 0.22), out = b.gone ? 1 - clamp((now - b.gone) / 0.25) : 1, x = b.x, bottom = b.y, reach = lock?.reach !== false, t1 = smooth((age - 0.16) / 0.2);
     c.save(); c.globalAlpha *= out;
