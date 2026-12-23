@@ -47,7 +47,7 @@ export class Crash {
 
   /** First contact. `from` = where the camera is now, behind the ship. If there is a good place beside it, the picture jumps there in the very frame of the hit. */
   begin(S: Scene, s: Subject, vel: Vec3, from: Rig, hit: readonly number[] = s.p.toArray()): void {
-    const h = Math.hypot(vel[0], vel[2]), l = Math.hypot(vel[0], vel[1], vel[2]) || 1; this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : s.yaw; this.since = this.dead = this.kick = this.hush = this.rested = this.fars = this.i = this.clock = this.blind = this.stuck = this.gap = this.idle = 0; this.hands = 9; this.axis.set(0, 0, 0); this.lag.set(0, 0, 0); this.best = 9; this.far = null; this.size = SHIP.LENGTH; this.hot = null; for (const q of this.interests) q.until = -1;
+    const h = Math.hypot(vel[0], vel[2]), l = Math.hypot(vel[0], vel[1], vel[2]) || 1; this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : s.yaw; this.since = this.dead = this.kick = this.hush = this.rested = this.fars = this.i = this.clock = this.blind = this.stuck = this.gap = this.idle = 0; this.hands = 9; this.axis.set(0, 0, 0); this.lag.set(0, 0, 0); this.best = 9; this.far = null; this.size = SHIP.LENGTH; this.hot = null; for (const q of this.interests) q.until = -1; for (const q of this.spots) q.v = 0;
     this.T.fromArray(hit); if (this.T.distanceTo(s.p) > 60) this.T.copy(s.p); this.T.y += 1; /* the hole, not the wreck: with two steps between two pictures that one is 15 m inside the house already */ this.V.set(0, 0, 0); this.lead.set(0, 0, 0); this.hub.jump(this.T); this.aim.jump(this.T); this.dodge.jump(this.a.set(0, 0, 0)); this.sway.jump(this.a); this.pullY.jump(0); this.pullP.jump(0); this.stage.copy(s.p); this.fov.jump(68); this.was.copy(from.p); this.trailN = 0; for (let k = 0; k < TRAIL; k++) this.mark(s.p.x - (vel[0] / l) * STEP * (TRAIL - k), s.p.y - (vel[1] / l) * STEP * (TRAIL - k), s.p.z - (vel[2] / l) * STEP * (TRAIL - k));
     this.polar(from.p); this.radius = this.length(S.aspect, 58); this.wantR = Math.min(this.r.x, 40); this.wantAz = this.az.x; this.wantEl = this.el.x; this.calm = 9; S.street.survey(S.sim.layout, S.sim, s.p.x, s.p.z, 60); this.score = 1; this.spot.copy(this.T); this.posed = this.impact(S, vel); if (this.posed) { this.jump('contact'); this.leap = true; }
   }
@@ -75,6 +75,11 @@ export class Crash {
     let k = this.interests[0]; for (const q of this.interests) { if (q.until > this.clock && ((cluster >= 0 && q.cluster === cluster) || (body >= 0 && q.body === body) || (cluster < 0 && body < 0 && q.cluster < 0 && q.body < 0 && Math.hypot(q.at.x - x, q.at.z - z) < 14))) { k = q; break; } if ((q.until > this.clock ? q.w : 0) < (k.until > this.clock ? k.w : 0)) k = q; }
     if (k.until > this.clock && k.w > w && k.cluster !== cluster) return; k.at.set(x, y, z); k.w = w; k.until = this.clock + seconds; k.size = size; k.cluster = cluster; k.body = body;
   }
+  /** Money is lost there. Once the wreck lies on the bottom of the harbour, the dearest spot of the last second or two is what the camera goes to. */
+  loss(p: Vec3, add: number): void {
+    let k = this.spots[0]; for (const q of this.spots) { if (q.v > 0 && Math.hypot(q.at.x - p[0], q.at.z - p[2]) < 42) { k = q; break; } if (q.v < k.v) k = q; } const w = Math.sqrt(add); if (!(k.v > 0) || Math.hypot(k.at.x - p[0], k.at.z - p[2]) >= 42) { k.at.set(p[0], p[1], p[2]); k.v = w; return; } k.v += w; k.at.lerp(this.c.set(p[0], p[1], p[2]), w / k.v);
+  }
+  private readonly spots = Array.from({ length: 8 }, () => ({ at: new THREE.Vector3(), /** Root of the money, fading. */ v: 0 }));
   /** The player fired: whatever we were looking at, look at that. */
   boom(): void { this.kick = 1; this.fire = true; if (this.far && this.far.t > CALM) this.far.t = 99; this.rested = 0; }
 
@@ -84,7 +89,7 @@ export class Crash {
     this.sway.to(this.a.set(push && R.live ? push.x : 0, push && R.live ? push.y : 0, 0), 6, dt); this.follow(sim, s, dt); const fast = V.length();
     // Framing: so many car lengths that the wreck takes a good quarter of the width.
     { const base = 58 - 7 * this.hush + 11 * this.kick, D = this.was.distanceTo(T), need = (2 * Math.atan(this.size / ((aspect < 1 ? 0.56 : 0.42) * D * clamp(aspect, 0.8, 1.78))) * 180) / Math.PI, long = this.since > 0.1 && this.size < 40 && this.gap < 4 ? clamp(need, 32, base) : base; this.fov.to(long, this.kick > 0.6 ? 10 : this.since < 0.1 ? 10 : 4, dt); } // it went through a house and the lens cannot follow for a moment: then the lens goes long, so that one never loses sight of oneself
-    { const w = this.wreckSize(sim); this.size = damp(this.size, w, w < this.size ? (this.since < 2 ? 2.6 : 1.1) : 2.2, dt); } this.radius = Math.min(this.size > 40 ? 110 : FAR, this.length(aspect, 58 - 7 * this.hush) + Math.min(4, fast * 0.03) + 5 * this.kick);
+    { const w = this.dead > 0.6 && !sim.docked ? 17 /* a corner of the town, not a dot in the water */ : this.wreckSize(sim); this.size = damp(this.size, w, w < this.size ? (this.since < 2 ? 2.6 : 1.1) : 2.2, dt); } this.radius = Math.min(this.size > 40 ? 110 : FAR, this.length(aspect, 58 - 7 * this.hush) + Math.min(4, fast * 0.03) + 5 * this.kick);
     this.think(S, dt);
     // The hub follows the wreck without lag at steady speed; when it is stopped dead, the camera swings a little too far, as something with weight would. Thrown into the sky, the wreck climbs out of the middle and the lens looks up at it.
     const up = T.y > this.hub.p.y + 2 && R.live; this.a.copy(V); if (up) this.a.y *= 0.5; if (this.since < HOLD && this.gap > 4 && !this.cut) { this.hub.v.multiplyScalar(Math.exp(-9 * dt)); this.hub.p.addScaledVector(this.hub.v, dt); this.aim.to(this.hub.p, 5, dt); } /* it is inside the house: keep the hole in the picture, it will come out again */ else { const go = this.posed ? smooth(this.since, 0.14, 0.95) : 1; /* the place was chosen for a free view of the hole: stand there while the wreck goes in, then go after it */ this.hub.to(go < 1 ? this.d.copy(this.spot).lerp(T, go) : T, 7.5, dt, this.a.multiplyScalar(go), up ? 3 : 6); const eye = this.posed ? smooth(this.since, 0, 0.7) : 1; if (eye < 1) this.aim.to(this.d.copy(this.spot).lerp(T, eye), 6, dt); else this.aim.to(T, 12, dt, V); }
@@ -114,8 +119,11 @@ export class Crash {
       if (q.cluster >= 0) { let live = false; for (const c of sim.clusters) if (c.id === q.cluster && !c.done) { q.at.fromArray(c.pos); live = true; } if (!live) q.cluster = -1; } if (q.body >= 0) for (const b of sim.bodies) if (b.id === q.body) q.at.fromArray(b.pos);
       const away = q.at.distanceTo(T), v = q.w * (1 - smooth(away, 90, 190)); if (away > 5 && v > (hot ? this.hotW : 0.15)) { hot = q; this.hotW = v; }
     }
-    this.hot = hot; // The wreck has come to rest for good, or sunk: the crash has not. Drift to where things still break.
-    if (this.dead > 0.6 && !this.wheel) { if (hot && this.hotW > 0.4) { this.a.copy(hot.at).setY(clamp(hot.at.y, 1.5, 16)); if (this.a.distanceTo(this.stage) > 32 && this.calm > 1.6) { this.stage.copy(this.a); this.move = true; } else this.stage.lerp(this.a, 1 - Math.exp(-1.6 * dt)); } T.copy(this.stage); V.set(0, 0, 0); } else this.stage.copy(T);
+    this.hot = hot; const fade = Math.exp(-0.55 * dt); let top = this.spots[0], here = 0; for (const q of this.spots) { q.v *= fade; if (q.v > top.v) top = q; if (Math.hypot(q.at.x - this.stage.x, q.at.z - this.stage.z) < 42) here = Math.max(here, q.v); }
+    // The wreck has come to rest for good, or sunk: the crash has not. On to where things still break, however far that is.
+    if (this.dead > 0.6 && !this.wheel) {
+      const to = top.v > 900 && (top.v > here * 1.7 || this.dead < 0.7) ? top.at : hot && this.hotW > 0.4 ? hot.at : null; if (to) { this.a.copy(to).setY(clamp(to.y, 1.5, 16)); if (this.a.distanceTo(this.stage) > 32) { if (this.calm > 1.8) { this.stage.copy(this.a); this.move = true; } } else this.stage.lerp(this.a, 1 - Math.exp(-1.6 * dt)); } T.copy(this.stage); V.set(0, 0, 0);
+    } else this.stage.copy(T);
     T.y += 1.1;
   }
 

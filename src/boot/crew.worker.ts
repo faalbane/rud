@@ -5,6 +5,7 @@ import type { Sheet } from '../render/build/assets.ts';
 import { learn, paint, type Board, type Boards } from '../render/build/painter.ts';
 import { unpack, type Order, type Piece } from '../render/land/unpack.ts';
 import { compose, type Job, type Made } from '../render/space3/compose.ts';
+import { models, type Models, type Shape } from '../render/space3/kit.ts';
 import { pack as street, type Pack as Street } from '../render/street/pack.ts';
 import type { Face } from '../ui/fonts.ts';
 import { painted, type Letter, type Letters } from '../ui/letters.ts';
@@ -12,7 +13,7 @@ import { step } from './step.ts';
 import { know, pixels, type Pixels, type Way } from './webp/read.ts';
 
 /** What is asked for, and what comes back, once or in pieces. */
-export interface Trades { picture: [{ file: ArrayBuffer; way: Way & { flip?: boolean } }, Pixels]; map: [Job, Made]; houses: [Sheet, Uint8Array]; ground: [Order, Piece]; /** By their addresses. */ cars: [string, Cars]; street: [string, Street]; signs: [Boards, Board]; /** Of the display. */ letters: [Letters & { faces: readonly Face[] }, Letter[]]; step: [WebAssembly.Module, null]; png: [ImageBitmap, Blob] }
+export interface Trades { picture: [{ file: ArrayBuffer; way: Way & { flip?: boolean } }, Pixels]; map: [Job, Made]; houses: [Sheet, Uint8Array]; ground: [Order, Piece]; /** By their addresses. */ cars: [string, Cars]; street: [string, Street]; kit: [Models, Shape]; signs: [Boards, Board]; /** Of the display. */ letters: [Letters & { faces: readonly Face[] }, Letter[]]; step: [WebAssembly.Module, null]; png: [ImageBitmap, Blob] }
 export type Ask = { [K in keyof Trades]: { id: number; trade: K; order: Trades[K][0]; code: WebAssembly.Module | null } }[keyof Trades];
 /** A piece, or the end of the job. */
 export type Answer = { id: number; out: unknown } | { id: number; ms: number; error?: string };
@@ -27,6 +28,7 @@ async function go(a: Ask): Promise<void> {
     case 'ground': await unpack(a.order, (p) => send(p, p.data.buffer)); break;
     case 'cars': { const p = await cars(a.order); send(p, p.pos.buffer, p.nor.buffer, p.uv.buffer, p.info.buffer, p.index.buffer); break; }
     case 'street': { const p = await street(a.order); send(p, p.base.buffer, p.V.buffer, p.T.buffer, p.pal.buffer); break; }
+    case 'kit': await models(a.order, (s) => send(s, s.pos.buffer, s.nor.buffer, s.col.buffer, s.surf.buffer, s.idx.buffer, ...(s.cut ? [s.cut.buffer] : []))); break;
     case 'signs': await paint(a.order, (b) => send(b, b.data.buffer)); break;
     case 'letters': { await learn(a.order.faces); const l = painted(a.order); send(l, ...l.map((x) => x.c)); break; }
     case 'step': step(a.order); break;

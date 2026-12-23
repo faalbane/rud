@@ -87,6 +87,10 @@ void main() {
   if (mode == ${MODE.cloth}) { float s = w.z, z = p.z, t = uTime * 6.5 + T2.w * 7.0; p.x += s * (0.75 * sin(z * 0.55 - t) + 0.30 * sin(z * 1.25 - t * 1.6 + p.y * 0.5)); p.y += s * 0.22 * sin(z * 0.4 - t * 0.8) - s * s * 0.6; n = normalize(n + vec3(0.0, 0.0, -sign(n.x) * s * (0.41 * cos(z * 0.55 - t) + 0.37 * cos(z * 1.25 - t * 1.6)))); dmg = 0.0; }
   if (mode == ${MODE.rigid} && dmg > 0.0) { vec3 q = p + T2.w * 10.0; p += dmg * (0.03 + 0.10 * min(length(p), 1.0)) * vec3(sin(q.y * 5.0 + q.z * 3.0), 0.7 * sin(q.x * 4.0 + q.z * 5.0), sin(q.y * 4.0 + q.x * 5.0)); n = normalize(n + dmg * 0.35 * vec3(cos(q.y * 5.0 + q.z * 3.0), cos(q.x * 4.0), cos(q.y * 4.0 + q.x * 5.0))); }
   vec3 wp = turn(p * T0.w, T1), N = turn(n, T1); vN = N;
+#ifndef DEPTH
+  float lies = 1.0 - turn(vec3(0.0, 1.0, 0.0), T1).y; vU.z = mix(vU.z, max(vU.z, 0.6), smoothstep(0.15, 0.6, lies)); // whoever has been knocked over shows the side he stood on: it was in the dark only while he did
+  if (mode == ${MODE.rigid} && lies > 0.15 && distance(uEye, T0.xyz) < 2.2) { away(); return; } // and he does not hang before the lens
+#endif
 #ifndef SOLID
   if (mode == ${MODE.rigid} && KIND(${K.leaf})) wp += (N * sin(uTime * (2.7 + 2.7 * w.w) + w.w * 44.0) * 0.022 + vec3(uWind.x, 0.0, uWind.y) * (0.6 + sin(dot(T0.xz, uWind.xy) * 0.09 - uTime * 1.6)) * 0.05) * w.y * (0.3 + uWind.z) * min(p.y * 1.5, 1.0); // hedges and bushes only shiver
 #endif
