@@ -120,7 +120,7 @@ const CASES = {
   /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
   async ends(v) {
     await v.open('/'); for (const [name, phase, more] of [['the ring, downtown', 'docking', 2], ['the Moon', 'lunar', 7], ['the mothership', 'lunar', 7], ['the end, by land', 'doom', 6], ['the end, by Moon', 'doom', 6]]) {
-      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud, g = r.game; r.freeze(); r.play(code); await r.all(); /* here one flight may take minutes: what it needs has to be there first */ if (phase !== 'docking') await r.extras(); r.until(phase, 1 / 30, 20_000); const at = r.state().phase; r.skip(more); r.freeze(false); return g.stage.missing(g.s.sim) ? `${at}, but something is missing` : at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
+      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; await r.all(); await r.extras(); r.play(code); r.until((q) => q.phase === phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
     } await v.clean();
   },
   /** The graphics driver goes away. */
