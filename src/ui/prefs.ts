@@ -10,7 +10,7 @@ export type Class = 'top' | 'doom';
 export interface Own { score: number; code: string; }
 type Row = Pick<BoardEntry, 'id' | 'name' | 'score' | 'at' | 'code' | 'verified' | 'mine'>;
 /** What the player has been shown, or has worked out alone. */
-export interface School { /** Runs in which the way to the ring ship was pointed out. */ shown: number; docked: boolean; /** Has flown to the Moon. */ left: boolean; /** Has worked these out: each hint is shown until its key has done its job once. */ turn: boolean; burn: boolean; aim: boolean; dive: boolean; shove: boolean; blast: boolean; }
+export interface School { /** Runs in which the way to the ring ship was pointed out. */ shown: number; docked: boolean; /** Has flown to the Moon. */ left: boolean; /** Has worked these out: each hint is shown until its key has done its job once. */ turn: boolean; burn: boolean; aim: boolean; dive: boolean; /** Has waved a place off while the ship was already going down for it. */ on: boolean; shove: boolean; blast: boolean; }
 
 export type Medal = 0 | 1 | 2 | 3;
 /** What we know about somebody's history with a place. Short names: index.html reads this before any module is here. */
@@ -20,7 +20,7 @@ interface Been { /** Has come down there. */ v: 0 | 1; /** Best score, its medal
 const V = `v${GAME.SIM_VERSION}`;
 let places = get<Record<string, Been>>(`places.${V}`, {}); if (!places || typeof places !== 'object') places = {};
 const been = (n: number): Been => places[n] ?? { v: 0, s: 0, m: 0, c: '' }, keep = (n: number, b: Been): void => { places = { ...places, [n]: b }; set(`places.${V}`, places); };
-let invert = !!get<boolean>('invert', false), own = get<Partial<Record<Class, Own>>>(`own.${V}`, {}), school: School = { shown: 0, docked: false, left: false, turn: false, burn: false, aim: false, dive: false, shove: false, blast: false, ...get<Partial<School>>('school', {}) };
+let invert = !!get<boolean>('invert', false), own = get<Partial<Record<Class, Own>>>(`own.${V}`, {}), school: School = { shown: 0, docked: false, left: false, turn: false, burn: false, aim: false, dive: false, on: false, shove: false, blast: false, ...get<Partial<School>>('school', {}) };
 
 export const classOf = (score: number): Class => (isDoom(score) ? 'doom' : 'top');
 export const prefs = {
