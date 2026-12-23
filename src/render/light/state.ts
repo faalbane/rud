@@ -62,29 +62,36 @@ export function skyAt(x: number, y: number, z: number, p: LightPreset, sun: THRE
 }
 
 /** Directions all over the ball with their share of it and the nine smooth functions, once and for all. */
-const LAT = 20, LON = 40, DIRS = LAT * LON, dirs = new Float32Array(DIRS * 13);
+const LAT = 20, LON = 40, DIRS = LAT * LON, dirs = new Float32Array(DIRS * 13), seen = new Float64Array(DIRS * 3);
+/** The same functions summed over the first 0, 1, 2 .. LAT rings from the top. */
+const caps = new Float64Array((LAT + 1) * 9);
 {
   const Y0 = 0.282095, Y1 = 0.488603, Y2 = 1.092548, Y3 = 0.315392, Y4 = 0.546274; let o = 0;
   for (let i = 0; i < LAT; i++) for (let j = 0; j < LON; j++) {
     const th = ((i + 0.5) / LAT) * Math.PI, st = Math.sin(th), ph = ((j + 0.5) / LON) * 2 * Math.PI, x = st * Math.cos(ph), y = Math.cos(th), z = st * Math.sin(ph), w = st * (Math.PI / LAT) * (2 * Math.PI / LON);
-    dirs.set([x, y, z, w, Y0 * w, Y1 * y * w, Y1 * z * w, Y1 * x * w, Y2 * x * y * w, Y2 * y * z * w, Y3 * (3 * z * z - 1) * w, Y2 * x * z * w, Y4 * (x * x - y * y) * w], o); o += 13;
+    dirs.set([x, y, z, w, Y0 * w, Y1 * y * w, Y1 * z * w, Y1 * x * w, Y2 * x * y * w, Y2 * y * z * w, Y3 * (3 * z * z - 1) * w, Y2 * x * z * w, Y4 * (x * x - y * y) * w], o); for (let k = 0; k < 9; k++) caps[(i + 1) * 9 + k] += dirs[o + 4 + k]; o += 13;
   }
+  for (let i = 9; i < caps.length; i++) caps[i] += caps[i - 9];
 }
 const NORM = (() => { const Y0 = 0.282095, Y1 = 0.488603, Y2 = 1.092548, Y3 = 0.315392, Y4 = 0.546274, A = Math.PI, B = 2.094395, C = 0.785398; return [Y0 * A, Y1 * B, Y1 * B, Y1 * B, Y2 * C, Y2 * C, Y3 * C, Y2 * C, Y4 * C]; })();
 const sum = new Float64Array(27), sky = [0, 0, 0], col: [number, number, number] = [0, 0, 0];
-/** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). About 0.05 ms. */
+/** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). 0.1 ms in the air, next to nothing in space, where it is wanted most often. */
 function project(p: LightPreset, sun: THREE.Vector3): void {
-  // Clouds cover some of the blue with white: more light, less colour. Seen from below they are about half as bright as a sunlit sheet of paper.
-  const cover = p.clouds * 0.55, high = Math.max(0.15, sun.y), w0 = (p.sun[0] * high + p.horizon[0]) * 0.2, w1 = (p.sun[1] * high + p.horizon[1]) * 0.2, w2 = (p.sun[2] * high + p.horizon[2]) * 0.2;
-  const above = (x: number, y: number, z: number): void => { skyAt(x, y, z, p, sun, col); const k = cover * Math.min(1, y * 4); col[0] += (w0 - col[0]) * k; col[1] += (w1 - col[1]) * k; col[2] += (w2 - col[2]) * k; };
-  sum.fill(0); sky.fill(0); const planet = LIGHT.uPlanet.value, edge = planet.x > 0.5 ? -planet.y : 0;
-  if (planet.x < 0.5) for (let o = 0; o < dirs.length; o += 13) if (dirs[o + 1] > 0) { above(dirs[o], dirs[o + 1], dirs[o + 2]); const w = dirs[o + 1] * dirs[o + 3]; sky[0] += col[0] * w; sky[1] += col[1] * w; sky[2] += col[2] * w; }
-  // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
-  const up = planet.x > 0.5 ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = p.ground[0] / Math.PI * (sky[0] + p.sun[0] * up), e1 = p.ground[1] / Math.PI * (sky[1] + p.sun[1] * up), e2 = p.ground[2] / Math.PI * (sky[2] + p.sun[2] * up);
-  for (let o = 0; o < dirs.length; o += 13) {
-    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) { col[0] = p.zenith[0]; col[1] = p.zenith[1]; col[2] = p.zenith[2]; } /* starlight, and a photographer's reflector: whoever flies towards the sun is still a ship and not a hole in the sky */ else if (dirs[o + 1] > 0) above(dirs[o], dirs[o + 1], dirs[o + 2]);
-    for (let i = 0; i < 9; i++) { const b = dirs[o + 4 + i]; sum[i * 3] += col[0] * b; sum[i * 3 + 1] += col[1] * b; sum[i * 3 + 2] += col[2] * b; }
+  const planet = LIGHT.uPlanet.value, space = planet.x > 0.5, edge = space ? -planet.y : 0, S = p.sun, G = p.ground; sky.fill(0);
+  if (!space) { // what every direction above the ground looks like
+    // Clouds cover some of the blue with white: more light, less colour. Seen from below they are about half as bright as a sunlit sheet of paper.
+    const cover = p.clouds * 0.55, high = Math.max(0.15, sun.y), w0 = (S[0] * high + p.horizon[0]) * 0.2, w1 = (S[1] * high + p.horizon[1]) * 0.2, w2 = (S[2] * high + p.horizon[2]) * 0.2;
+    for (let o = 0, q = 0; o < dirs.length; o += 13, q += 3) {
+      const y = dirs[o + 1]; if (y <= 0) break; skyAt(dirs[o], y, dirs[o + 2], p, sun, col); const k = cover * Math.min(1, y * 4), w = y * dirs[o + 3]; // from the top down
+      sky[0] += (seen[q] = col[0] + (w0 - col[0]) * k) * w; sky[1] += (seen[q + 1] = col[1] + (w1 - col[1]) * k) * w; sky[2] += (seen[q + 2] = col[2] + (w2 - col[2]) * k) * w;
+    }
   }
+  // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
+  const up = space ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = G[0] / Math.PI * (sky[0] + S[0] * up), e1 = G[1] / Math.PI * (sky[1] + S[1] * up), e2 = G[2] / Math.PI * (sky[2] + S[2] * up);
+  // Whole rings of directions look the same: the ground, and in space also the dark (starlight, and a photographer's reflector: whoever flies towards the sun is still a ship and not a hole in the sky).
+  let rings = 0; while (rings < LAT && dirs[rings * LON * 13 + 1] > edge) rings++; const Z = p.zenith;
+  for (let i = 0; i < 9; i++) { const a = caps[rings * 9 + i], b = caps[LAT * 9 + i] - a, d = space ? a : 0; sum[i * 3] = Z[0] * d + e0 * b; sum[i * 3 + 1] = Z[1] * d + e1 * b; sum[i * 3 + 2] = Z[2] * d + e2 * b; }
+  if (!space) for (let o = 4, q = 0; q < rings * LON * 3; o += 13, q += 3) { const r = seen[q], g = seen[q + 1], b = seen[q + 2]; for (let i = 0; i < 9; i++) { const f = dirs[o + i]; sum[i * 3] += r * f; sum[i * 3 + 1] += g * f; sum[i * 3 + 2] += b * f; } }
   const N = LIGHT.uSH.value; for (let i = 0; i < 9; i++) N[i].set(sum[i * 3] * NORM[i], sum[i * 3 + 1] * NORM[i], sum[i * 3 + 2] * NORM[i]);
 }
 

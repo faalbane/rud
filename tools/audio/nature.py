@@ -159,10 +159,11 @@ def beam(a, b, q, t, op, mass):
     """A girder: struck once, rings on, does not care."""
     n = secs(1.15); return fade(warm(pile(n, (body(130, 58, 0.03, 0.04, 0.2, 2.2), 0, mass), (rec(a, q, tau=t, hold=0.08), 0, 3), (rec(b, q * 1.05, tau=t * 0.8, hold=0.05), 0.002, 1), (rec('metal_open_01', q, tau=0.2), 0.03, op)), 1.2), 0, 0.3)
 takes('beam', [lambda: beam('metal_05', 'metal_sheet_02', 0.62, 0.4, -6, -7), lambda: beam('metal_05', 'metal_sheet_04', 0.78, 0.35, -10, -8), lambda: beam('dull_metal_collision_14_44k_32bit_stereo', 'metal_05', 0.66, 0.4, -10, -7)], db=-1)
-def truck(a, b, c, q, mass, glass, sheet):
-    """Buses, tankers, anything with an axle too many: an octave lower, and hollow."""
-    n = secs(1.05); return fade(shape(warm(pile(n, (body(120, 46, 0.04, 0.06, 0.3, 2.6), 0, mass), (air(0.8, 0.14, 9, 70, 260), 0, mass + 1), (rec(a, q * 0.8, tau=0.2, hold=0.06), 0, 3), (rec(b, q, tau=0.22, hold=0.06), 0.004, sheet), (rec(c, q * 0.95, tau=0.3, hold=0.15), 0.05, 1), (rec('bfh1_glass_breaking_04', 0.8, tau=0.25), 0.03, glass)), 1.5), (0, 0), (0.16, 0), (0.5, -8), (1.05, -22)), 0, 0.2)
-takes('truck', [lambda: truck('slam_03', 'bfh1_metal_hit_03', 'bfh1_breaking_01', 0.6, -3, -24, -2), lambda: truck('qubodup_crash', 'metal_open_01', 'bfh1_breaking_01', 0.6, -3, -24, 0), lambda: truck('qubodup_crash', 'bfh1_metal_hit_03', 'bfh1_falling_05', 0.7, -4, -14, 2)], db=1)
+def truck(a, b, c, window, mass, air_, gc, pane, ring_, tau, top):
+    """Twelve tonnes: the blow of a car, an octave lower and twice as long, and then the windscreen."""
+    x = pile(secs(1.1), (body(105, 42, 0.04, 0.06, 0.3, 2.6), 0, mass), (air(0.8, 0.13, 43, 64, 260), 0, air_), (rec(*a, tau=0.12, hold=0.05), 0, 1), (rec(*b, tau=tau, hold=0.1), 0.002, 3), (rec(*c, tau=tau, hold=0.12), 0.07, gc), (rec(window, 0.8, tau=0.25), 0.05, pane), (rec('metal_05', 0.6, tau=0.2), 0.03, ring_))
+    return fade(shape(lp(warm(x, 1.5), top, 1), (0, 0), (0.18, 0), (0.5, -8), (1.1, -22)), 0, 0.25)
+takes('truck', [lambda: truck(('door_close_01', 0.79), ('metal_slam_01', 0.442), ('metal_close_01', 0.662), 'glass_breaking', 0, -12, 1.2, -3, -16.4, 0.1, 11500), lambda: truck(('slam_02', 0.82), ('metal_sheet_02', 0.719), ('metal_falling_01', 0.547), 'bfh1_glass_breaking_05', -2.7, -11.4, 2.2, -11.7, -14.7, 0.138, 11400), lambda: truck(('car_door_close', 0.754), ('metal_sheet_05', 0.433), ('bfh1_metal_hit_01', 0.54), 'glass_breaking', 0, -10, 1.8, -3.2, -21, 0.1, 9800)], db=1)
 def thud(f, a, q, b):
     n = secs(0.5); return fade(warm(pile(n, (body(f, f * 0.45, 0.05, 0.09, 0.3, 2.4), 0, -8), (air(0.45, 0.13, 7, f * 0.6, 260), 0, -5), (rec(a, q, tau=0.15, hold=0.03), 0, 2), (rec(b, q * 0.8, tau=0.17), 0.004, -3)), 1.5), 0, 0.15)
 takes('thud', [lambda: thud(120, 'cannon_hit_0', 0.77, 'cannon_03'), lambda: thud(108, 'boulder_drop_0', 0.66, 'cannon_03'), lambda: thud(134, 'cannon_hit_0', 0.88, 'cannon_05')], db=0)
