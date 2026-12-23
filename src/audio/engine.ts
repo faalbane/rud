@@ -41,7 +41,7 @@ class Engine {
 
   constructor(private mix: Mixer, private a: Assets) {
     const d = (this.d = new Desk(mix, a)); this.score = new Score(mix, a); this.wreck = new Wreckage(d); this.trip = new Voyage(d, this.score); this.street = new Street(d);
-    this.loops = { engine: d.loop('engine', { wide: true, tau: 0.03 }), scream: d.loop('scream', { wide: true, tau: 0.05 }), tear: d.loop('tear', { wide: true, tau: 0.08 }), entry: d.loop('entry', { wide: true, tau: 0.1 }), rattle: d.loop('rattle', { wide: true, tau: 0.08 }), wind: d.loop('wind', { wide: true, tau: 0.15 }), city: d.loop('city', { wide: true, tau: 0.4 }), surf: d.loop('surf', { wide: true, tau: 0.5 }) };
+    this.loops = { engine: d.loop('engine', { to: mix.ride, wide: true, tau: 0.03 }), scream: d.loop('scream', { to: mix.ride, wide: true, tau: 0.05 }), tear: d.loop('tear', { to: mix.ride, wide: true, tau: 0.08 }), entry: d.loop('entry', { to: mix.ride, wide: true, tau: 0.1 }), rattle: d.loop('rattle', { wide: true, tau: 0.08 }), wind: d.loop('wind', { to: mix.ride, wide: true, tau: 0.15 }), city: d.loop('city', { wide: true, tau: 0.4 }), surf: d.loop('surf', { wide: true, tau: 0.5 }) };
   }
 
   reset(now: number): void {

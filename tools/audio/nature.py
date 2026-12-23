@@ -159,7 +159,7 @@ def city():
 @sfx('train', db=-2)
 def train():
     """The elevated line, empty, on time."""
-    n = secs(2.3); joints = [(rec('metal_10', 0.5, tau=0.03), i * 0.36 + o, -4 - 24 * o) for i in range(6) for o in (0, 0.085)]
+    n = secs(2.3); joints = [(rec('metal_10', 0.5, tau=0.03), i * 0.36 + o, -10 - 24 * o) for i in range(6) for o in (0, 0.085)]
     return fade(warm(pile(n, (rec('ambient_03', 1.0, 0.5, 3), 0, 0), (rec('machine_09', 0.9, 0, 2.6), 0, -2), (rec('ambient_03', 0.55, 1, 4), 0, -2), *joints) * seg(n, [(0, 0), (0.6, 0.55), (1.2, 1), (1.9, 0.6), (2.3, 0)]), 1.2), 0.05, 0.4)
 def whoosh(a, q):
     """A tower, seen from a rocket."""

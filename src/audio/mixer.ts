@@ -53,6 +53,8 @@ export class Mixer {
   /** The same three distances for whatever may push everything else aside. */
   readonly big: Record<Range, AudioNode>;
   readonly beds: GainNode; readonly music: GainNode;
+  /** Engine and wind. They live in the basement, so on a telephone they are brought upstairs. */
+  readonly ride: AudioNode;
   readonly worldCut: Knob; readonly worldGain: Knob; readonly musicCut: Knob; readonly detail: Knob; readonly blast: Knob; readonly bedding: Knob;
   /** Echo off the buildings: 1 in the street, 0 where there are none. */
   readonly wet: Knob;
@@ -74,7 +76,7 @@ export class Mixer {
     const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; this.echo(verb); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
     const tight = eq('highpass', 220, 0, verb), sends = [gain(0.2, tight), gain(0.36, tight), gain(0.5, tight)], ranges = (to: AudioNode): Record<Range, AudioNode> => { const near = gain(1, to), mid = low(8500, to), far = low(2300, to); near.connect(sends[0]); mid.connect(sends[1]); far.connect(sends[2]); return { near, mid, far }; };
     this.big = ranges(blast); this.bus = { ...ranges(detail), hero: gain(1, master), ui: gain(1, master) };
-    this.beds = gain(1, bedding); const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
+    this.beds = gain(1, bedding); this.ride = small ? eq('highshelf', 450, 7, this.beds) : this.beds; const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
   }
   /** A film needs its echo from the first sample. Live there is none in orbit, where all of this begins: it is worked out bit by bit, long before the first street. */
   private echo(verb: ConvolverNode): void {
