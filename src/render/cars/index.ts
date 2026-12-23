@@ -94,7 +94,7 @@ class Cars implements PlaceModule {
   /** The same for the sun: everything inside its box, one level coarser. */
   private shine(cam: THREE.OrthographicCamera): void {
     const { sun, at, state, types } = this, e = cam.matrixWorldInverse.elements, w = cam.right, h = cam.top, eye = this.eye; sun.clear();
-    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2], T = types[this.kind[i]], r = T.L * 0.6; if (Math.abs(e[0] * x + e[4] * y + e[8] * z + e[12]) > w + r || Math.abs(e[1] * x + e[5] * y + e[9] * z + e[13]) > h + r) continue; sun.add(T.solid[Math.hypot(x - eye.x, y - eye.y, z - eye.z) < 45 * this.lod ? 1 : 2], i, state[i] === 2 ? this.wrecks.slot[i] + 1 : 0, 0, 1); }
+    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2], T = types[this.kind[i]], r = T.L * 0.6; if (Math.abs(e[0] * x + e[4] * y + e[8] * z + e[12]) > w + r || Math.abs(e[1] * x + e[5] * y + e[9] * z + e[13]) > h + r) continue; const g = Math.hypot(x - eye.x, y - eye.y, z - eye.z) < 45 * this.lod ? 1 : 2; sun.add(T.solid[g], i, state[i] === 2 ? this.wrecks.slot[i] + 1 : 0, 0, g); }
     const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && Math.hypot(p.x - eye.x, p.z - eye.z) < 30) sun.add(types[p.type].parts[p.part], p.from, Loose.row(i) + 1, p.part + 1, 0); } sun.done();
   }
 }

@@ -18,10 +18,11 @@ for (const f of readdirSync(src).filter((f) => f.endsWith('.json')).sort()) {
     const dent = new Uint8Array(n), best = new Map(), GRID = c.kind === 'wheel' ? 0 : j.info.L > 6.5 ? .5 : .3; // flat sheet metal keeps a point here and there, or a dent has nothing to bend
     if (GRID) for (let i = 0; i < n; i++) if (BENDS.has(MATS[m[i]][5])) { const g = [0, 1, 2].map((k) => Math.floor(P[i * 3 + k] / GRID)), d = g.reduce((s, x, k) => s + ((x + .5) * GRID - P[i * 3 + k]) ** 2, 0), key = g.join(), b = best.get(key); if (!b || d < b[0]) best.set(key, [d, i]); }
     for (const [, i] of best.values()) dent[i] = 1;
+    const sign = /taxi|police/.test(j.name) ? p.map((x) => +(x === 13)) : null; // what says TAXI or POLICE from afar
     let idx = idx0;
     for (let l = 0; l < 3; l++) {
       const goal = Math.round(c.budget[l] * (l ? 1 : NEAR)); if (!goal || (l === 2 && byHand && !c.full)) continue; let r = l === 0 ? idx0 : idx;
-      if (!c.full) for (const [err, w] of l === 0 ? [[.0006, 1], [.0015, .8], [.004, .5], [.01, .3], [.03, .12]] : [[.004, .5], [.01, .3], [.02, .2], [.04, .1], [.08, .05], [.2, .02]]) { if (r.length / 3 <= goal * 1.05) break; r = S.simplifyWithAttributes(r, P, 3, A, 7, W.map((x) => x * w), l < 2 && j.info.L > 6.5 || !l ? dent : null, goal * 3, err, ['Prune', 'ErrorAbsolute'])[0]; }
+      if (!c.full) for (const [err, w] of l === 0 ? [[.0006, 1], [.0015, .8], [.004, .5], [.01, .3], [.03, .12]] : [[.004, .5], [.01, .3], [.02, .2], [.04, .1], [.08, .05], [.2, .02]]) { if (r.length / 3 <= goal * 1.05) break; r = S.simplifyWithAttributes(r, P, 3, A, 7, W.map((x) => x * w), l < 2 && j.info.L > 6.5 || !l ? dent : l === 1 && sign ? sign : null, goal * 3, err, ['Prune', 'ErrorAbsolute'])[0]; }
       idx = r; const I2 = r.slice(), [remap, nn] = E.reorderMesh(I2, true, true), at = new Map(); for (let i = 0; i < n; i++) if (remap[i] !== 0xffffffff) at.set(remap[i], i);
       for (let i = 0; i < nn; i++) { const s = at.get(i); V.push([P[s * 3], P[s * 3 + 1], P[s * 3 + 2], e[s], N[s * 3], N[s * 3 + 1], N[s * 3 + 2], U[s * 2], U[s * 2 + 1], m[s], p[s], a[s]]); }
       for (const x of I2) I.push(x); if (nn > 65535) throw new Error(j.name + ': too many vertices');
