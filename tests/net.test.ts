@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { GAME } from '../src/config.ts';
 import { firebaseFeed, parseRow, runId } from '../src/net/feed.ts';
 import { createLeaderboard } from '../src/net/leaderboard.ts';
 import { cleanName, isRude } from '../src/net/protocol.ts';
@@ -41,7 +42,7 @@ test('adding works once per run and never replaces anything; dead databases say 
   assert.equal((await f.add({ ...s, name: 'THIEF', score: 800 })).ok, true, 'already there counts as delivered'); assert.equal(good.db.get(first.id)?.n, 'ACE'); assert.equal(good.db.get(first.id)?.s, 700);
   good.db.set('f'.repeat(32), { n: 'THIEF', s: 700, t: Date.now(), c: code, p: player }); assert.deepEqual((await f.read(0, 9)).map((x) => x.name), ['ACE'], 'a copy under a made-up id is ignored');
   const [a, b] = await Promise.all([firebaseFeed(silent.url, 200).add(s), firebaseFeed(down.url).add(s)]); assert.deepEqual([a.ok, b.ok], [false, false]);
-  assert.deepEqual(await firebaseFeed(silent.url, 200).read(0, 5), []); await assert.rejects(firebaseFeed(down.url).all(0)); good.db.clear();
+  await assert.rejects(firebaseFeed(silent.url, 200).read(0, 5)); await assert.rejects(firebaseFeed(down.url).all(0)); good.db.clear();
 });
 
 test('only runs that re-simulate to their claim are ranked, and everybody sees them at once', async () => {
@@ -64,6 +65,22 @@ test('planet-enders are their own class, ranked by speed', async () => {
   const lb = createLeaderboard({ feed: firebaseFeed(good.url), sources: [], verify: async (code) => ({ ok: true, score: truth[code], place: '' }) });
   assert.deepEqual((await lb.doom()).map((e) => e.code), [fast, slow]); assert.deepEqual((await lb.top()).map((e) => e.code), [rich]);
   assert.equal(await lb.rank(doomScore(2500)), 2); assert.equal(await lb.rank(50e9), 1); good.db.clear();
+});
+
+test('a board left open learns of new runs, asks only for those, and an old list does not hide good ones', async () => {
+  const truth: Record<string, number> = {}, add = async (n: number, score: number) => { const code = encodeReplay(run(n, score)); truth[code] = score; await firebaseFeed(good.url).add({ name: 'N' + n, score, code, player }); };
+  mem.clear(); good.db.clear(); await add(41, 90e9); for (let i = 0; i < 60; i++) await add(100 + i, 1000 + i); // the good one is older than the 40 newest
+  const asked: [number, number, number][] = [], real = firebaseFeed(good.url), feed = { ...real, read: (a: number, b: number, c = 0) => { asked.push([a, b, c]); return real.read(a, b, c); } };
+  const list = 'data:application/json,' + JSON.stringify({ v: GAME.SIM_VERSION, updated: Math.floor(Date.now() / 1000) - 9000, top: [], doom: [], recent: [] });
+  const lb = createLeaderboard({ feed, sources: [list], verify: async (code) => ({ ok: true, score: truth[code], place: '' }) }); assert.equal((await lb.top())[0].name, 'N41'); await add(42, 95e9);
+  const clock = Date.now, later = clock() + 30_000; Date.now = () => later; try { assert.deepEqual((await lb.top()).slice(0, 2).map((e) => e.name), ['N42', 'N41']); } finally { Date.now = clock; }
+  assert.equal(asked.length, 2); assert.ok(asked[1][0] > asked[0][0] && asked[1][2] === 0, 'the second time only what is new'); good.db.clear();
+});
+
+test('nobody answering is not an empty board', async () => {
+  mem.clear(); const verify = async () => ({ ok: false, score: 0, place: '' }), lb = createLeaderboard({ feed: firebaseFeed(down.url), sources: ['http://127.0.0.1:1/x'], verify });
+  await assert.rejects(lb.top()); await assert.rejects(lb.recent()); assert.equal(await lb.rank(5), 1); const empty = createLeaderboard({ feed: firebaseFeed(good.url), sources: ['http://127.0.0.1:1/x'], verify }); assert.deepEqual(await empty.top(), []);
+  const r = run(32, 7000); await lb.submit(r, encodeReplay(r)); assert.equal((await lb.top()).length, 1, 'own runs are always there');
 });
 
 test('without a database the board still has your own runs, and says that nothing was sent', async () => {

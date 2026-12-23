@@ -21,15 +21,16 @@ export function gapText(a: number, b: number): string {
 export const multiplierText = (m: number): string => `×${m % 1 ? m.toFixed(1) : m}`;
 
 export interface Rank { index: number; title: string; stamp: string; quip: string; }
+/** Your own ship is $74M, so a field is a Minor Anomaly; an average first run lands around $1.6B, a good one between $5B and $20B, and only a multiplied one goes past that. */
 const RANKS: [below: number, title: string, stamp: string, quip: string][] = [
-  [1e6, 'Perfect Safety Record', 'Suspicious', 'Our adjusters have never seen one of these before.'],
-  [50e6, 'Minor Anomaly', 'Denied', 'We have had worse Tuesdays.'],
-  [250e6, 'Hard Landing', 'Denied', 'Any landing you can invoice for is a good one.'],
-  [750e6, 'Engine-Rich Combustion', 'Denied', 'The engine was, briefly, also the exhaust.'],
-  [2e9, 'Lithobraking Specialist', 'Denied', 'Braking performed entirely by the ground.'],
-  [5e9, 'Rapid Unscheduled Disassembly', 'Denied', 'Textbook. We are rewriting the textbook.'],
-  [12e9, 'Urban Renewal', 'Absolutely not', 'The planning committee thanks you, off the record.'],
-  [25e9, 'Uninsurable', 'Policy void', 'Every broker in the region has changed their number.'],
+  [60e6, 'Perfect Safety Record', 'Suspicious', 'Our adjusters have never seen one of these before.'],
+  [110e6, 'Minor Anomaly', 'Denied', 'You only broke what you came in.'],
+  [500e6, 'Hard Landing', 'Denied', 'Any landing you can invoice for is a good one.'],
+  [1.5e9, 'Engine-Rich Combustion', 'Denied', 'The engine was, briefly, also the exhaust.'],
+  [3.5e9, 'Lithobraking Specialist', 'Denied', 'Braking performed entirely by the ground.'],
+  [8e9, 'Rapid Unscheduled Disassembly', 'Denied', 'Textbook. We are rewriting the textbook.'],
+  [18e9, 'Urban Renewal', 'Absolutely not', 'The planning committee thanks you, off the record.'],
+  [45e9, 'Uninsurable', 'Policy void', 'Every broker in the region has changed their number.'],
   [Infinity, 'Act of God (Pending Litigation)', 'See you in court', 'God’s attorneys have denied involvement.'],
 ];
 const TOTAL_LOSS: Rank = { index: RANKS.length, title: 'Total Loss', stamp: 'Nobody left to sue', quip: 'Your policy did not cover the planet. In fairness, neither did anyone else’s.' };
@@ -38,6 +39,14 @@ export function rankFor(total: number): Rank {
   const index = RANKS.findIndex(([below]) => total < below), r = RANKS[index];
   return { index, title: r[1], stamp: r[2], quip: r[3] };
 }
+
+/** Where it happened, for anybody who was not there. Some places are not on the map we hand out. */
+export const publicPlace = (place: string): string => (/\bmoon\b/i.test(place) ? 'Outside the policy area' : place);
+/** Black marker. */
+export const redact = (s: string): string => s.replace(/[^ ]/g, '█');
+
+/** The run hurt nothing but the ship it came in. */
+export const onlyTheShip = (items: Iterable<{ key: string; value: number }>): boolean => { let other = 0; for (const it of items) if (it.key !== 'b:ship') other += it.value; return other < 5e6; };
 
 export function ago(unix: number, now = Date.now() / 1000): string {
   const s = Math.max(0, now - unix);

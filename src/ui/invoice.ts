@@ -1,9 +1,10 @@
 import type { RunSummary } from '../contracts.ts';
+import type { LedgerItem } from '../types.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
 import { compareTotal } from './compare.ts';
 import { el } from './dom.ts';
 import { COND, MONO } from './fonts.ts';
-import { SITE, commas, money, multiplierText, rankFor } from './format.ts';
+import { SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
 import type { Rank } from './format.ts';
 
 export interface InvoiceRow { label: string; note?: string; qty: number; value: number; }
@@ -19,24 +20,31 @@ const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; 
 export const scaleOf = (s: { total: number; code: string }): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× '));
 /** The figure at the bottom of the bill. */
 const grand = (total: number): string => (isDoom(total) ? 'EVERYTHING' : money(total));
+const subtotal = (m: InvoiceModel): string => (isDoom(m.total) ? 'Academic' : money(m.subtotal));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What the public may read. After a total loss that is cars, hot dogs and your own rocket; what happened on the Moon stays there. Brackets survive the marker, because they give nothing away except the tone. */
+const HARMLESS = new Set(['b:ship', 'b:pileup', 'b:compound', 'b:cash']), NOTES = ['Redacted', 'Also redacted', 'You know what you did', 'Under seal'];
+const secret = (it: LedgerItem, doom: boolean): boolean => (doom ? it.kind !== 'vehicle' && it.kind !== 'prop' && !HARMLESS.has(it.key) : /^m\d|^b:dust/.test(it.key));
+const marker = (label: string): string => { const i = label.indexOf(' ('); return i < 0 ? redact(label) : redact(label.slice(0, i)) + (/\d|impact|moon|deliver|returned/i.test(label.slice(i)) ? '' : label.slice(i)); };
 
 /** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
 export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): InvoiceModel {
-  const groups = new Map<string, InvoiceRow & { silly: number }>();
-  for (const it of s.ledger) {
+  const groups = new Map<string, InvoiceRow & { silly: number }>(), doom = isDoom(s.total); let sealed = 0;
+  for (const was of s.ledger) {
+    const it = secret(was, doom) ? { ...was, label: marker(was.label), note: was.value > 5e7 ? NOTES[sealed++ % NOTES.length] : undefined } : was;
     const m = /^(.*?) ?×(\d+)$/.exec(it.label), g = groups.get(it.label);
     if (g) { g.qty++; g.value += it.value; g.note ??= it.note; continue; }
     groups.set(it.label, { label: it.label, note: it.note, qty: 1, value: it.value, silly: m ? 0 : (it.label.includes('(') ? 2 : 0) + (it.note ? 1.5 : 0) + (it.value < 1000 ? 1.5 : 0) });
   }
   const all = [...groups.values()].sort((a, b) => b.value - a.value), h = hash(s.code || String(s.total));
-  const jokes = Math.min(Math.floor(maxRows / 3), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), tail = all.slice(maxRows - jokes);
+  const jokes = Math.min(Math.floor(maxRows / (doom ? 2 : 3)), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), tail = all.slice(maxRows - jokes);
   const silly = tail.filter((r) => r.silly >= 2 && r.value < 5e6).map((r) => ({ r, k: r.silly + (hash(r.label + h) % 100) / 60 })).sort((a, b) => b.k - a.k).slice(0, jokes).map((x) => x.r).sort((a, b) => b.value - a.value);
   const rows = [...top, ...silly], left = all.filter((r) => !rows.includes(r));
   const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed;
   return {
     claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
-    holder: s.name.trim() || 'Uninsured driver', place: isDoom(s.total) ? 'Classified' : cap(s.stats.impactPlace || 'Unknown'), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    holder: s.name.trim() || 'Uninsured driver', place: doom ? 'Classified' : cap(publicPlace(s.stats.impactPlace || 'Unknown')), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
   };
@@ -55,7 +63,8 @@ const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; co
 
 /** The paper itself. Purely presentational: animation classes are applied by the invoice screen. */
 export function invoicePaper(m: InvoiceModel): HTMLElement {
-  const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, r.label), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
+  const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
+  const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
   const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
   return el('article', { class: 'paper', 'aria-label': `Statement of damages, total ${grand(m.total)}` },
@@ -64,7 +73,7 @@ export function invoicePaper(m: InvoiceModel): HTMLElement {
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
     el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
     el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} items)`, qty: 1, value: m.rest.value }) : null),
-    el('div', { class: 'inv-sums' }, line('Subtotal', money(m.subtotal)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
+    el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
     el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),
     m.scale ? el('p', { class: 'inv-scale' }, `That is ${m.scale}.`) : '',
@@ -75,7 +84,10 @@ export function invoicePaper(m: InvoiceModel): HTMLElement {
 /** Canvas version for the share image. Draws the paper with its top-left corner at the origin; returns its height. */
 export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: number, measureOnly = false): number {
   const pad = w * 0.065, s = w / 34, ink = '#1b1916', L = pad, R = w - pad; let y = pad * 1.05;
-  const t = (str: string, x: number, size: number, o: { b?: boolean; r?: boolean; a?: number; color?: string } = {}) => { if (measureOnly) return; c.font = `${o.b ? 600 : 400} ${size}px ${MONO}`; c.textAlign = o.r ? 'right' : 'left'; c.globalAlpha = o.a ?? 1; c.fillStyle = o.color ?? ink; c.fillText(str, x, y); c.globalAlpha = 1; };
+  const t = (str: string, x: number, size: number, o: { b?: boolean; r?: boolean; a?: number; color?: string } = {}) => {
+    if (measureOnly) return; c.font = `${o.b ? 600 : 400} ${size}px ${MONO}`; c.textAlign = o.r ? 'right' : 'left'; c.globalAlpha = o.a ?? 1; c.fillStyle = o.color ?? ink; const em = c.measureText('0').width;
+    for (const b of str.matchAll(/█+/g)) c.fillRect(x + b.index * em + 1, y - size * 0.76, b[0].length * em - 2, size * 0.98); c.fillText(str.replace(/█/g, ' '), x, y); c.globalAlpha = 1;
+  };
   const rule = (a = 0.85, h = 1.5) => { if (!measureOnly) { c.globalAlpha = a; c.fillStyle = ink; c.fillRect(L, y, R - L, h); c.globalAlpha = 1; } };
   const fit = (str: string, max: number, size: number) => { if (measureOnly) return str; c.font = `400 ${size}px ${MONO}`; let o = str; while (o.length > 4 && c.measureText(o).width > max) o = o.slice(0, -2).trimEnd() + '…'; return o; };
   const leader = (k: string, v: string, size: number, b = false) => {
@@ -90,7 +102,7 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
   y += s * 0.85; rule(0.3, 1); y += s * 0.35;
   for (const r of m.rows) { y += s * 1.55; leader(`${r.qty > 1 ? commas(r.qty) + '× ' : ''}${r.label}`, money(r.value), s * 0.98); if (r.note) { y += s * 1.12; t(fit(r.note, (R - L) * 0.8, s * 0.76), L + s, s * 0.76, { a: 0.62 }); } }
   if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} items)`, money(m.rest.value), s * 0.98); }
-  y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', money(m.subtotal), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
+  y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', subtotal(m), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
   if (isDoom(m.total)) { y += s * 1.45; leader('Planet lasted', formatDoom(m.total), s * 0.98); }
   y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(grand(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (grand(m.total).length * 0.6)), { r: true, b: true });
   if (m.scale) { y += s * 1.45; t(fit(`That is ${m.scale}.`, R - L, s * 0.92), L, s * 0.92, { b: true }); }

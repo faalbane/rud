@@ -1,7 +1,7 @@
 import type { RunSummary } from '../contracts.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
 import { COND, SANS, loadFonts } from './fonts.ts';
-import { SITE, commas, money, moneyShort, rankFor, tally, tidyName } from './format.ts';
+import { SITE, commas, money, moneyShort, onlyTheShip, publicPlace, rankFor, tally, tidyName } from './format.ts';
 import { invoiceModel, paintInvoice, paintStamp, scaleOf } from './invoice.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -12,7 +12,7 @@ export const codeFromUrl = (): string | null => /[#&]r=([A-Za-z0-9_-]+)/.exec(lo
 
 /** Short, varied, always with the number in it. `n` cycles so a second post of the same run reads differently. */
 export function shareText(s: RunSummary, n = 0): string {
-  const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), place = s.stats.impactPlace, lines: string[] = [];
+  const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), place = publicPlace(s.stats.impactPlace), abroad = place !== s.stats.impactPlace, lines: string[] = [];
   let h = 0; for (const c of s.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   if (isDoom(s.total)) {
     const t = formatDoom(s.total);
@@ -24,7 +24,7 @@ export function shareText(s: RunSummary, n = 0): string {
     ];
     return ends[(h + n) % ends.length];
   }
-  if (s.total < 1e6) return `I crashed a rocket into a city and caused only ${$} in damage. Please do better.`;
+  if (s.mine && onlyTheShip(s.ledger)) return `I had a rocket and an entire city, and I hit a field. ${$}, all of it mine. Please do worse.`;
   if (!s.mine) return `${tidyName(s.name) || 'Somebody'} did ${$} of damage with one rocket. I would like to see their insurance.`;
   lines.push(
     `I landed a rocket. The invoice is ${$}. Beat it.`,
@@ -34,8 +34,9 @@ export function shareText(s: RunSummary, n = 0): string {
     `Rapid unscheduled disassembly complete. Total damages: ${$}. Can you do worse?`,
   );
   if (scale) lines.push(`I crashed one rocket and did ${$} in damage. That is ${scale}. Beat it.`, `${$} in damages, which is ${scale}. My premium is going up.`);
+  if (abroad) lines.push(`I had one rocket and one city to land on, and I missed the city by quite a lot. ${$}.`);
   if (v > 20) lines.push(`${commas(v)} vehicles, one rocket, ${$} in damages. Technically a landing.`);
-  if (place && place.length < 34) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
+  if (place && !abroad && place.length < 34) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
   if (s.stats.donutMetres > 60) lines.push(`${$} in damages and I made a giant donut roll ${commas(s.stats.donutMetres)} metres. Beat it.`);
   return lines[(h + n) % lines.length];
 }
@@ -68,7 +69,10 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   await loadFonts();
   const W = 1200, H = 675, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!, still = s.still ? await image(s.still) : null, m = invoiceModel(s, 6);
   const sky = c.createLinearGradient(0, 0, 0, H); for (const [a, b] of [[0, '#0a1633'], [0.5, '#4a3458'], [0.72, '#d9682f'], [0.76, '#241c28'], [1, '#07090f']] as const) sky.addColorStop(a, b); c.fillStyle = sky; c.fillRect(0, 0, W, H);
-  if (still) { const k = Math.max(W / still.width, H / still.height), w = still.width * k, h = still.height * k; c.imageSmoothingQuality = 'high'; c.drawImage(still, (W - w) / 2, (H - h) / 2, w, h); }
+  if (still) { // how a planet is lost is nobody's business: that photo goes out in 48 px squares
+    const k = Math.max(W / still.width, H / still.height), w = still.width * k, h = still.height * k, doom = isDoom(s.total); c.imageSmoothingQuality = 'high';
+    if (!doom) c.drawImage(still, (W - w) / 2, (H - h) / 2, w, h); else { const q = document.createElement('canvas'); q.width = 25; q.height = 14; const t = q.getContext('2d')!; t.imageSmoothingQuality = 'high'; t.filter = 'saturate(1.3)'; t.drawImage(still, 0, 0, 25, 14.0625); c.imageSmoothingEnabled = false; c.drawImage(q, 0, 0, W, H + 3); c.imageSmoothingEnabled = true; }
+  }
   let g = c.createLinearGradient(0, H * 0.35, 0, H); g.addColorStop(0, 'rgba(5,8,16,0)'); g.addColorStop(1, 'rgba(5,8,16,.86)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
   g = c.createLinearGradient(W * 0.52, 0, W, 0); g.addColorStop(0, 'rgba(5,8,16,0)'); g.addColorStop(1, 'rgba(5,8,16,.55)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
 
@@ -81,6 +85,7 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   const max = W - pw * k - 58 - 44 - 46, num = tally(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
   const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white');
   c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : 'DAMAGE CAUSED', 46, y - size * 0.92); c.letterSpacing = '0px';
+  if (isDoom(s.total)) { c.font = `600 21px ${COND}`; c.letterSpacing = '3px'; const label = 'IMAGE WITHHELD BY THE ADJUSTER', lw = c.measureText(label).width; c.fillStyle = '#0a0c12'; c.fillRect(40, H * 0.37 - 25, lw + 26, 36); c.fillStyle = '#fff'; c.fillText(label, 54, H * 0.37); c.letterSpacing = '0px'; }
   slam(c, 1, 'R.U.D.', 40, 74, 58, 'white'); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { c.font = `500 27px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(`That is ${m.scale}.`, 46, H - 66); }
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('PNG encoding failed'))), 'image/png'));
 }

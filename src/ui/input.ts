@@ -1,5 +1,6 @@
 import type { Input } from '../contracts.ts';
 import type { InputFrame } from '../types.ts';
+import { prefs } from './prefs.ts';
 
 export interface PadState {
   touch: boolean;
@@ -7,13 +8,17 @@ export interface PadState {
   burn: boolean;
   /** Steering keys held right now, for the on-screen keycaps. */
   keys: { up: boolean; down: boolean; left: boolean; right: boolean };
-  /** Written by the HUD: after impact W means "shove it forward", not "nose down". */
+  /** Written by the HUD: after impact the stick shoves the wreck, up = forward, away from the camera. */
   crashed: boolean;
+  /** Written by the HUD: closing in on a docking port, where up = closer. */
+  docking: boolean;
   /** Written by the screens: a replay is on, so the HUD drops hints and controls. */
   watching: boolean;
+  /** Written by the screens: DOM on top of a replay (the tag in the lower left corner first), CSS px. */
+  cover: { x: number; y: number; w: number; h: number }[];
 }
 /** One player, one pair of thumbs: the HUD reads this directly so HudFrame does not need to carry it. */
-export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, watching: false };
+export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, docking: false, watching: false, cover: [] };
 
 export interface Box { t: number; r: number; b: number; l: number; }
 /** Where the big round button sits (CSS px). Shared by the HUD (draws it) and the hit test (whole right half counts). */
@@ -32,14 +37,36 @@ const PAD_KEYS: [button: number, code: string][] = [[0, 'Space'], [7, 'Space'], 
 type Action = 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm';
 
 const isTyping = (e: Event) => e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-const q7 = (v: number) => { const a = Math.abs(v), d = 0.1; return a < d ? 0 : Math.sign(v) * Math.min(7, Math.max(1, Math.round(((a - d) / (1 - d)) ** 1.35 * 7))); };
+
+type Way = 'up' | 'down' | 'left' | 'right';
+/** A held key asks for this much of 7 in its first, second and every later input frame (50 ms each). Let go and it is 0. */
+const RAMP = [3, 5, 7];
+/** Two keys at once: 6 of 7 on both axes is the same turn rate as 7 on one (see RATE), so diagonals are neither faster nor slower. */
+const BOTH = 6;
+/** Share of the full turn rate the ship delivers at stick 0..7: stick() in src/sim/flight.ts, repeated here because the menu must not load the simulation. dev/ui.html?s=input checks that they agree. */
+export const RATE = Array.from({ length: 8 }, (_, v) => { const u = v / 7; return u * (0.35 + 0.65 * u * u); });
+const levelFor = (share: number): number => { let best = 0; for (let v = 1; v < 8; v++) if (Math.abs(RATE[v] - share) < Math.abs(RATE[best] - share)) best = v; return best; };
+/** Dead zone and end stop as a share of the travel. Both round, not square: every direction feels the same. */
+const THUMB = [0.1, 0.94], GAMEPAD = [0.15, 0.95], CURVE = 1.5;
+/** Analog stick to -7..7 on both axes, y up. In flight a gentle curve for fine corrections; for docking and shoving a straight line. */
+function analog(x: number, y: number, [dead, full]: number[], flight: boolean): [number, number] {
+  const l = Math.hypot(x, y); if (l <= dead) return [0, 0]; const t = Math.min(1, (l - dead) / (full - dead)), one = (v: number) => { const q = Math.abs(v) / l; return Math.sign(v) * (flight ? levelFor(t ** CURVE * q) : Math.round(t * q * 7)); };
+  return [one(x), one(y)];
+}
 
 export function createInput(root: HTMLElement): Input {
   const held = new Set<string>(), listeners: ((a: Action) => void)[] = [], { stick, keys } = pad;
+  /** When each way was last pressed (the latest wins if you hold both), and which were pressed since the last read: a tap shorter than an input frame still counts as one. */
+  const since: Record<Way, number> = { up: 0, down: 0, left: 0, right: 0 }, tapped = new Set<Way>(); let press = 0;
+  const axis = (minus: Way, plus: Way) => { let dir = 0, n = 0; return {
+    /** Direction asked for right now, and how many input frames it has been held (0 = this is the first). */
+    read(): { dir: number; n: number } { const m = keys[minus] || tapped.has(minus), p = keys[plus] || tapped.has(plus), d = m && p ? (since[plus] > since[minus] ? 1 : -1) : p ? 1 : m ? -1 : 0; n = d && d === dir ? n + 1 : 0; dir = d; return { dir, n }; },
+    reset(): void { dir = n = 0; },
+  }; }, across = axis('left', 'right'), updown = axis('down', 'up');
   let enabled = true, boom = false, stickId = -1, burnId = -1, downAt = 0, gx = 0, gy = 0, padPrev = 0, polling = false;
   const emit = (a: Action) => { for (const l of listeners) l(a); };
   const sync = () => { keys.up = keys.down = keys.left = keys.right = false; for (const c of held) if (KEYS[c]) keys[KEYS[c]] = true; pad.burn = held.has('Space') || burnId >= 0; };
-  const release = () => { held.clear(); stickId = burnId = -1; stick.active = false; stick.x = stick.y = 0; boom = false; sync(); };
+  const release = () => { held.clear(); stickId = burnId = -1; stick.active = false; stick.x = stick.y = 0; boom = false; tapped.clear(); across.reset(); updown.reset(); sync(); };
 
   pad.touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   root.style.touchAction = 'none'; root.style.userSelect = 'none'; root.style.setProperty('-webkit-user-select', 'none'); root.style.setProperty('-webkit-touch-callout', 'none');
@@ -50,7 +77,7 @@ export function createInput(root: HTMLElement): Input {
     if (steer || e.code === 'Space') e.preventDefault(); // no page scroll
     if (e.repeat) return;
     pad.touch = false;
-    if (steer || e.code === 'Space') { if (enabled) { held.add(e.code); if (e.code === 'Space') boom = true; sync(); } if (e.code === 'Space') emit('skip'); return; }
+    if (steer || e.code === 'Space') { if (enabled) { held.add(e.code); if (e.code === 'Space') boom = true; else { const way = KEYS[e.code]; since[way] = ++press; tapped.add(way); } sync(); } if (e.code === 'Space') emit('skip'); return; }
     if (e.code === 'KeyR') emit('retry'); else if (e.code === 'Escape') emit('menu'); else if (e.code === 'KeyC') emit('camera'); else if (e.code === 'KeyM') emit('mute');
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') { emit('confirm'); emit('skip'); }
   });
@@ -85,7 +112,9 @@ export function createInput(root: HTMLElement): Input {
 
   const poll = () => {
     const g = navigator.getGamepads?.().find((p) => p?.connected);
-    if (!g) { polling = false; gx = gy = 0; padPrev = 0; return; }
+    if (!g) { // unplugged, or flat: let go of whatever it was holding, or the engine burns for ever
+      polling = false; gx = gy = 0; PAD_KEYS.forEach(([, code], i) => { if (padPrev & (1 << i)) dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true })); }); padPrev = 0; return;
+    }
     let now = 0;
     PAD_KEYS.forEach(([b, code], i) => {
       const on = !!g.buttons[b] && (g.buttons[b].pressed || g.buttons[b].value > 0.4); if (on) now |= 1 << i;
@@ -98,12 +127,14 @@ export function createInput(root: HTMLElement): Input {
 
   return {
     read(): InputFrame {
-      const b = boom; boom = false;
+      const b = boom; boom = false; const x = across.read(), y = updown.read(); tapped.clear();
       if (!enabled) return { sx: 0, sy: 0, burn: false, boom: false };
-      // The sim takes sy > 0 as nose up in flight and as "forward" for aftertouch. Keys and gamepad are a flight stick, so
-      // forward (W) means dive until the crash and shove-away after it. A thumb drag points at the screen: up is up, then away.
-      const fwd = pad.crashed ? 1 : -1; let sx = (keys.right ? 7 : 0) - (keys.left ? 7 : 0), sy = ((keys.up ? 7 : 0) - (keys.down ? 7 : 0)) * fwd;
-      if (!sx && !sy) { if (stick.active) { sx = q7(stick.x); sy = q7(-stick.y); } else if (gx || gy) { sx = q7(gx); sy = q7(-gy * fwd); } }
+      // One rule for every device and every phase: up is up on the screen. In flight that is nose up, after the crash away from the camera,
+      // in docking closer. Whoever has flown planes may turn it round, in flight only.
+      const flight = !pad.crashed && !pad.docking; let sx = 0, sy = 0;
+      if (x.dir || y.dir) { const top = x.dir && y.dir ? BOTH : 7, v = (a: { dir: number; n: number }) => a.dir * (flight ? Math.min(top, RAMP[Math.min(a.n, RAMP.length - 1)]) : 7); sx = v(x); sy = v(y); }
+      else if (stick.active) [sx, sy] = analog(stick.x, -stick.y, THUMB, flight); else if (gx || gy) [sx, sy] = analog(gx, -gy, GAMEPAD, flight);
+      if (flight && prefs.invert) sy = -sy;
       return { sx: sx || 0, sy: sy || 0, burn: pad.burn, boom: b };
     },
     get touch() { return pad.touch; },

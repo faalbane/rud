@@ -11,6 +11,8 @@ export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
 const KEEP_OWN = 20, SHOWN = 100, VERIFY_MAX = 6;
+/** What one visitor downloads at most: the newest runs, and the best of each class when the referee's list is older than LATE seconds. A run is about half a kilobyte. */
+const NEWEST = 40, BEST = 25, LATE = 3600;
 /** Per season: a run from an older simulation neither replays nor compares. */
 const RUNS = `runs.v${GAME.SIM_VERSION}`;
 
@@ -24,7 +26,9 @@ export interface LeaderboardOptions { feed?: Feed | null; sources?: string[]; ve
 export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
   const feed = o.feed !== undefined ? o.feed : GAME.DB_URL ? firebaseFeed(GAME.DB_URL) : null, sources = o.sources ?? [RAW, MIRROR];
   const verify = o.verify ?? workerVerify();
-  let file: Promise<BoardFile> | null = null, fileAt = 0, fresh: Promise<Submission[]> | null = null, freshAt = 0;
+  let file: Promise<BoardFile> | null = null, fileAt = 0, fresh: Promise<Submission[]> | null = null, freshAt = 0, seenTo = 0, listed = false, answered = false;
+  /** Every fresh run seen so far: after the first time only newer ones are asked for. */
+  const heard = new Map<string, Submission>();
   const checked = new Map<string, { ok: boolean; score: number; place: string }>();
 
   /** Who this browser is on the board: a random number, nothing about the person. */
@@ -42,7 +46,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
         try {
           const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
           if (!r.ok) continue;
-          const f = (await r.json()) as BoardFile;
+          const f = (await r.json()) as BoardFile; listed = true;
           if (f.v === GAME.SIM_VERSION && Array.isArray(f.top) && Array.isArray(f.doom) && Array.isArray(f.recent)) return f;
         } catch { /* next source */ }
       }
@@ -57,10 +61,13 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     freshAt = Date.now();
     return (fresh = (async () => {
       const f = await snapshot(); if (!feed) return [];
-      const got = await feed.read(f.updated ? Math.max(1, f.updated - 900) : 0, SHOWN).catch(() => [] as Submission[]);
-      if (!got.length) freshAt = Date.now() - 15_000; // nothing, or no answer: ask again soon
+      try {
+        const first = !seenTo, late = Date.now() / 1000 - f.updated > LATE;
+        for (const x of await feed.read(first ? Math.max(0, f.updated - 900) : seenTo, NEWEST, first && late ? BEST : 0)) { heard.set(x.id, x); seenTo = Math.max(seenTo, x.at); }
+        answered = true;
+      } catch { freshAt = Date.now() - 15_000; /* no answer: ask again soon */ }
       const known = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id).concat(f.bad ?? []));
-      return got.filter((x) => !known.has(x.id));
+      return [...heard.values()].filter((x) => !known.has(x.id)).sort((x, y) => x.at - y.at);
     })());
   };
 
@@ -87,14 +94,15 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       }
       if (r.ok) good.push(entry(s, true, r.place));
     }
-    return merge([list, good, own().filter((e) => isDoom(e.score) === doom)]).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, limit);
+    const mine = own().filter((e) => isDoom(e.score) === doom); if (!listed && !answered && !mine.length) throw new Error('nobody answered'); // not the same as an empty board
+    return merge([list, good, mine]).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, limit);
   };
 
   const api: Leaderboard = {
     top: (limit = SHOWN) => ranked(false, limit),
     doom: (limit = SHOWN) => ranked(true, limit),
     async recent(limit = 50) {
-      const [f, p] = await Promise.all([snapshot(), pending()]);
+      const [f, p] = await Promise.all([snapshot(), pending()]); if (!listed && !answered && !own().length) throw new Error('nobody answered');
       return merge([f.recent, p.map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
     },
     async submit(r: Replay, code: string) {
@@ -106,7 +114,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       return { ok, accepted: +ok, tried: 1, id };
     },
     async rank(score: number) {
-      const t = await ranked(isDoom(score), SHOWN);
+      const t = await ranked(isDoom(score), SHOWN).catch(() => [] as BoardEntry[]);
       return 1 + t.filter((e) => e.score > score).length;
     },
   };

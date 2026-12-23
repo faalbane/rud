@@ -11,8 +11,8 @@ import { cleanName, MAX_CODE, SEASON, type Submission } from './protocol.ts';
 interface Row { n: string; s: number; t: number; c: string; p: string; }
 
 export interface Feed {
-  /** Runs submitted after `since` (unix seconds, 0 = any time), newest last, plus the best of each class. */
-  read(since: number, limit: number): Promise<Submission[]>;
+  /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
+  read(since: number, limit: number, best?: number): Promise<Submission[]>;
   add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
   /** Every run after `since`, for the referee. Throws if the database does not answer. */
   all(since: number): Promise<Submission[]>;
@@ -44,11 +44,11 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
   };
   const by = (key: 's' | 't', o: Record<string, number>) => `orderBy="${key}"&` + Object.entries(o).map(([k, v]) => `${k}=${v}`).join('&');
   return {
-    async read(since, limit) {
-      // A fresh referee's list already has the old ones; without it, ask for the best of both classes as well.
+    async read(since, limit, best = 0) {
       const ask = [get(by('t', { startAt: since * 1000, limitToLast: limit }))];
-      if (!since) ask.push(get(by('s', { endAt: MAX_DOLLARS, limitToLast: limit })), get(by('s', { startAt: DOOM_BASE / 2, limitToLast: limit })));
-      const seen = new Map<string, Submission>(); for (const l of await Promise.allSettled(ask)) if (l.status === 'fulfilled') for (const s of l.value) seen.set(s.id, s);
+      if (best) ask.push(get(by('s', { endAt: MAX_DOLLARS, limitToLast: best })), get(by('s', { startAt: DOOM_BASE / 2, limitToLast: best })));
+      const got = await Promise.allSettled(ask), seen = new Map<string, Submission>(); if (!got.some((l) => l.status === 'fulfilled')) throw new Error('database: no answer');
+      for (const l of got) if (l.status === 'fulfilled') for (const s of l.value) seen.set(s.id, s);
       return [...seen.values()].sort((a, b) => a.at - b.at);
     },
     async add({ name, score, code, player }) {

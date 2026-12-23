@@ -1,11 +1,26 @@
+/**
+ * All DOM screens. Needs neither the engine nor the simulation nor the city layout, so the menu can be on screen in the first second:
+ *
+ *   const screens = createScreens(ui, host);      // host.board, muted(), best(), name() must answer now; tier() may still throw
+ *   screens.setLoading(0, 'Fuelling');            // first call: puts up a painted dusk instead of the empty canvas
+ *   screens.show('menu');
+ *   screens.setLoading(0.43, 'Evacuating the city');   // as often as you like; never runs backwards
+ *   screens.setReady();                           // the city is behind the menu now: the dusk fades, LAUNCH is live
+ *
+ * Until setReady() neither host.start() nor host.watch() is ever called. Whoever presses LAUNCH or WATCH before that sees the button
+ * fill up with the real progress, and gets the call the moment setReady() comes in. Without setLoading() everything is ready from the start.
+ */
 import './styles.css';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
 import type { BoardEntry, QualityTier } from '../types.ts';
 import { GAME } from '../config.ts';
 import { isDoom } from '../sim/score.ts';
 import { el } from './dom.ts';
-import { NAME_MAX, ago, commas, gapText, isRude, money, rankFor, safeName, tally, tidyName } from './format.ts';
+import { NAME_MAX, ago, commas, gapText, isRude, money, publicPlace, rankFor, safeName, tally, tidyName } from './format.ts';
+import { loadFonts } from './fonts.ts';
 import { pad } from './input.ts';
+import { createMenuBoard, type Watchable } from './menuboard.ts';
+import { prefs } from './prefs.ts';
 import { inkGrit, invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
 
@@ -17,13 +32,30 @@ const sfx = (s: Sfx) => { dispatchEvent(new CustomEvent<Sfx>('rud:ui', { detail:
 const svg = (d: string, stroke = false) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); p.setAttribute(stroke ? 'stroke' : 'fill', 'currentColor'); if (stroke) { p.setAttribute('fill', 'none'); p.setAttribute('stroke-width', '3'); } s.append(p); return s; };
 const xMark = () => { const s = svg('M14.2 10.3 22.4 1h-2l-7.1 8L7.7 1H1l8.6 12.3L1 23h2l7.5-8.6 6 8.6H23l-8.8-12.7Zm-2.7 3-.9-1.2L3.7 2.4h3l5.6 7.8.9 1.2 7.2 10.1h-3l-5.9-8.2Z'); s.setAttribute('class', 'xmark'); return s; };
 const lockup = (tag: 'h1' | 'div' = 'div') => el(tag, { class: 'lockup', role: tag === 'div' ? 'img' : undefined, 'aria-label': GAME.TITLE }, el('span', {}, 'R.'), el('span', {}, 'U.'), el('span', { class: 'd' }, 'D.'));
+/** What the game may offer beyond GameHost. The screens make do without. */
+export interface ReplayHost {
+  /** Play the cinematic replay of the player's own run, then show('invoice') without data. Default: watch(). */
+  rewatch?(run: RunSummary): void;
+  /** Cut that replay short: show('invoice') now. Default: menu(), with the invoice on top. */
+  endReplay?(): void;
+}
+export interface GameScreens extends Screens {
+  /** p 0..1, label = what is being done ('Evacuating the city'). */
+  setLoading(p: number, label: string): void;
+  setReady(): void;
+  readonly ready: boolean;
+  /** The player has already asked for something (LAUNCH or a WATCH) that setReady() will start: do not start anything else, such as a #r= link. */
+  readonly waiting: boolean;
+}
 const TIERS: (QualityTier | 'auto')[] = ['auto', 'low', 'medium', 'high', 'ultra'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-export function createScreens(root: HTMLElement, host: GameHost): Screens {
-  const ui = el('div', { class: 'rud-ui' }), S = new Map<ScreenId, HTMLElement>();
-  let current: ScreenId = 'none', back: ScreenId = 'menu', shownAt = 0, summary: RunSummary | null = null, challenge: Challenge | null = null, entry: BoardEntry | null = null, stampTimer = 0;
-  root.append(ui);
+export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): GameScreens {
+  const ui = el('div', { class: 'rud-ui' }, el('div', { class: 'dusk', 'aria-hidden': 'true' })), S = new Map<ScreenId, HTMLElement>();
+  let current: ScreenId = 'none', back: ScreenId = 'menu', shownAt = 0, summary: RunSummary | null = null, challenge: Challenge | null = null, stampTimer = 0;
+  /** The run whose replay was asked for on its own invoice, and every run flown here so far. */
+  let rewatching: RunSummary | null = null; const flown = new Set<string>();
+  root.append(ui); void loadFonts();
   const screen = (id: ScreenId, cls: string, ...kids: Node[]) => { const s = el('section', { class: `scr scr-${id} ${cls}` }, ...kids); s.inert = true; S.set(id, s); ui.append(s); return s; };
   const btn = (cls: string, on: () => void, ...kids: (Node | string | null | false)[]) => el('button', { type: 'button', class: cls, onclick: () => { sfx('click'); on(); }, onpointerenter: ((e: PointerEvent) => { if (e.pointerType === 'mouse') sfx('hover'); }) as EventListener }, ...kids);
   const toastBox = el('div', { class: 'toast', role: 'status' }); let toastTimer = 0;
@@ -33,39 +65,59 @@ export function createScreens(root: HTMLElement, host: GameHost): Screens {
   const bootNum = el('span', {}, '0'), bootBar = el('i'), bootLabel = el('p', { role: 'status' }, 'Fuelling');
   const boot = screen('boot', '', lockup(), el('div', { class: 'boot-in' }, el('div', { class: 'num' }, bootNum, el('small', {}, '% ready')), el('div', { class: 'hair' }, bootBar), bootLabel));
 
+  // ── Loading: the menu does not wait for the world, but the world cannot be skipped either ──
+  let phase: 'fresh' | 'loading' | 'ready' = 'fresh', load = 0, doing = ''; let pending: { go(): void; row: HTMLElement | null } | null = null;
+  const percent = () => String(Math.floor(load * 100));
+  const syncLoad = () => {
+    const wait = phase === 'loading', armed = wait && !!pending && !pending.row; menu.dataset.load = armed ? 'armed' : wait ? 'loading' : 'ready'; ui.style.setProperty('--load', String(wait ? load : 1));
+    launchPct.textContent = `${percent()}%`; doingText.textContent = armed ? `${doing}. We leave the moment it is done.` : ''; launch.setAttribute('aria-label', armed ? `Fuelling, ${percent()} percent. Launches by itself` : 'Launch');
+    for (const w of ui.querySelectorAll('.queued')) if (!pending || w !== pending.row) { w.classList.remove('queued'); w.querySelector('.w')?.replaceChildren('Watch'); }
+    if (wait && pending?.row) { pending.row.classList.add('queued'); pending.row.querySelector('.w')?.replaceChildren(`${percent()}%`); }
+  };
+  const whenReady = (go: () => void, row: HTMLElement | null = null) => { if (phase !== 'loading') { go(); return; } pending = { go, row }; syncLoad(); };
+  const play = () => { if (phase === 'loading' && current !== 'menu') api.show('menu'); whenReady(() => host.start()); };
+  const watch = (e: Watchable, row: HTMLElement | null = null) => whenReady(() => host.watch({ code: e.code, name: e.name, score: e.score }), row);
+
   // ── Menu ──
-  const chal = el('div', { class: 'challenge', hidden: true }), premise = el('p', { class: 'premise' }, 'Fall from orbit. Hit something expensive.', el('br'), 'Receive an itemised invoice.'), best = el('span', { class: 'best' }), podium = el('div', { class: 'podium', hidden: true });
-  const soundBtn = btn('txt', () => { host.setMuted(!host.muted()); syncMenu(); }), tierBtn = btn('txt', () => { host.setTier(TIERS[(TIERS.indexOf(host.tier().chosen) + 1) % TIERS.length]); syncMenu(); });
-  const key = (k: string) => el('span', { class: 'key' }, k), hint = (k: string, t: string) => el('span', {}, key(k), ` ${t}`);
-  const launch = btn('slab launch', () => host.start(), 'Launch');
-  screen('menu', '',
+  const chal = el('div', { class: 'challenge', hidden: true }), premise = el('p', { class: 'premise' }, 'Fall from orbit. Hit something expensive. ', el('br'), 'Receive an itemised invoice.');
+  const soundBtn = btn('txt', () => { host.setMuted(!host.muted()); syncMenu(); }), tierBtn = btn('txt', () => { host.setTier(TIERS[(TIERS.indexOf(host.tier().chosen) + 1) % TIERS.length]); syncMenu(); }), invertBtn = btn('txt', () => { prefs.invert = !prefs.invert; syncMenu(); });
+  const key = (k: string) => el('span', { class: 'key' }, k), launchPct = el('b', {}, '0%'), doingText = el('p', { class: 'doing', role: 'status' });
+  const launch = btn('slab launch', () => play(), el('span', { class: 'l-go' }, 'Launch'), el('span', { class: 'l-wait', 'aria-hidden': 'true' }, 'Fuelling ', launchPct));
+  const top = createMenuBoard({ board: host.board, button: btn, key, watch, full: () => go('board'), best: () => host.best(), name: () => host.name() });
+  const menu = screen('menu', '',
     el('div', { class: 'menu-main' }, lockup('h1'), el('p', { class: 'subtitle' }, GAME.SUBTITLE), premise, chal,
       el('div', { class: 'launch-row' }, launch, el('span', { class: 'press' }, 'Press', key('Space'))),
-      el('p', { class: 'howto' }, el('span', { class: 'k' }, key('W A S D'), ' Steer'), el('span', { class: 'k' }, key('Space'), ' Burn. After impact: detonate.'), el('span', { class: 't' }, 'Left thumb: steer'), el('span', { class: 't' }, 'Right thumb: burn, then boom'))),
-    podium,
-    el('div', { class: 'menu-bar' }, best, btn('txt', () => go('board'), 'Leaderboard'), soundBtn, tierBtn,
+      el('div', { class: 'under' }, el('p', { class: 'howto' }, el('span', { class: 'k' }, key('W A S D'), ' Steer'), el('span', { class: 'k' }, key('Space'), ' Burn. After impact: detonate.'), el('span', { class: 't' }, 'Left thumb: steer'), el('span', { class: 't' }, 'Right thumb: burn, then boom')), doingText)),
+    top.el,
+    el('div', { class: 'menu-bar' }, soundBtn, tierBtn, invertBtn,
       el('div', { class: 'credits' }, el('a', { href: GAME.GITHUB_URL, target: '_blank', rel: 'noopener' }, 'Made by Frank Albanese'), el('a', { href: GAME.COFFEE_URL, target: '_blank', rel: 'noopener' }, 'Buy me a coffee'))));
+  invertBtn.setAttribute('role', 'switch');
+  const tier = () => { try { return host.tier(); } catch { return null; } }; // no engine yet
   const syncMenu = () => {
-    const t = host.tier(), m = host.muted(); soundBtn.replaceChildren(el('b', {}, 'Sound '), m ? 'Off' : 'On'); soundBtn.setAttribute('aria-pressed', String(!m));
-    tierBtn.replaceChildren(el('b', {}, 'Graphics '), t.chosen === 'auto' ? `Auto (${t.actual})` : cap(t.chosen)); best.replaceChildren(); if (host.best() > 0) best.append(el('small', {}, 'YOUR BEST'), tally(host.best()));
-    chal.hidden = !challenge; premise.hidden = !!challenge; if (challenge) { const c = challenge; chal.replaceChildren(el('div', {}, `${safeName(c.name)} ${isDoom(c.score) ? 'ended the world in' : 'did'} `, el('b', {}, tally(c.score)), el('span', { class: 'dot' }, '. '), 'Beat it.'), btn('txt', () => host.watch(c), 'Watch how it happened')); }
+    const t = tier(), m = host.muted(); soundBtn.replaceChildren(el('b', {}, 'Sound '), m ? 'Off' : 'On'); soundBtn.setAttribute('aria-pressed', String(!m));
+    tierBtn.replaceChildren(el('b', {}, 'Graphics '), !t || t.chosen === 'auto' ? 'Auto' : cap(t.chosen), ...(t?.chosen === 'auto' && phase !== 'loading' ? [el('span', { class: 'act' }, ` (${t.actual})`)] : [])); tierBtn.disabled = !t || phase === 'loading';
+    invertBtn.replaceChildren(el('b', {}, 'Invert up/down '), prefs.invert ? 'On' : 'Off'); invertBtn.setAttribute('aria-checked', String(prefs.invert)); top.you();
+    chal.hidden = !challenge; premise.hidden = !!challenge; if (challenge) { const c = challenge; chal.replaceChildren(el('div', {}, `${safeName(c.name)} ${isDoom(c.score) ? 'ended the world in' : 'did'} `, el('b', {}, tally(c.score)), el('span', { class: 'dot' }, '. '), el('span', { class: 'nw' }, 'Beat it.')), btn('txt', () => watch(c), 'Watch how it happened')); }
   };
-  const fillPodium = () => { host.board.top(3).then((l) => { podium.hidden = !l.length; podium.replaceChildren(el('h3', {}, 'Most expensive pilots'), ...l.slice(0, 3).map((e) => { const b = btn('', () => host.watch(e), safeName(e.name), el('i', {}, money(e.score))); b.setAttribute('aria-label', `Watch ${safeName(e.name)}, ${money(e.score)}`); return b; })); }).catch(() => { podium.hidden = true; }); };
+  setInterval(() => { if (current === 'menu' && !document.hidden) top.refresh(); }, 60_000);
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
   const again = () => { if (summary && !summary.mine) host.start(); else host.retry(); };
+  /** The film of the run on this invoice. It comes back here when it is over. */
+  const rewatch = () => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); };
   const saveImage = async () => {
     if (!summary) return; const s = summary; toast('Developing the evidence…');
     try { const b = await renderShareImage(s), f = new File([b], `${fileStem(s)}.png`, { type: 'image/png' }); if (matchMedia('(pointer: coarse)').matches && await shareFile(f, s)) return; download(b, f.name); toast('Image saved. Attach it to your post.'); } catch { toast('The image did not develop. Try a screenshot.'); }
   };
   const buildInvoice = (s: RunSummary) => {
-    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? 7 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
+    const short = innerHeight < 760, phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? 7 : innerHeight <= 480 ? 4 : short ? 7 : 9), r = m.rank, who = safeName(s.name);
     const rival = s.mine && challenge && challenge.code !== s.code ? challenge : null, gap = rival ? s.total - rival.score : 0, gold = s.mine && (rival ? gap > 0 : s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, !s.mine ? `Filed by ${who}` : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`) : s.isBest ? 'New personal best' : host.best() > s.total ? `Your best: ${tally(host.best())}` : 'Claim assessed');
     const side = el('div', { class: 'inv-side' }, flag, el('h2', { class: `rank${r.title.length > 22 ? ' long' : ''}` }, r.title), el('p', { class: 'quip' }, r.quip),
       el('div', { class: 'acts' }, btn('slab big dock', again, s.mine ? 'Retry' : 'Beat this', el('kbd', {}, s.mine ? 'R' : 'Space')),
-        btn('slab white dock', () => { postToX(s); toast('Posts with the clip attached do better. Save it, then drop it in.'); }, 'Post to', xMark()), btn('slab line clip', () => go('clip'), 'Save clip')),
+        btn('slab line film dock', rewatch, el('i', { class: 'play' }), el('span', {}, el('span', { class: 'lg' }, 'Watch '), 'Replay'), el('kbd', {}, 'V')),
+        btn('slab white dock', () => { postToX(s); toast('Posts with the clip attached do better. Save it, then drop it in.'); }, el('span', { class: 'lg' }, 'Post to'), xMark()), btn('slab line clip', () => go('clip'), 'Save clip')),
       el('div', { class: 'links' }, btn('txt', async () => toast(await copyText(shareUrl(s.code)) ? 'Challenge link copied. Send it to someone competitive.' : shareUrl(s.code)), 'Copy challenge link'), btn('txt', () => void saveImage(), 'Save image'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', () => host.menu(), 'Menu')),
       s.mine && s.total > 0 ? submitForm(s) : null);
     [...side.children].forEach((c, i) => (c as HTMLElement).style.setProperty('--i', String(i)));
@@ -82,9 +134,9 @@ export function createScreens(root: HTMLElement, host: GameHost): Screens {
       if (!name) { say('A name, please. It does not have to be yours.', 'bad'); input.focus(); return; } if (isRude(name)) { say('Compliance has rejected that name.', 'bad'); input.focus(); return; }
       host.setName(name); input.value = name; input.blur(); send.disabled = input.disabled = true; say('Filing with the authorities…');
       try {
-        const r = await host.board.submit({ ...s.replay, name }, s.code); if (!r.ok) throw new Error('rejected');
+        const r = await host.board.submit({ ...s.replay, name }, s.code); top.refresh(true); /* this browser's own list has it either way */ if (!r.ok) throw new Error('rejected');
         const n = await host.board.rank(s.total).catch(() => 0); s.name = name; sfx('cash'); say(`Filed${n ? `. You are #${commas(n)} worldwide` : ''}. The referee re-flies it before it is official.`, 'good'); send.textContent = 'Filed';
-      } catch { send.disabled = input.disabled = false; say('The claims department did not pick up. Try again.', 'bad'); }
+      } catch { send.disabled = input.disabled = false; say('Nobody picked up. Kept on this device. Try again.', 'bad'); }
     } }, label, el('div', {}, input, send), msg);
   };
 
@@ -101,12 +153,12 @@ export function createScreens(root: HTMLElement, host: GameHost): Screens {
     list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
     try {
       const rows = await (kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return;
-      if (!rows.length && kind === 'doom' && navigator.onLine !== false) { note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', btn('slab', () => host.start(), 'Launch')); return; }
-      if (!rows.length) { note(navigator.onLine === false ? 'No signal' : 'No claims on file', navigator.onLine === false ? 'You appear to be offline. The damage still counts.' : 'Nobody has wrecked this city yet. That seems fixable.', btn('slab', () => host.start(), 'Launch')); return; }
+      if (!rows.length && kind === 'doom' && navigator.onLine !== false) { note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', btn('slab', () => play(), 'Launch')); return; }
+      if (!rows.length) { note(navigator.onLine === false ? 'No signal' : 'No claims on file', navigator.onLine === false ? 'You appear to be offline. The damage still counts.' : 'Nobody has wrecked this city yet. That seems fixable.', btn('slab', () => play(), 'Launch')); return; }
       list.replaceChildren(...rows.map((e, i) => {
         const name = safeName(e.name), nm = el('span', { class: 'b-name' }, name); if (e.verified) { const v = svg('M2 13l7 7L22 4', true); v.removeAttribute('aria-hidden'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Verified by re-flight'); nm.append(v); }
-        const w = btn('slab line', () => host.watch(e), el('i', { class: 'play' }), el('span', {}, 'Watch')); w.setAttribute('aria-label', `Watch ${name}`);
-        return el('li', { class: `b-row${e.mine ? ' mine' : ''}` }, el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, isDoom(e.score) ? 'Location classified' : e.place ?? (e.verified ? '' : 'Awaiting referee')), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), w);
+        const w: HTMLButtonElement = btn('slab line', () => watch(e, w), el('i', { class: 'play' }), el('span', { class: 'w' }, 'Watch')); w.setAttribute('aria-label', `Watch ${name}`);
+        return el('li', { class: `b-row${e.mine ? ' mine' : ''}` }, el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, isDoom(e.score) ? 'Location classified' : e.place ? publicPlace(e.place) : e.verified ? '' : 'Awaiting referee'), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), w);
       })); if (kind !== 'recent') list.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
     } catch { if (id === loadId) note('No answer', 'The claims department is not picking up.', btn('slab', () => void loadBoard(kind), 'Redial')); } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
   };
@@ -137,43 +189,79 @@ export function createScreens(root: HTMLElement, host: GameHost): Screens {
 
   // ── Run & replay ──
   const menuBtn = btn('icon', () => host.menu(), svg('M4 4l16 16M20 4L4 20', true)); menuBtn.setAttribute('aria-label', 'Quit to menu'); screen('run', 'pass', menuBtn);
-  const who = el('div', { class: 'who' }); screen('replay', 'pass', el('div', { class: 'replay-bar' }, who, el('div', { class: 'row' }, btn('slab line', () => host.menu(), 'Exit'), btn('slab', () => host.start(), 'Beat it'))));
+  /** Leave the film: back to the invoice it was asked from, or into the cockpit. */
+  const paperwork = (s: RunSummary) => { if (host.endReplay) host.endReplay(); else { host.menu(); api.show('invoice', { summary: s }); } }, takeOver = () => { if (rewatching) paperwork(rewatching); else host.start(); }, quitFilm = () => { if (rewatching) paperwork(rewatching); else host.menu(); };
+  const tagWho = el('span', { class: 'rt-who' }), tagKeys = el('div', { class: 'rt-keys' }), tag = el('div', { class: 'rt' }, el('span', { class: 'rt-tag' }, el('i'), 'Replay'), tagWho, tagKeys), tagBtns = el('div', { class: 'rt-btns' });
+  screen('replay', 'pass', tag, tagBtns);
+  const label = (e: Watchable) => {
+    const doom = isDoom(e.score), mine = flown.has(e.code) || prefs.own(doom ? 'doom' : 'top')?.code === e.code, back = !!rewatching, go2 = back ? 'Back to the invoice' : mine ? 'Fly again' : 'Beat it';
+    tagWho.replaceChildren(mine ? 'Your crash' : safeName(e.name), ...(doom ? [el('em', {}, 'Total Loss')] : []), el('b', {}, tally(e.score)));
+    tagKeys.replaceChildren(btn('txt', takeOver, key('Space'), go2), back ? btn('txt', () => host.retry(), key('R'), 'Fly again') : btn('txt', quitFilm, key('Esc'), 'Menu'));
+    tagBtns.replaceChildren(btn('slab line', back ? () => host.retry() : quitFilm, back ? 'Fly again' : 'Exit'), btn('slab', takeOver, back ? 'Invoice' : go2)); measure();
+  };
+  /** The HUD keeps its numbers and price labels out of these. */
+  const measure = () => { const at = ui.getBoundingClientRect(); pad.cover.length = 0; if (current === 'replay') for (const e of [tag, tagBtns]) { const r = e.getBoundingClientRect(); if (r.width) pad.cover.push({ x: r.x - at.x, y: r.y - at.y, w: r.width, h: r.height }); } };
+  addEventListener('resize', measure); void loadFonts().then(measure);
   ui.append(toastBox);
 
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
-  const setTouch = (t: boolean) => ui.classList.toggle('touch', t); setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
+  const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
   ui.style.setProperty('--grit', `url(${inkGrit().toDataURL()})`);
+
+  /** Arrow keys and D-pad: on to the nearest control in that direction. */
+  const roam = (dx: number, dy: number) => {
+    const s = S.get(current)!, all = [...s.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)')].filter((b) => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden'), a = document.activeElement, from = a instanceof HTMLElement && s.contains(a) ? a : s.querySelector<HTMLElement>('.launch, .big') ?? all[0]; if (!from) return;
+    const o = from.getBoundingClientRect(); let best: HTMLElement | null = null, bd = Infinity;
+    for (const b of all) { // measured from edge to edge, and rather straight ahead than round the corner
+      if (b === from) continue; const r = b.getBoundingClientRect(), gap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, b0 - a1, a0 - b1), ahead = dx > 0 ? r.left - o.right : dx < 0 ? o.left - r.right : dy > 0 ? r.top - o.bottom : o.top - r.bottom, aside = dx ? gap(o.top, o.bottom, r.top, r.bottom) : gap(o.left, o.right, r.left, r.right); if (ahead < -6) continue;
+      const d = Math.max(0, ahead) + aside * 3; if (d < bd) { bd = d; best = b; }
+    }
+    (best ?? from).focus(); sfx('hover');
+  };
+  const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
   // While a full screen is up the keyboard belongs to it: capture phase, so Input never sees these keys.
   addEventListener('keydown', (e) => {
-    if (current === 'run' || current === 'replay' || current === 'none' || current === 'boot' || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target instanceof Element ? e.target : null; e.stopImmediatePropagation();
+    const go2 = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter'; if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (current === 'replay' && (go2 || e.code === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat || performance.now() - shownAt < 500) return; sfx('click'); if (go2) takeOver(); else quitFilm(); return; }
+    if (current === 'run' || current === 'replay' || current === 'none' || current === 'boot') return;
+    const a = document.activeElement, t = e.target instanceof Element ? e.target : a && a !== document.body ? a : null; e.stopImmediatePropagation(); // gamepad presses arrive without a target
+    if (ARROWS[e.code] && !(t instanceof HTMLInputElement && ARROWS[e.code][0]) && !(t instanceof HTMLVideoElement)) { e.preventDefault(); roam(...ARROWS[e.code]); return; }
     if (t instanceof HTMLInputElement) { if (e.code === 'Escape') t.blur(); return; }
-    const onControl = !!t?.closest('button,a,video') && ui.contains(t), go2 = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
-    if (go2 && !onControl) e.preventDefault(); if (e.repeat) return;
+    const onControl = !!t?.closest('button,a,video') && ui.contains(t);
+    if (go2 && !onControl) e.preventDefault(); if (e.repeat) return; if (go2 && onControl && !e.isTrusted) { (t as HTMLElement).click(); return; }
     if (e.code === 'Escape') { if (current === 'invoice') host.menu(); else if (current !== 'menu') leave(); return; }
     if (e.code === 'KeyM') { host.setMuted(!host.muted()); syncMenu(); return; }
     // Someone hammering SPACE through the tally must still get to see the invoice.
-    if (current === 'menu') { if (go2 && !onControl) { sfx('click'); host.start(); } else if (e.code === 'KeyL') go('board'); }
-    else if (current === 'invoice' && performance.now() - shownAt > 900 && (e.code === 'KeyR' || (go2 && !onControl))) { sfx('click'); again(); }
+    if (current === 'menu') { if (go2 && !onControl) { sfx('click'); play(); } else if (e.code === 'KeyL') go('board'); }
+    else if (current === 'invoice' && performance.now() - shownAt > 900) { if (e.code === 'KeyR' || (go2 && !onControl)) { sfx('click'); again(); } else if (e.code === 'KeyV') { sfx('click'); rewatch(); } }
   }, true);
 
-  const api: Screens = {
+  const api: GameScreens = {
     get current() { return current; },
+    get ready() { return phase !== 'loading'; },
+    get waiting() { return !!pending; },
     show(id, data) {
-      const fresh = !!data?.summary && data.summary !== summary; if (data?.summary) summary = data.summary; if (data && 'challenge' in data) challenge = data.challenge ?? null; if (data?.entry) entry = data.entry;
-      if (id === 'board' && (current === 'menu' || current === 'invoice')) back = current;
-      if (id === 'invoice' && !summary) id = 'menu';
+      const film = data?.entry ?? data?.challenge ?? challenge; let bill = data?.summary; if (bill && rewatching && bill.code === rewatching.code) bill = rewatching; // the same claim again: keep the original paperwork
+      const fresh = !!bill && bill !== summary; if (bill) summary = bill; if (bill?.mine) { flown.add(bill.code); prefs.keepOwn(bill.total, bill.code); }
+      if (data && 'challenge' in data && !(data.challenge && flown.has(data.challenge.code))) challenge = data.challenge ?? null; // nobody is dared to beat a run they have just flown
+      if (id === 'board' && (current === 'menu' || current === 'invoice')) back = current; if (id !== current && pending) { pending = null; syncLoad(); }
+      if (id === 'invoice' && !summary) id = 'menu'; if (id !== 'replay') rewatching = null;
       if (id === 'invoice' && fresh) { back = 'invoice'; done.clear(); buildInvoice(summary!); } else if (id === 'invoice') invoice.classList.remove('printing');
-      if (id === 'menu') { back = 'menu'; syncMenu(); fillPodium(); } if (id === 'board') void loadBoard(current === 'invoice' && summary && isDoom(summary.total) ? 'doom' : 'top');
+      if (id === 'menu') { back = 'menu'; syncMenu(); top.refresh(); } if (id === 'board') void loadBoard(current === 'invoice' && summary ? (isDoom(summary.total) ? 'doom' : 'top') : top.tab);
       if (id === 'clip') { format = innerHeight > innerWidth ? 'tall' : 'wide'; if (done.has(clipKey()) && summary) clipDone(summary, done.get(clipKey())!); else clipPick(); } else if (current === 'clip') clipIn.replaceChildren();
-      if (id === 'replay') { const e = entry ?? challenge; who.replaceChildren(...(e ? [`Replay: ${safeName(e.name)}`, el('b', {}, tally(e.score))] : ['Replay'])); }
-      const a = document.activeElement; if (a instanceof HTMLElement && ui.contains(a)) a.blur(); // a hidden button must not eat the next SPACE
+      const a = document.activeElement; if (a instanceof HTMLElement && ui.contains(a) && id !== current) a.blur(); // a hidden button must not eat the next SPACE
       for (const [k, s] of S) { const on = k === id; s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
-      if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay';
+      if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
     },
-    progress(p, label) { bootNum.textContent = String(Math.round(Math.min(1, Math.max(0, p)) * 100)); bootBar.style.transform = `scaleX(${p})`; bootLabel.textContent = label; },
+    setLoading(p, text) {
+      if (phase === 'ready') return; if (phase === 'fresh') { phase = 'loading'; ui.classList.add('cold'); syncMenu(); } load = Math.max(load, Math.min(1, Math.max(0, p || 0))); doing = text; syncLoad();
+    },
+    setReady() {
+      const p = pending; phase = 'ready'; pending = null; load = 1; if (p) ui.classList.add('hurry'); ui.classList.remove('cold'); syncLoad(); syncMenu(); p?.go();
+    },
+    progress(p, text) { bootNum.textContent = String(Math.round(Math.min(1, Math.max(0, p)) * 100)); bootBar.style.transform = `scaleX(${p})`; bootLabel.textContent = text; if (phase === 'loading') api.setLoading(p, text); },
     fatal(message) {
       api.show('boot'); boot.classList.add('dead'); boot.querySelector('.boot-in')!.replaceChildren(el('h2', {}, 'No go for launch'), el('p', { role: 'alert' }, message), btn('slab', () => location.reload(), 'Try again'));
     },
