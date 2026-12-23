@@ -83,12 +83,15 @@ vec4 hurtAt(vec2 p, float f, out int i) {
 /** Height of dented ground, metres: a bowl inside a low rim. */
 float dent(float a) { return a < 0.004 ? 0.0 : 0.30 * smoothstep(0.0, 0.42, a) * smoothstep(0.72, 0.46, a) - 0.62 * smoothstep(0.52, 1.0, a); }
 `;
-/** Fragment shaders with tNoise and uRim: metres beyond a ragged line, at most 'deep' + 20 from the rim. From there on the coast is the one in the picture of the Earth; until the sharp picture of the place is there (its coast is kilometres off) everything of ours ends at that line. */
+/** Fragment shaders with tNoise. uRim: from x to y metres from the middle the picture of the Earth takes over; z = the end of everything; w = 1 out in the open (sea, plain, desert, ice), where nothing asks for a square and the change is wide and round. */
 export const RIM_GLSL = /* glsl */ `
 #define COARSE (uGroundK.x < 0.98)
-float beyond(vec2 p, float deep) { return max(abs(p.x), abs(p.y)) - uRim.y + 20.0 + deep * textureLod(tNoise, p / 610.0 + 0.37, 1.0).r; }
+uniform vec4 uRim;
+float outward(vec2 p) { return uRim.w > 0.5 ? length(p) : max(abs(p.x), abs(p.y)); }
+/** Metres beyond a ragged line, at most 'deep' + 20 from the rim. From there on the coast is the one in the picture of the Earth; until the sharp picture of the place is there (its coast is kilometres off) everything of ours ends at that line. */
+float beyond(vec2 p, float deep) { return max(abs(p.x), abs(p.y)) - uRim.z + 20.0 + deep * textureLod(tNoise, p / 610.0 + 0.37, 1.0).r; }
 /** Without a close-up the Earth shows its map of the world darker and paler (space3/earth.ts, 'bare'). uGroundK: w / y is 488 with that map, 5 or 25 with a close-up. */
-vec3 bare(vec3 c) { return mix(c, mix(c, dot(c, vec3(0.25, 0.60, 0.15)) * vec3(1.10, 1.0, 0.78), 0.5) * 0.63, (1.0 - uGroundK.x) * step(100.0, uGroundK.w / uGroundK.y)); }
+vec3 bare(vec3 c) { float k = (1.0 - uGroundK.x) * step(100.0, uGroundK.w / uGroundK.y); c /= 2.5 - 1.55 * c; /* rudAlbedo, backwards */ return rudAlbedo(mix(c, dot(c, vec3(0.25, 0.60, 0.15)) * vec3(1.10, 1.0, 0.78), 0.5 * k) * (1.0 - 0.42 * k)); }
 `;
 /** Fragment shaders with tNoise: the ground of this point is still the picture of the Earth (grow.ts). */
 export const NOT_YET_GLSL = /* glsl */ `
