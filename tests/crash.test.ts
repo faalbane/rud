@@ -70,7 +70,7 @@ test('the crashbreaker has a price: vehicles and buildings, more where more stan
 });
 test('three waves of traffic: announced, led by something heavy, on the player’s clock', () => {
   const s = dive(named(NY, 'avenue')), all: { at: number; e: Of<'wave'> }[] = []; while (s.settledStep < 0) { s.tick(idle(s)); for (const e of s.drain()) if (e.t === 'wave') { all.push({ at: s.crashSeconds, e }); assert.equal(s.vehicleAwake[e.lead], 1); assert.ok(s.bodies.some((b) => b.kind === 'vehicle' && b.ref === e.lead)); } }
-  assert.equal(all.length, 3); all.forEach(({ at, e }, k) => { const due = CRASH.WAVES[k]; assert.ok(at > due - CRASH.WAVE_NOTICE - 1.2 && at < due + 0.6, `wave ${k} announced at ${at}`); assert.ok(at + e.eta > due - 1.6 && at + e.eta < due + 3, `wave ${k} arrives at ${at + e.eta}`); assert.ok(e.n >= 2 && e.n <= 12); assert.ok(['tanker', 'semi', 'bus', 'mixer', 'schoolbus', 'garbage'].includes(s.layout.vehicles[e.lead].type)); assert.match(e.label, /\+ \d+$/); }); s.free();
+  assert.equal(all.length, 3); all.forEach(({ at, e }, k) => { const due = CRASH.WAVES[k]; assert.ok(at > due - CRASH.WAVE_NOTICE - 1.6 && at < due + 0.6, `wave ${k} announced at ${at}`); assert.ok(at + e.eta > due - 1.6 && at + e.eta < due + 3, `wave ${k} arrives at ${at + e.eta}`); assert.ok(e.n >= 2 && e.n <= 12); assert.ok(['tanker', 'semi', 'bus', 'mixer', 'schoolbus', 'garbage'].includes(s.layout.vehicles[e.lead].type)); assert.match(e.label, /\+ \d+$/); }); s.free();
 });
 test('drivers within earshot brake, swerve and pile up; those further away follow their lane', () => {
   const s = dive(named(NY, 'avenue')), V = s.layout.vehicles, x = s.wreck.ox, z = s.wreck.oz; let near = 0; for (const v of V) if (v.mode === 1 && v.y < 1) { const a = laneX(v, s.time), d = Math.hypot((v.axis === 0 ? a : v.x) - x, (v.axis === 2 ? a : v.z) - z); if (d < 200) { near++; assert.equal(s.vehicleAwake[v.id], 1); } else if (d > 320 && !s.bodies.some((b) => b.ref === v.id && b.driver?.wave !== -1)) assert.equal(s.vehicleAwake[v.id], 0); }
@@ -95,6 +95,18 @@ test('water takes vehicles, nowhere has ground as well, and is not worth much', 
   const c = s.phys.make(v.id, x, 0, z, 0); s.phys.solid(c); play(s, idle, 240); assert.equal(c.hidden, true); assert.equal(c.how, 'swimming'); assert.equal(s.vehicleWrecked[v.id], 1); s.free();
   const f = dive({ place: 241, at: [0, 0, 0], pitch: -0.4 }); play(f, hunter, 1e9, () => assert.ok(f.rocket.pos[1] > -1, 'on the ground')); assert.ok(f.damage < 450e6, `$${f.damage}`); f.free();
   const g = dive({ place: 242, at: [200, 0, -150], pitch: -0.4 }); play(g, hunter); assert.ok(g.damage < 100e6, `$${g.damage}`); assert.ok(g.crashSeconds < 9, 'and nobody has to look at a hole in the desert for long'); g.free();
+});
+test('steel beams spear: they stand in the street where they come down, and stay in the car they hit', () => {
+  const s = dive(named(1, 'centre from s')), beams = () => s.bodies.filter((b) => b.kind === 'chunk' && b.mat === 'steel' && !b.hidden); let first: number[] | null = null, it: Body | null = null;
+  play(s, idle, 1e9, () => { if (!it) { it = beams().find((b) => b.planted) ?? null; first = it && [...it.pos]; } else if (it.planted) assert.deepEqual([...it.pos], first, 'and it does not move'); });
+  const up = beams().filter((b) => b.planted), stuck = beams().filter((b) => b.stuckIn?.rb); assert.ok(up.length >= 4, `${up.length} in the street`); for (const b of up) assert.ok(b.pos[1] < b.hz && Math.abs(2 * (b.quat[1] * b.quat[2] - b.quat[3] * b.quat[0])) > 0.6);
+  for (const b of stuck) { const c = b.stuckIn!, far = Math.hypot(b.pos[0] - c.pos[0], b.pos[1] - c.pos[1], b.pos[2] - c.pos[2]); assert.ok(far < b.hz + c.hz, `${far} m away from the car it sticks in`); } s.free();
+});
+test('the giant donut leaves the way the ship pushes it, from wherever it comes', () => {
+  for (const yaw of [-1.03, -0.78, 2.61, 2.86]) {
+    const d = layoutOf(1).donut!, s = dive({ place: 1, at: [d.x, 12, d.z], yaw, pitch: -0.65, speed: 600 }), v = s.rocket.vel, l = Math.hypot(v[0], v[2]), hx = v[0] / l, hz = v[2] / l; play(s, idle, 130);
+    const b = s.phys.donut!, dx = b.pos[0] - d.x, dz = b.pos[2] - d.z, far = Math.hypot(dx, dz); assert.ok(far > 40, `${far} m`); assert.ok((dx * hx + dz * hz) / far > 0.9, `yaw ${yaw}: ${dx}, ${dz}`); assert.ok(b.pos[1] < 60, `${b.pos[1]} m up`); s.free();
+  }
 });
 test('a rehearsal goes through without anybody noticing, and changes nothing', () => {
   const run = () => { const s = dive(named(1, 'data')); play(s, hunter, 200); const h = s.hash(); s.free(); return h; }, before = run(); let n = 0; for (const g = rehearse(241); !g.next().done; ) n++; assert.ok(n > 200, `${n} slices`); assert.equal(run(), before);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { audit } from '../scripts/audit.ts';
+import { audit, chains } from '../scripts/audit.ts';
 import { fingerprint } from '../scripts/fingerprint.ts';
 import { laneX } from '../src/sim/city.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
@@ -35,6 +35,10 @@ test('a place is built in small slices, in less than 40 ms', () => {
 
 test('eight signs, always the same eight', () => {
   for (const p of [...PLACES, ...NOWHERES]) { const L = layoutOf(p.n); assert.deepEqual(L.pickups.map((q) => q.type), ['fuel', 'cash', 'cash', 'cash', 'x2', 'x4', 'heartbreaker', 'crashbreaker']); assert.equal(L.pickups.filter((q) => q.stage === 'approach').length, 2); }
+});
+
+test('at least three things in every town go on by themselves once somebody has started them', () => {
+  for (const p of PLACES) assert.ok(chains(layoutOf(p.n)).filter((c) => c.links > 2).length >= 3, p.name);
 });
 
 test('nowhere in particular: sea, plain, desert, ice', () => {

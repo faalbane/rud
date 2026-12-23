@@ -40,7 +40,7 @@ void main() {
   float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, 1.6 / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
   vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * pow(clamp(w / ww, 0.03, 1.0), 0.8) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
-  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, 0.0);
+  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, min(0.8, k)); // a spark hides the sky behind it: orange light added to blue would be pink
   vUvZ = vec3(position.x, s, -a.z); gl_Position = projectionMatrix * a;
 }`;
 const FRAG = /* glsl */ `
@@ -61,6 +61,7 @@ export class Streaks {
   }
   /** width in metres, trail in seconds of flight; colours are radiance at birth and near death (for drops: albedo). */
   add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, trail: number, gravity: number, drag: number, r: number, g: number, b: number, r2: number, g2: number, b2: number, delay = 0): void {
+    trail = Math.min(trail, 6 / (1 + Math.hypot(vx, vy, vz))); // no line longer than six metres, or a hundred of them become a drawing of an explosion
     let i = this.scan; while (i < this.high && this.ends[i] > this.clock) i++; if (i >= this.cap) i = (Math.random() * this.cap) | 0; else this.scan = i + 1; // the first dead one: the living stay together at the front and only they are drawn
     const a = this.buf.array as Float32Array, o = i * STRIDE; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = this.clock + delay; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = life; a[o + 8] = r; a[o + 9] = g; a[o + 10] = b; a[o + 11] = width;
     a[o + 12] = r2; a[o + 13] = g2; a[o + 14] = b2; a[o + 15] = gravity; a[o + 16] = Math.max(0.02, drag); a[o + 17] = trail; a[o + 18] = kind; a[o + 19] = Math.random(); this.ends[i] = this.clock + delay + life; if (i >= this.high) this.high = i + 1; if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;

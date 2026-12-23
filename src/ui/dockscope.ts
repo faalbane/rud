@@ -1,5 +1,5 @@
 /** The docking instrument. The only place in this game where nobody shouts. */
-import { DOCK } from '../config.ts';
+import { DOCK, SHIP } from '../config.ts';
 import type { SimView } from '../types.ts';
 import { GOLD, ICE, RED, TAU, cased, clamp, easeOut, keycap, lerp, numeral, scrim, smooth, text, type Ctx, type Stage } from './ink.ts';
 
@@ -7,7 +7,7 @@ type Key = 'A' | 'D' | 'S' | '';
 const TOP = -TAU / 4, /** Full deflection of the roll needle, and the rate it stands for (rad/s). */ SWEEP = 0.84, RATE = 1;
 
 export class DockScope {
-  private from = 1; private d = 0; private v = 0; private vMax = 1; private e = 0; private eMax = 1; private off = 0; private ox = 0; private oy = 0; private burning = false;
+  private from = 1; private d = 0; private v = 0; private vMax = 1; private e = 0; private eMax = 1; private off = 0; private burning = false;
   private at = -9; private endAt = -9; private ok = false; private spin = 0; private cx = 0; private cy = 0; private tanks = 0;
   private line = ''; private key: Key = ''; private next = ''; private nextAt = 0;
 
@@ -21,7 +21,6 @@ export class DockScope {
     const { now, dt } = st, D = sim.dock, live = this.endAt < 0;
     if (D && live) {
       this.from ||= D.distance; this.d = D.distance; this.v = D.closing; this.vMax = D.closingMax; this.e = D.rollError; this.eMax = D.rollMax; this.off = D.offAxis; this.burning = sim.rocket.burning;
-      const s = sim.layout.satellites.find((q) => q.ring); if (s) { this.ox = sim.rocket.pos[0] - s.x; this.oy = sim.rocket.pos[1] - s.y; }
     } else if (this.at >= 0 && live && sim.phase !== 'docking') this.endAt = now - 9; // left without a word (replay scrubbing)
     const pres = this.presence(now); if (pres <= 0) return;
     const R0 = st.tall ? 116 * st.p : clamp(st.H * 0.235, 82, 320), k = R0 / 170, R = R0 * lerp(1.4, 1, easeOut((now - this.at) / 0.7)), s = Math.max(12.5, 17 * k); this.aim(st, sim, dt); const { cx, cy } = this;
@@ -29,10 +28,10 @@ export class DockScope {
     if (live) { this.bezel(c, R, k); this.roll(c, R, k, s); this.range(c, st, R, k, s); this.speed(c, st, R, k, s); this.port(c, R, k); this.wheel(c, R, k, dt); this.advise(c, st, R0, s, o); } else this.outcome(c, st, R0, k, now - this.endAt);
     c.restore();
   }
-  /** Sit on the docking port as long as that leaves room for the numbers. */
+  /** Sit on the docking port, which is straight ahead of the nose, as long as that leaves room for the numbers. */
   private aim(st: Stage, sim: SimView, dt: number): void {
-    const { W, H } = st, s = sim.layout.satellites.find((q) => q.ring), home = st.tall ? H * 0.4 : H * 0.455; let x = W / 2, y = home;
-    if (s?.ring && this.endAt < 0 && st.project(s.x, s.y, s.z + s.ring.port)) { x = clamp(st.x, W * (st.tall ? 0.48 : 0.38), W * (st.tall ? 0.52 : 0.62)); y = clamp(st.y, H * (st.small ? 0.42 : 0.36), H * (st.tall ? 0.46 : 0.5)); }
+    const { W, H } = st, { pos: p, quat: [a, b, e, w] } = sim.rocket, l = SHIP.LENGTH / 2 + (sim.dock?.distance ?? 0); let x = W / 2, y = st.tall ? H * 0.4 : H * 0.455;
+    if (this.endAt < 0 && st.project(p[0] - 2 * (a * e + w * b) * l, p[1] - 2 * (b * e - w * a) * l, p[2] - (1 - 2 * (a * a + b * b)) * l)) { x = clamp(st.x, W * (st.tall ? 0.48 : 0.38), W * (st.tall ? 0.52 : 0.62)); y = clamp(st.y, H * (st.small ? 0.42 : 0.36), H * (st.tall ? 0.46 : 0.5)); }
     const f = this.cx ? Math.min(1, dt * 5) : 1; this.cx += (x - this.cx) * f; this.cy += (y - this.cy) * f;
   }
   private bezel(c: Ctx, R: number, k: number): void {
@@ -75,7 +74,7 @@ export class DockScope {
   }
   /** Port in the middle, our nose as a cross, and a circle that shrinks onto the port as the metres run out. */
   private port(c: Ctx, R: number, k: number): void {
-    const { cx, cy } = this, r = R * 0.1, good = this.off < 1.5, f = clamp(this.d / Math.max(DOCK.HOLD, 1)), q = Math.min(1, (R * 0.62) / Math.max(1e-6, Math.hypot(this.ox, this.oy) * (R * 0.6 / DOCK.OFF_AXIS))) * (R * 0.6 / DOCK.OFF_AXIS), x = cx + this.ox * q, y = cy - this.oy * q;
+    const { cx, cy } = this, r = R * 0.1, good = this.off < 1.5, f = clamp(this.d / Math.max(DOCK.HOLD, 1)), x = cx + Math.min(R * 0.62, (this.off * R * 0.6) / DOCK.OFF_AXIS), y = cy;
     c.beginPath(); c.arc(cx, cy, r, 0, TAU); cased(c, ICE, 1.6); c.globalAlpha *= 0.55; c.beginPath(); c.arc(cx, cy, lerp(r, R * 0.68, Math.sqrt(f)), 0, TAU); cased(c, '#fff', 1); c.globalAlpha /= 0.55;
     const n = 15 * k, g = 4 * k; c.beginPath(); for (let i = 0; i < 4; i++) { const a = (i * TAU) / 4, u = Math.cos(a), v = Math.sin(a); c.moveTo(x + u * g, y + v * g); c.lineTo(x + u * (g + n), y + v * (g + n)); } cased(c, good ? ICE : GOLD, 1.8);
   }

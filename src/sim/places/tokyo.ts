@@ -17,7 +17,7 @@ const NEON: readonly (readonly [string, Vec3])[] = [['RAMEN', [1, 0.25, 0.12]], 
 
 function dress(b: Builder): void {
   // 304 m, red, and it knows whom it looks like
-  b.claim(4, 5, 'plaza'); lattice(b, 0, 0, 10.4, 7.6, [[4, 3, 'legs'], [1, 3, 'ring'], [6, 2, 'legs'], [2, 2, 'full'], [12, 1, 'full'], [6, 1, 'cross'], [9, 0, 'one']], { name: 'Slightly Taller Iron Tower', note: 'Nine metres taller. It was worth it', hero: true, tint: [0.78, 0.2, 0.07], cell: 1_900_000, hp: 0.8 });
+  b.claim(4, 5, 'plaza'); lattice(b, 0, 0, 10.4, 7.6, [[4, 3, 'legs'], [1, 3, 'ring'], [6, 2, 'legs'], [2, 2, 'full'], [12, 1, 'full'], [6, 1, 'cross'], [9, 0, 'one']], { name: 'Slightly Taller Iron Tower', note: 'Nine metres taller. It was worth it', hero: true, tint: [0.78, 0.2, 0.07], cell: 7_000_000, hp: 0.8 });
   b.lot([['bus', 2], ['taxi', 1]], 0, 0, 7, 2, 4.8, 13, 1); for (const s of [-1, 1]) b.lot(COMMUTER, s * 27, 0, 2, 3, 3.6, 7, 1); b.zone('tower', 'THE RED TOWER', 'Falls where you push', 0, 0, 95, 1, 'tower');
   // everybody crosses at once. Today it is the cars
   b.at(-192, 48).zone('scramble', 'THE SCRAMBLE', 'All directions. All at once', 0, 0, 70, 0.9, 'car');
@@ -58,7 +58,7 @@ export const TOKYO: Place = {
       'LLLLL~~~A#w~',
       'LLL,~~~~AA#~',
     ],
-    legend, prices: 1.35, traffic: { density: 0.95, left: true, mix: { hatch: 34, sedan: 16, suv: 5, taxi: 22, pickup: 1.5, van: 10, boxtruck: 9, semi: 2, bus: 4, tanker: 1.8, schoolbus: 0, rv: 0.1, garbage: 1.6, sports: 2.4, foodtruck: 0.6, limo: 1 } }, medals: [100e6, 400e6, 1200e6], kits: [{ kit: 'gas', col: 0, row: 0, name: 'Service Station', note: 'Bowed. Did not help' }],
+    legend, prices: 0.7, traffic: { density: 0.95, left: true, mix: { hatch: 34, sedan: 16, suv: 5, taxi: 22, pickup: 1.5, van: 10, boxtruck: 9, semi: 2, bus: 4, tanker: 1.8, schoolbus: 0, rv: 0.1, garbage: 1.6, sports: 2.4, foodtruck: 0.6, limo: 1 } }, medals: [800e6, 3000e6, 5000e6], kits: [{ kit: 'gas', col: 0, row: 0, name: 'Service Station', note: 'Bowed. Did not help' }],
     roads: [{ kind: 'elevated', axis: 0, line: -144, lo: -500, hi: 790, y: 14, width: 18, lanes: 4, name: 'Metropolitan Expressway' }, { kind: 'bridge', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 22, lanes: 6, name: 'Bay Bridge' }],
   },
   x0: -432, z0: -528, decks: { 'Metropolitan Expressway': { note: 'Toll: 1,950 yen. Exit: none' } }, names: { concrete: ['Offices, Eight Tiny Floors', 'Apartment (11 m²)', 'Business Hotel', 'Cram School', 'Stationery Paradise', 'Department Store', 'Karaoke, Nine Floors'], glass: ['Trading House', 'Very Polite Bank', 'Electronics, Twelve Floors', 'Reinsurance Company'], retail: ['Convenience Store', 'The Other Convenience Store', 'Noodle Shop', 'Pachinko Hall'], brick: ['Apartment (11 m²)', 'Family Business, 14th Generation', 'Noodle Shop'] },

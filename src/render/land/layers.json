@@ -67,9 +67,9 @@
 },
 {
 "name": "rubble",
-"size": 2.0,
-"relief": 0.06188,
-"mean": 0.615
+"size": 2.4,
+"relief": 0.06381,
+"mean": 0.571
 },
 {
 "name": "meadow",

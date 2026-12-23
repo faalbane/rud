@@ -1,12 +1,11 @@
 /**
- * Can the planet be destroyed at all, and how fast? npx tsx scripts/solve.ts [silo|donut|moon ...] [--seconds 120] [--workers 3] [--save]
- * Parameterised autopilots plus hill climbing: every worker keeps mutating its best run until time is up. --save updates tests/fixtures/doom.json, tests/flight.test.ts plays it.
+ * Can the planet be destroyed at all, and how fast? npx tsx scripts/solve.ts [silo|donut|moon ...] [--seconds 120] [--workers 3]
+ * Parameterised autopilots plus hill climbing: every worker keeps mutating its best run until time is up; the fastest one is printed as a replay code. tests/flight.test.ts does a short version of this.
  * --skilled 50 [silo|donut|moon] [--dials "[...]"] plays people who know the trick, but have a keyboard and reflexes.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GAME, GLOBE, LAUNCH, LUNAR, SIM_DT, STEER } from '../src/config.ts';
+import { GLOBE, LAUNCH, LUNAR, SIM_DT, STEER } from '../src/config.ts';
 import type { DoomCause, InputFrame, Start, Vec3 } from '../src/types.ts';
 import { clamp } from '../src/sim/dmath.ts';
 import { angleOf, ballOf, bearingOf, turnBack } from '../src/sim/globe.ts';
@@ -20,7 +19,7 @@ import { doomScore } from '../src/sim/score.ts';
 import { createSim, initPhysics, type RudSim } from '../src/sim/sim.ts';
 import { aim, keyboard, lv, q7, toRing } from './playtest.ts';
 
-const FIXTURE = new URL('../tests/fixtures/doom.json', import.meta.url), TOWN = 1, L = layoutOf(TOWN), space = spaceLayout(), M = space.lunar, core = M.targets[M.core], home = ballOf(placeOf(TOWN).lat, placeOf(TOWN).lon);
+const TOWN = 1, L = layoutOf(TOWN), space = spaceLayout(), M = space.lunar, core = M.targets[M.core], home = ballOf(placeOf(TOWN).lat, placeOf(TOWN).lon);
 const silo = L.structures[L.roles.silo![0]], plant = L.structures.find((s) => s.style === 'dome')!, spies = space.satellites.filter((s) => s.type === 'spy');
 type Hand = (s: RudSim) => InputFrame;
 const idle = (): InputFrame => ({ sx: 0, sy: 0, burn: false, boom: false }), bits = (m: number) => { let n = 0; for (; m; m &= m - 1) n++; return n; }, ready = (s: RudSim) => s.boomReady && s.step % 6 < 3;
@@ -146,13 +145,8 @@ async function main(): Promise<void> {
     const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0];
     for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, human(q.bot(known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.5, q.dials[i].lo, q.dials[i].hi))), g)); if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
     console.log(`${c}: of ${n} skilled attempts`, JSON.stringify(cost), 'failsafes down', JSON.stringify(down));
-  } else {
-    const kept = existsSync(FIXTURE) ? (JSON.parse(readFileSync(FIXTURE, 'utf8')) as { version?: number; runs: Found[] }) : { runs: [] }, all = kept.version === GAME.SIM_VERSION ? kept.runs.filter(replays) : [];
-    for (const c of asked.length ? asked : every) {
-      const f = await search(c, opt('--seconds', 120), opt('--workers', 3)); if (!f) continue; if (!replays(f)) throw new Error(`the replay of ${c} does not reproduce`);
-      const old = all.findIndex((q) => q.cause === f.cause); if (old < 0) all.push(f); else if (f.step < all[old].step) all[old] = f;
-    }
-    if (a.includes('--save')) writeFileSync(FIXTURE, JSON.stringify({ note: 'Regression fixtures for the rare endings. After any change to the simulation: scripts/solve.ts --save.', version: GAME.SIM_VERSION, runs: all }, null, 1) + '\n');
+  } else for (const c of asked.length ? asked : every) {
+    const f = await search(c, opt('--seconds', 120), opt('--workers', 3)); if (!f) continue; if (!replays(f)) throw new Error(`the replay of ${c} does not reproduce`); console.log(f.code);
   }
 }
 if (process.argv[1]?.includes('solve')) await main();

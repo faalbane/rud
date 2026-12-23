@@ -1,5 +1,5 @@
 /** Where the streets run, and everything that stands or moves on them. */
-import type { PlaceLayout, PropType, RoadUse, VehicleDef, VehicleType } from '../../types.ts';
+import type { PlaceLayout, PropType, RoadUse, VehicleDef } from '../../types.ts';
 import { VEHICLES } from '../catalog.ts';
 import { PI } from '../dmath.ts';
 import { type Builder, COMMUTER, FLEET } from './builder.ts';

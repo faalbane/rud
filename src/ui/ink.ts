@@ -1,5 +1,5 @@
 /** The drawing vocabulary every HUD part shares, and the facts about the current frame. */
-import { COND, SANS } from './fonts.ts';
+import { COND, PAINT, SANS } from './fonts.ts';
 
 export type Ctx = CanvasRenderingContext2D;
 export interface Rect { x: number; y: number; w: number; h: number; }
@@ -55,7 +55,7 @@ export function keycap(c: Ctx, label: string, x: number, y: number, w: number, s
 /** Soft dark patch behind type. sy squashes it. */
 let soot: HTMLCanvasElement | null = null;
 export function scrim(c: Ctx, x: number, y: number, r: number, a: number, sy = 1): void {
-  if (!soot) { soot = document.createElement('canvas'); soot.width = soot.height = 128; const q = soot.getContext('2d')!, g = q.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgb(4,8,18)'); g.addColorStop(0.5, 'rgba(4,8,18,.55)'); g.addColorStop(1, 'rgba(4,8,18,0)'); q.fillStyle = g; q.fillRect(0, 0, 128, 128); }
+  if (!soot) { soot = document.createElement('canvas'); soot.width = soot.height = 128; const q = soot.getContext('2d', PAINT)!, g = q.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgb(4,8,18)'); g.addColorStop(0.5, 'rgba(4,8,18,.55)'); g.addColorStop(1, 'rgba(4,8,18,0)'); q.fillStyle = g; q.fillRect(0, 0, 128, 128); }
   const was = c.globalAlpha; c.globalAlpha = was * a; c.drawImage(soot, x - r, y - r * sy, r * 2, r * 2 * sy); c.globalAlpha = was;
 }
 /** Four corners of a square, half size b, corner length q. */

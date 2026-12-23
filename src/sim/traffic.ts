@@ -15,6 +15,8 @@ const EARSHOT = 230;
 const BRAKE = 9, HARD = 11;
 /** How far ahead anybody looks. */
 const SIGHT = 52;
+/** How far back along a street a wave looks for open road. */
+const REACH = 330;
 /** At the head of a wave. */
 const LEADERS: readonly VehicleType[] = ['tanker', 'semi', 'bus', 'mixer', 'schoolbus', 'garbage'];
 
@@ -23,7 +25,7 @@ export class Driver {
   /** Across the lane: where it is and where it wants to be. */ side = 0; aim = 0; braking = 0; seen = -1; calm = 0;
   constructor(public v: number, public axis: 0 | 2, public dir: number, /** Steps between seeing and doing. */ public react: number, /** Which wave it belongs to, -1 = none. */ public wave = -1) {}
 }
-interface Wave { at: number; lead: Body; all: Body[]; axis: 0 | 2; dir: number; told: boolean; /** Along the axis: where it ends. */ goal: number }
+interface Wave { at: number; lead: Body; all: Body[]; axis: 0 | 2; dir: number; told: boolean; /** Along the axis: where it ends. */ goal: number; /** How often another one had to be sent. */ tries: number }
 
 export class Traffic {
   readonly waves: Wave[] = [];
@@ -45,35 +47,53 @@ export class Traffic {
   private speed(b: Body): void { const D = b.driver!; b.vel[0] = b.lx = D.axis === 0 ? D.v * D.dir : 0; b.vel[2] = b.lz = D.axis === 2 ? D.v * D.dir : 0; b.vel[1] = b.ly = 0; }
 
   // ───────────── waves ─────────────
+  /** Which streets lead here: where it was hit, and at what distances something is parked in the lane (the first entry = the hit itself, the last = the end of the street). */
+  private ways: { axis: 0 | 2; line: number; dir: 1 | -1; goal: number; off: number; stops: number[]; used: number }[] = []; private hit: [number, number] = [0, 0];
   /** Three convoys, taken from streets far away and put on those that lead here, on the way in already. */
   private muster(x: number, z: number): void {
-    const { sim, phys } = this, { layout: L, rng } = sim, V = L.vehicles, busy: Body[] = phys.bodies.filter((b) => b.driver !== null);
-    // which streets lead here, and how close to the hit each of them is still open
-    const ways: { axis: 0 | 2; line: number; dir: 1 | -1; goal: number; open: number; room: number; off: number }[] = [];
-    for (const s of streetsOf(L)) {
-      const across = s.axis === 0 ? z : x, along = s.axis === 0 ? x : z, off = Math.abs(s.line - across); if (off > 90 || along < s.lo - 10 || along > s.hi + 10) continue;
-      for (const dir of [1, -1] as const) { const room = dir > 0 ? along - s.lo : s.hi - along; if (room < 75) continue; let open = 0; for (let d = 14; d < Math.min(room, 200); d += Q) if (this.parked(s.axis, s.line + lane(s.axis, dir, L.def.traffic.left, 0), along - dir * d)) open = d; ways.push({ axis: s.axis, line: s.line, dir, goal: along, open, room, off }); }
+    const { layout: L } = this.sim; this.hit = [x, z]; this.ways.length = 0;
+    // those that pass within 90 m; where hardly any does (a pier, a beach), those that end within 220 m
+    for (const near of [90, 220]) {
+      if (this.ways.length >= 2) break; this.ways.length = 0;
+      for (const s of streetsOf(L)) {
+        const across = s.axis === 0 ? z : x, along = clamp(s.axis === 0 ? x : z, s.lo, s.hi), a = (s.axis === 0 ? x : z) - along, b = s.line - across, off = Math.sqrt(a * a + b * b); if (off > near) continue;
+        for (const dir of [1, -1] as const) {
+          const room = dir > 0 ? along - s.lo : s.hi - along; if (room < 75) continue; const stops = [0], c = s.line + lane(s.axis, dir, L.def.traffic.left, 0);
+          for (let d = 14; d < Math.min(room, REACH); d += Q) if (this.parked(s.axis, c, along - dir * d)) stops.push(d); stops.push(room + 40); this.ways.push({ axis: s.axis, line: s.line, dir, goal: along, off, stops, used: 0 });
+        }
+      }
     }
-    if (!ways.length) return; ways.sort((a, b) => a.open + a.off * 0.6 - (b.open + b.off * 0.6) || a.axis - b.axis || a.line - b.line || a.dir - b.dir);
+    for (let k = 0; k < CRASH.WAVES.length; k++) { const w = this.raise(k, CRASH.WAVES[k], 24 + k * 56); if (w) this.waves.push(w); }
+  }
+  /** Puts a convoy together on the street with the most open road nearest to the hit: `run` metres of it before the first thing in its way, `left` seconds of the player before it is due. */
+  private raise(k: number, at: number, run: number): Wave | null {
+    const { sim, phys } = this, { layout: L, rng } = sim, V = L.vehicles, [x, z] = this.hit, busy: Body[] = phys.bodies.filter((b) => b.driver !== null || b.kind === 'vehicle');
+    let way = null as (typeof this.ways)[number] | null, open = 0, best = 1e9;
+    for (const w of this.ways) for (let i = 0; i + 1 < w.stops.length; i++) { const free = w.stops[i + 1] - w.stops[i] - 14, cost = w.stops[i] + w.off * 0.6 + w.used * 60 + Math.max(0, run - free) * 1.5; if (free > 20 && w.stops[i] < 200 && cost < best) { best = cost; way = w; open = w.stops[i]; } }
+    if (!way) return null; const w = way; w.used++; const free = w.stops[w.stops.indexOf(open) + 1] - open - 14, D = open + Math.min(run, free);
     const far = (i: number, r: number) => { const d = V[i]; if (phys.awake[i] || d.y > 1 || sim.vehicleGlass[i]) return false; const a = d.mode ? laneX(d, sim.time) : 0, dx = (d.mode && d.axis === 0 ? a : d.x) - x, dz = (d.mode && d.axis === 2 ? a : d.z) - z; return dx * dx + dz * dz > r * r && !(d.mode && inTunnel(L, d, a)); };
-    const take = (ok: (t: VehicleType) => boolean, r: number): number => { let k = rng.int(0, V.length - 1); for (let n = 0; n < V.length; n++, k = k + 1 < V.length ? k + 1 : 0) if (ok(V[k].type) && V[k].type !== 'forklift' && far(k, r)) return k; return -1; };
-    for (let k = 0; k < CRASH.WAVES.length; k++) {
-      const w = ways[k % ways.length], want = w.open + 24 + k * 56, D = Math.min(want, w.room + 40), n = rng.int(6, 12), first = take((t) => t === LEADERS[(k + rng.int(0, 1)) % LEADERS.length], 200), leader = first >= 0 ? first : take((t) => LEADERS.includes(t), 160); if (leader < 0) continue;
-      const all: Body[] = []; let at = D; const place = (i: number, back: number, lane2: number): Body | null => {
-        const p = w.goal - w.dir * back, c = w.line + lane(w.axis, w.dir, L.def.traffic.left, lane2), px = w.axis === 0 ? p : c, pz = w.axis === 0 ? c : p; if (sim.land.wet(px, pz)) return null; const l = this.specs[i].l;
-        for (const o of busy) if (Math.abs(o.pos[0] - px) < 4 + (w.axis === 0 ? l / 2 + o.hz : 0) && Math.abs(o.pos[2] - pz) < 4 + (w.axis === 2 ? l / 2 + o.hz : 0) && Math.abs(w.axis === 0 ? o.pos[2] - pz : o.pos[0] - px) < 2.4) return null;
-        const b = phys.make(i, px, 0, pz, heading(w.axis, w.dir)); b.driver = new Driver(15, w.axis, w.dir, rng.int(18, 40), k); this.speed(b); busy.push(b); all.push(b); return b;
-      };
-      let lead: Body | null = null; for (let q = 0; q < 6 && !lead; q++, at += 12) lead = place(leader, at, 0); if (!lead) continue; at += lead.hz;
-      for (let q = 1, tries = 0; q < n && tries < 40; tries++) { const i = take((t) => !LEADERS.includes(t) || rng.next() < 0.12, 240); if (i < 0) break; if (place(i, at + rng.range(-2, 2), q % 2)) q++; at += q % 2 ? 6 : 9; }
-      this.waves.push({ at: CRASH.WAVES[k], lead, all, axis: w.axis, dir: w.dir, told: false, goal: w.goal - w.dir * w.open });
-    }
+    const take = (ok: (t: VehicleType) => boolean, r: number): number => { let q = rng.int(0, V.length - 1); for (let n = 0; n < V.length; n++, q = q + 1 < V.length ? q + 1 : 0) if (ok(V[q].type) && V[q].type !== 'forklift' && far(q, r)) return q; return -1; };
+    const n = rng.int(6, 12), first = take((t) => t === LEADERS[(k + rng.int(0, 1)) % LEADERS.length], 200), leader = first >= 0 ? first : take((t) => LEADERS.includes(t), 160); if (leader < 0) return null;
+    const all: Body[] = []; let back0 = D; const place = (i: number, back: number, lane2: number): Body | null => {
+      const p = w.goal - w.dir * back, c = w.line + lane(w.axis, w.dir, L.def.traffic.left, lane2), px = w.axis === 0 ? p : c, pz = w.axis === 0 ? c : p; if (sim.land.wet(px, pz)) return null; const l = this.specs[i].l;
+      for (const o of busy) if (Math.abs(o.pos[0] - px) < 4 + (w.axis === 0 ? l / 2 + o.hz : 0) && Math.abs(o.pos[2] - pz) < 4 + (w.axis === 2 ? l / 2 + o.hz : 0) && Math.abs(w.axis === 0 ? o.pos[2] - pz : o.pos[0] - px) < 2.4) return null;
+      const b = phys.make(i, px, 0, pz, heading(w.axis, w.dir)); b.driver = new Driver(15, w.axis, w.dir, rng.int(18, 40), k); this.speed(b); busy.push(b); all.push(b); return b;
+    };
+    let lead: Body | null = null; for (let q = 0; q < 6 && !lead; q++, back0 += 12) lead = place(leader, back0, 0); if (!lead) return null; back0 += lead.hz;
+    for (let q = 1, tries = 0; q < n && tries < 40; tries++) { const i = take((t) => q === 3 ? LEADERS.includes(t) : !LEADERS.includes(t) || rng.next() < 0.12, 240); if (i < 0) break; if (place(i, back0 + rng.range(-2, 2), q % 2)) q++; back0 += q % 2 ? 6 : 9; }
+    return { at, lead, all, axis: w.axis, dir: w.dir, told: false, goal: w.goal - w.dir * open, tries: 0 };
   }
   private parked(axis: 0 | 2, across: number, along: number): boolean { const S = this.tiles.standing, t = axis === 0 ? this.tiles.at(along, across) : this.tiles.at(across, along); if (t < 0) return false; for (let k = S.head[t]; k >= 0; k = S.next[k]) if (!this.phys.awake[S.id[k]]) return true; return false; }
   /** They arrive on the player's clock, however slowly the world is running. */
   private conduct(): void {
     const sim = this.sim, c = sim.crashSeconds, rate = clamp(sim.timeScale * 0.6 + 0.25, 0.3, 1);
-    for (const w of this.waves) {
+    for (let k = 0; k < this.waves.length; k++) {
+      // Knocked out before anybody has heard of it (a taxi at 500 km/h does that): another one sets out while there is time, or whoever is next in line leads
+      let w = this.waves[k];
+      if (!w.told && !w.lead.driver) {
+        const left = w.at - c, w2 = left > 1.4 && w.tries < 2 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
+        else { const up = w.all.filter((b) => b.driver && !b.driver.braking), next = up.find((b) => LEADERS.includes(sim.layout.vehicles[b.ref].type)) ?? up[0]; if (next) w.lead = next; else { w.told = true; continue; } }
+      }
       const p = w.axis === 0 ? w.lead.pos[0] : w.lead.pos[2], gap = Math.max(0, (w.goal - p) * w.dir), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), 9, 29), eta = Math.max(0.2, gap / v / rate);
       for (const b of w.all) if (b.driver && !b.driver.braking && b.driver.wave >= 0) b.driver.v += clamp(v - b.driver.v, -6 * SIM_DT, 14 * SIM_DT);
       if (!w.told && (c > w.at - CRASH.WAVE_NOTICE || eta < CRASH.WAVE_NOTICE)) { w.told = true; const q = w.lead.pos, n = w.all.length; sim.emit({ t: 'wave', lead: w.lead.ref, n, pos: [q[0], q[1], q[2]], eta, label: `${w.lead.spec!.label} + ${n - 1}` }); }
@@ -82,10 +102,10 @@ export class Traffic {
 
   // ───────────── driving ─────────────
   step(): void {
-    const { sim, phys, tiles } = this, step = sim.step, V = sim.layout.vehicles; this.conduct();
-    // those who are still following their lane: is something in the way?
+    const { sim, phys, tiles } = this, step = sim.step, V = sim.layout.vehicles, w = sim.rocket.pos, rare = (step & 12) !== 0; this.conduct();
+    // those who are still following their lane: is something in the way? Far from the wreck nobody looks more often than four times a second
     for (let q = step & 3; q < this.moving.length; q += 4) {
-      const i = this.moving[q]; if (phys.awake[i]) continue; const d = V[i], a = laneX(d, sim.time); if (inTunnel(sim.layout, d, a)) continue; const x = d.axis === 0 ? a : d.x, z = d.axis === 2 ? a : d.z, t = tiles.at(x, z); if (t < 0) continue;
+      const i = this.moving[q]; if (phys.awake[i]) continue; const d = V[i], a = laneX(d, sim.time); if (inTunnel(sim.layout, d, a)) continue; const x = d.axis === 0 ? a : d.x, z = d.axis === 2 ? a : d.z; if (rare && (Math.abs(x - w[0]) > 300 || Math.abs(z - w[2]) > 300)) continue; const t = tiles.at(x, z); if (t < 0) continue;
       if (d.y < 5 && tiles.crush[t] >= step - 4 && tiles.crush[t] > 0) { phys.buried(phys.wake(i, 0, 0, 0, 0, 0, 0)); continue; }
       if (this.gap(x, z, d.y, d.axis, d.dir, this.specs[i], -1).far < d.speed * d.speed / (2 * BRAKE) + 14) this.drive(i, d, x, z, d.speed, sim.rng.int(6, 30));
     }

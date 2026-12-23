@@ -39,7 +39,7 @@ function dress(b: Builder): void {
   b.add('ship', 40, quay + 30, 22, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 18 }); for (let i = 0; i < 6; i++) b.car('forklift', -26 + i * 24, 26, b.rng.range(0, 6)); b.zone('port', 'PORT', 'Free shipping', 0, 0, 70, 0.55, 'port');
   b.at(0, 0).zone('freeway', 'FREEWAY', 'Rush hour', 40, CITY.FREEWAY_Z, 60, 0.7, 'car'); for (let k = 0; k < 46; k++) b.prop('palm', -540 + k * 24, CITY.SHORE_Z - 13, 0, 0.9 + 0.3 * ((k * 7) % 5) / 5);
   // somebody lives in the wooded hills west of town and would like to be left alone
-  b.at(0, 0); b.biped = { x: -1168, y: b.ground(-1168, -446), z: -446, yaw: 0.7, r: 60, value: 1_250, label: 'Blurry Photograph, Sold to Tabloid', note: 'Unconfirmed large biped. Annoyed.' };
+  b.at(0, 0); b.biped = { x: -1060, y: b.ground(-1060, -420), z: -420, yaw: 0.7, r: 60, value: 1_250, label: 'Blurry Photograph, Sold to Tabloid', note: 'Unconfirmed large biped. Annoyed.' };
   // up in the air, on the way in from the desert
   b.air('weatherballoon', 1010, 860, -330); b.air('weatherballoon', 760, 660, -180); b.air('blimp', 330, 400, -40, 0.5); b.air('banner', 470, 330, -210, 1.2); for (let k = 0; k < 9; k++) b.air('drone', 420 - (k % 2) * 40, 230 + (k % 3) * 18, -200 + k * 36);
 }
@@ -48,7 +48,7 @@ export const LOS_ANGELES: Place = {
   def: {
     id: 'losangeles', n: 1, name: 'LOS ANGELES', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, turn: 0, squeeze: 8, seed: CITY.SEED, light: 'gold',
     blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#M#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
-    legend, prices: 1, traffic: { density: 0.45, left: false, mix: {} }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.15, traffic: { density: 0.45, left: false, mix: {} }, medals: [800e6, 3000e6, 5000e6],
     kits: [
       { kit: 'stadium', col: 1, row: 2 }, { kit: 'refinery', col: 8, row: 5 }, { kit: 'fireworks', col: 9, row: 3 }, { kit: 'tnt', col: 9, row: 4 }, { kit: 'reactor', col: 9, row: 2 }, { kit: 'grain', col: 8, row: 0 }, { kit: 'substation', col: 9, row: 1 },
       { kit: 'datacentre', col: 7, row: 6 }, { kit: 'dealership', col: 6, row: 6 }, { kit: 'gas', col: 2, row: 5 }, { kit: 'gas', col: 7, row: 1 }, { kit: 'gas', col: 3, row: 7 }, { kit: 'gas', col: 6, row: 7 },

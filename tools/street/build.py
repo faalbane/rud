@@ -59,7 +59,7 @@ def _group(T, C, nv, size):
 def clusters(s, ao, step):
     """Soup -> clusters of 64 triangles, each with points of its own."""
     global nsol
-    n = len(s['P']); U = s['U'].copy(); lay = np.array([p[5] for p in PAL])[s['m']]; code = s['code']; tile = (code == 0) & (lay < 8); turned = tile & (lay != LAYERS.index('wood')); U[turned] = U[turned][..., ::-1]; first = nsol; uv = np.where((code == 0)[:, None, None], U, 0)
+    n = len(s['P']); U = s['U'].copy(); lay = np.array([p[5] for p in PAL])[s['m']]; code = s['code']; tile = (code == 0) & (lay < 8); turned = tile & ~np.isin(lay, [LAYERS.index(q) for q in ('wood', 'barkA', 'barkB')]); U[turned] = U[turned][..., ::-1]; U[tile & (lay == LAYERS.index('barkB'))] *= .5; first = nsol; uv = np.where((code == 0)[:, None, None], U, 0)
     a = np.concatenate([q16(s['P'], 1000 / step).view(np.uint16).reshape(-1, 3), (np.minimum(31, q4(ao) * 2).astype(np.uint16) | q5(s['e']).astype(np.uint16) << 8).reshape(-1, 1)], 1); b = np.concatenate([octa(s['N']).reshape(-1, 2), np.repeat(np.where(tile, 4, code), 3)[:, None].astype(np.uint8), q5(s['w']).reshape(-1, 1)], 1); u16 = np.where(tile[:, None, None], q16(uv, 512), q16(uv, 2048)).view(np.uint16).reshape(-1, 2)
     row = np.concatenate([a, b.astype(np.uint16), u16], 1); _, idx, inv = np.unique(row, axis=0, return_index=True, return_inverse=True); T = inv.reshape(-1, 3).astype(np.int64); order = _group(T, s['P'].mean(1), len(idx), 64); T = T[order]; mt = s['m'][order]
     for c in range(0, n, 64):
