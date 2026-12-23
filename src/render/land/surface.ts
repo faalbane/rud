@@ -194,7 +194,8 @@ float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA, float fine) {
   if (uFire.z > 0.0) { vec3 E = cameraPosition - vec3(P.x, 0.0, P.y); float up = max(E.y / length(E), 0.05); vec2 way = E.xz / (length(E) * up); s.emit += s.albedo * vec3(0.95, 0.30, 0.05) * q.y * q.y; // it lights the street around it
     if (length(P - uFire.xy) < uFire.z + 3.4 * length(way)) { vec4 c = flames(P, q.y, q.x, way, up, fine) * smoothstep(5.0, 17.0, length(E)); /* never a curtain right before the lens */ float left = 1.0 - c.a; s.emit = s.emit * left + c.rgb; s.albedo *= left; k *= left; } }
 #else
-  s.emit += vec3(1.1, 0.25, 0.03) * q.y * smoothstep(-0.1, 0.1, q.x);
+  if (q.y > 0.01 && q.x > -0.1) { float on = smoothstep(-0.1, 0.6, q.x) * min(1.0, q.y * 2.0), lod = max(3.4, levelOf(fine / 7.0)), n = textureLod(tNoise, (P + vec2(0.6, -1.3) * uNow) / 7.0, lod).r * 0.5 + textureLod(tNoise, (P - vec2(0.8, 0.3) * uNow) / 23.0, lod).g * 0.5, lick = smoothstep(0.40, 0.80, n) * (0.45 + 0.55 * smoothstep(0.0, 1.5, q.x)); // black, with flames licking over it: a plain glow is a lake of peach on ice
+    s.albedo *= 1.0 - 0.94 * on; s.rough = mix(s.rough, 0.9, on); k *= 1.0 - 0.93 * on; s.emit += (vec3(0.055, 0.008, 0.001) + mix(vec3(1.3, 0.17, 0.010), vec3(3.0, 0.95, 0.12), lick) * lick) * on; }
 #endif
   return k;
 }
