@@ -16,7 +16,7 @@ void main() {
   vec3 e = normalize(cameraPosition - p), side = cross(T, e); float sl = length(side); side /= max(sl, 1e-3); vec4 v = viewMatrix * vec4(p + side * position.x * w, 1.0); vZ = -v.z; vW = p + side * position.x * w; vM = vec2(position.x * w, d); vK = vec4(kind, r, L, w); vAx = dot(vW, T);
   vLook.w *= smoothstep(6.0, 40.0 + 10.0 * r, vZ) * mix(1.0, 0.35, smoothstep(0.90, 1.0, abs(dot(T, e)))); gl_Position = vZ < 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * v;
 }`;
-const FRAG = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; ${SKY_GLSL} float sq(float x) { return x * x; } uniform vec3 uSunDir, uSunColor; uniform float uFogDensity, uTime; varying vec4 vK; varying vec4 vLook; varying vec2 vM; varying vec3 vW; varying float vZ; varying float vAx;
+const FRAG = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; ${SKY_GLSL} float sq(float x) { return x * x; }  uniform float uFogDensity, uTime; varying vec4 vK; varying vec4 vLook; varying vec2 vM; varying vec3 vW; varying float vZ; varying float vAx;
 void main() {
   float heat = vLook.x, smoke = vLook.y, seed = vLook.z, f = vLook.w, r = vK.y; vec3 L = vec3(0.0); float a = 0.0;
   if (vK.x > 1.5) { float q = length(vM); if (q > 1.0) discard; float g = exp(-q * q * 26.0) * 1.5 + pow(max(1.0 - q, 0.0), 4.0) * 0.42; vec3 c = smoke > 0.5 ? mix(vec3(0.42, 0.62, 1.0), vec3(1.0), g * 0.5) : mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.86, 0.64), clamp(g * heat, 0.0, 1.0)); L = c * g * heat * vK.y; }

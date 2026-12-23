@@ -1,55 +1,25 @@
 /**
- * Shared look: one dusk sky, one sun, one atmosphere. Import this for its side effect before creating any material:
- * it replaces three's fog chunks so EVERY material with fog:true gets the same aerial perspective, whose colour is the
- * sky colour in that direction. That is what glues all modules together visually. All values are linear HDR;
- * tone mapping/grading happen once, in post.
+ * Bridge between the light everything new stands in (render/light) and what three's own materials know: importing this file replaces three's
+ * fog chunks, so EVERY material with fog:true fades into the sky of rudSky(), and makes sun and sky of the current preset available as three lights.
+ * New materials do not need any of this: use rudMaterial() from ./light/index.ts.
  */
 import * as THREE from 'three';
+import { AIR_GLSL } from './light/glsl.ts';
+import { LIGHT, light, onLight } from './light/state.ts';
 
-export const SUN_DIR = new THREE.Vector3(-0.62, 0.15, -0.77).normalize(); // direction TOWARDS the sun: low in the north-west, ahead-left of the approach
-export const SUN_COLOR = new THREE.Color(1.0, 0.56, 0.3);
-export const SUN_INTENSITY = 3.6;
-export const SKY_AMBIENT = new THREE.Color(0.32, 0.42, 0.7);
-export const GROUND_AMBIENT = new THREE.Color(0.16, 0.12, 0.13);
-export const AMBIENT_INTENSITY = 0.75;
+/** Direction towards the sun, its colour and strength. Live: they change with setLight(). */
+export const SUN_DIR = LIGHT.uSunDir.value;
+export const SUN_COLOR = new THREE.Color(1, 1, 1);
+export const SUN_INTENSITY = 1;
+export const SKY_AMBIENT = new THREE.Color();
+export const GROUND_AMBIENT = new THREE.Color();
+export const AMBIENT_INTENSITY = 1;
 
 /** Uniforms any custom ShaderMaterial can spread in: { ...ENV_UNIFORMS } (shared by reference). */
-export const ENV_UNIFORMS = {
-  uSunDir: { value: SUN_DIR },
-  uSunColor: { value: SUN_COLOR.clone().multiplyScalar(SUN_INTENSITY) },
-  uTime: { value: 0 },          // seconds, advanced by the engine with *scaled* time (slow-mo slows everything)
-  uFogDensity: { value: 1 },    // global multiplier
-};
+export const ENV_UNIFORMS = { ...LIGHT, uFogDensity: { value: 1 } };
 
-/** GLSL: vec3 rudSky(vec3 dir) - dusk sky radiance without clouds. vec3 rudFog(vec3 color, vec3 worldPos, vec3 camPos) - aerial perspective. */
-export const SKY_GLSL = /* glsl */ `
-#ifndef RUD_SKY
-#define RUD_SKY
-const vec3 RUD_SUN = vec3(${SUN_DIR.x.toFixed(6)}, ${SUN_DIR.y.toFixed(6)}, ${SUN_DIR.z.toFixed(6)});
-vec3 rudSky(vec3 d) {
-  float h = d.y;
-  float s = max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(RUD_SUN.x, 0.0, RUD_SUN.z))), -1.0) * 0.5 + 0.5;
-  float up = clamp(h, 0.0, 1.0);
-  vec3 zenith = vec3(0.010, 0.022, 0.070);
-  vec3 mid = mix(vec3(0.030, 0.045, 0.125), vec3(0.085, 0.095, 0.19), s);
-  vec3 hor = mix(vec3(0.075, 0.068, 0.145), vec3(0.95, 0.34, 0.12), s * s * s * s);
-  vec3 c = mix(mid, zenith, smoothstep(0.05, 0.75, up));
-  c = mix(hor, c, 1.0 - exp(-up * mix(9.0, 5.5, s)));
-  float g = max(dot(d, RUD_SUN), 0.0);
-  c += vec3(1.0, 0.5, 0.2) * (pow(g, 8.0) * 0.12 + pow(g, 64.0) * 0.7);
-  c *= mix(1.0, 0.55, smoothstep(0.0, -0.25, h)); // below horizon
-  return c;
-}
-vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) {
-  vec3 v = wp - cam; float dist = length(v); vec3 d = v / max(dist, 1e-3);
-  const float H = 520.0; const float RHO = 0.00026;
-  float a = d.y / H; float od = RHO * density * exp(-max(cam.y, 0.0) / H) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a);
-  float f = 1.0 - exp(-max(od, 0.0));
-  vec3 fd = normalize(vec3(d.x, max(d.y, 0.0), d.z)); // meets the sky exactly at the horizon
-  return mix(color, rudSky(fd) * mix(0.42, 1.0, exp(min(d.y, 0.0) * 5.0)), clamp(f, 0.0, 1.0)); // the glow lives at the horizon: looking down, haze is thin and dim
-}
-#endif
-`;
+/** GLSL: vec3 rudSky(vec3 dir) - sky radiance without clouds. vec3 rudFog(vec3 color, vec3 worldPos, vec3 camPos, float density) - aerial perspective. Needs ENV_UNIFORMS (or LIGHT). */
+export const SKY_GLSL = AIR_GLSL;
 
 THREE.ShaderChunk.fog_pars_vertex = `#ifdef USE_FOG\n varying vec3 vRudView;\n#endif`;
 THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG\n vRudView = mvPosition.xyz;\n#endif`;
@@ -59,16 +29,29 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG\n { vec3 rudW = cameraPosition 
 /** Set as scene.fog; density is a multiplier (1 = normal). */
 export const makeFog = () => new THREE.FogExp2(0x000000, 1);
 
-/** The standard sun + ambient rig. The engine owns shadow configuration. */
-export function makeLights(): { sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight } {
-  const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
-  sun.position.copy(SUN_DIR).multiplyScalar(1000);
-  const hemi = new THREE.HemisphereLight(SKY_AMBIENT, GROUND_AMBIENT, AMBIENT_INTENSITY);
-  return { sun, hemi };
+/** Three's idea of the same sun and sky, for its own materials. The engine owns shadow configuration. */
+export function makeLights(): { sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight } { return { sun: new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY), hemi: new THREE.HemisphereLight(SKY_AMBIENT, GROUND_AMBIENT, AMBIENT_INTENSITY) }; }
+const follow = (): void => { const s = LIGHT.uSH.value; SUN_COLOR.copy(LIGHT.uSunColor.value); SKY_AMBIENT.setRGB(s[0].x + s[1].x - s[8].x - s[6].x, s[0].y + s[1].y - s[8].y - s[6].y, s[0].z + s[1].z - s[8].z - s[6].z); GROUND_AMBIENT.setRGB(Math.max(0, s[0].x - s[1].x), Math.max(0, s[0].y - s[1].y), Math.max(0, s[0].z - s[1].z)); };
+follow(); onLight.push(follow); void light;
+
+/**
+ * Three's materials include our fog chunk but know nothing of its uniforms: hand them over (by reference). The engine calls this for everything that is added to the scene.
+ */
+export function shareLight(root: THREE.Object3D): void {
+  root.traverse((o) => { for (const k of ['material', 'customDepthMaterial'] as const) { const m = (o as THREE.Mesh)[k as 'material']; for (const x of Array.isArray(m) ? m : m ? [m] : []) share(x); } });
+}
+const SHARED = new WeakSet<THREE.Material>();
+function share(m: THREE.Material): void {
+  if (SHARED.has(m)) return; SHARED.add(m);
+  const own = (m as THREE.ShaderMaterial).uniforms as Record<string, THREE.IUniform> | undefined;
+  if ((m as THREE.ShaderMaterial).isShaderMaterial && own) { for (const [k, u] of Object.entries(LIGHT)) own[k] ??= u; return; }
+  const old = m.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? null : old.toString();
+  m.onBeforeCompile = function (s, r) { for (const [k, u] of Object.entries(LIGHT)) s.uniforms[k] ??= u; old.call(m, s, r); };
+  if (key !== null) m.customProgramCacheKey = () => key; // three tells programs apart by the text of onBeforeCompile, and all of ours now read the same
 }
 
 /**
- * Outside the (tight, camera-following) shadow box three would treat everything as sunlit, which at a 9 degree sun is badly wrong for
+ * Outside the (tight, camera-following) shadow box three would treat everything as sunlit, which with a low sun is badly wrong for
  * streets. Fall back to a statistical guess instead: inside the city only what rises above the neighbours sees the sun. The box edge fades into it.
  */
 {

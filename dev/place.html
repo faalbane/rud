@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf8"><title>a place, through the real engine</title>
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style><canvas id="gl"></canvas>
+<script type="module">
+// A place through the real engine, without the orbit half of the game.
+// ?q=high  &light=gold|crisp|bay|desert|winter|sunset|blue|dusk  &only=ground,traffic,...  &skip=structures  &v=mid  or  &eye=x,y,z&look=x,y,z&fov=55
+// view('name') | cam(px,py,pz, tx,ty,tz, fov) | fire([...events]) | run(seconds) | cost() | prof()
+// real simulation:  await fly('downtown', { at: 2, boom: false })  dive on a zone and stop `at` seconds into the approach;  more(seconds)  carry on;  wrecks()  where the heaps are
+// staged:           gallery([[type, crumple, squash, burnt, glass], ...])  a row of cars in any state;  pools()  spills of every age
+import * as THREE from 'three';
+import { Engine } from '/src/render/engine.ts';
+import { ENV_UNIFORMS } from '/src/render/env.ts';
+import { PRESETS, setLight } from '/src/render/light/index.ts';
+import { makeEnvMap, createSky } from '/src/render/space/sky.ts';
+import { loadModels } from '/src/render/models/index.ts';
+import { buildCity } from '/src/sim/city.ts'; import { VEHICLES } from '/src/sim/catalog.ts';
+
+const Q = new URLSearchParams(location.search), only = Q.get('only')?.split(','), skip = Q.get('skip')?.split(',') ?? [], T0 = performance.now();
+setLight(PRESETS[Q.get('light') ?? 'gold']);
+const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = buildCity(), models = await loadModels(); E.scene.environment = makeEnvMap(R);
+const mods = {}, imp = (p) => import(/* @vite-ignore */ p), C = '/src/render/city/';
+for (const [n, file, make] of [['sky', '', () => createSky(layout, quality)], ['terrain', C + 'terrain.ts', (m) => m.createTerrain(layout, quality)], ['ground', C + 'ground.ts', (m) => m.createGround(layout, quality)], ['water', C + 'water.ts', (m) => m.createWater(layout, quality)], ['structures', C + 'structures.ts', (m) => m.createStructures(layout, models, quality)],
+  ['traffic', C + 'traffic.ts', (m) => m.createTraffic(layout, models, quality)], ['props', C + 'props.ts', (m) => m.createProps(layout, models, quality)], ['fx', '/src/render/fx/index.ts', async (m) => { const f = m.createFx(layout, models, quality, R); await f.preload(); return f; }]]) {
+  if ((only && n !== 'sky' && !only.includes(n)) || skip.includes(n)) continue;
+  try { const m = await make(file && await imp(file)); mods[n] = m; E.add(m); m.object.name ||= n; } catch (e) { console.log(`[${n} missing] ${e.stack}`); }
+}
+const N = layout.vehicles.length, u8 = (n) => new Uint8Array(n);
+const stub = window.stub = { layout, step: 0, time: 0, phase: 'approach', phaseTime: 0, sinceImpact: -1, timeScale: 1, multiplier: 1, damage: 0, total: 0, ledger: new Map(), boomMeter: 0, boomReady: false, boomsUsed: 0, cellAlive: new Uint8Array(layout.totalCells).fill(1), cellCluster: new Uint16Array(layout.totalCells), clusters: [], bodies: [], vehicleAwake: u8(N), vehicleWrecked: u8(N), vehicleGlass: u8(N), propGone: u8(layout.props.length), pickupTaken: u8(64), satelliteHit: u8(64), airborneHit: u8(64), pools: [], orbital: [], doom: null, docked: false,
+  rocket: { pos: [0, 4000, 9000], prev: [0, 4000, 9000], vel: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], wrecked: false, live: false, speed: 0, fuel: 1 } };
+let sim = window.sim = stub, pending = [], acc = 0; const focus = new THREE.Vector3(), ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: R, quality, phase: 'approach', focus }; if (mods.fx) E.post.waves = mods.fx.distortions;
+const update = (dt) => {
+  ctx.sim = sim; ctx.phase = sim.phase; ctx.dt = ctx.realDt = dt; ctx.time += dt; ENV_UNIFORMS.uTime.value = ctx.time; if (sim === stub) { stub.time += dt; stub.step = Math.round(stub.time * 60); }
+  const ev = sim.drain ? sim.drain().concat(pending) : pending; pending = []; for (const m of Object.values(mods)) { if (ev.length) m.onEvents?.(ev, ctx); m.update(ctx); } if (ev.length) E.shadowDirty = true;
+};
+window.fire = (e) => { pending.push(...e); };
+window.lightUp = (n) => { setLight(PRESETS[n]); return window.frame(0); };
+window.frame = (dt = 0) => { camera.updateMatrixWorld(); const d = camera.getWorldDirection(new THREE.Vector3()), k = d.y < -0.02 ? Math.min(camera.position.y / -d.y, 700) : 160; focus.copy(camera.position).addScaledVector(d, k); focus.y = Math.max(0, focus.y); update(dt); E.shadowDirty = true; E.post.cut = true; E.render({ ...ctx, realDt: 0.5 }); E.post.cut = true; E.render({ ...ctx, realDt: 0.5 }); return { ...E.stats }; };
+window.cam = (px, py, pz, tx, ty, tz, fov = 60) => { camera.fov = fov; camera.updateProjectionMatrix(); camera.position.set(px, py, pz); camera.up.set(0, 1, 0); camera.lookAt(tx, ty, tz); return window.frame(1 / 60); };
+window.run = (s, dt = 1 / 30) => { for (let t = 0; t < s; t += dt) { if (sim.tick) { sim.tick(idle); sim.tick(idle); } update(dt); } return window.frame(0); };
+const V = window.V = {
+  start: [0, 1900, 2700, 0, 60, 100, 62], down: [0, 1500, 300, 0, 0, 0, 60], mid: [-60, 300, 640, 0, 20, 60, 60], cross: [3, 3.2, 214, -14, 4, 120, 62], cross2: [-14, 7, 22, 26, 1, -40, 60], low: [106, 1.6, 60, 94, 3, -60, 58],
+  harbour: [60, 3, 760, -40, 60, 300, 58], harbourW: [420, 14, 900, -240, 30, 250, 52], glitter: [300, 160, 1300, -300, 0, 300, 60], park: [-190, 26, 118, -138, 0, 48, 58], pond: [-150, 5, 80, -130, 0, 40, 60], stadium: [-288, 95, 20, -288, 0, -100, 60], portal: [-280, 5, 32, -288, 3, -30, 55], port: [-330, 45, 470, -430, 0, 330, 60], refinery: [330, 60, 300, 390, 0, 180, 60], suburb: [150, 45, -270, 230, 0, -350, 60], quay: [60, 4, 447, -90, 2, 452, 62], horizonN: [0, 420, 200, 0, 60, -2500, 60], horizonW: [100, 500, 100, -2500, 0, 0, 60], south: [0, 60, 420, 100, 20, 3000, 60], edge: [-470, 7, 97, -900, 14, 90, 60], east: [420, 260, 640, 1700, 0, 300, 60],
+};
+window.view = (n) => window.cam(...V[n]);
+
+// ── the real simulation ──
+const idle = { sx: 0, sy: 0, burn: false, boom: false }, q7 = (v) => Math.max(-7, Math.min(7, Math.round(v)));
+const pilot = (z, boom) => (s) => { const r = s.rocket; if (s.phase === 'approach') { const dx = z.x - r.pos[0], dy = 12 - r.pos[1], dz = z.z - r.pos[2]; let e = Math.atan2(-dx, -dz) - r.yaw; e -= Math.PI * 2 * Math.round(e / (Math.PI * 2)); return { sx: q7(-e * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - r.pitch) * 60), burn: s.phaseTime > 1.5, boom: false }; } if (s.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: boom && s.boomReady && s.sinceImpact > 40 }; return { sx: q7(-r.pos[0] * 0.2), sy: q7(-r.pos[1] * 0.2), burn: false, boom: false }; };
+let steer = () => idle, inp = idle; const tick = () => { if (sim.step % 3 === 0) inp = steer(sim); sim.tick(inp); };
+const chase = () => { const r = sim.rocket.pos, v = sim.rocket.vel, l = Math.hypot(...v) || 1; camera.position.set(r[0] - v[0] / l * 62, Math.max(6, r[1] - v[1] / l * 62 + 12), r[2] - v[2] / l * 62); camera.fov = 66; camera.updateProjectionMatrix(); camera.lookAt(r[0] + v[0], Math.max(0, r[1] + v[1]), r[2] + v[2]); };
+window.fly = async (zone, { at = 99, boom = true, secs = 0 } = {}) => {
+  const S = await imp('/src/sim/sim.ts'); await S.initPhysics(); for (const m of Object.values(mods)) m.reset?.(); ctx.time = 0; sim = window.sim = S.createSim(layout); const z = Array.isArray(zone) ? { x: zone[0], z: zone[1] } : layout.zones.find((k) => k.id === zone) ?? layout.zones[0]; steer = pilot(z, boom);
+  while (sim.phase !== 'approach' && sim.step < 6000) { tick(); sim.drain(); } while (sim.phase === 'approach' && sim.phaseTime < at) { tick(); if (sim.phase === 'approach') sim.drain(); }
+  if (sim.phase === 'approach') { chase(); return window.frame(1 / 60); } return window.more(secs);
+};
+/** Carry on for `secs` simulated seconds; modules see every event and 30 updates a second, nothing is drawn. */
+window.more = (secs) => { const n = {}; for (let i = 0; i < secs * 30; i++) { tick(); tick(); const ev = sim.drain(); for (const e of ev) n[e.t] = (n[e.t] ?? 0) + 1; ctx.dt = ctx.realDt = 1 / 30; ctx.time += 1 / 30; ENV_UNIFORMS.uTime.value = ctx.time; ctx.sim = sim; ctx.phase = sim.phase; for (const m of Object.values(mods)) { if (ev.length) m.onEvents?.(ev, ctx); m.update(ctx); } }
+  return { place: sim.stats.impactPlace, phase: sim.phase, total: sim.total, rocket: sim.rocket.pos.map(Math.round), pools: sim.pools.map((p) => [Math.round(p.x), Math.round(p.y), Math.round(p.z), Math.round(p.r), p.state]), n }; };
+/** The densest heaps of wrecked vehicles, worst first: [x, y, z, cars, mean crumple]. */
+window.wrecks = (n = 6) => { const c = sim.bodies.filter((b) => b.kind === 'vehicle' && !b.hidden && b.crumple > 0.3), out = c.map((b) => { let k = 0, s = 0; for (const o of c) if (Math.hypot(o.pos[0] - b.pos[0], o.pos[2] - b.pos[2]) < 11) { k++; s += o.crumple; } return [...b.pos.map((v) => +v.toFixed(1)), k, +(s / k).toFixed(2)]; }).sort((a, b) => b[3] - a[3]), r = []; for (const o of out) if (r.length < n && r.every((p) => Math.hypot(p[0] - o[0], p[2] - o[2]) > 20)) r.push(o); return r; };
+
+// ── staged ──
+const setBody = (v, x, y, z, yaw, cr, sq, burning, glass, roll = 0) => { const S = VEHICLES[layout.vehicles[v].type], q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, roll, 'YXZ')), p = [x, y + S.h / 2 * sq, z]; stub.vehicleAwake[v] = 1; stub.vehicleWrecked[v] = cr >= 0.5 ? 1 : 0; stub.vehicleGlass[v] = glass ? 1 : 0; stub.bodies.push({ id: stub.bodies.length + 1, kind: 'vehicle', ref: v, cell: -1, hx: S.w / 2, hy: S.h / 2 * sq, hz: S.l / 2, pos: p, prev: [...p], quat: q.toArray(), prevQuat: q.toArray(), vel: [0, 0, 0], asleep: true, burning, mat: 'steel', crumple: cr, squash: sq, hidden: false }); return stub.bodies.at(-1); };
+/** [type, crumple, squash, burning, glass, blows]: blows = [[bearing in degrees, 0 = nose, 90 = right side], ...]; the crumple is dealt out over them. */
+window.gallery = (list, x0 = -7, z0 = 128, gap = 3.6, cols = 5, dz = 8, yaw = 0.35, secs = 3) => {
+  sim = window.sim = stub; for (const m of Object.values(mods)) m.reset?.(); stub.phase = 'crash'; stub.bodies.length = 0; stub.vehicleAwake.fill(1); const used = {}, all = [];
+  list.forEach(([t, cr, sq = 1, burning = false, glass = cr > 0.1, blows = [[0]]], i) => { used[t] ??= layout.vehicles.filter((v) => v.type === t && v.mode === 0).concat(layout.vehicles.filter((v) => v.type === t && v.mode)); const v = used[t].shift(); all.push({ b: setBody(v.id, x0 + (i % cols) * gap, 0, z0 - Math.floor(i / cols) * dz, yaw, 0, sq, false, glass), cr, blows, burning }); });
+  for (let h = 0; h < 3; h++) { for (const { b, blows } of all) if (blows[h]) { const a = -blows[h][0] * Math.PI / 180 + yaw; b.vel = [-Math.sin(a) * 18, 0, -Math.cos(a) * 18]; } update(1 / 30); for (const { b, cr, blows } of all) if (blows[h]) { b.vel = [0, 0, 0]; b.crumple += cr / blows.length; } update(1 / 30); }
+  for (const o of all) o.b.burning = o.burning; for (let i = 0; i < secs * 30; i++) update(1 / 30);
+};
+window.pools = (x = 0, z = 192, r = 9) => { sim = window.sim = stub; stub.phase = 'crash'; stub.pools.length = 0; const ev = []; [[0, 0.6], [26, 8], [52, 8]].forEach(([dz, age], i) => { stub.pools.push({ id: i, x, y: 0, z: z - dz, r, state: 'wet', since: stub.step }); ev.push({ t: 'spill', id: i, pos: [x, 0, z - dz], radius: r }); }); pending.push(...ev.slice(1)); for (let i = 0; i < 60; i++) update(1 / 30); stub.pools[2].state = 'burning'; stub.pools[2].since = stub.step; pending.push({ t: 'ignite', id: 2, pos: [x, 0, z - 52], radius: r, seconds: 4.5 }, ev[0]); for (let i = 0; i < 45; i++) update(1 / 30); };
+
+/** Triangles and draws per module, shadow pass included; second number: without shadows. */
+window.cost = () => { const all = Object.entries(mods), was = all.map(([, m]) => m.object.visible), out = {}, draw = (sh) => { R.shadowMap.enabled = sh; E.shadowDirty = true; E.render({ ...ctx, realDt: 0 }); return { ...E.stats }; }; all.forEach(([, m]) => { m.object.visible = false; }); const z = draw(true), z0 = draw(false); all.forEach(([n, m], i) => { if (!was[i]) return; m.object.visible = true; const a = draw(true), b = draw(false); out[n] = [a.triangles - z.triangles, b.triangles - z0.triangles, a.calls - z.calls]; m.object.visible = false; }); all.forEach(([, m], i) => { m.object.visible = was[i]; }); R.shadowMap.enabled = true; out.sum5 = ['terrain', 'ground', 'water', 'traffic', 'props'].reduce((s, k) => s + (out[k]?.[0] ?? 0), 0); return out; };
+/** CPU cost of each module's update() in ms, and heap growth per frame. */
+window.prof = (n = 400) => { const r = {}; ctx.dt = 1 / 60; for (const [k, m] of Object.entries(mods)) { for (let i = 0; i < 60; i++) m.update(ctx); const h = performance.memory?.usedJSHeapSize ?? 0, t = performance.now(); for (let i = 0; i < n; i++) m.update(ctx); r[k] = [+((performance.now() - t) / n).toFixed(3), Math.round(((performance.memory?.usedJSHeapSize ?? 0) - h) / n)]; } return r; };
+Object.assign(window, { mods, E, ctx, THREE_: THREE, layout, camera, setBody });
+console.log('[ready] ' + Object.keys(mods).join(',') + ' in ' + Math.round(performance.now() - T0) + 'ms'); { const v3 = (n) => Q.get(n)?.split(',').map(Number), eye = v3('eye'), look = v3('look'); if (eye && look) window.cam(...eye, ...look, +(Q.get('fov') ?? 55)); else if (Q.get('v') !== 'none') window.view(Q.get('v') ?? 'mid'); }
+window.__ready = true;
+</script>

@@ -48,7 +48,7 @@ float sq(float x) { return x * x; } void main() { vec3 rd = normalize(vW - camer
 
 export function createSky(_layout: CityLayout, quality: Quality): RenderModule {
   const object = new THREE.Group(); object.name = 'sky'; const low = quality.tier === 'low', cam = { value: new THREE.Vector3() };
-  const mat = new THREE.ShaderMaterial({ uniforms: { uCirrus: { value: loadMap(cirrusUrl, { aniso: low ? 1 : 4 }) }, uTile: { value: loadMap(cloudTileUrl, { aniso: low ? 1 : 4 }) }, uTime: ENV_UNIFORMS.uTime, uCam: cam }, vertexShader: VIEW_RAY_VERT, fragmentShader: SKY_FRAG, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false });
+  const mat = new THREE.ShaderMaterial({ uniforms: { uCirrus: { value: loadMap(cirrusUrl, { aniso: low ? 1 : 4 }) }, uTile: { value: loadMap(cloudTileUrl, { aniso: low ? 1 : 4 }) }, ...ENV_UNIFORMS, uCam: cam }, vertexShader: VIEW_RAY_VERT, fragmentShader: SKY_FRAG, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false });
   const fade = { value: 0.35 }, dip = { value: -0.10 }, tilt = { value: new THREE.Vector2(0, 1) }, stars = makeStars(low ? 500 : 1100, 901, { uDip: dip, uFade: fade, uSunO: { value: SUN_DIR }, uTilt: tilt }), flare = makeFlare({ value: SUN_DIR }, 90), beams = makeBeams();
   flare.tint.value.setRGB(1, 0.58, 0.3); flare.gain.value = 0.75; flare.dip.value = 1.6; beams.visible = !low; object.add(screenPass(mat, 900), stars, flare.mesh, beams);
   return {
@@ -59,7 +59,7 @@ export function createSky(_layout: CityLayout, quality: Quality): RenderModule {
 
 /** PMREM of the dusk sky (sheets left out: they average away), warm city glow below the horizon. Use as scene.environment. */
 export function makeEnvMap(r: THREE.WebGLRenderer): THREE.Texture {
-  const s = new THREE.Scene(), m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  const s = new THREE.Scene(), m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...ENV_UNIFORMS }, vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `${SKY_GLSL} varying vec3 vD; void main() { vec3 d = normalize(vD); float s = dot(normalize(d.xz + 1e-5), normalize(RUD_SUN.xz)) * 0.5 + 0.5; vec3 c = rudSky(d);
       float band = smoothstep(0.03, 0.10, d.y) * (1.0 - smoothstep(0.22, 0.55, d.y)); c += mix(vec3(0.05, 0.03, 0.05), vec3(0.50, 0.20, 0.09), s * s * s) * band * 0.5; // the lit cloud sheets
       vec3 ground = mix(vec3(0.030, 0.026, 0.032), vec3(0.085, 0.055, 0.040), s) + vec3(0.09, 0.055, 0.028) * exp(-abs(d.y + 0.08) * 14.0); c = mix(ground, c, smoothstep(-0.03, 0.015, d.y)); c += vec3(1.0, 0.56, 0.28) * 14.0 * smoothstep(0.9965, 0.9990, dot(d, RUD_SUN)); gl_FragColor = vec4(c, 1.0); }` });

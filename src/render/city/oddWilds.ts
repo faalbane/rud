@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { DRY, WOODS, groundHeight } from '../../sim/ground.ts';
 import { hash2 } from '../../sim/rng.ts';
 import type { CityLayout, Quality, SimEvent } from '../../types.ts';
-import { ENV_UNIFORMS, SUN_DIR } from '../env.ts';
+import { ENV_UNIFORMS, SKY_GLSL, SUN_DIR } from '../env.ts';
 import type { FrameCtx } from '../module.ts';
 import { Craters, Culler, MAP, NOISE_GLSL, SCAR, SCAR_GLSL, addScar, clearScars } from './ground.ts';
 
@@ -152,7 +152,7 @@ function farPlants(uniforms: Record<string, THREE.IUniform>): THREE.MeshStandard
       float H = aI.w, R = aJ.x; vec4 hurt = burnt(aI.xyz); if (hurt.y > 0.0) H *= (1.0 - 0.45 * hurt.y * aJ.y) * (1.0 - 0.82 * smoothstep(0.05, 0.45, length(hurt.zw))); /* blown over: from here, a low black heap */ vec3 C = aI.xyz + vec3(0.0, aI.w * 0.5, 0.0), D = cameraPosition - C; float dist = length(D) * uZoom; D /= length(D); vec3 X = normalize(vec3(D.z, 0.0, -D.x) + vec3(1e-5, 0.0, 0.0)), Y = cross(D, X);
       bool cut = hurt.x > 0.5 || dist < (aJ.z < 0.5 ? uNear.x : aJ.z < 1.5 ? uNear.y : 0.0); vec3 transformed = aI.xyz + vec3(0.0, H * 0.5, 0.0) + X * position.x * R * 1.05 + Y * position.y * (H * 0.5 * Y.y + R * abs(D.y)); vO = transformed - aI.xyz; vRay = transformed - cameraPosition; vP = vec4(H, R, aJ.z, aJ.y); vQ = vec4(aJ.w, hurt.y, hillSun(aI.xz, aI.y + H * 0.7), 1.0);`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nif (cut) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}${TINT_GLSL}\nvarying vec3 vO, vRay; flat varying vec4 vP; varying vec4 vQ; uniform sampler2D tFbm; uniform vec3 uSunDir, uSunColor; vec3 pN; float pSun;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}${TINT_GLSL}\nvarying vec3 vO, vRay; flat varying vec4 vP; varying vec4 vQ; uniform sampler2D tFbm; ${SKY_GLSL} vec3 pN; float pSun;`)
       .replace('#include <map_fragment>', /* glsl */ `{
         vec3 d = normalize(vRay), p; float H = vP.x, R = vP.y, seed = vP.w, fm = length(fwidth(vO)), dk = clamp(1.6 - fm * 1.8, 0.0, 1.0), shade; bool fir = vP.z < 0.5;
         if (fir) {
@@ -191,7 +191,7 @@ function nearPlants(uniforms: Record<string, THREE.IUniform>): { mat: THREE.Mesh
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, ENV_UNIFORMS, uniforms);
     s.vertexShader = vs(s.vertexShader, 'vPx = length(vRay) * 0.0011; vNw = normalize(vec3(cy_ * normal.x + sy_ * normal.z, normal.y, -sy_ * normal.x + cy_ * normal.z)); vQ = vec4(aJ.w, hurt.y, hillSun(aI.xz, aI.y + H * 0.7), 1.0);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}${TINT_GLSL}\n${vary} varying vec3 vO, vRay; flat varying vec4 vP; varying vec4 vQ; uniform sampler2D tFbm, tDetail; uniform vec3 uSunDir, uSunColor; float pSun; vec3 pN;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}${TINT_GLSL}\n${vary} varying vec3 vO, vRay; flat varying vec4 vP; varying vec4 vQ; uniform sampler2D tFbm, tDetail; ${SKY_GLSL} float pSun; vec3 pN;`)
       .replace('#include <map_fragment>', /* glsl */ `{ ${cut} float h = clamp(vO.y / vP.x, 0.0, 1.0); pN = normalize(vNw); pSun = vQ.z; float kind = vP.z;
         if (kind > 3.5) { vec4 a = texture2D(tFbm, vWo.xz / 2.7 + vWo.y * 0.31), b = texture2D(tDetail, vWo.zy / 1.3); bool woods = vWo.x < 0.0; diffuseColor.rgb = (woods ? vec3(0.085, 0.085, 0.080) : mix(vec3(0.200, 0.128, 0.084), vec3(0.330, 0.240, 0.165), vQ.x)) * (0.55 + 0.7 * a.r + 0.35 * b.b) * (0.45 + 0.55 * smoothstep(0.0, 0.5, h)); if (woods) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.030, 0.048, 0.014), smoothstep(0.35, 0.75, pN.y * 0.6 + a.g * 0.5)); pN = normalize(pN + vec3(a.g - 0.5, 0.0, a.b - 0.5) * 0.9 + vec3(b.r - 0.5, b.g - 0.5, 0.0) * 0.5); }
         else if (vT.w < 0.5) diffuseColor.rgb = vec3(0.105, 0.076, 0.058) * (0.7 + 0.6 * texture2D(tFbm, vec2(atan(vO.z, vO.x) * 0.4, vO.y * 0.12) + vP.w).b);

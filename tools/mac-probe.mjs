@@ -89,7 +89,7 @@ function recorder(cfg) {
   const game = () => window.__rud?.game, LABEL = { approach: 'dive' }, label = (g) => { const s = g?.state; return !P.marks['rud:launch'] && !window.__ready && s !== 'run' ? 'loading' : s === 'run' ? LABEL[g.s?.sim.phase] ?? g.s?.sim.phase ?? 'run' : s === 'menu' ? (P.marks['rud:city'] || window.__ready ? 'menu' : 'menu (city not ready)') : s ?? 'loading'; };
   let cpu = 0, hooked = null, last = 0, was = '', q = '', since = {};
   /** A picture must not look like a slow computer to the game's automatic quality: those frames are kept from it. */
-  const hook = (g) => { hooked = g; const frame = g.frame, E = g.engine, adapt = E.adapt; g.frame = function (dt) { const t = now(); try { return frame.call(g, dt); } finally { cpu += now() - t; if (P.wantGrab) { const n = P.wantGrab; P.wantGrab = null; grab(g, n); } } }; if (typeof adapt === 'function') E.adapt = function (ms) { if (P.shooting || cfg.steady) return; return adapt.call(E, ms); }; };
+  const hook = (g) => { hooked = g; const frame = g.frame, E = g.engine, adapt = E.adapt; g.frame = function (...a) { const t = now(); try { return frame.apply(g, a); } finally { cpu += now() - t; if (P.wantGrab) { const n = P.wantGrab; P.wantGrab = null; grab(g, n); } } }; if (typeof adapt === 'function') E.adapt = function (...a) { if (P.shooting || cfg.steady) return; return adapt.apply(E, a); }; };
   const loop = (t) => {
     requestAnimationFrame(loop); const g = game(); if (g && g.engine && hooked !== g) hook(g); const l = label(g), s = g?.s?.sim, E = g?.engine;
     if (l !== was) { P.events.push([now(), `${was || 'start'} -> ${l}`]); if (l === 'orbit' && was !== 'orbit') P.run++; was = l; since = { t: now() }; }
@@ -115,7 +115,8 @@ function recorder(cfg) {
 /**
  * Sharp or enlarged? Brightness curvature between neighbouring pixels against curvature two pixels apart, middle tile of all tiles with contrast.
  * Measured on frames of this game: 0.54 to 0.70 drawn pixel for pixel, 0.38 to 0.41 enlarged from three quarters of the pixels (each way), 0.34 to 0.37
- * from half, 0.29 to 0.31 from a third. Compare pictures of the same moment.
+ * from half, 0.29 to 0.31 from a third. That was at 1280x720; at 640x350 pixel for pixel gives only 0.45 to 0.52 and three quarters 0.43 to 0.49.
+ * So: no absolute scale. Compare pictures of the same moment at the same window size.
  */
 function crispOf(d, w, h, n) {
   const S = 32, out = [], L = new Float32Array(w * h); for (let i = 0; i < L.length; i++) L[i] = 0.299 * d[i * n] + 0.587 * d[i * n + 1] + 0.114 * d[i * n + 2];
@@ -250,7 +251,7 @@ function publish() {
     `empty page: ${JSON.stringify(R.control?.intervals)}, drawn: ${JSON.stringify(R.control?.drawn && { ...R.control.drawn, pixels: undefined })}`, `start: first paint ${ms('first-contentful-paint')}, menu ${ms('rud:menu')}, LAUNCH ${ms('rud:launch')}, city ${ms('rud:city')}, all ready ${ms('rud:ready')}; SPACE to flight ${R.start.flying ?? '-'} s; clock held waiting for the city ${((r?.held ?? 0) / 1000).toFixed(1)} s`,
     `shaders: ${r?.link.n} programs, linked between ${((r?.link.first ?? 0) / 1000).toFixed(1)} and ${((r?.link.last ?? 0) / 1000).toFixed(1)} s, main thread waited ${Math.round(r?.link.askedMs ?? 0)} ms for them (longest ${Math.round(r?.link.longestAsk ?? 0)} ms)`, `quality: ${q.map((x) => `${(x[0] / 1000).toFixed(1)}s ${x[2]} ${x[3]} ${x[4]}x${x[5]} (${x[6]})`).join('  ->  ') || '-'}`];
   const rows = [['run', 'phase', 's', 'frames', 'median ms', 'p95', 'longest', '>20ms %', 'cpu ms', 'cpu p95', 'drawn at', 'tier', 'changes', 'long tasks', 'worst', 'heap MB', 'calls', 'tris k'], ...R.phases.map((p) => [p.run, p.phase, p.seconds, p.frames?.n, p.frames?.median, p.frames?.p95, p.frames?.longest, p.frames?.over20, p.cpu?.median, p.cpu?.p95, p.from === p.to ? p.to : `${p.from}>${p.to}`, p.tier, p.changes, p.longTasks?.n, p.longTasks?.longest, p.heapMB, p.drawCalls, Math.round(p.triangles / 1000)])];
-  const pics = R.pictures.map((p) => `${p.name} ${p.w}x${p.h}${p.crisp != null ? ` sharpness ${p.crisp}` : ''}`).join(', '), tail = [`pictures: ${pics || 'none'}   (sharpness: 0.55 and up = pixel for pixel, 0.4 = enlarged from 3/4, 0.35 from 1/2, 0.3 from 1/3)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (menu, no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
+  const pics = R.pictures.map((p) => `${p.name} ${p.w}x${p.h}${p.crisp != null ? ` sharpness ${p.crisp}` : ''}`).join(', '), tail = [`pictures: ${pics || 'none'}   (sharpness: no absolute scale, compare the same moment at the same window size only; whether the picture is enlarged is in the column drawn at)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (menu, no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
   console.log(`\n${'='.repeat(120)}\n${head.join('\n')}\n\n${table(rows)}\n\n${tail.join('\n')}\n${'='.repeat(120)}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${head[0]}\n\n${head.slice(1).map((l) => `- ${l}`).join('\n')}\n\n${markdown(rows)}\n\n${tail.map((l) => `- ${l.replaceAll('\n', '<br>')}`).join('\n')}\n\n`);
 }

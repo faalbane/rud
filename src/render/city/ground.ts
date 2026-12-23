@@ -861,7 +861,7 @@ class Decals {
         void main() { // i0 = centre, yaw; i1 = half extents, kind, strength; i2 = two wheel offsets | radius, heat; leak; seed
           float c = cos(i0.w), s = sin(i0.w); vL = position.xz * i1.xy; vec3 w = i0.xyz + vec3(vL.x * c + vL.y * s, 0.0, -vL.x * s + vL.y * c); vM = i1.xy; vT = i1.z; vK = vec4(i1.w, i2.w, 0.0, 0.0); vP = i2; vW = w;
           vec4 mv = viewMatrix * vec4(w, 1.0), near = projectionMatrix * (mv + vec4(0.0, 0.0, 0.22, 0.0)); gl_Position = i1.w < 0.01 || mv.z < -230.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv; gl_Position.z = near.z / near.w * gl_Position.w; }`, // drawn a hand's breadth closer than it is: kerbs and camber
-      fragmentShader: /* glsl */ `varying vec2 vL, vM; varying vec3 vW; flat varying vec4 vK, vP; flat varying float vT; uniform sampler2D tFbm, tLight, tCity; uniform vec3 uSunDir, uSunColor; uniform float uTime; ${SKY_GLSL}${NOISE_GLSL}
+      fragmentShader: /* glsl */ `varying vec2 vL, vM; varying vec3 vW; flat varying vec4 vK, vP; flat varying float vT; uniform sampler2D tFbm, tLight, tCity;  uniform float uTime; ${SKY_GLSL}${NOISE_GLSL}
         void main() {
           vec3 V = cameraPosition - vW; float dist = length(V), fade = smoothstep(230.0, 150.0, dist), fw = max(fwidth(vL.x), fwidth(vL.y)); V /= dist; vec2 uv = (vW.xz - vec2(${MAP.x0}.0, ${MAP.z0}.0)) / vec2(${MAP.w}.0, ${MAP.d}.0); vec4 n = texture2D(tFbm, vW.xz / 2.7), m = texture2D(tFbm, vW.xz / 11.0 + vK.y); vec4 o = vec4(0.0);
           if (vT < 0.5) { // four wheels, each with the shoulders of the tread darker than the middle

@@ -45,7 +45,7 @@ void main() {
   float lx = dot(uSunDir, R) * aLook.z, ly = dot(uSunDir, U), lz = dot(uSunDir, F); vWt = vec4(max(lx, 0.0), max(-lx, 0.0), max(ly, 0.0), 0.0); vWt *= vWt; vWt.w = max(-ly, 0.0) * max(-ly, 0.0);
   float near = smoothstep(aLook.w > 0.5 ? 4.0 : 30.0, aLook.w > 0.5 ? 46.0 : 60.0 + aPos.w * 0.55, dist); vK = vec4(lz * abs(lz), aLook.y * near, pow(max(dot(-F, uSunDir), 0.0), 6.0), aPos.w);
 }`,
-    fragmentShader: /* glsl */ `${SKY_GLSL} uniform sampler2D uA, uB, uTile; uniform vec3 uSunColor; uniform float uFogDensity; varying vec2 vUv, vQ; varying vec3 vW; varying float vZ; varying vec4 vWt; varying vec4 vK;
+    fragmentShader: /* glsl */ `${SKY_GLSL} uniform sampler2D uA, uB, uTile;  uniform float uFogDensity; varying vec2 vUv, vQ; varying vec3 vW; varying float vZ; varying vec4 vWt; varying vec4 vK;
 void main() {
   vec3 b = texture2D(uB, vUv).rgb; b.b = clamp(b.b * 1.04 - 0.035, 0.0, 1.0); if (b.b * vK.y < 0.006) discard; vec3 a = texture2D(uA, vUv).rgb;
   float d = texture2D(uTile, vQ * vK.w / 330.0 + vUv).r, al = clamp(b.b + (d - 0.5) * 0.8 * b.b * (1.0 - b.b) * 2.0, 0.0, 1.0); al *= vK.y * rudSoft(vZ, vK.w * 0.12);

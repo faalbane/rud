@@ -34,7 +34,7 @@ function waveTexture(): THREE.DataTexture {
 const VS = 'varying vec3 vWp; void main() { vWp = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWp, 1.0); }';
 const FS = (steps: number) => /* glsl */ `
 ${SKY_GLSL}${NOISE_GLSL}${LAND_GLSL}${TRACE_GLSL}${BLAST_GLSL}
-varying vec3 vWp; uniform float uTime; uniform vec3 uSunDir, uSunColor; uniform sampler2D tWave; uniform vec4 uRing[${RINGS}];
+varying vec3 vWp; uniform float uTime;  uniform sampler2D tWave; uniform vec4 uRing[${RINGS}];
 vec3 shore(float x, float hue, float d) { // one light column on the far shore / freeway / quay
   float r = h21(vec2(floor(x), hue)), r2 = h21(vec2(floor(x) + 0.5, hue)); float f = fract(x) - 0.5; float w = exp(-f * f * 28.0 / d);
   return mix(vec3(1.0, 0.5, 0.18), r2 > 0.82 ? vec3(0.5, 0.8, 1.0) : vec3(1.0, 0.78, 0.5), step(0.6, r2)) * w * step(0.25, r) * (0.3 + 1.4 * r * r);

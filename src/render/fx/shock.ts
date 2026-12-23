@@ -13,7 +13,7 @@ const VERT = /* glsl */ `
 attribute vec4 aA, aB, aC; flat varying vec4 vA, vB, vC; varying vec3 vW;
 void main() { vA = aA; vB = aB; vC = aC; vW = aA.xyz + position * aA.w * 1.09; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); if (aA.w <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 const FRAG = /* glsl */ `
-uniform sampler2D tN; uniform vec3 uSunDir, uSunColor; uniform float uFogDensity, uFar;
+uniform sampler2D tN;  uniform float uFogDensity, uFar;
 flat varying vec4 vA, vB, vC; varying vec3 vW; // A = centre, radius; B = haze, dust, thickness, seed; C = own light, age
 ${SKY_GLSL}${DEPTH_GLSL}
 float grain(vec3 p, vec3 w, float s) { w = abs(w); w /= w.x + w.y + w.z; vec2 o = vec2(vB.w * 5.3, vB.w * 2.9); return texture2D(tN, p.zy * s + o).a * w.x + texture2D(tN, p.xz * s + o).b * w.y + texture2D(tN, p.xy * s + o).a * w.z; }

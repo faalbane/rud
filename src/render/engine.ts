@@ -1,7 +1,8 @@
 /** Renderer, scene, shadow rig, render targets, dynamic resolution. Knows nothing about game rules; src/boot/warm.ts gets the driver ready for it. */
 import * as THREE from 'three';
 import type { Quality, QualityTier } from '../types.ts';
-import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
+import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
+import { LIGHT, onLight, SkyCube } from './light/index.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
@@ -29,6 +30,8 @@ export class Engine {
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private frame = 0; private shadowLevel = 2; private shadowAt = new THREE.Vector3(1e9, 0, 0);
   private light = { x: new THREE.Vector3(), y: new THREE.Vector3(), z: SUN_DIR.clone() }; private tmp = new THREE.Vector3();
+  /** The sky as mirrors see it. */
+  private readonly cube: SkyCube; private relit = true;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -42,7 +45,7 @@ export class Engine {
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
     const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; sun.layers.enable(LAYER_FX); hemi.layers.enable(LAYER_FX);
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.aim(SUN_DIR);
+    this.aim(SUN_DIR); this.cube = new SkyCube(r); onLight.push(() => { this.relit = true; });
     this.chain = new PostChain(r);
     this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
     this.applyTier();
@@ -55,7 +58,7 @@ export class Engine {
    * each world must see the same ones, or the driver gets to build everything a second time, in the middle of a crash.
    */
   add(m: RenderModule): void {
-    this.modules.push(m); this.scene.add(m.object); const own: THREE.Light[] = []; m.object.traverse((o) => { if ((o as THREE.Light).isLight) own.push(o as THREE.Light); });
+    this.modules.push(m); shareLight(m.object); this.scene.add(m.object); const own: THREE.Light[] = []; m.object.traverse((o) => { if ((o as THREE.Light).isLight) own.push(o as THREE.Light); });
     for (const light of own) { light.layers.enable(LAYER_FX); this.scene.add(light); this.lamps.push({ light, of: m.object }); }
   }
 
@@ -114,9 +117,15 @@ export class Engine {
   /** Call with raw frame intervals while playing, and the share of them our own code took. */
   adapt(frameMs: number, ownMs: number): void { if (!this.fixed && this.governor.sample(frameMs, ownMs)) this.allocate(); }
 
+  /** Three would make this map itself, but only in the middle of the first frame: too late for the materials that read it through LIGHT. */
+  private shadowTarget(S: number): void {
+    const s = this.sun.shadow; if (!s.map) { const d = new THREE.DepthTexture(S, S, THREE.UnsignedIntType); d.format = THREE.DepthFormat; d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; s.map = new THREE.WebGLRenderTarget(S, S, { depthTexture: d }); }
+    LIGHT.tShadow.value = s.map.depthTexture;
+  }
+
   /** One shadow box around what the camera looks at, snapped to texels in light space. */
   private fitShadow(f: FrameCtx): void {
-    const { sun, light } = this, S = this.quality.shadow; if (!S) return;
+    const { sun, light } = this, S = this.quality.shadow; if (!S) { LIGHT.uShadowP.value.w = 0; return; }
     const dist = f.camera.position.distanceTo(f.focus), want = dist * 0.62 + 45;
     let lv = SHADOW_SIZES.findIndex((s) => s >= want); if (lv < 0) lv = SHADOW_SIZES.length - 1;
     if (lv > this.shadowLevel || (lv < this.shadowLevel && want < SHADOW_SIZES[lv] * 0.9)) { this.shadowLevel = lv; this.shadowDirty = true; }
@@ -132,7 +141,8 @@ export class Engine {
     sun.position.copy(sun.target.position).addScaledVector(light.z, T);
     const cam = sun.shadow.camera; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 1; cam.far = T + r * 1.3 + 260; cam.updateProjectionMatrix();
     sun.shadow.bias = -0.35 / (cam.far - cam.near) - (texel * 0.4) / (cam.far - cam.near); sun.shadow.normalBias = Math.min(1.2, texel * 1.7 + 0.03);
-    sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); this.shadowTarget(S);
+    sun.shadow.updateMatrices(sun); LIGHT.uShadowM.value.copy(sun.shadow.matrix); LIGHT.uShadowP.value.set(1 / S, sun.shadow.normalBias, -sun.shadow.bias, 1);
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -140,6 +150,7 @@ export class Engine {
   render(f: FrameCtx, target: THREE.WebGLRenderTarget | null = null): void {
     const { renderer: r, scene, camera } = this;
     r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
+    if (this.relit) { this.relit = false; this.relight(null); this.cube.draw(); }
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far);
     for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
     this.fitShadow(f); scene.updateMatrixWorld();

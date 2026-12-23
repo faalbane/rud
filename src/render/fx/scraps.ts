@@ -32,7 +32,7 @@ void main() {
   vP = w; vN = n; vQ = q / max(r, 0.1); vK = vec4(kind, size / grown, i2.w, smoothstep(10.0, 60.0, p.y)); vC = i3.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 const FRAG = /* glsl */ `
-uniform vec3 uSunDir, uSunColor, uSkyA, uGroundA, uLPos[4], uLCol[4]; uniform float uFogDensity, uTime;
+uniform vec3 uSkyA, uGroundA, uLPos[4], uLCol[4]; uniform float uFogDensity, uTime;
 varying vec3 vP, vN; varying vec2 vQ; flat varying vec4 vK; flat varying vec3 vC;
 ${SKY_GLSL}
 void main() {

@@ -32,7 +32,7 @@ void main() { // aA = position, size. aB = axis, kind. aC = colour, opacity. aD 
   vZ = -mv.z; vRay = (wp - cameraPosition) / vZ; if (dot(vC.rgb, vec3(1.0)) + vC.a < 0.004) return; gl_Position = projectionMatrix * mv;
 }`;
 const SPRITE_FS = /* glsl */ `${SKY_GLSL}${DEPTH_GLSL}${NOISE3_GLSL}
-varying vec2 vQ; varying vec4 vC; varying vec4 vD; varying vec3 vRay; varying float vZ; flat varying int vK; uniform float uTime; uniform vec3 uSunColor;
+varying vec2 vQ; varying vec4 vC; varying vec4 vD; varying vec3 vRay; varying float vZ; flat varying int vK; uniform float uTime; 
 const mat3 OM = mat3(0.0, 0.8, 0.6, -0.8, 0.36, -0.48, -0.6, -0.48, 0.64); // turned between octaves, so that no lattice shows
 float fbm(vec3 p) { float s = 0.52 * oN(p); p = OM * p * 2.13 + 7.0; s += 0.27 * oN(p); p = OM * p * 2.07 + 3.0; s += 0.14 * oN(p); p = OM * p * 2.11; return s + 0.07 * oN(p); }
 void main() {
@@ -127,7 +127,7 @@ export function chainLink(runs: readonly (readonly [number, number, number])[][]
   const P: number[] = [], U: number[] = [], I: number[] = []; for (const r of runs) { let s = 0; r.forEach(([x, y, z], i) => { if (i) s += Math.hypot(x - r[i - 1][0], z - r[i - 1][2]); const o = P.length / 3; P.push(x, y, z, x, y + height, z); U.push(s, 0, s, height); if (i) I.push(o - 2, o, o - 1, o - 1, o, o + 1); }); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere();
   const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...ENV_UNIFORMS, ...DEPTH_UNIFORMS }, vertexShader: 'varying vec2 vU; varying vec3 vW; varying float vZ; void main() { vU = uv; vW = position; vec4 mv = viewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: /* glsl */ `${SKY_GLSL}${DEPTH_GLSL} varying vec2 vU; varying vec3 vW; varying float vZ; uniform vec3 uSunColor;
+    fragmentShader: /* glsl */ `${SKY_GLSL}${DEPTH_GLSL} varying vec2 vU; varying vec3 vW; varying float vZ; 
     float wire(float x, float w) { float f = abs(fract(x) - 0.5), a = max(w, 1e-4); return clamp((0.035 + a * 0.5 - f) / a, 0.0, 1.0) * min(1.0, 0.07 / max(w, 0.07)); }
     void main() { vec2 q = vec2(vU.x + vU.y, vU.x - vU.y) / 0.115; float w = max(fwidth(q.x), fwidth(q.y)), top = ${height.toFixed(2)} - vU.y; float a = max(wire(q.x, w), wire(q.y, w)); { float f = max(fwidth(vU.y), 0.01); a = max(a, clamp((0.03 - min(abs(top - 0.02), abs(vU.y - 0.08))) / f + 0.5, 0.0, 1.0) * min(1.0, 0.09 / f)); } a *= clamp((rudSceneZ() - vZ) / 0.08 + 0.5, 0.0, 1.0); if (a < 0.004) discard;
       vec3 c = vec3(0.17, 0.175, 0.18) * (vec3(0.22, 0.26, 0.40) + uSunColor * 0.10); c = rudFog(c, vW, cameraPosition, 1.0); gl_FragColor = vec4(c * a, a); }` });

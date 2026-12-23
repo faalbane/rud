@@ -22,7 +22,7 @@ export interface Vortex { x: number; y: number; z: number; rise: number; R: numb
 
 const VERT = /* glsl */ `
 attribute vec4 a0, a1, a2, a3, a4, a5;
-uniform vec3 uSunDir, uLPos[4], uLCol[4]; uniform float uFogDensity;
+uniform vec3 uLPos[4], uLCol[4]; uniform float uFogDensity;
 varying vec2 vQ; varying float vZ;
 flat varying vec4 vCol, vAnim, vMisc; flat varying vec3 vSun, vFire, vFireCol, vHaze; flat varying vec4 vAmb; flat varying vec4 vMore;
 ${SKY_GLSL}

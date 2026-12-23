@@ -35,7 +35,7 @@ function mint(detail: number): THREE.BufferGeometry {
   p[0][0] = p[n][0] = 0; g.as(1, 1, 1, 0.4, 0, C.mint).in(0, 0, 0, 0, Math.PI / 2, 0, () => g.lathe(p, 34)); return g.build();
 }
 
-const LIGHT = /* glsl */ `${SKY_GLSL}${NOISE3_GLSL} uniform vec3 uSunColor; uniform float uTime;
+const LIGHT = /* glsl */ `${SKY_GLSL}${NOISE3_GLSL}  uniform float uTime;
 vec3 around(vec3 d, float ro) { vec3 up = rudSky(normalize(vec3(d.x, max(d.y, 0.0) + ro * 0.12, d.z))), g = mix(vec3(0.032, 0.027, 0.034), vec3(0.085, 0.052, 0.036), dot(normalize(d.xz + 1e-5), normalize(RUD_SUN.xz)) * 0.5 + 0.5) + vec3(0.10, 0.058, 0.028) * exp(-abs(d.y) * 10.0); return mix(g, up, smoothstep(-0.05 - ro * 0.4, 0.05 + ro * 0.4, d.y)); }
 vec3 bounce(vec3 N) { float s = dot(N, normalize(vec3(RUD_SUN.x, 0.0, RUD_SUN.z))) * 0.5 + 0.5; return mix(vec3(0.050, 0.042, 0.048), mix(vec3(0.10, 0.12, 0.24), vec3(0.40, 0.20, 0.15), s * s * s), smoothstep(-0.75, 0.55, N.y)) * 1.9; }
 vec3 sugar(vec3 N, vec3 V, float gloss) { // smooth white shell: light goes in a little way and comes out softer
