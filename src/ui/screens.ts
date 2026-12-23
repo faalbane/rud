@@ -87,7 +87,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
-  const again = () => { if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
+  const again = () => { if (current === 'invoice' && performance.now() - shownAt < 450) return; /* the thumb was still after the crashbreaker */ if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => soon(() => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); });
   /** The picture for a post, made once per run and name, and which of the words go with it. */
@@ -182,7 +182,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind;
     if (!more) {
       for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = roll.scrollTop = 0; list.setAttribute('aria-busy', 'true');
-      list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+      const ghosts = Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }); list.replaceChildren(...ghosts);
+      if (kind === 'top' || kind === 'doom') void host.board[kind](5).then((l) => { if (id === loadId && l.length && list.contains(ghosts[0])) list.replaceChildren(...l.map((e, i) => boardRow(e, String(i + 1), kind)), ...ghosts.slice(l.length)); }, () => undefined); // the opening screen has had these all along
     }
     try {
       const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return; const own = ownBest(kind), listed = !own || rows.some((e) => e.mine && e.score >= own.score);

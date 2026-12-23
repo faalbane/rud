@@ -48,13 +48,16 @@ export function createBoard(o: BoardOptions = {}): FullBoard {
   if (globalThis.window && own.all().some((x) => !wasSent(x))) setTimeout(() => { void deep().catch(() => {}); }, o.settled ?? 9000); // filed on a day without a network: he sends it as soon as he is there
   /** The real one could not be had (no network, and it was never needed before): what this browser has filed is still there. */
   const alone = (ok: (e: BoardEntry) => boolean) => (e: unknown): BoardEntry[] => { const mine = own.rows().filter(ok); if (!mine.length) throw e; return mine; };
+  /** The whole list has not come through, but the short one had: five rows are better than the claim that there are none. */
+  const least = (doom: boolean) => async (l: BoardEntry[]): Promise<BoardEntry[]> => { const few = l.length < 5 ? await first(doom, 5).catch(() => l) : l; return few.length > l.length ? few : l; };
   return {
-    top: async (n = 100) => (n <= 5 ? first(false, n) : soon().then((b) => b.top(n), alone((e) => !isDoom(e.score)))),
-    doom: async (n = 100) => (n <= 5 ? first(true, n) : soon().then((b) => b.doom(n), alone((e) => isDoom(e.score)))),
+    top: async (n = 100) => (n <= 5 ? first(false, n) : soon().then((b) => b.top(n)).then(least(false), alone((e) => !isDoom(e.score)))),
+    doom: async (n = 100) => (n <= 5 ? first(true, n) : soon().then((b) => b.doom(n)).then(least(true), alone((e) => isDoom(e.score)))),
     at: (place, n = 25) => soon().then((b) => b.at(place, n), alone((e) => !isDoom(e.score) && landed(e) === place)),
     recent: (n = 50) => soon().then((b) => b.recent(n), alone(() => true)),
     code: async (id) => own.all().find((e) => e.id === id)?.code ?? (await deep()).code(id),
     async rank(score, place = 0) {
+      void deep().catch(() => {}); // an invoice is up: whoever files it now should not have to wait for the clerk
       const f = await short(); if (!f) return 0; const doom = isDoom(score), list = place ? doom ? [] : f.ranks.places[place] ?? [] : f.ranks[doom ? 'doom' : 'top'], known = new Set(list);
       const more = [...new Map([...heard[doom ? 'doom' : 'top'].good, ...own.rows()].map((e) => [e.id, e])).values()], n = 1 + list.filter((s) => s > score).length + more.filter((e) => e.score > score && !known.has(e.score) && isDoom(e.score) === doom && (!place || landed(e) === place)).length; return place && n > 25 ? 0 : n;
     },

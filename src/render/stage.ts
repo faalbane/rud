@@ -55,7 +55,7 @@ const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.worl
 export class Stage {
   readonly engine: Engine; readonly work: Backlog; readonly warm: Warmer;
   private parts: Record<Slot, Part>; private want = -1; private lit = ''; private globe: { preset: LightPreset; sun: THREE.Vector3 } = { preset: PRESETS.dusk, sun: new THREE.Vector3(0, 0.3, -1).normalize() };
-  private moon: MoonModule | null = null; private doom: DoomModule | null = null; private ends: Partial<Record<'moon' | 'doom', Promise<void>>> = {}; private moonDay: boolean | null = null;
+  private moon: MoonModule | null = null; private doom: DoomModule | null = null; private ends: Partial<Record<'moon' | 'doom', Promise<void>>> = {};
   /** The Moon will not come (offline, say): never wait for it. */
   stranded = false;
   /** 1 = dark. */
@@ -145,7 +145,7 @@ export class Stage {
   /** The last place that has been searched for a silo. */ private seen = -1;
   private *fetchMoon(): Work {
     const E = this.engine, L = layoutOf(1), got: { M?: typeof import('./moon/index.ts') } = {}; yield sure('render/moon/index.ts', () => import('./moon/index.ts')).then((m) => { got.M = m; });
-    if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield moon.preload(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
+    if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield* moon.grow(); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
   }
   private *fetchDoom(): Work {
     const E = this.engine, L = layoutOf(1), got: { D?: typeof import('./doom/index.ts') } = {}; yield sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => { got.D = m; });
@@ -179,8 +179,7 @@ export class Stage {
   /** The hour goes with the place: the globe has its own light, which becomes that of the place while the ship falls through the air. The Moon brings its own sun. */
   private lighten(f: FrameCtx, w: World): void {
     const E = this.engine, moon = w === 'moon' ? this.moon : null;
-    if (moon) { const s = moon.sun, day = s.day > 0.5; E.relight(s); if (day !== this.moonDay) { this.moonDay = day; this.reflect(moon.envMaps(f.renderer)[day ? 0 : 1]); } return; }
-    if (this.moonDay !== null) { this.moonDay = null; this.lit = ''; }
+    if (moon) { E.relight(moon.sun); this.lit = 'moon'; return; }
     if (w === 'orbit' || f.phase === 'entry') {
       const g = this.parts.space.m?.globeLight?.(f); if (g) { this.globe.preset = g.preset; this.globe.sun.copy(g.sun); }
       this.light(w === 'orbit' ? `globe ${this.globe.sun.toArray().map((v) => v.toFixed(2))}` : `fall ${Math.round(f.sim.phaseTime * 20)}`, () => setLight(this.globe.preset, g ? this.globe.sun : undefined)); return;
@@ -188,8 +187,6 @@ export class Stage {
     const to = PRESETS[f.sim.layout.def.light]; if (to) this.light(f.sim.layout.def.light, () => setLight(to));
   }
   private light(key: string, set: () => void): void { if (key !== this.lit) { this.lit = key; set(); } }
-  /** The ship mirrors where it is; its own module takes over again as soon as a run is back in space. */
-  private reflect(t: THREE.Texture): void { this.parts.ship.m?.object.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.envMap = t; m.envMapIntensity = 1; } }); }
   /** What blasts and engines do to the lens. */
   private lens(P: Engine['post'], dir: Director): void {
     const fx = this.parts.fx.m, ship = this.parts.ship.m, waves = fx?.distortions; P.flash = (fx?.flash ?? 0) * (dir.film && dir.mode === 'cinematic' ? 0.55 : 1); /* a replay stands closer than anyone should */ dir.tremor = (fx?.shake ?? 0) * 0.8;

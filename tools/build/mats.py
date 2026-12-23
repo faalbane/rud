@@ -70,17 +70,36 @@ s = np.abs((X + 0.25) % 0.5 - 0.25); cross = np.abs((Y + 0.7 * (np.floor(X / 0.5
 mat('seam', 24 * ss(0.012, 0.006, s) + 0.5 * noise(24, 2, 14, 1.2) - 2 * ss(0.006, 0.002, cross), (1 + 0.06 * broad + 0.05 * mid + 0.04 * streak) * (1 - 0.25 * (ss(0.03, 0.012, s) - ss(0.012, 0.006, s))) * (1 - 0.2 * ss(0.006, 0.002, cross)), 0.50 + 0.05 * mid)
 
 w1, w2, i = cells(58, 25); w3, w4, i3 = cells(120, 27); small = (np.random.default_rng(28).random(58 * 58) < 0.45)[i]; gap = np.where(small, ss(0.0, 0.24, w4 - w3), ss(0.0, 0.20, w2 - w1)); lot = np.where(small, per(i3, 29, 1.0), per(i, 26, 1.0))   # crushed stone: flat faces, sharp outlines, two sizes
+@njit(cache=False)
+def lay_stone(h, L, W, big, ci, cj, R, ks, kc, kr, kw, tx, ty, top, z0, tone, kind):
+    """One broken stone: a polygon with bevelled sides and a flat top that lies askew; the higher surface wins."""
+    q = int(R * 1.5 / P) + 2; n = h.shape[0]
+    for a in range(-q, q + 1):
+        for b in range(-q, q + 1):
+            x = b * P; y = a * P; side = 1e9
+            for i in range(len(ks)): side = min(side, (kr[i] - x * kc[i] - y * ks[i]) * kw[i])
+            if side < -0.004: continue
+            t = top + x * tx + y * ty; z = z0 + 1000 * min(side, t) + min(side, 0.0) * 400; j = (cj + a) % n; k = (ci + b) % n
+            if z > h[j, k]: h[j, k] = z; L[j, k] = tone * (0.88 if side < t else 1.0); W[j, k] = kind; big[j, k] = R
 def rubble(seed):
-    """Dust and grit with separate broken stones lying in it, 1 to 11 cm, a few larger ones: height (mm) and brightness. Painted stone by stone, the higher surface wins."""
-    r = np.random.default_rng(seed); h = 5 * noise(seed + 1, 2, 14, 1.2) + 1.6 * noise(seed + 2, 14, 90, 0.7) + 1.1 * fine; L = 0.98 + 0.05 * noise(seed + 3, 3, 40, 1.0) + 0.05 * fine
-    for count, lo, hi in ((5200, .005, .011), (2600, .011, .022), (760, .022, .042), (120, .042, .075)):
+    """What a house leaves: broken concrete, brick, plaster and tar, 1 to 50 cm, lying over each other with dark gaps between, and dust that has run into the hollows. Height (mm), brightness, and in place of the roughness how far a stone is brick or has the colour of the house (0 = grey)."""
+    r = np.random.default_rng(seed); h = (9 * noise(seed + 1, 2, 10, 1.3) + 2.2 * noise(seed + 2, 14, 90, 0.7) + 1.2 * fine).astype(np.float64); L = (0.92 + 0.06 * noise(seed + 3, 3, 40, 1.0) + 0.06 * fine).astype(np.float64); W, big = np.zeros((N, N)), np.zeros((N, N))
+    for count, lo, hi, sink in ((16, .15, .27, .30), (70, .08, .15, .34), (420, .04, .08, .30), (1900, .018, .04, .22), (5200, .006, .018, .15)):
         for _ in range(count):
-            R = r.uniform(lo, hi); q = int(R * 1.5 / P) + 2; ci, cj = r.integers(0, N, 2); gy, gx = np.mgrid[-q:q + 1, -q:q + 1] * P; k = r.integers(4, 8); a = (np.arange(k) + r.uniform(-.32, .32, k)) * (2 * np.pi / k) + r.uniform(0, 6.3)
-            side = np.min([(R * r.uniform(.62, 1.05) - gx * np.cos(t) - gy * np.sin(t)) * r.uniform(.7, 1.9) for t in a], 0); top = R * r.uniform(.35, .75) + gx * r.uniform(-.38, .38) + gy * r.uniform(-.38, .38)
-            js, is_ = np.ix_((cj + np.arange(-q, q + 1)) % N, (ci + np.arange(-q, q + 1)) % N); old = h[js, is_]; z = old[q, q] - 1000 * R * r.uniform(.10, .30) + 1000 * np.minimum(side, top) - 400 * (side < 0); win = z > old; h[js, is_] = np.where(win, z, old); g = 1 + r.normal(0, .19); L[js, is_] = np.where(win, g * (1 + .10 * (side < top)), L[js, is_])
-    H = np.fft.rfft2(h); ky = np.fft.fftfreq(N)[:, None] * N; kx = np.fft.rfftfreq(N)[None] * N; occ = sum(np.clip((np.fft.irfft2(H * np.exp(-(kx * kx + ky * ky) / (2 * c * c)), s=(N, N)) - h) / m, 0, 1) for c, m in ((40, 16), (16, 34)))   # hollows are darker than what sticks out
-    return h, L * (1 - .36 * occ)
-hh, LL = rubble(270); mat('gravel', hh, LL * (1.04 / LL.mean()), 0.93)
+            R = lo + (hi - lo) * r.random() ** 1.6
+            for _ in range(4): # small ones do not lie on top of the large ones
+                ci, cj = r.integers(0, N, 2)
+                if big[cj, ci] < 3 * R or r.random() < .10: break
+            k = int(r.integers(4, 8)); a = (np.arange(k) + r.uniform(-.34, .34, k)) * (2 * np.pi / k) + r.uniform(0, 6.3); top = R * (r.uniform(.22, .40) if r.random() < .45 else r.uniform(.45, .85)); tx, ty = r.uniform(-.42, .42, 2); u = r.random(); tone, kind = float(np.clip(np.exp(r.normal(-.03, .24)), .55, 1.55)), 0.0
+            if u < .30: kind = r.uniform(.75, 1.0)
+            elif u < .42: kind = r.uniform(.2, .5)
+            elif u < .52: tone = r.uniform(.30, .45)
+            elif u < .60: tone = r.uniform(1.45, 1.75)
+            under = h[(cj + np.arange(-3, 4)) % N][:, (ci + np.arange(-3, 4)) % N].mean(); lay_stone(h, L, W, big, int(ci), int(cj), R, np.sin(a), np.cos(a), R * r.uniform(.62, 1.05, k), r.uniform(.9, 2.6, k), tx, ty, top, under - 1000 * R * sink * r.uniform(.6, 1.4), tone, kind)
+    fill = np.quantile(h, .16) + 7 * noise(seed + 5, 2, 12, 1.4) + 3 * noise(seed + 6, 10, 80, 1.0) + fine; on = fill > h; h = np.where(on, fill, h); L = np.where(on, .86 + .05 * fine + .05 * noise(seed + 7, 4, 40), L * (1 + .05 * fine + .05 * noise(seed + 8, 8, 60))); W = np.where(on, 0, W)
+    H = np.fft.rfft2(h); ky = np.fft.fftfreq(N)[:, None] * N; kx = np.fft.rfftfreq(N)[None] * N; occ = sum(w * np.clip((np.fft.irfft2(H * np.exp(-(kx * kx + ky * ky) / (2 * c * c)), s=(N, N)) - h) / m, 0, 1) for c, m, w in ((34, 14, .45), (13, 34, .55)))   # hollows are darker than what sticks out
+    return h, L * (1 - .62 * occ), W
+hh, LL, WW = rubble(270); mat('gravel', hh, LL / LL.mean(), WW)
 s = np.abs((Y + 0.625) % 1.25 - 0.625); bead = ss(0.022, 0.012, s + 0.004 * noise(27, 6, 40)); s2 = np.abs((X + 0.9 * (np.floor(Y / 1.25 + 0.5) % 2)) % 2.5 - 1.25); bead2 = ss(0.022, 0.012, s2 + 0.004 * noise(28, 6, 40)); bd = np.maximum(bead, bead2)
 mat('tar', 3.5 * bd + 1.2 * noise(29, 2, 12, 1.2) + 0.5 * gran, (1 + 0.07 * gran + 0.10 * broad + 0.06 * mid) * (1 - 0.42 * bd) * (1 + 0.05 * (np.floor(Y / 1.25 + 0.5) % 2)), 0.88 - 0.38 * bd)
 

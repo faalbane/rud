@@ -9,7 +9,8 @@ with invented names. No memorials, no aircraft into towers, no places of recent 
 
 ## One run
 1. **Home** is already the first scene of the flight: the ship over a sunlit Atlantic. LAUNCH lifts the title away; there is no loading between the two.
-   Then the ship waits: a run begins with the first touch of a control, not a moment earlier. The world breathes, the clock of the simulation stands at zero.
+   The run is counted in while the camera swings into its seat: 3, 2, 1, GO, under two seconds (START in src/config.ts), a little over one after a RETRY. Time stands still until then, so nothing is hit
+   before somebody is in control; what the hands hold at GO counts from the first step on. Only the ship, the Earth and the figure are in the picture; what can be flown to turns up with the 1.
 2. **Free flight.** No rails, no corridor, nobody is forced down. A D turn, W S raise and lower the nose, space burns; the ship goes where the nose points. **Fuel is the
    only limit**: coasting is free and keeps its height, burning is not. Real places carry a beam of light and introduce themselves when the nose points at them. There are
    satellites to ram, fuel, multipliers, a very large ring ship with a docking port and ten tanks, and the Moon. When the tank runs dry the ship falls, slowly at first,
@@ -21,7 +22,7 @@ with invented names. No memorials, no aircraft into towers, no places of recent 
    Every vehicle and building wrecked counts towards the **crashbreaker**. Eight pickups that never move, most of them only within reach of the wreck; three waves of
    traffic that brake too late. Two thirds of what hits something should come from things hitting things.
 6. **Tour** past the damage with floating price tags while the total counts up, then the **invoice** with the goal that was missed by how much. Retry works from the first
-   contact on and is in the picture within 0.2 s, at the top of the same dive.
+   contact on, is in the picture within 0.2 s, at the top of the same dive, and counts 3, 2, 1 in 1.2 s.
 
 7. **What leaves the house**: a link that holds the whole run (`#r=`), a picture (the crash, the number, the bill), a clip (20 s: HOW TO LAND A ROCKET, the crash, the
    number and BEAT THIS). X takes no picture from a link, so the picture goes onto the clipboard or through the share sheet, and the post panel shows beforehand what will be said.

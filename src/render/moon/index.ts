@@ -15,12 +15,12 @@ import { fuse, Geo, type Lamp, type Pool, type Slices } from './geo.ts';
 import { GlowMap } from './glow.ts';
 import { buildGround, type Ground, groundMaterial } from './ground.ts';
 import { boulder, heritage } from './heritage.ts';
-import { makeMoonEnv, makeSun, type MoonSun } from './light.ts';
+import { makeSun, type MoonSun } from './light.ts';
 import { makeSigns, signFonts } from './signs.ts';
 import { EARTH_SIZE, makeSky, type Sky } from './sky.ts';
 import { makeStones } from './stones.ts';
 import { surfaceMaterials, type SurfaceSet } from './surface.ts';
-import { bakeCells, bakeCraters, offscreen } from './tiles.ts';
+import { bakeCells, bakeCraters, offscreen, Once } from './tiles.ts';
 
 export type { MoonSun };
 export interface MoonModule extends RenderModule {
@@ -30,8 +30,8 @@ export interface MoonModule extends RenderModule {
   transfer(f: FrameCtx): number;
   /** Builds geometry in small slices. Everything still works without it, after one long frame. */
   preload(): Promise<void>;
-  /** Reflections for the ship in moon space: [sunlit, city]. Built on first use. */
-  envMaps(r: THREE.WebGLRenderer): readonly [THREE.Texture, THREE.Texture];
+  /** The same, a millisecond or two at a time, for whoever knows what a frame can take (boot/warm.ts). */
+  grow(): Generator<void | Promise<unknown>, void, unknown>;
   /** Keep showing the Moon during phase 'doom' (and afterwards), with the Earth coming up to meet it. Off: some other module shows the end. */
   showDoom: boolean;
   /** Own fireballs, dust and glitter. Switch off if another module covers 'explosion' events on the Moon. */
@@ -44,7 +44,7 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
   const L = layout.lunar, S = makeUniforms(L), object = new THREE.Group(), root = new THREE.Group(), T = L.targets, C = T[L.core], low = quality.tier === 'low', town = new THREE.Vector2(L.terminatorZ - 430, REACH.NORTH(L) + 120); void _models;
   object.name = 'moon'; object.visible = false; object.add(root); root.matrixAutoUpdate = false; object.matrixAutoUpdate = false;
   const parts: Record<string, THREE.Object3D> = {}, holder: { ground?: Ground } = {}, HERITAGE = T.filter((t) => t.z > L.terminatorZ), tiles: { E: number; x: number; y: number; z: number; sun: THREE.Vector3; t: THREE.Vector4 }[] = [];
-  let sky!: Sky, fx!: Fx, glow!: GlowMap, mats!: SurfaceSet, museum!: THREE.Mesh, city!: THREE.Mesh, traffic!: THREE.Mesh, stones!: THREE.Mesh, atlas: THREE.WebGLRenderTarget | null = null, built = false, baked = false, env: [THREE.Texture, THREE.Texture] | null = null;
+  let sky!: Sky, fx!: Fx, glow!: GlowMap, mats!: SurfaceSet, museum!: THREE.Mesh, city!: THREE.Mesh, traffic!: THREE.Mesh, stones!: THREE.Mesh, atlas: THREE.WebGLRenderTarget | null = null, built = false, bakes: Once[] = [];
   const lamps: Lamp[] = [], pools: Pool[] = [];
   const add = (name: string, o: THREE.Object3D) => { o.name ||= name; parts[name] = o; o.matrixAutoUpdate = false; root.add(o); };
 
@@ -61,18 +61,19 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
     { const g = new Geo(0, 1); saucer(g, 1, 0, 0.4, low ? 7 : 12); const one = yield* fuse([{ geo: g, shards: 1 }]), ig = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(one.attributes)) ig.setAttribute(k, one.attributes[k]); ig.setIndex(one.index); const n = low ? 60 : 150, r = lcg(505), a = new Float32Array(n * 4), b = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) { const cross = i % 5 === 0, s = r() < 0.5 ? -1 : 1, near1 = i % 7 === 0; a.set(cross ? [1, town.x - r() * (town.x - town.y), 130 + 190 * r(), s * (50 + 70 * r())] : [0, near1 ? (r() * 2 - 1) * 210 : s * (262 + 250 * r() * r()), (near1 ? 60 : 24) + 150 * r() ** 1.6 + (near1 ? 0 : Math.max(0, 60 * r())), (r() < 0.5 ? -1 : 1) * (55 + 95 * r())], i * 4); b.set([r(), 2.6 + 4.2 * r() ** 2, [0, 1, 4, 0, 3][Math.floor(r() * 5)], r()], i * 4); }
       ig.setAttribute('aLane', new THREE.InstancedBufferAttribute(a, 4)); ig.setAttribute('aWho', new THREE.InstancedBufferAttribute(b, 4)); ig.instanceCount = n; traffic = new THREE.Mesh(ig, mats.traffic); traffic.frustumCulled = false; add('traffic', traffic); yield; }
-    stones = makeStones(S, quality); add('stones', stones); yield; sky = makeSky(S, quality); add('sky', sky.group); yield; fx = yield* makeFx(L, S, quality, signs, lamps, h); add('fx', fx.group); add('lumps', fx.lumps); yield; glow = new GlowMap(L, S, pools);
+    stones = makeStones(S, quality); add('stones', stones); yield; sky = makeSky(S, quality); add('sky', sky.group); yield; fx = yield* makeFx(L, S, quality, signs, lamps, h); add('fx', fx.group); add('lumps', fx.lumps); yield; glow = new GlowMap(L, S, pools); yield; yield* bake();
     root.traverse((o) => { o.matrixAutoUpdate = false; }); built = true;
   }
-  let job: Slices | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done) break; };
+  let job: Slices | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done && !built) throw new Error('moon: the scenery broke off half-way'); };
 
-  /** GPU-side one-offs: crater and cell textures, and the exact shadow every exhibit throws. */
-  function bake(r: THREE.WebGLRenderer): void {
-    baked = true; S.uTile.value = bakeCraters(r, low ? 512 : 1024); S.uCells.value = bakeCells(r, 512); const an = Math.min(low ? 2 : 8, r.capabilities.getMaxAnisotropy()); for (const t of [S.uTile.value, S.uCells.value]) { t.anisotropy = an; t.needsUpdate = false; }
+  /** GPU-side one-offs: crater and cell textures, and the exact shadow every exhibit throws. Painted ahead by whoever builds the programs, or in the first frame up here. */
+  function* bake(): Slices {
+    const craters = bakeCraters(low ? 512 : 1024); yield; const cells = bakeCells(512); S.uTile.value = craters.map; S.uCells.value = cells.map;
     const n = low ? 256 : 512, cols = Math.max(1, Math.ceil(Math.sqrt(HERITAGE.length))); atlas = new THREE.WebGLRenderTarget(cols * n, cols * n, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }); S.uNear.value = atlas.texture;
     const scene = new THREE.Scene(), m = new THREE.Mesh(museum.geometry, mats.shadow), cam = new THREE.Camera(), deep = new THREE.Color(-1000, -1000, -1000), u = mats.shadow.uniforms; m.frustumCulled = false; scene.add(m); atlas.scissorTest = true;
-    HERITAGE.forEach((t, i) => { const E = Math.max(t.r * 1.35, t.h * 1.3) + 1.5, y = holder.ground!.heightAt(t.x, t.z) + Math.min(t.h * 0.45, E * 0.5), sun = new THREE.Vector3(SUN_AZ.x, sunTan(t.z, L.terminatorZ), SUN_AZ.y).normalize(), cx = i % cols, cy = Math.floor(i / cols); (u.uEye.value as THREE.Vector3).set(t.x, y, t.z); (u.uShip.value as THREE.Vector3).copy(sun); (u.uTown.value as THREE.Vector2).set(E, t.id);
-      atlas!.viewport.set(cx * n, cy * n, n, n); atlas!.scissor.set(cx * n, cy * n, n, n); offscreen(r, atlas!, scene, cam, 1, deep); tiles.push({ E, x: t.x, y, z: t.z, sun, t: new THREE.Vector4(cx / cols, cy / cols, 1 / cols, 1 / cols) }); });
+    const shadows = new Once('shadows of the exhibits', scene, cam, atlas, m, (r) => HERITAGE.forEach((t, i) => { const E = Math.max(t.r * 1.35, t.h * 1.3) + 1.5, y = holder.ground!.heightAt(t.x, t.z) + Math.min(t.h * 0.45, E * 0.5), sun = new THREE.Vector3(SUN_AZ.x, sunTan(t.z, L.terminatorZ), SUN_AZ.y).normalize(), cx = i % cols, cy = Math.floor(i / cols); (u.uEye.value as THREE.Vector3).set(t.x, y, t.z); (u.uShip.value as THREE.Vector3).copy(sun); (u.uTown.value as THREE.Vector2).set(E, t.id);
+      atlas!.viewport.set(cx * n, cy * n, n, n); atlas!.scissor.set(cx * n, cy * n, n, n); offscreen(r, atlas!, scene, cam, 1, deep); tiles.push({ E, x: t.x, y, z: t.z, sun, t: new THREE.Vector4(cx / cols, cy / cols, 1 / cols, 1 / cols) }); }));
+    bakes = [...craters.work, ...cells.work, shadows, glow.work]; for (const x of bakes) object.add(x.stand);
   }
 
   // ── state ──
@@ -93,10 +94,10 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
   const api: MoonModule = {
     object, sun, parts, showDoom: false, effects: true,
     async preload() { await signFonts(); while (!built) { step(4); if (!built) await new Promise((ok) => setTimeout(ok)); } await spaceReady(); },
-    envMaps(r) { return (env ??= [makeMoonEnv(r, 0), makeMoonEnv(r, 1)]); },
+    *grow() { yield signFonts(); while (!built) { step(1); yield; } yield spaceReady(); },
     transfer(f) { const s = f.sim, t = s.phaseTime; if (f.phase === 'orbit') return smooth(0.86, 1, s.tli); if (f.phase !== 'lunar') return 0; return 1 - smooth(LUNAR.TRANSFER * 0.42, LUNAR.TRANSFER * 0.80, t); },
     update(f) {
-      const on = shown(f), { sim, camera, alpha, renderer } = f, soon = sim.world === 'orbit' && sim.tli > 0.02; if (soon && !built) step(4); if (on && !built) step(1e9); if (built && !baked) bake(renderer);
+      const on = shown(f), { sim, camera, alpha, renderer } = f, soon = sim.world === 'orbit' && sim.tli > 0.02; if (soon && !built) step(4); if (on && !built) step(1e9); if (built && bakes.length) { for (const x of bakes) { x.do(renderer); x.over(); } bakes = []; }
       object.visible = on; if (!on || !built) return; const G = holder.ground!, r = sim.rocket, time = f.time, w = S.uWave.value, k = sim.moonMeter;
       if (coreT >= 0 && time < coreT) coreT = -1; const ct = coreT < 0 ? -1 : time - coreT; S.uT.value = time;
       // anything destroyed that nobody told us about (seeking, late start) is simply gone already
