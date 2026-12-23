@@ -141,7 +141,7 @@ export class Stage {
   /** The last place that has been searched for a silo. */ private seen = -1;
   private *fetchMoon(): Work {
     const E = this.engine, L = layoutOf(1), got: { M?: typeof import('./moon/index.ts') } = {}; yield sure('render/moon/index.ts', () => import('./moon/index.ts')).then((m) => { got.M = m; });
-    if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield moon.preload(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
+    if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield* moon.grow(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
   }
   private *fetchDoom(): Work {
     const E = this.engine, L = layoutOf(1), got: { D?: typeof import('./doom/index.ts') } = {}; yield sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => { got.D = m; });
