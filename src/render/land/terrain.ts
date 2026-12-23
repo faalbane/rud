@@ -100,7 +100,7 @@ void main() {
 #endif`;
 export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>, far = false): THREE.ShaderMaterial => rudMaterial({ name: far ? 'terrain far' : 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: { ...layerDefines(), ...(far ? { FAR: '' } : {}) }, rest, plain: true });
 
-const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one. */ BLOCK = 12;
+const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one; of the shore's own grid. */ BLOCK = 12, SHORE = 8;
 /** Buffers that the card has once and gets written again for every place. The page's own lists, nine megabytes, come with begin() and go when they have been passed on. */
 class Buffers {
   readonly geo = new THREE.BufferGeometry(); pos!: Float32Array; nor!: Float32Array; what!: Float32Array; idx!: Uint32Array; v = 0; i = 0;
@@ -121,12 +121,12 @@ class Buffers {
 }
 
 export class Terrain {
-  readonly land: Stretch; /** What of it is far away. */ readonly far: Stretch; readonly walls: THREE.Mesh; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
+  readonly land: Stretch; /** What of it is far away. */ readonly far: Stretch; readonly walls: Stretch; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
   /** This place has water. */ wet = false;
   private readonly L = new Buffers(MAXV, MAXI); private readonly W = new Buffers(WALLV, WALLI); private readonly R = new Buffers(1500, 8000);
   constructor(uniforms: Record<string, THREE.IUniform>) {
     const own = { ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, m = terrainMaterial(own), over = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-    this.land = new Stretch(this.L.geo, m); this.far = new Stretch(this.L.geo, terrainMaterial(own, undefined, true), this.land); this.far.name = 'land terrain far'; this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
+    this.land = new Stretch(this.L.geo, m); this.far = new Stretch(this.L.geo, terrainMaterial(own, undefined, true), this.land); this.far.name = 'land terrain far'; this.walls = new Stretch(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
   }
   *load(l: PlaceLayout): Generator<void> {
     const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.begin(); W.begin(); R.begin();
@@ -175,16 +175,21 @@ export class Terrain {
       const rows: [number, number, number, number, number][] = [[-0.62, 0, 0, 1, -0.62], [-0.04, 0, 0, 1, -0.04], [0.02, -0.05, 1, 0.55, 0.02], [0.02, -0.38, 1, 0, 0.35], [-0.10, -0.40, 1, 0, 0.42], [-0.06, -6.2, 1, 0, 6.2]]; let pa = -1, pb = -1; // offset from the line, below the top, normal outwards and up, texture
       for (const [off, dy, no, nu, w] of rows) { const a = at(ax, az, A, ya + dy, off, A[0] * no, nu, A[1] * no, v0, w), b = at(bx, bz, B, yb + dy, off, B[0] * no, nu, B[1] * no, v1, w); if (pa >= 0) quad(pa, pb, a, b); pa = a; pb = b; }
     };
-    for (let j = 0; j < f.n - 1; j++) {
-      for (let i = 0; i < f.n - 1; i++) {
-        const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) continue; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += paved(x0 + p * f.cell, z0 + q * f.cell); if (!any) continue;
-        for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
-          const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
-          for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }
-          for (let e = 0; e + 3 < ends.length; e += 4) { let [ax, az, bx, bz] = [ends[e], ends[e + 1], ends[e + 2], ends[e + 3]]; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = s(mx - 1, mz) - s(mx + 1, mz), nz = s(mx, mz - 1) - s(mx, mz + 1); if ((bx - ax) * nz - (bz - az) * nx < 0) [ax, az, bx, bz] = [bx, bz, ax, az]; seg(ax, az, bx, bz); }
-        }
+    const cell = (i: number, j: number): void => {
+      const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) return; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += paved(x0 + p * f.cell, z0 + q * f.cell); if (!any) return;
+      for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
+        const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
+        for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }
+        for (let e = 0; e + 3 < ends.length; e += 4) { let [ax, az, bx, bz] = [ends[e], ends[e + 1], ends[e + 2], ends[e + 3]]; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = s(mx - 1, mz) - s(mx + 1, mz), nz = s(mx, mz - 1) - s(mx, mz + 1); if ((bx - ax) * nz - (bz - az) * nx < 0) [ax, az, bx, bz] = [bx, bz, ax, az]; seg(ax, az, bx, bz); }
       }
-      if (j % 8 === 7) yield;
+    };
+    this.walls.begin(); const last = f.n - 1, side = SHORE * f.cell;
+    for (let J = 0; J < last; J += SHORE) {
+      for (let I = 0; I < last; I += SHORE) {
+        const from = W.i, v0 = W.v; for (let j = J; j < Math.min(last, J + SHORE); j++) for (let i = I; i < Math.min(last, I + SHORE); i++) cell(i, j); if (W.i === from) continue;
+        let lo = 1e9, hi = -1e9; for (let k = v0; k < W.v; k++) { const h = W.pos[k * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } this.walls.block(from, W.i - from, I * f.cell - half + side / 2, (lo + hi) / 2, J * f.cell - half + side / 2, Math.hypot(side, side, hi - lo) / 2 + 2);
+      }
+      yield;
     }
   }
   /** Strips for aircraft: RoadUse 'runway', or else the one of the desert base (both describe the same strip). */

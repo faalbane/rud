@@ -27,6 +27,9 @@ export type { Probe } from './director/probe.ts';
 const LAUNCH = START.BEAT * 2.7;
 const UP = new THREE.Vector3(0, 1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 
+/** The bill of a long house, a ship or a bridge is written at its middle, wherever it breaks. */
+const wide = (sim: SimView, key: string): boolean => { if (key.charCodeAt(0) !== 115) return false; const S = sim.layout.structures[+key.slice(1)]; return !!S && Math.max(S.nx * S.sx, S.nz * S.sz) > 44; };
+
 /** Whoever asked the device for less motion gets a fifth of the shaking. */
 const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
 
@@ -139,7 +142,7 @@ export class Director {
       case 'meltdown': C.notice(e.pos[0], e.pos[1], e.pos[2], 1, e.in + 1.5, 60); break;
       case 'silo': if (e.state === 'launch') { C.notice(e.pos[0], e.pos[1] + 20, e.pos[2], 1, 3, 60); this.offer(e.pos, 60, -1, 0.1); } break;
       case 'spill': C.notice(e.pos[0], e.pos[1], e.pos[2], 0.3, 2.5, e.radius); break;
-      case 'damage': if (sim.sinceImpact >= 0 && e.add > 0) { /* the discount for goodwill is negative and has no place in town */ const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
+      case 'damage': if (sim.sinceImpact >= 0 && e.add > 0) { /* the discount for goodwill is negative and has no place in town */ const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); if (!wide(sim, e.key)) C.loss(e.pos, e.add); } break;
     }
   }
   /** Something worth two seconds from far away. It gets them if the wreck is not in the middle of something itself and there is a place to stand. */
@@ -201,14 +204,14 @@ export class Director {
 
   // ── Tour ──
   /** Plan the round of the wreckage. `short` keeps only the closing shot, for clips. */
-  startTour(sim: SimView, short = false): TourState { this.survey(sim); this.film = null; this.mode = 'tour'; this.soft.t = 9; return this.round.start(sim, this.centre, this.probe, this.street, this.haze, this.tall, this.camera.aspect, short); }
+  startTour(sim: SimView, short = false): TourState { this.survey(sim); this.film = null; this.mode = 'tour'; this.soft.t = 9; return this.round.start(sim, this.centre, this.probe, this.haze, this.tall, this.camera.aspect, short); }
   /** Looking for good angles takes a while: bit by bit while the dust settles, at most `ms` per frame. */
-  prepareTour(sim: SimView, ms: number): void { this.survey(sim); this.round.prepare(sim, this.centre, this.probe, this.street, this.haze, this.tall, this.camera.aspect, ms); }
+  prepareTour(sim: SimView, ms: number): void { this.survey(sim); this.round.prepare(sim, this.centre, this.probe, this.haze, this.tall, this.camera.aspect, ms); }
   /** Jump to the closing view with every label counted. */
   skipTour(): void { this.round.skip(); }
   /** Settle straight into the closing view over an already finished crash. */
   restOver(sim: SimView): void {
-    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
+    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.haze, this.tall);
   }
 
   // ── Output ──

@@ -41,6 +41,7 @@ class Pool {
   constructor(readonly cap: number, mat: THREE.Material, corners: number) {
     const none = new THREE.Float32BufferAttribute(new Float32Array(corners * 3), 3); this.geo.setAttribute('position', none); this.geo.setAttribute('normal', none); /* unused, but without it three builds the shadow program a second time */ this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE).fill(-1), STRIDE, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < 7; i++) this.geo.setAttribute('d' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)); this.geo.instanceCount = 0; this.mesh = new THREE.Mesh(this.geo, mat); this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh.onBeforeRender = () => { this.geo.instanceCount = this.used; }; this.mesh.onBeforeShadow = (_r, _o, _c, cam) => { this.geo.instanceCount = (cam.userData.texel as number) > 0.25 ? 0 : this.used; }; // a brick in the wide map is less than a texel
   }
   slot(): number { const i = this.head; this.head = (this.head + 1) % this.cap; if (this.from < 0) this.from = i; if (this.count < this.cap) this.count++; this.used = Math.max(this.used, i + 1); return i * STRIDE; }
   get array(): Float32Array { return this.buf.array as Float32Array; }
