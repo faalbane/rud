@@ -76,8 +76,8 @@ float rudShare(vec4 t, vec3 n) { return clamp(t.x + 0.785 * dot(t.zw, n.xz), 0.0
 vec2 rudOpen(vec3 wp, vec3 n) { vec4 t = rudTown(wp, n); return vec2(rudShare(t, n), t.y); }
 /** Colour of the light that comes back from walls and streets, as a share of the sun's. */
 #define RUD_BOUNCE vec3(0.38, 0.33, 0.28)
-/** What stands in the way of the sky is not black: walls in the shade send back a good third of what they get, and that again. */
-vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit; }
+/** What stands in the way of the sky is not black: walls in the shade send back a good third of what they get, and that again. In the evening they also send back what lamps and windows give, so a street is warm at the bottom while the roofs are blue. */
+vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit + vec3(0.75, 0.47, 0.24) * (uAir.z * (1.0 - share)); }
 /** Light from everywhere but the sun. */
 vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.x, o.y); }
 

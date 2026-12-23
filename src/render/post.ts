@@ -147,8 +147,8 @@ vec3 scene(vec2 uv) { // Lottes' console FXAA; the buffer is encoded the way the
 #else
 vec3 scene(vec2 uv) { return rudDecode(textureLod(tScene, uv, 0.0).rgb); }
 #endif
-/** Film: half a stop steeper than life in the middle, a toe that keeps the shade of a street open, a long shoulder (Naka and Rushton's curve). 0.2 stays 0.2, 7 is white. Per channel, so fire walks from orange over yellow to white. */
-vec3 film(vec3 x) { x = pow(x, vec3(1.6)); return 1.02 * x / (x + 0.3122); }
+/** Film: half a stop steeper than life in the middle, a toe that keeps the shade of a street open, a long shoulder (Naka and Rushton's curve). 0.2 stays 0.2, 7 is white. Per channel, so fire walks from orange over yellow to white; but what is far beyond white is dimmed as a whole first, or every flame would be a hole in the picture. */
+vec3 film(vec3 x) { x /= 1.0 + 0.2 * max(max(x.r, max(x.g, x.b)) - 2.0, 0.0); x = pow(x, vec3(1.6)); return 1.02 * x / (x + 0.3122); }
 void main() {
   vec2 uv = vUv; float asp = uSize.x / uSize.y;
   for (int i = 0; i < ${MAX_WAVES}; i++) { vec4 w = uWave[i]; if (w.w <= 0.0) continue; vec2 d = (uv - w.xy) * vec2(asp, 1.0); float l = length(d) + 1e-5, x = (l - w.z) / uWaveK[i].x; if (abs(x) < 1.0) { float k = 1.0 - x * x; uv -= d / l / vec2(asp, 1.0) * k * k * w.w; } }

@@ -40,11 +40,11 @@ export const PRESETS: Record<LightName, LightPreset> = {
   /** The last hour of the day. Paris. */
   sunset: { el: 12, az: 262, sun: [7.6, 3.9, 1.5], zenith: [0.055, 0.12, 0.35], horizon: [0.42, 0.46, 0.7], under: [1.7, 0.85, 0.36], glow: [1.3, 0.66, 0.26], ground: [0.22, 0.19, 0.16], haze: 0.00015, hazeTop: 520, night: 0.35, wet: 0.1, exposure: 1, clouds: 0.46 },
   /** Just after sunset: blue sky, all lamps on. Tokyo. */
-  blue: { el: 5, az: 250, sun: [1.9, 0.95, 0.50], zenith: [0.030, 0.070, 0.20], horizon: [0.14, 0.18, 0.36], under: [0.86, 0.42, 0.24], glow: [0.8, 0.36, 0.16], ground: [0.16, 0.15, 0.17], haze: 0.00022, hazeTop: 520, night: 1, wet: 0.8, exposure: 1.25, clouds: 0.4 },
+  blue: { el: 5, az: 250, sun: [2, 0.95, 0.45], zenith: [0.022, 0.06, 0.2], horizon: [0.1, 0.15, 0.34], under: [0.95, 0.46, 0.24], glow: [0.9, 0.42, 0.18], ground: [0.16, 0.15, 0.17], haze: 0.00016, hazeTop: 520, night: 1, wet: 0.8, exposure: 1.25, clouds: 0.4 },
   /** What versions 1 and 2 looked like. */
-  dusk: { el: 8.6, az: 321.2, sun: [3.6, 2.02, 1.08], zenith: [0.010, 0.022, 0.070], horizon: [0.075, 0.068, 0.145], under: [0.95, 0.34, 0.12], glow: [1.0, 0.5, 0.2], ground: [0.10, 0.08, 0.08], haze: 0.00026, hazeTop: 520, night: 1, wet: 1, exposure: 1, clouds: 0.4 },
+  dusk: { el: 8.6, az: 321.2, sun: [3.6, 2.02, 1.08], zenith: [0.018, 0.045, 0.16], horizon: [0.1, 0.1, 0.23], under: [1.1, 0.45, 0.17], glow: [1.0, 0.5, 0.2], ground: [0.10, 0.08, 0.08], haze: 0.00018, hazeTop: 520, night: 1, wet: 1, exposure: 1.1, clouds: 0.4 },
   /** Above it all: a hard sun, a black sky, and the blue light of the Earth from below. `ground` is what the Earth sends back. */
-  space: { el: 30, az: 118, sun: [5.2, 5.0, 4.7], zenith: [0, 0, 0], horizon: [0, 0, 0], under: [0, 0, 0], glow: [0, 0, 0], ground: [0.16, 0.22, 0.34], haze: 0, hazeTop: 700, night: 0, wet: 0, exposure: 0.7, clouds: 0 },
+  space: { el: 30, az: 118, sun: [5.2, 5.0, 4.7], zenith: [0, 0, 0], horizon: [0, 0, 0], under: [0, 0, 0], glow: [0, 0, 0], ground: [0.16, 0.22, 0.34], haze: 0, hazeTop: 700, night: 0, wet: 0, exposure: 0.8, clouds: 0 },
   /** Grey dust under a black sky. */
-  moon: { el: 14, az: 140, sun: [5.2, 5.0, 4.75], zenith: [0, 0, 0], horizon: [0, 0, 0], under: [0, 0, 0], glow: [0, 0, 0], ground: [0.12, 0.118, 0.112], haze: 0, hazeTop: 700, night: 0, wet: 0, exposure: 0.78, clouds: 0 },
+  moon: { el: 14, az: 140, sun: [5.2, 5.0, 4.75], zenith: [0, 0, 0], horizon: [0, 0, 0], under: [0, 0, 0], glow: [0, 0, 0], ground: [0.12, 0.118, 0.112], haze: 0, hazeTop: 700, night: 0, wet: 0, exposure: 0.85, clouds: 0 },
 };
