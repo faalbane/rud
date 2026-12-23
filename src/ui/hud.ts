@@ -65,7 +65,8 @@ export function createHud(): Hud {
   /** How far above the lower edge the last five seconds stand: over the thumbs, or over the crashbreaker of an upright video. */
   const rise = (f: HudFrame, watching: boolean) => (st.tall ? (f.clip ? 17 : f.touch && !watching ? 20 : 8) * st.q : 0);
   /** How large our own ship is on screen: signs keep off it. */
-  const hull = (f: HudFrame, m = 13, most = 0.13) => { const p = f.sim.rocket.pos, ok = st.project(p[0], p[1], p[2]), r = ok ? clamp((m * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, st.H * 0.05, st.H * most) : 0; return { x: ok ? st.x : -999, y: ok ? st.y : -999, r }; };
+  /** Our own ship in the picture, where it is drawn. */
+  const hull = (f: HudFrame, m = 13, most = 0.13) => { const { pos: p, prev: o } = f.sim.rocket, d = Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]) > 90 ? 0 : 1 - f.alpha, ok = st.project(p[0] + (o[0] - p[0]) * d, p[1] + (o[1] - p[1]) * d, p[2] + (o[2] - p[2]) * d), r = ok ? clamp((m * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, st.H * 0.05, st.H * most) : 0; return { x: ok ? st.x : -999, y: ok ? st.y : -999, r }; };
 
   return {
     reset,
