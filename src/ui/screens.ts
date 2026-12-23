@@ -25,7 +25,7 @@ import { createHome, type Watchable } from './home.ts';
 import { keyOf, pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
 import { invoiceModel, invoicePaper } from './invoice.ts';
-import { boxed, canShareFiles, copyPicture, copyText, download, fileStem, postToX, renderShareImage, sendable, shareFile, shareText, shareUrl } from './share.ts';
+import { asPng, boxed, canShareFiles, copyPicture, copyText, download, fileStem, paintShare, postToX, sendable, shareFile, shareText, shareUrl } from './share.ts';
 
 /** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
 document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
@@ -87,8 +87,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); };
   /** The picture for a post, made once per run and name, and which of the words go with it. */
-  let card: { of: string; made: Promise<Blob>; url?: string } | null = null, wording = 0;
-  const picture = (s: RunSummary) => { if (card?.of !== s.code) { if (card?.url) URL.revokeObjectURL(card.url); card = { of: s.code, made: renderShareImage(s) }; card.made.catch(() => { card = null; }); } return card; };
+  let card: { of: string; drawn: Promise<HTMLCanvasElement>; made: Promise<Blob>; url?: string } | null = null, wording = 0;
+  const picture = (s: RunSummary) => { if (card?.of !== s.code) { if (card?.url) URL.revokeObjectURL(card.url); const drawn = paintShare(s); card = { of: s.code, drawn, made: drawn.then(asPng) }; card.made.catch(() => { card = null; }); } return card; };
   const saveImage = async () => { if (!summary) return; if (boxed()) { posting = true; postPanel(); return; } const s = signed(summary); try { download(await picture(s).made, `${fileStem(s)}.png`); toast('Picture saved. Attach it to your post.'); } catch { toast('The picture did not develop. Try a screenshot.'); } };
   /** Some apps take the file from the share sheet and drop what was said about it: then it can be pasted. Call it inside the click, before the sheet opens. */
   const keepWords = (s: RunSummary) => void copyText(`${shareText(s, wording)} ${shareUrl(s.code)}`);
@@ -185,10 +185,11 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const filming = () => { posting = false; if (done.has(clipKey()) && summary) clipDone(summary, done.get(clipKey())!); else clipPick(); };
   /** What people are going to see, exactly, and the ways it can leave. The picture is on the clipboard as soon as it exists, because X takes no picture from a link: this has to begin inside the click that brought us here. */
   const postPanel = () => {
-    if (!summary) return; const s = signed(summary), c = picture(s), sheet = sendable('image/png'), box = boxed(), words = el('p', { class: 'words' }, shareText(s, wording)), pic = el('img', { alt: 'Your crash and the bill for it', width: 1200, height: 675 }), tip = el('p', { class: 'fine', role: 'status' }, 'Developing the evidence'), say = (t: string) => { if (tip.isConnected) tip.textContent = t; };
+    if (!summary) return; const s = signed(summary), c = picture(s), sheet = sendable('image/png'), box = boxed(), words = el('p', { class: 'words' }, shareText(s, wording)), pic = el('div', { class: 'shot' }), tip = el('p', { class: 'fine', role: 'status' }, 'Developing the evidence'), say = (t: string) => { if (tip.isConnected) tip.textContent = t; };
     const send = async () => { keepWords(s); try { if (!await shareFile(new File([await c.made], `${fileStem(s)}.png`, { type: 'image/png' }), s, shareText(s, wording))) toast('No luck. The buttons below still work.'); } catch { toast('The picture did not develop. Try a screenshot.'); } }, post = () => postToX(s, shareText(s, wording));
     clipIn.replaceChildren(el('div', { class: 'post' }, el('div', { class: 'card' }, words, pic), el('div', { class: 'ways' }, sheet ? btn('slab big', () => void send(), 'Share') : null, btn(sheet ? 'slab white' : 'slab big', post, 'Post on', xMark()), btn('slab line', () => { sfx('hover'); filming(); }, 'Make a clip'), el('div', { class: 'links' }, btn('txt', () => { words.textContent = shareText(s, ++wording); }, 'Other words'), btn('txt', () => void copyLink(), 'Copy link'), box ? null : btn('txt', () => void saveImage(), 'Save picture'), btn('txt', () => leave(), 'Back')), tip)));
-    c.made.then((b) => { pic.src = c.url ??= URL.createObjectURL(b); }, () => say('The picture did not develop. A screenshot of the bill works too.'));
+    void c.drawn.then((cv) => { if (!pic.firstChild) pic.append(cv); }, () => undefined); // to be seen at once; as soon as there is a file, a picture takes its place that can be held and saved
+    c.made.then(async (b) => { const i = el('img', { alt: 'Your crash and the bill for it', src: c.url ??= URL.createObjectURL(b) }); await i.decode(); pic.replaceChildren(i); }).catch(() => say('The picture did not develop. A screenshot of the bill works too.'));
     if (sheet) void c.made.then(() => say('Share hands picture, words and link to the app you pick. If it loses the words, paste them: they are on your clipboard.'), () => undefined); else void copyPicture(c.made).then((ok) => { if (card === c) say(ok ? 'The picture is on your clipboard. Paste it into the post.' : box ? 'Hold the picture to save it, then add it to the post.' : 'Save the picture and add it to the post. It does better that way.'); });
     clipIn.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true });
   };
