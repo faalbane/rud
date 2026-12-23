@@ -49,10 +49,10 @@ export class Orbital {
     }
     this.place(); for (const p of this.pieces) copy3(p.prev, p.pos);
   }
-  /** Seconds until the rocket gets there; also moves the common aim towards its target. */
+  /** Seconds until the rocket gets there, taking a level flight for a slow fall; also moves the common aim towards its target. */
   private lead(): number {
-    const { pos: p, vel: v } = this.sim.rocket; if (v[1] > -20) return 14;
-    const t = Math.min(14, p[1] / -v[1]), x = clamp(p[0] + v[0] * t, CITY.X0 + 20, -CITY.X0 - 20), z = clamp(p[2] + v[2] * t, CITY.Z0 + 20, CITY.FREEWAY_Z), dx = (x - this.gx) * EASE, dz = (z - this.gz) * EASE, l = Math.sqrt(dx * dx + dz * dz), k = Math.min(1, 160 * SIM_DT / (l + 1e-9));
+    const { pos: p, vel: v } = this.sim.rocket;
+    const t = Math.min(14, Math.max(0, p[1]) / Math.max(60, -v[1])), x = clamp(p[0] + v[0] * t, CITY.X0 + 20, -CITY.X0 - 20), z = clamp(p[2] + v[2] * t, CITY.Z0 + 20, CITY.FREEWAY_Z), dx = (x - this.gx) * EASE, dz = (z - this.gz) * EASE, l = Math.sqrt(dx * dx + dz * dz), k = Math.min(1, 160 * SIM_DT / (l + 1e-9));
     this.gx += dx * k; this.gz += dz * k; return t;
   }
   private place(): void { for (const p of this.pieces) { if (p.landed) continue; const d = p.speed * p.eta; copy3(p.prev, p.pos); if (!this.aimed) { p.ax = this.gx + p.ox; p.az = this.gz + p.oz; } p.pos[0] = p.ax + p.bx * d; p.pos[1] = p.by * d; p.pos[2] = p.az + p.bz * d; } }

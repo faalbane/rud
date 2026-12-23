@@ -4,12 +4,13 @@
     ".write": false,
     "runs": {
       "$season": {
-        ".read": true,
+        ".read": "(query.limitToLast != null && query.limitToLast <= 50) || (query.limitToFirst != null && query.limitToFirst <= 500)",
         ".indexOn": [
           "s",
           "t"
         ],
         "$id": {
+          ".read": true,
           ".write": "!data.exists() && newData.exists()",
           ".validate": "$season.matches(/^v[0-9]+$/) && $id.length === 32 && $id.matches(/^[0-9a-f]+$/) && newData.hasChildren(['n', 's', 't', 'c', 'p'])",
           "n": {
@@ -22,7 +23,7 @@
             ".validate": "newData.val() === now"
           },
           "c": {
-            ".validate": "newData.isString() && newData.val().length >= 12 && newData.val().length <= 6000 && newData.val().matches(/^[A-Za-z0-9_-]+$/)"
+            ".validate": "newData.isString() && newData.val().length >= 12 && newData.val().length <= 3200 && newData.val().matches(/^[A-Za-z0-9_-]+$/)"
           },
           "p": {
             ".validate": "newData.isString() && newData.val().length === 24 && newData.val().matches(/^[0-9a-f]+$/)"

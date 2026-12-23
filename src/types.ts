@@ -408,6 +408,7 @@ export interface BoardEntry {
   verified: boolean;
   mine?: boolean;
   place?: string;              // impact place, only set by the verifier
+  pub?: string;                // the browser it came from, a random number
 }
 
 // ───────────────────────────── Rendering ─────────────────────────────

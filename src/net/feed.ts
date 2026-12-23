@@ -4,9 +4,9 @@
  * guard on the server side. Whether a run really earns its score is found out by flying it again.
  */
 import { GAME } from '../config.ts';
-import { decodeReplay } from '../sim/replay.ts';
+import { decodeReplay, MAX_CODE } from '../sim/replay.ts';
 import { DOOM_BASE, MAX_DOLLARS, plausible } from '../sim/score.ts';
-import { cleanName, MAX_CODE, SEASON, type Submission } from './protocol.ts';
+import { cleanName, SEASON, type Submission } from './protocol.ts';
 
 /** What a row looks like in the database. Short keys: every visitor downloads some of these. */
 interface Row { n: string; s: number; t: number; c: string; p: string; }
@@ -15,8 +15,8 @@ export interface Feed {
   /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
   read(since: number, limit: number, best?: number): Promise<Submission[]>;
   add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
-  /** Every run after `since`, for the referee. Throws if the database does not answer. */
-  all(since: number): Promise<Submission[]>;
+  /** Every run after `since`, for the referee, and up to when it got (unix seconds). Throws if the database does not answer. */
+  all(since: number): Promise<{ runs: Submission[]; readTo: number }>;
 }
 
 /** The same inputs always get the same id, whatever name is on them: a run cannot be posted twice, or by somebody else. */
@@ -39,20 +39,25 @@ export const boardFor = (host: string | undefined): string => (host === undefine
 
 export function firebaseFeed(base: string, timeout = 6000): Feed {
   const root = `${base.replace(/\/+$/, '')}/runs/${boardFor(globalThis.location?.hostname)}`;
-  const get = async (query: string, wait = timeout): Promise<Submission[]> => {
+  /** rows, from, to: what came in, junk included (unix ms). */
+  const get = async (query: string, wait = timeout): Promise<{ runs: Submission[]; rows: number; from: number; to: number }> => {
     const r = await fetch(`${root}.json?${query}`, { signal: AbortSignal.timeout(wait) }); if (!r.ok) throw new Error(`database: ${r.status}`);
-    const rows = ((await r.json()) ?? {}) as Record<string, unknown>, out: Submission[] = [];
+    const rows = ((await r.json()) ?? {}) as Record<string, { t?: unknown } | null>, out: Submission[] = [], times = Object.values(rows).map((x) => x?.t).filter((t) => typeof t === 'number');
     // The database cannot work out ids itself: drop copies of somebody's run under a made-up one.
     for (const id in rows) { const s = parseRow(id, rows[id]); if (s && (await runId(s.code).catch(() => '')) === id) out.push(s); }
-    return out;
+    return { runs: out, rows: Object.keys(rows).length, from: times.reduce((a, b) => Math.min(a, b), Infinity), to: times.reduce((a, b) => Math.max(a, b), 0) };
   };
   const by = (key: 's' | 't', o: Record<string, number>) => `orderBy="${key}"&` + Object.entries(o).map(([k, v]) => `${k}=${v}`).join('&');
   return {
     async read(since, limit, best = 0) {
-      const ask = [get(by('t', { startAt: since * 1000, limitToLast: limit }))];
+      const newest = async () => {
+        const a = await get(by('t', { startAt: since * 1000, limitToLast: limit })); if (a.rows < limit || a.runs.length > limit / 2) return a;
+        const b = await get(by('t', { startAt: since * 1000, endAt: a.from - 1, limitToLast: limit })).catch(() => null); return b ? { ...a, runs: [...a.runs, ...b.runs] } : a; // somebody is pouring junk: look behind it once
+      };
+      const ask = [newest()];
       if (best) ask.push(get(by('s', { endAt: MAX_DOLLARS, limitToLast: best })), get(by('s', { startAt: DOOM_BASE / 2, limitToLast: best })));
       const got = await Promise.allSettled(ask), seen = new Map<string, Submission>(); if (!got.some((l) => l.status === 'fulfilled')) throw new Error('database: no answer');
-      for (const l of got) if (l.status === 'fulfilled') for (const s of l.value) seen.set(s.id, s);
+      for (const l of got) if (l.status === 'fulfilled') for (const s of l.value.runs) seen.set(s.id, s);
       return [...seen.values()].sort((a, b) => a.at - b.at);
     },
     async add({ name, score, code, player }) {
@@ -68,13 +73,13 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
       return { ok: false, id };
     },
     async all(since) {
-      const out = new Map<string, Submission>(); let from = since * 1000;
-      for (let page = 0; page < 40; page++) {
-        const got = (await get(by('t', { startAt: from, limitToFirst: 500 }), 30_000)).sort((a, b) => a.at - b.at), before = out.size; for (const s of got) out.set(s.id, s);
-        if (out.size === before || got.length < 400) break;
-        from = got[got.length - 1].at * 1000;
+      const runs = new Map<string, Submission>(), page = 500; let from = since * 1000;
+      for (let i = 0; i < 60; i++) {
+        const got = await get(by('t', { startAt: from, limitToFirst: page }), 30_000); for (const s of got.runs) runs.set(s.id, s);
+        if (got.rows < page) return { runs: [...runs.values()], readTo: Math.floor(Date.now() / 1000) };
+        from = Math.max(got.to, from + 1); // junk counts too, or a page full of it would look like the end
       }
-      return [...out.values()];
+      return { runs: [...runs.values()], readTo: Math.floor(from / 1000) };
     },
   };
 }

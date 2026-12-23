@@ -1,3 +1,4 @@
+import { isRude } from '../net/protocol.ts';
 import { GAME } from '../config.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
 
@@ -57,15 +58,6 @@ export const NAME_MAX = 16;
 /** Drops anything a replay tag may not contain. */
 export const tidyName = (s: string): string => s.replace(/[^A-Za-z0-9_ .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX);
 
-// ROT13 so the source stays civil. Matched against the de-leeted, letters-only name.
-const BLOCKED = 'avttre avttn snttbg shpx phag snt ergneq encvfg uvgyre xvxr genaal juber cbea crqb puvax fcvp qlxr fuvg ovgpu qvpx cravf intvan anmv phz fyhg'.replace(/[a-z]/g, (c) => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97)).split(' ');
-const EXACT = new Set(BLOCKED.filter((w) => w.length <= 4));
-const LEET: Record<string, string> = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', 9: 'g' };
-export function isRude(name: string): boolean {
-  const plain = name.toLowerCase().replace(/[0-9]/g, (d) => LEET[d] ?? d);
-  const joined = plain.replace(/[^a-z]/g, '').replace(/(.)\1{2,}/g, '$1$1');
-  // Short words only count as whole words ("Scunthorpe" and "Dickens" may play); long ones count anywhere.
-  return EXACT.has(joined) || plain.split(/[^a-z]+/).some((w) => EXACT.has(w)) || BLOCKED.some((w) => w.length > 4 && joined.includes(w)) || /f+u+c+k|n+i+g+g/.test(joined);
-}
+export { isRude };
 /** Names from the network: same rules, but never blank. */
 export const safeName = (s: string): string => { const n = tidyName(String(s ?? '')).trim(); return !n ? 'ANON' : isRude(n) ? '[REDACTED]' : n; };

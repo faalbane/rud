@@ -16,10 +16,10 @@ jobs:
       - run: npm ci
       - name: Fetch the current board
         run: git clone -q --depth 1 --branch data "https://github.com/${{ github.repository }}.git" board || mkdir board
-      - run: npx tsx scripts/sync-board.ts board/board.json board/board.json board/rejected.json
+      - run: npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json
       - name: Commit if anything changed
         run: |
-          cd board
+          cd board && rm -f rejected.json
           [ -d .git ] || git init -q -b data
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com

@@ -3,14 +3,15 @@ import { isDoom } from '../sim/score.ts';
 import type { Leaderboard } from '../contracts.ts';
 import type { BoardEntry, Replay } from '../types.ts';
 import { firebaseFeed, runId, type Feed } from './feed.ts';
+import { copyFinder } from './copies.ts';
 import { cleanName, type Submission } from './protocol.ts';
 
 /** Written to the repo's `data` branch by .github/workflows/board.yml after re-simulating every entry. */
-export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** Ids of runs that did not earn what they claimed. */ bad?: string[]; }
+export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** Ids of runs that did not earn what they claimed. */ bad?: string[]; /** Taken off by moderation.json. */ hide?: { runs: string[]; names: string[]; players: string[] }; }
 
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
-const KEEP_OWN = 20, SHOWN = 100, VERIFY_MAX = 6;
+const KEEP_OWN = 20, SHOWN = 100, RANKED = 200, /** flights per look, and per visit */ VERIFY_MAX = 6, VERIFY_ALL = 40;
 /** What one visitor downloads at most: the newest runs, and the best of each class when the referee's list is older than LATE seconds. A run is about half a kilobyte. */
 const NEWEST = 40, BEST = 25, LATE = 3600;
 /** Per season: a run from an older simulation neither replays nor compares. */
@@ -21,7 +22,9 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem('rud.' + k, JSON.stringify(v)); } catch { /* private mode: play on */ } },
 };
 
-export interface LeaderboardOptions { feed?: Feed | null; sources?: string[]; verify?: (code: string) => Promise<{ ok: boolean; score: number; place: string }>; }
+export interface LeaderboardOptions { feed?: Feed | null; sources?: string[]; verify?: Verify; }
+/** late: nobody got round to it. */
+type Verify = (code: string) => Promise<{ ok: boolean; score: number; place: string; late?: boolean }>;
 
 export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
   const feed = o.feed !== undefined ? o.feed : GAME.DB_URL ? firebaseFeed(GAME.DB_URL) : null, sources = o.sources ?? [RAW, MIRROR];
@@ -29,7 +32,13 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
   let file: Promise<BoardFile> | null = null, fileAt = 0, fresh: Promise<Submission[]> | null = null, freshAt = 0, seenTo = 0, listed = false, answered = false;
   /** Every fresh run seen so far: after the first time only newer ones are asked for. */
   const heard = new Map<string, Submission>();
-  const checked = new Map<string, { ok: boolean; score: number; place: string }>();
+  /** Runs flown again right here: whether they earned what they claim. */
+  const checked = new Map<string, { ok: boolean; place: string }>(), inAir = new Map<string, Promise<void>>(), finder = copyFinder(); let flights = 0;
+  /** Fly it, once, whoever asks. No verdict (too slow, worker gone): some other time. Running is not enough, it must earn what it claims. */
+  const check = (s: Submission): Promise<void> => {
+    let p = inAir.get(s.id); if (!p) { flights++; p = verify(s.code).then((r) => { if (!r.late) checked.set(s.id, { ok: r.ok && r.score === s.score, place: r.place }); }, () => {}).finally(() => inAir.delete(s.id)); inAir.set(s.id, p); }
+    return p;
+  };
 
   /** Who this browser is on the board: a random number, nothing about the person. */
   const player = (): string => {
@@ -66,12 +75,12 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
         for (const x of await feed.read(first ? Math.max(0, f.updated - 900) : seenTo, NEWEST, first && late ? BEST : 0)) { heard.set(x.id, x); seenTo = Math.max(seenTo, x.at); }
         answered = true;
       } catch { freshAt = Date.now() - 15_000; /* no answer: ask again soon */ }
-      const known = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id).concat(f.bad ?? []));
-      return [...heard.values()].filter((x) => !known.has(x.id)).sort((x, y) => x.at - y.at);
+      const known = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id).concat(f.bad ?? [], f.hide?.runs ?? [])), names = new Set(f.hide?.names), players = new Set(f.hide?.players);
+      return [...heard.values()].filter((x) => !known.has(x.id) && !names.has(x.name.toLowerCase()) && !players.has(x.pub) && checked.get(x.id)?.ok !== false).sort((x, y) => x.at - y.at);
     })());
   };
 
-  const entry = (s: Submission, verified: boolean, place?: string): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified, place });
+  const entry = (s: Submission, verified: boolean, place?: string): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified, place, pub: s.pub });
   const merge = (lists: BoardEntry[][]): BoardEntry[] => {
     const mine = new Set(own().map((e) => e.id)), by = new Map<string, BoardEntry>(), codes = new Set<string>();
     for (const l of lists) for (const e of l) { if (by.has(e.id) || codes.has(e.code)) continue; codes.add(e.code); by.set(e.id, { ...e, name: cleanName(e.name), mine: e.mine || mine.has(e.id) }); }
@@ -81,21 +90,17 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
   /** One class of the board: the referee's list + fresh runs re-simulated right here + the player's own. */
   const ranked = async (doom: boolean, limit: number): Promise<BoardEntry[]> => {
     const [f, p] = await Promise.all([snapshot(), pending()]), list = doom ? f.doom : f.top;
-    const cut = list.length >= limit ? list[limit - 1].score : 0;
-    // Only a run that would make the list is worth re-simulating here; the rest wait for the referee.
-    const hopeful = p.filter((s) => isDoom(s.score) === doom && s.score > cut).sort((a, b) => b.score - a.score).slice(0, VERIFY_MAX);
-    const good: BoardEntry[] = [];
-    for (const s of hopeful) {
-      let r = checked.get(s.id);
-      if (!r) {
-        r = await verify(s.code).catch(() => ({ ok: false, score: 0, place: '' }));
-        r = { ...r, ok: r.ok && r.score === s.score }; // running is not enough: it must earn what it claims
-        checked.set(s.id, r);
-      }
-      if (r.ok) good.push(entry(s, true, r.place));
+    const cut = list.length >= limit ? list[limit - 1].score : 0, good: BoardEntry[] = [], bold: Submission[] = [], fair = (s: Submission) => { const c = checked.get(s.id); if (c?.ok && !finder.source(s, [...list, ...p])) good.push(entry(s, true, c.place)); };
+    // Only a run that would make the list is worth flying here; the rest wait for the referee. In turns the boldest claim and the oldest one, so that fakes cannot crowd out the honest.
+    for (const s of p) if (isDoom(s.score) === doom && s.score > cut) { if (checked.has(s.id)) fair(s); else bold.push(s); }
+    const old = [...bold], turns = new Set<Submission>(); bold.sort((a, b) => b.score - a.score); old.forEach((s, i) => { turns.add(bold[i]); turns.add(s); });
+    for (const s of [...turns].slice(0, Math.min(VERIFY_MAX, VERIFY_ALL - flights))) {
+      if (!checked.has(s.id)) await check(s); fair(s);
     }
     const mine = own().filter((e) => isDoom(e.score) === doom); if (!listed && !answered && !mine.length) throw new Error('nobody answered'); // not the same as an empty board
-    return merge([list, good, mine]).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, limit);
+    // One place per player, like the referee does it.
+    const me = player(), rows = merge([list, good, mine.map((e) => ({ ...e, pub: me }))]).sort((a, b) => b.score - a.score || a.at - b.at), who = new Set<string>();
+    return rows.filter((e) => { const k = `${e.pub ?? e.id}|${e.name}`; return !who.has(k) && who.add(k); }).slice(0, limit);
   };
 
   const api: Leaderboard = {
@@ -103,18 +108,19 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     doom: (limit = SHOWN) => ranked(true, limit),
     async recent(limit = 50) {
       const [f, p] = await Promise.all([snapshot(), pending()]); if (!listed && !answered && !own().length) throw new Error('nobody answered');
-      return merge([f.recent, p.map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
+      return merge([f.recent, p.filter((s) => checked.get(s.id)?.ok !== false).map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
     },
     async submit(r: Replay, code: string) {
       const name = cleanName(r.name), id = await runId(code).catch(() => 'local-' + Date.now());
-      const runs = [{ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: true, mine: true } as BoardEntry, ...own().filter((e) => e.id !== id && e.code !== code)];
+      const runs = [{ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, mine: true } as BoardEntry, ...own().filter((e) => e.id !== id && e.code !== code)];
       store.set(RUNS, runs.sort((a, b) => b.score - a.score).slice(0, KEEP_OWN));
       const { ok } = feed ? await feed.add({ name, score: r.score, code, player: player() }) : { ok: false };
+      if (ok) store.set(RUNS, own().map((e) => (e.id === id ? { ...e, verified: true } : e)));
       fresh = null;
       return { ok, accepted: +ok, tried: 1, id };
     },
     async rank(score: number) {
-      const t = await ranked(isDoom(score), SHOWN).catch(() => [] as BoardEntry[]);
+      const t = await ranked(isDoom(score), RANKED).catch(() => null); if (!t || (!listed && !answered)) return 0; // who knows
       return 1 + t.filter((e) => e.score > score).length;
     },
   };
@@ -122,11 +128,11 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
 }
 
 /** Re-simulates candidate replays off the main thread, one at a time. */
-function workerVerify(): NonNullable<LeaderboardOptions['verify']> {
+function workerVerify(): Verify {
   let w: Worker | null = null, n = 0;
-  const waiting = new Map<number, (r: { ok: boolean; score: number; place: string }) => void>();
+  const waiting = new Map<number, (r: Awaited<ReturnType<Verify>>) => void>();
   return (code) => new Promise((resolve) => {
-    const id = ++n, fail = { ok: false, score: 0, place: '' };
+    const id = ++n, fail = { ok: false, score: 0, place: '', late: true };
     if (!w) {
       w = new Worker(new URL('../sim/verify.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (m: MessageEvent<{ id: number; ok: boolean; score: number; place: string }>) => { waiting.get(m.data.id)?.(m.data); waiting.delete(m.data.id); };

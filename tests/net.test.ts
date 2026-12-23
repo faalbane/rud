@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import { GAME } from '../src/config.ts';
 import { boardFor, firebaseFeed, parseRow, runId } from '../src/net/feed.ts';
 import { createLeaderboard } from '../src/net/leaderboard.ts';
+import { isCopy, movesOf } from '../src/net/copies.ts';
 import { cleanName, isRude } from '../src/net/protocol.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
 import { doomScore, doomSeconds, formatDoom, isDoom, plausible } from '../src/sim/score.ts';
@@ -15,7 +16,7 @@ const good = await startDatabase(), silent = await startDatabase({ silent: true 
 after(() => { good.close(); silent.close(); down.close(); });
 /** A run nobody else flew: n goes into the inputs. */
 const run = (n: number, score: number, name = 'ACE'): Replay => ({ v: 2, name, score, steps: 30, frames: Array.from({ length: 10 }, (_, i) => ({ sx: ((n >> i) & 1) * 3, sy: 0, burn: false, boom: false })) });
-const player = 'ab'.repeat(12);
+const player = 'ab'.repeat(12), someone = (n: number) => (1000 + n).toString(16).padStart(24, '0');
 
 test('names are cleaned for display, ordinary names survive', () => {
   assert.equal(cleanName('  <b>Ace</b>  '), 'bAceb');
@@ -50,13 +51,13 @@ test('adding works once per run and never replaces anything; dead databases say 
 });
 
 test('only runs that re-simulate to their claim are ranked, and everybody sees them at once', async () => {
-  const truth: Record<string, number> = {}, add = async (n: number, score: number, real = score) => { const code = encodeReplay(run(n, score, 'X')); truth[code] = real; await firebaseFeed(good.url).add({ name: 'X', score, code, player }); return code; };
+  const truth: Record<string, number> = {}, add = async (n: number, score: number, real = score) => { const code = encodeReplay(run(n, score, 'X')); truth[code] = real; await firebaseFeed(good.url).add({ name: 'X', score, code, player: someone(n) }); return code; };
   const honest = await add(11, 9_000_000), cheater = await add(12, 99_000_000_000, 12), also = await add(13, 4_000_000);
   const verify = async (code: string) => ({ ok: true, score: truth[code] ?? 0, place: 'Downtown' }), board = () => createLeaderboard({ feed: firebaseFeed(good.url), sources: [], verify });
   const lb = board(), me = run(14, 7_000_000, 'ME'), mine = encodeReplay(me); truth[mine] = 7_000_000;
   const res = await lb.submit(me, mine); assert.equal(res.ok, true);
   const top = await lb.top(); assert.deepEqual(top.map((e) => e.code), [honest, mine, also]); assert.equal(top.find((e) => e.code === mine)?.mine, true);
-  assert.equal(await lb.rank(8_000_000), 2); assert.equal((await lb.recent()).find((e) => e.code === cheater)?.verified, false);
+  assert.equal(await lb.rank(8_000_000), 2); assert.equal((await lb.recent()).some((e) => e.code === cheater), false, 'found out: gone');
   mem.clear(); const other = await board().top(); assert.deepEqual(other.map((e) => [e.code, !!e.mine]), [[honest, false], [mine, false], [also, false]]);
   good.db.clear();
 });
@@ -64,7 +65,7 @@ test('only runs that re-simulate to their claim are ranked, and everybody sees t
 test('planet-enders are their own class, ranked by speed', async () => {
   assert.ok(isDoom(doomScore(1500)) && !isDoom(900e9) && doomScore(1500) > doomScore(1600));
   assert.equal(doomSeconds(doomScore(1500)), 25); assert.equal(formatDoom(doomScore(4500)), '1:15.00'); assert.equal(plausible(5e14), false);
-  const truth: Record<string, number> = {}, add = async (n: number, score: number, real = score) => { const code = encodeReplay(run(n, score)); truth[code] = real; await firebaseFeed(good.url).add({ name: 'X', score, code, player }); return code; };
+  const truth: Record<string, number> = {}, add = async (n: number, score: number, real = score) => { const code = encodeReplay(run(n, score)); truth[code] = real; await firebaseFeed(good.url).add({ name: 'X', score, code, player: someone(n) }); return code; };
   const slow = await add(21, doomScore(3000)), fast = await add(22, doomScore(2000)), rich = await add(23, 40e9); await add(24, doomScore(600), 5); mem.clear();
   const lb = createLeaderboard({ feed: firebaseFeed(good.url), sources: [], verify: async (code) => ({ ok: true, score: truth[code], place: '' }) });
   assert.deepEqual((await lb.doom()).map((e) => e.code), [fast, slow]); assert.deepEqual((await lb.top()).map((e) => e.code), [rich]);
@@ -83,7 +84,7 @@ test('a board left open learns of new runs, asks only for those, and an old list
 
 test('nobody answering is not an empty board', async () => {
   mem.clear(); const verify = async () => ({ ok: false, score: 0, place: '' }), lb = createLeaderboard({ feed: firebaseFeed(down.url), sources: ['http://127.0.0.1:1/x'], verify });
-  await assert.rejects(lb.top()); await assert.rejects(lb.recent()); assert.equal(await lb.rank(5), 1); const empty = createLeaderboard({ feed: firebaseFeed(good.url), sources: ['http://127.0.0.1:1/x'], verify }); assert.deepEqual(await empty.top(), []);
+  await assert.rejects(lb.top()); await assert.rejects(lb.recent()); assert.equal(await lb.rank(5), 0, 'nobody knows'); const empty = createLeaderboard({ feed: firebaseFeed(good.url), sources: ['http://127.0.0.1:1/x'], verify }); assert.deepEqual(await empty.top(), []);
   const r = run(32, 7000); await lb.submit(r, encodeReplay(r)); assert.equal((await lb.top()).length, 1, 'own runs are always there');
 });
 
@@ -91,3 +92,37 @@ test('without a database the board still has your own runs, and says that nothin
   mem.clear(); const lb = createLeaderboard({ feed: null, sources: [], verify: async () => ({ ok: false, score: 0, place: '' }) }), r = run(31, 5000);
   assert.equal((await lb.submit(r, encodeReplay(r))).ok, false); assert.deepEqual((await lb.top()).map((e) => e.score), [5000]);
 });
+
+/** Somebody at the stick: a few dozen moves at moments of their own. */
+const flown = (seed: number, score: number, name = 'ACE', change?: (f: Replay['frames']) => void): Replay => {
+  let r = seed * 7919 + 1; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647, frames: Replay['frames'] = []; let sx = 0, sy = 0, burn = false;
+  for (let i = 0; i < 400; i++) { if (rnd() < 0.08) sx = Math.floor(rnd() * 15) - 7; if (rnd() < 0.05) sy = Math.floor(rnd() * 15) - 7; if (rnd() < 0.03) burn = !burn; frames.push({ sx, sy, burn, boom: false }); }
+  change?.(frames); return { v: 2, name, score, steps: 1200, frames };
+};
+
+test('a copied run is recognised, two honest ones are not', () => {
+  const m = (r: Replay) => movesOf(encodeReplay(r)), a = m(flown(1, 9e9));
+  const copies = [flown(1, 9e9, 'B', (f) => { f[20].boom = f[21].boom = true; }), flown(1, 91e8, 'B', (f) => { f[390].sx = f[390].sx > 0 ? f[390].sx - 1 : f[390].sx + 1; }), flown(1, 92e8, 'B', (f) => { f.splice(300, 0, f[300]); }), flown(1, 93e8, 'B', (f) => { for (let i = 330; i < 340; i++) f[i] = { ...f[i], sx: 0 }; })];
+  for (const [i, c] of copies.entries()) assert.equal(isCopy(m(c), a, false), true, 'copy ' + i);
+  for (let i = 2; i < 200; i++) assert.equal(isCopy(m(flown(i, 9e9)), a, true), false);
+  const lazy = (at: number, score: number) => m({ v: 2, name: 'L', score, steps: 1200, frames: Array.from({ length: 400 }, (_, i) => ({ sx: 0, sy: 0, burn: i > at, boom: false })) });
+  assert.equal(isCopy(lazy(40, 5), lazy(41, 6), false), false, 'two beginners who hold one key'); assert.equal(isCopy(lazy(40, 5), lazy(40, 5), true), true);
+});
+
+test('fakes that were found out make room, copies and hidden players never show', async () => {
+  mem.clear(); good.db.clear(); const truth: Record<string, number> = {}, add = async (r: Replay, n: number, real = r.score) => { const code = encodeReplay(r); truth[code] = real; assert.ok((await firebaseFeed(good.url).add({ name: r.name, score: r.score, code, player: someone(n) })).ok); };
+  await add(flown(1, 9e9, 'CHAMP'), 1); good.db.forEach((r) => { r.t -= 60_000; }); for (let i = 0; i < 9; i++) await add(flown(50 + i, 890e9 + i, 'LIAR'), 50 + i, 5); await add(flown(1, 9e9, 'THIEF', (f) => { f[9].boom = true; }), 2); await add(flown(3, 8e9, 'SLUR'), 3); await add(flown(4, 7e9, 'LAST'), 4);
+  const list = 'data:application/json,' + JSON.stringify({ v: GAME.SIM_VERSION, updated: 0, top: [], doom: [], recent: [], hide: { runs: [], names: ['slur'], players: [] } }), lb = createLeaderboard({ feed: firebaseFeed(good.url), sources: [list], verify: async (code) => ({ ok: true, score: truth[code], place: '' }) });
+  assert.equal((await lb.top())[0].name, 'CHAMP', 'at the first look'); await lb.top(); assert.deepEqual((await lb.top()).map((e) => e.name), ['CHAMP', 'LAST']); assert.equal((await lb.recent()).some((e) => e.name === 'LIAR' || e.name === 'SLUR'), false);
+  let late = true; const slow = createLeaderboard({ feed: firebaseFeed(good.url), sources: [list], verify: async (code) => (late ? { ok: false, score: 0, place: '', late: true } : { ok: true, score: truth[code], place: '' }) });
+  assert.deepEqual(await slow.top(), []); late = false; for (let i = 0; i < 3; i++) await slow.top(); assert.equal((await slow.top())[0].name, 'CHAMP', 'too slow is not the same as false'); good.db.clear();
+});
+
+test('pages of junk hide nothing', async () => {
+  good.db.clear(); const f = firebaseFeed(good.url), r = flown(5, 6e9), code = encodeReplay(r); for (let i = 0; i < 1100; i++) good.db.set(i.toString(16).padStart(32, '0'), { n: 'J', s: 5, t: 1000 + i, c: 'AAAAAAAAAAAA', p: player });
+  await f.add({ name: 'HONEST', score: 6e9, code, player }); const all = await f.all(0); assert.deepEqual(all.runs.map((x) => x.name), ['HONEST']); assert.ok(Math.abs(all.readTo - Date.now() / 1000) < 5);
+  good.db.clear(); await f.add({ name: 'HONEST', score: 6e9, code, player }); for (let i = 0; i < 40; i++) good.db.set(i.toString(16).padStart(32, '0'), { n: 'J', s: 5, t: Date.now() + 5000 + i, c: 'AAAAAAAAAAAA', p: player });
+  assert.deepEqual((await f.read(0, 40)).map((x) => x.name), ['HONEST']); good.db.clear();
+});
+
+test('the form and the board agree about names', () => { for (const n of ['Isis', 'Van Dyke', 'Dyke', 'Bitchin', 'K K K', 'Pussycat', 'fuuuuck', 'ASSASSIN', 'Hello']) assert.equal(isRude(n), cleanName(n) === 'ANONYMOUS', n); for (const n of ['Isis', 'Van Dyke', 'Assassin']) assert.equal(isRude(n), false, n); assert.equal(isRude('fuuuuck'), true); });

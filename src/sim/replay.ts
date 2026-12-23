@@ -8,7 +8,7 @@ import { createSim, type RecordingSim } from './sim.ts';
 
 const FORMAT = 1;
 /** Hard limits: nothing longer is a real run. */
-export const MAX_STEPS = 60 * 90, MAX_CODE = 6000;
+export const MAX_STEPS = 60 * 90, /** 90 seconds of nothing but noise fit. */ MAX_CODE = 3200;
 const NAME = /^[A-Za-z0-9_ .-]{1,16}$/;
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const IDLE: InputFrame = { sx: 0, sy: 0, burn: false, boom: false };
@@ -84,6 +84,7 @@ export function decodeReplay(code: string): Replay {
     return r;
   };
   for (let i = 0, n = Math.ceil(steps / INPUT_EVERY); i < n; i++) { const f = m.frame(bit, null); if (f.sx > 7 || f.sy > 7) throw new Error('bad replay: input'); frames.push(f); }
+  if (at < end) throw new Error('bad replay: leftovers'); // no stuffing
   return { v, name, score, steps, frames };
 }
 

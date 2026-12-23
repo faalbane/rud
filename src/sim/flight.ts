@@ -106,7 +106,7 @@ export class Flight {
     r.yaw += this.yawRate * SIM_DT / Math.max(0.35, dcos(r.pitch)); r.pitch += this.pitchRate * SIM_DT;
     // the ship goes where it is told and nowhere else, but nobody gets to loiter: late, or off the map, the nose cannot be held up any more
     if (Math.abs(p[0]) > 1550 || p[2] < -950) this.lost += SIM_DT;
-    const top = (8 - 14 * Math.max(0, sim.phaseTime - 14) - 40 * this.lost) * DEG;
+    const top = Math.max(-85, 8 - 14 * Math.max(0, sim.phaseTime - 14) - 40 * this.lost) * DEG;
     if (r.pitch < -85 * DEG) { r.pitch = -85 * DEG; this.pitchRate = Math.max(0, this.pitchRate); } else if (r.pitch > top) { r.pitch += (top - r.pitch) * E5; this.pitchRate = Math.min(0, this.pitchRate); }
     r.roll += (this.yawRate * 2.4 - r.roll) * (stack ? E3 : E9);
     quatYPR(r.yaw, r.pitch, r.roll, r.quat);

@@ -50,6 +50,8 @@ export interface GameScreens extends Screens {
 const TIERS: (QualityTier | 'auto')[] = ['auto', 'low', 'medium', 'high', 'ultra'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** Places the board knows. Beyond that nobody can say which one it would be. */
+const LISTED = 200;
 export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): GameScreens {
   const ui = el('div', { class: 'rud-ui' }, el('div', { class: 'dusk', 'aria-hidden': 'true' })), S = new Map<ScreenId, HTMLElement>();
   let current: ScreenId = 'none', back: ScreenId = 'menu', shownAt = 0, summary: RunSummary | null = null, challenge: Challenge | null = null, stampTimer = 0;
@@ -127,7 +129,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const submitForm = (s: RunSummary) => {
     const input = el('input', { id: 'rud-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'nickname', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'YOUR NAME', enterkeyhint: 'send' }), label = el('label', { for: 'rud-name' }, 'File this on the public leaderboard'), msg = el('p', { class: 'msg', role: 'status' }), send = el('button', { type: 'submit', class: 'slab' }, 'Submit');
     input.value = tidyName(host.name()); const say = (t: string, c = '') => { msg.textContent = t; msg.className = `msg ${c}`; };
-    host.board.rank(s.total).then((n) => { if (n > 0 && !send.disabled) label.textContent = isDoom(s.total) ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
+    host.board.rank(s.total).then((n) => { if (n > 0 && n <= LISTED && !send.disabled) label.textContent = isDoom(s.total) ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
     input.addEventListener('input', () => { const t = tidyName(input.value); if (t !== input.value) input.value = t; say(''); });
     return el('form', { class: 'submit', onsubmit: async (e: Event) => {
       e.preventDefault(); const name = tidyName(input.value).trim(); sfx('click');
@@ -135,7 +137,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       host.setName(name); input.value = name; input.blur(); send.disabled = input.disabled = true; say('Filing with the authorities…');
       try {
         const r = await host.board.submit({ ...s.replay, name }, s.code); top.refresh(true); /* this browser's own list has it either way */ if (!r.ok) throw new Error('rejected');
-        const n = await host.board.rank(s.total).catch(() => 0); s.name = name; sfx('cash'); say(`Filed${n ? `. You are #${commas(n)} worldwide` : ''}. The referee re-flies it before it is official.`, 'good'); send.textContent = 'Filed';
+        const n = await host.board.rank(s.total).catch(() => 0); s.name = name; sfx('cash'); say(`Filed${n > LISTED ? `. The top ${LISTED} remain calm` : n ? `. You are #${commas(n)} worldwide` : ''}. The referee re-flies it before it is official.`, 'good'); send.textContent = 'Filed';
       } catch { send.disabled = input.disabled = false; say('Nobody picked up. Kept on this device. Try again.', 'bad'); }
     } }, label, el('div', {}, input, send), msg);
   };
