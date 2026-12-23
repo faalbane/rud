@@ -152,7 +152,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** One line of the board. n: what stands in front. */
   const boardRow = (e: Pick<BoardEntry, 'id' | 'name' | 'score' | 'at' | 'code' | 'verified' | 'mine'> & Partial<BoardEntry>, n: string, kind: Board, spot?: string) => {
     const name = safeName(e.name), nm = el('span', { class: 'b-name' }, name); if (e.verified) { const v = svg('M2 13l7 7L22 4', true); v.removeAttribute('aria-hidden'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Flown again by the referee'); nm.append(v); }
-    const where = placeInfo(e.where ?? 0)?.name; spot ??= isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', ');
+    const where = placeInfo(e.where ?? 0)?.name; spot ??= isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', '); spot = spot.charAt(0).toUpperCase() + spot.slice(1);
     const b = btn('b-row', () => void tape(e as BoardEntry), el('span', { class: 'b-rank' }, n), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, e.at ? ago(e.at) : ''), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${n ? `${n}. ` : ''}${name}, ${tally(e.score)}. Watch the replay`);
     return el('li', { class: e.mine ? 'mine' : undefined }, b);
   };
