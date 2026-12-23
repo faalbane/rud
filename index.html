@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>R.U.D. - Rapid Unscheduled Disassembly</title>
-<meta name="description" content="Fall from orbit. Pick a city block. Get the invoice. A free browser game about crashing a rocket as expensively as possible.">
-<meta name="theme-color" content="#05070d">
+<meta name="description" content="Fly a rocket around the real Earth. Crash it where it costs the most. Receive an itemised invoice. Free, in the browser.">
+<meta name="theme-color" content="#071a33">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,49 +19,127 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="R.U.D.">
 <meta property="og:title" content="R.U.D. - Rapid Unscheduled Disassembly">
-<meta property="og:description" content="Fall from orbit. Pick a city block. Get the invoice. How expensive can one crash get?">
+<meta property="og:description" content="Fly a rocket around the real Earth. Crash it where it costs the most. How expensive can one landing get?">
 <meta property="og:url" content="https://faalbane.github.io/rud/">
-<meta property="og:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=2">
+<meta property="og:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=3">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="A tower explodes over a city at dusk. Beside it, an itemised insurance invoice for $1,092,904,092, stamped DENIED.">
+<meta property="og:image:alt" content="A rocket has landed in a city, badly. Beside it, an itemised insurance invoice, stamped DENIED.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="R.U.D. - Rapid Unscheduled Disassembly">
-<meta name="twitter:description" content="Fall from orbit. Pick a city block. Get the invoice. How expensive can one crash get?">
-<meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=2">
-<meta name="twitter:image:alt" content="A tower explodes over a city at dusk. Beside it, an itemised insurance invoice for $1,092,904,092, stamped DENIED.">
+<meta name="twitter:description" content="Fly a rocket around the real Earth. Crash it where it costs the most. How expensive can one landing get?">
+<meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=3">
+<meta name="twitter:image:alt" content="A rocket has landed in a city, badly. Beside it, an itemised insurance invoice, stamped DENIED.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%2305070d'/%3E%3Cg transform='rotate(135 32 32)'%3E%3Cpath d='M32 5c6 6 8 13 8 20v15H24V25c0-7 2-14 8-20z' fill='%23f3f1ec'/%3E%3Cpath d='M24 31l-7 9v4h7zM40 31l7 9v4h-7z' fill='%239aa3b2'/%3E%3Cpath d='M25 43h14c0 7-3 11-7 17-4-6-7-10-7-17z' fill='%23ff7a18'/%3E%3Cpath d='M29 43h6c0 4-1 6-3 9-2-3-3-5-3-9z' fill='%23ffd76a'/%3E%3C/g%3E%3C/svg%3E">
 <style>
+@font-face{font-family:"Barlow Condensed";font-weight:900;font-style:italic;font-display:block;src:url(@fontsource/barlow-condensed/files/barlow-condensed-latin-900-italic.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-style:italic;font-display:block;src:url(@fontsource/barlow-condensed/files/barlow-condensed-latin-700-italic.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:500;font-display:block;src:url(@fontsource/barlow/files/barlow-latin-500-normal.woff2) format("woff2")}
 :root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px)}
-html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#fff;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#071a33;color:#fff;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 #app{position:fixed;inset:0;overflow:hidden}
 #view,#hud{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hud{pointer-events:none}
-/* The city as it looks from the menu, painted before any script: src/boot/poster.ts takes it away once the real one stands behind it. Baked by src/boot/bake.mjs. */
-#poster{position:absolute;inset:0;overflow:hidden;background:#1b1a33 url(data:image/webp;base64,UklGRoYAAABXRUJQVlA4IHoAAABQBACdASoYAAoAPrVInkmnJCKhMAgA4BaJagCdMoR3AB6+2i7z/J/6/VSoAP6sRDFKIRo8583e5v1hhdKHbLR645D10zQgwflYX9uVxao3TPvp45az7XBxe5t3FCx4tBtV/Tjc36RosJVr/1NF+BSBZ2Suz2IHgWAAAA==) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
+/* The first scene of the flight as a still, painted before any script: src/boot/poster.ts takes it away once the real one stands behind it. Baked by src/boot/bake.mjs. */
+#poster{position:absolute;inset:0;overflow:hidden;background:#0b2a4e url(data:image/webp;base64,UklGRoYAAABXRUJQVlA4IHoAAABQBACdASoYAAoAPrVInkmnJCKhMAgA4BaJagCdMoR3AB6+2i7z/J/6/VSoAP6sRDFKIRo8583e5v1hhdKHbLR645D10zQgwflYX9uVxao3TPvp45az7XBxe5t3FCx4tBtV/Tjc36RosJVr/1NF+BSBZ2Suz2IHgWAAAA==) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
 #poster.off{opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,1.2s}
 #poster img{display:block;width:100%;height:100%;object-fit:cover}
-#ui .dusk{display:none}
-/* Only if the first chunk takes its time, or never comes. */
-#boot{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;padding:calc(28px + var(--sat)) calc(28px + var(--sar)) calc(30px + var(--sab)) calc(28px + var(--sal));font:500 14px/1.45 "Barlow","Helvetica Neue",Arial,sans-serif;text-shadow:0 0 14px #05070d,0 0 4px #05070d;opacity:0;animation:boot .5s 1.6s forwards}
-@keyframes boot{to{opacity:1}}
-#boot h1{margin:0 0 2px;font:italic 900 clamp(64px,17vw,168px)/.84 "Barlow Condensed","Arial Narrow",Impact,sans-serif;letter-spacing:-.02em}
-#boot p{margin:0 0 20px;font-size:clamp(14px,2.2vw,20px)}
-#note{min-height:1.5em}#boot.dead{animation-delay:0s}#boot.dead #note{font-size:18px;max-width:34em}#note a{color:#ffb454}
-.bygone .challenge>button{display:none}
-.bygone .challenge::after{content:"This crash happened under older laws of physics. It cannot be reconstructed.";display:block;margin-top:.35em;font-weight:300;font-size:max(13px,.62em);line-height:1.35;letter-spacing:0;text-transform:none}
-.torn .premise::after{content:"The link you followed arrived in pieces.";display:block;margin-top:.35em}
-@media (max-aspect-ratio:1/1) and (max-height:760px){.torn .premise{display:block;font-size:0;margin-top:6px!important}.torn .premise::after{margin:0;font-size:15.5px;line-height:1.2}} /* small phones have room for one line, or for none: then this one */
-.no-clip .slab.clip{display:none}
-.freeze #ui *{transition:none!important}
+#poster.go img{transform:scale(1.09);transition:transform 5s cubic-bezier(.5,0,.8,.7)} /* LAUNCH was quicker than the game: the camera has started without it */
+
+/* The opening screen. Markup, not script: it is there with the first bytes and src/ui/home.ts only wakes it up. */
+#home{--u:min(100vw / 1280,100dvh / 720);--k:max(.62px,var(--u));--e:max(16px,34 * var(--k));position:absolute;inset:0;z-index:2;display:grid;grid-template:auto 1fr auto auto/minmax(0,1fr) auto;grid-template-areas:"head nav" ". ." "main board" "to to";column-gap:calc(40 * var(--k));margin:0;border:0;
+padding:calc(max(12px,22 * var(--k)) + var(--sat)) calc(var(--e) + var(--sar)) calc(max(10px,20 * var(--k)) + var(--sab)) calc(var(--e) + var(--sal));font:500 max(13px,16 * var(--k))/1.35 "Barlow","Helvetica Neue",Arial,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(3,12,28,.75),0 0 10px rgba(3,12,28,.35);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;transition:opacity .28s,visibility 0s;
+background:linear-gradient(0deg,rgba(3,12,28,.72),rgba(3,12,28,.36) 26%,rgba(3,12,28,0) 52%),linear-gradient(90deg,rgba(3,12,28,.5),rgba(3,12,28,0) 44%),linear-gradient(270deg,rgba(3,12,28,.34),rgba(3,12,28,0) 34%)}
+#home.away{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .28s,visibility 0s .28s}
+#home *{box-sizing:border-box}#home :is(h1,h2,p,ol,fieldset,legend){margin:0;padding:0;border:0;min-width:0}#home ol{list-style:none}#home [hidden]{display:none!important}
+#home :is(button,a,summary){font:inherit;color:inherit;text-shadow:inherit;letter-spacing:inherit;background:none;border:0;padding:0;margin:0;text-align:left;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-appearance:none;appearance:none}
+#home :focus-visible{outline:2px solid #ffc531;outline-offset:3px}
+#home header{grid-area:head}
+#home h1{font:italic 900 calc(158 * var(--k))/.8 "Barlow Condensed","Arial Narrow",Impact,sans-serif;letter-spacing:-.025em;white-space:nowrap;margin-left:-.02em;text-shadow:0 .012em .03em rgba(3,12,28,.55),0 0 .2em rgba(3,12,28,.25)}
+#home h1 span{display:inline-block}#home h1 .d{transform:rotate(9deg) translate(.025em,0);transform-origin:0 100%;transition:transform .55s cubic-bezier(.5,0,.9,.6)}
+#home .sub{font:italic 700 max(13px,21 * var(--k))/1.2 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.045em;text-transform:uppercase;margin-top:calc(25 * var(--k))}
+#home nav{grid-area:nav;justify-self:end;display:flex;gap:calc(26 * var(--k));align-items:flex-start;position:relative}
+#home nav :is(a,summary){display:block;padding:12px 0;margin:-6px 0;font-size:max(13px,15 * var(--k));opacity:.92}#home nav :is(a,summary):hover{opacity:1;text-decoration:underline;text-underline-offset:4px}
+#home summary{list-style:none}#home summary::-webkit-details-marker{display:none}
+#home .set{position:absolute;right:0;top:100%;z-index:3;width:max(248px,270 * var(--k));margin-top:4px;padding:6px 16px;background:#f3eee2;color:#1b1916;text-shadow:none;box-shadow:0 10px 34px rgba(3,12,28,.4)}
+#home .set button{display:flex;width:100%;justify-content:space-between;align-items:center;min-height:44px;border-top:1px solid rgba(27,25,22,.16)}#home .set button:first-child{border-top:0}#home .set b{font-weight:500;opacity:.66}#home .set button:disabled{opacity:.45;cursor:default}
+#home .main{grid-area:main;align-self:end}
+#home .line{font-size:max(15px,23 * var(--k));line-height:1.26;text-wrap:balance}#home .line b{font:italic 700 1.12em/1 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.01em;color:#ffd35c}#home .line small{display:block;font-size:.72em;margin-top:.3em;opacity:.92}#home .line button{display:block;padding:10px 0 2px;font-size:.78em;text-decoration:underline;text-underline-offset:4px}
+#home .go{display:flex;align-items:center;gap:calc(18 * var(--k));margin-top:calc(18 * var(--k))}
+#home .launch{position:relative;font:italic 900 max(38px,68 * var(--k))/1 "Barlow Condensed","Arial Narrow",Impact,sans-serif;letter-spacing:.005em;text-transform:uppercase;text-shadow:none;color:#0b1220;padding:.12em .62em .17em .56em;min-height:52px;isolation:isolate;transition:transform .12s}
+#home .launch::before{content:"";position:absolute;inset:0;z-index:-1;background:#ffc531;transform:skewX(-12deg);box-shadow:0 .06em .22em rgba(3,12,28,.38);transition:background .12s}
+#home .launch:hover::before,#home .launch:focus-visible::before{background:#ffd76a}#home .launch:focus-visible{outline:0}#home .launch:focus-visible::before{outline:2px solid #fff;outline-offset:3px}#home .launch:active{transform:translateY(2px) scale(.985)}
+#home .drop{font:italic 700 max(17px,24 * var(--k))/1 "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;padding:14px 4px;border-bottom:2px solid #ffc531;min-height:44px}#home .drop:hover{color:#ffd35c}
+#home .key{font-size:max(12px,14 * var(--k));opacity:.85}#home .key i{font-style:normal;display:inline-block;border:1px solid rgba(255,255,255,.75);border-radius:4px;padding:1px 8px 2px;margin-left:5px}
+#home .to{margin-top:calc(12 * var(--k));font-size:max(14px,18 * var(--k));min-height:1.4em}#home .to b{font:italic 700 1.14em/1 "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.02em}
+#home .board{grid-area:board;align-self:end;width:max(262px,342 * var(--k))}
+#home .board h2{display:flex;justify-content:space-between;align-items:baseline;font:italic 700 max(14px,18 * var(--k))/1.2 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.03em;text-transform:uppercase;padding-bottom:calc(5 * var(--k))}#home .board h2 button{padding:12px 0 8px;margin:-12px 0 -8px;font:500 max(12.5px,14 * var(--k))/1.2 "Barlow","Helvetica Neue",Arial,sans-serif;letter-spacing:0;text-transform:none;text-decoration:underline;text-underline-offset:3px}
+#home .board li{border-top:1px solid rgba(255,255,255,.3)}#home .board li button{display:grid;grid-template-columns:1.5em 1fr auto;align-items:center;width:100%;min-height:max(32px,37 * var(--k))}
+#home .board li button:not(:disabled):hover{background:rgba(3,12,28,.38)}#home .board li button:disabled{cursor:default;opacity:.6}
+#home .board .r{opacity:.75}#home .board .n{font-size:max(15px,16.5 * var(--k));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}#home .board b{font:italic 900 max(17px,22 * var(--k))/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}#home .board .mine :is(.n,b){color:#ffd35c}#home .board .you{border-top-color:#ffc531}
+#home .places{grid-area:to;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:calc(16 * var(--k));margin-top:calc(26 * var(--k))}
+#home .places label{position:relative;display:block;padding:calc(9 * var(--k)) 0 2px;border-top:2px solid rgba(255,255,255,.42);cursor:pointer;min-height:max(44px,64 * var(--k));transition:border-color .15s}
+#home .places input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}
+#home .places label:hover{border-top-color:#fff}#home .places label:has(:checked){border-top-color:#ffc531;box-shadow:0 -2px 0 #ffc531}#home .places label:has(:focus-visible){outline:2px solid #ffc531;outline-offset:4px}
+#home .places .n{display:block;font:italic 700 max(16px,22 * var(--k))/1.1 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.015em;text-transform:uppercase;white-space:nowrap}
+#home .places .w{display:block;font-size:max(12px,13.5 * var(--k));white-space:nowrap;opacity:.92}#home .places label:has(:checked) .n{color:#ffd35c}
+#home .places .m{display:flex;gap:5px;margin-top:5px;height:9px}#home .m i{width:9px;height:9px;border-radius:50%;border:1.5px solid rgba(255,255,255,.8)}#home .m .b{background:#d08a4e;border-color:#f0b27c}#home .m .s{background:#cfd8e3;border-color:#fff}#home .m .g{background:#ffc531;border-color:#ffe38f}
+#home.going header,#home.going nav,#home.going .main,#home.going .board,#home.going .places{opacity:0;transition:opacity .3s}#home.going h1 .d{transform:rotate(96deg) translate(.5em,.1em)}#home.going{pointer-events:none;background:none}
+#home .wait{position:absolute;left:0;right:0;bottom:calc(9% + var(--sab));text-align:center;opacity:0;font-size:max(15px,18 * var(--k))}#home.going .wait{animation:wait .4s 2.2s forwards}@keyframes wait{to{opacity:1}}
+
+@media (max-aspect-ratio:1/1){
+#home{--k:calc(100vw / 390);--e:18px;grid-template:auto 1fr auto auto auto auto/minmax(0,1fr);grid-template-areas:"head" "." "main" "to" "board" "nav";padding-bottom:calc(4px + var(--sab));background:linear-gradient(0deg,rgba(3,12,28,.84),rgba(3,12,28,.62) 34%,rgba(3,12,28,.3) 55%,rgba(3,12,28,0) 70%),linear-gradient(180deg,rgba(3,12,28,.4),rgba(3,12,28,0) 26%)}
+#home h1{font-size:min(29vw,17dvh)}#home .sub{font-size:min(4.35vw,30px);margin-top:min(4.6vw,2.6dvh)}
+#home .line{font-size:clamp(15px,4.5vw,22px)}#home .go{margin-top:12px;gap:14px}#home .launch{flex:1;text-align:center;font-size:clamp(40px,12.6vw,64px)}#home .to{margin-top:8px;font-size:clamp(14px,3.9vw,18px)}#home .key{display:none}
+#home .places{grid-auto-columns:max-content;gap:20px;margin:12px calc(-1 * var(--e)) 0;padding:3px var(--e) 6px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:var(--e);scrollbar-width:none;touch-action:pan-x}#home .places::-webkit-scrollbar{display:none}#home .places label{scroll-snap-align:start;padding-top:8px;min-height:64px}#home .places .n{font-size:clamp(18px,5vw,24px)}#home .places .w{font-size:clamp(12.5px,3.4vw,16px)}
+#home .board{width:auto;margin-top:8px}#home .board h2{font-size:clamp(14px,3.9vw,18px)}#home .board h2 button{font-size:clamp(13px,3.4vw,17px)}#home .board .n{font-size:clamp(15.5px,4.2vw,21px)}#home .board li button{min-height:clamp(38px,5dvh,46px)}#home .board b{font-size:clamp(19px,5.4vw,26px)}#home .board li:nth-child(n+4){display:none}
+#home nav{justify-self:stretch;justify-content:space-between;border-top:1px solid rgba(255,255,255,.3)}#home nav :is(a,summary){margin:0;padding:13px 0 11px;font-size:clamp(13.5px,3.5vw,18px)}#home .set{right:auto;left:0;top:auto;bottom:100%;margin:0 0 4px}}
+@media (max-aspect-ratio:1/1) and (max-height:719px){#home .board li:nth-child(n+3):not(.you){display:none}#home .board li button{min-height:36px}#home .places label{min-height:58px}}
+@media (max-aspect-ratio:1/1) and (max-height:600px){#home .sub,#home .board li.you{display:none}#home .places{margin-top:6px}}
+@media (min-aspect-ratio:1/1) and (max-height:500px){#home{--e:22px}#home h1{font-size:23dvh}#home .sub{margin-top:3.6dvh;font-size:13px}#home .line{font-size:14.5px}#home .go{margin-top:8px}#home .launch{font-size:36px;min-height:46px}#home .to{margin-top:6px;font-size:13.5px}#home .key{display:none}#home .places{margin-top:9px;gap:12px}#home .places label{padding-top:5px;min-height:44px}#home .places .n{font-size:15.5px}#home .places .w{font-size:12px}#home .places .m{display:none}#home .board{width:252px}#home .board li button{min-height:30px}#home .board li:nth-child(n+4):not(.you){display:none}}
+@media (min-aspect-ratio:1/1) and (max-height:500px) and (max-width:740px){#home .places{grid-auto-columns:max-content;overflow-x:auto;scrollbar-width:none}}
+@media (pointer:coarse){#home .key{display:none}}
+@media (prefers-reduced-motion:reduce){#home *,#poster img{transition:none!important}}
+/* Only if the first chunk never comes. */
+#boot{position:fixed;inset:auto 0 0;z-index:50;display:none;padding:16px calc(20px + var(--sar)) calc(18px + var(--sab)) calc(20px + var(--sal));background:#f3eee2;color:#1b1916;font:500 17px/1.4 "Barlow","Helvetica Neue",Arial,sans-serif;text-align:center}#boot.dead{display:block}#boot a{color:inherit}
+.freeze #ui *,.freeze #home *{transition:none!important}
 </style>
 </head>
 <body>
-<div id="app"><canvas id="view"></canvas><div id="poster" aria-hidden="true"><picture><source media="(orientation:portrait)" srcset="/assets/poster-tall.webp"><img src="/assets/poster.webp" alt="" fetchpriority="high" decoding="async"></picture></div><canvas id="hud"></canvas><div id="ui"></div></div>
-<div id="boot" role="status"><h1>R.U.D.</h1><p>Rapid Unscheduled Disassembly</p><div id="note">Loading</div></div>
-<script>addEventListener('error',function(e){var b=document.getElementById('boot'),t=e.target;if(b&&t&&(t.tagName==='SCRIPT'||t.tagName==='LINK'&&t.rel==='stylesheet')){b.className='dead';document.getElementById('note').innerHTML='Part of this page did not arrive. <a href="">Reload</a> usually fixes it.'}},true)</script>
-<noscript><style>#boot #note{display:none}</style><p style="position:fixed;z-index:60;left:28px;top:28px;margin:0;font:18px sans-serif">This game is made of JavaScript. Without it, nothing crashes, which rather defeats the point.</p></noscript>
+<div id="app"><canvas id="view"></canvas><div id="poster" aria-hidden="true"><picture><source media="(orientation:portrait)" srcset="/assets/poster-tall.webp"><img src="/assets/poster.webp" alt="" fetchpriority="high" decoding="async"></picture></div><canvas id="hud"></canvas>
+<form id="home" aria-label="R.U.D., opening screen" onsubmit="return false">
+<header><h1 aria-label="R.U.D."><span>R.</span><span>U.</span><span class="d">D.</span></h1><p class="sub">Rapid Unscheduled Disassembly</p></header>
+<nav><details><summary>Settings</summary><div class="set"></div></details><a href="https://github.com/faalbane" target="_blank" rel="noopener">GitHub</a><a href="https://buymeacoffee.com/faalbane" target="_blank" rel="noopener">Buy me a coffee</a></nav>
+<div class="main"><p class="line">Fly a rocket around the real Earth.<br>Crash it where it costs the most.</p>
+<div class="go"><button type="button" class="launch">Launch</button><button type="button" class="drop" hidden>Drop in</button><span class="key">or press<i>Space</i></span></div>
+<p class="to" aria-live="polite"><b>To New York.</b> Hard to park.</p></div>
+<aside class="board" aria-label="Leaderboard"><h2>Most expensive so far<button type="button" class="all">Everybody</button></h2><ol><li><button type="button" disabled><span class="r">1</span><span class="n"></span><b></b></button></li><li><button type="button" disabled><span class="r">2</span><span class="n"></span><b></b></button></li><li><button type="button" disabled><span class="r">3</span><span class="n"></span><b></b></button></li><li><button type="button" disabled><span class="r">4</span><span class="n"></span><b></b></button></li><li><button type="button" disabled><span class="r">5</span><span class="n"></span><b></b></button></li></ol></aside>
+<fieldset class="places"><legend hidden>Where to</legend>
+<!--places-->
+<label><input type="radio" name="to" value="2" checked><span class="n">New York</span><span class="w">Insured for $214 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="1"><span class="n">Los Angeles</span><span class="w">Insured for $31 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="3"><span class="n">San Diego</span><span class="w">Insured for $58 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="4"><span class="n">Nevada</span><span class="w">Insured for $22 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="5"><span class="n">CERN</span><span class="w">Insured for $47 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="6"><span class="n">Paris</span><span class="w">Insured for $96 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<label><input type="radio" name="to" value="7"><span class="n">Tokyo</span><span class="w">Insured for $131 B</span><span class="m"><i></i><i></i><i></i></span></label>
+<!--/places-->
+</fieldset>
+<p class="wait" role="status">Waiting for clearance.</p>
+</form>
+<div id="ui"></div></div>
+<div id="boot" role="alert">Part of this page did not arrive. <a href="">Reload</a> usually fixes it.</div>
+<script>
+/* What the opening screen knows before the first module: last visit's medals and board, and that LAUNCH was pressed. src/ui/home.ts takes over from here. */
+(function(){var h=document.getElementById('home'),get=function(k){try{return JSON.parse(localStorage.getItem('rud.'+k))}catch(e){return null}},P=get('places.v3')||{},T=get('seen.top.v3')||[],B=h.querySelectorAll('.board li');
+Object.keys(P).forEach(function(n){var l=h.querySelector('input[value="'+n+'"]');if(l)[].slice.call(l.parentNode.querySelectorAll('.m i'),0,P[n].m||0).forEach(function(i,k){i.className='bsg'[k]})});
+[].forEach.call(B,function(li,i){var e=T[i];if(!e||e.score>9e14)return;li.querySelector('.n').textContent=e.name;li.querySelector('b').textContent='$'+Math.round(e.score).toString().replace(/\B(?=(\d{3})+$)/g,',')});
+var go=function(){if(window.__home)return;window.__go=+h.elements.to.value;h.classList.add('going');document.getElementById('poster').classList.add('go')};
+h.querySelector('.launch').addEventListener('click',go);addEventListener('keydown',function(e){if(!window.__home&&(e.code==='Space'||e.code==='Enter')&&!e.repeat){e.preventDefault();go()}});
+addEventListener('error',function(e){var t=e.target;if(!window.__home&&t&&(t.tagName==='SCRIPT'||t.tagName==='LINK'&&t.rel==='stylesheet'))document.getElementById('boot').className='dead'},true)})();
+</script>
+<noscript><style>#home .launch::after{content:"This game is made of JavaScript. Without it, nothing crashes, which rather defeats the point.";position:absolute;left:0;bottom:120%;width:22em;font:500 16px/1.4 sans-serif;color:#fff;text-transform:none}</style></noscript>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

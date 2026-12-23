@@ -1,19 +1,23 @@
 /**
- * The "damage voice": Barlow Condensed Black Italic with gradient fill and heavy outline. Glyphs are rasterised once
- * per (style, size bucket) and blitted, so a dozen rolling numbers cost a few hundred drawImage calls and no path strokes.
+ * Italic type for everything that moves or lies on the picture. Two families: the damage voice (gold, white, red: gradient and heavy outline, for
+ * amounts and exclamations) and the signwriter's hand (sign, cash, alarm, cool: flat colour and a thin dark edge, for names, prices and commands,
+ * legible over cloud, sea and fire without anything behind it). Glyphs are rasterised once per style and size bucket and blitted, so a screen full of
+ * rolling numbers costs a few hundred drawImage calls and no path strokes.
  */
 import { COND } from './fonts.ts';
 
-export type SlamStyle = 'gold' | 'white' | 'red';
+export type SlamStyle = 'gold' | 'white' | 'red' | 'sign' | 'cash' | 'alarm' | 'cool' | 'ink';
+const FLAT: Partial<Record<SlamStyle, boolean>> = { sign: true, cash: true, alarm: true, cool: true, ink: true };
 export interface SlamOpts { align?: 'left' | 'center' | 'right'; weight?: 700 | 900; alpha?: number; /** Fixed digit cells so rolling numbers do not wobble. */ tabular?: boolean; tracking?: number; }
 
 const FILL: Record<SlamStyle, [number, string][]> = {
   gold: [[0, '#fff8d2'], [0.3, '#ffdf57'], [0.53, '#ffb810'], [0.56, '#ff8d05'], [1, '#ee3d0c']],
   white: [[0, '#ffffff'], [0.55, '#f7f9fd'], [1, '#cdd8e8']],
   red: [[0, '#ffd9c2'], [0.4, '#ff6a3c'], [1, '#d41407']],
+  sign: [[0, '#ffffff'], [1, '#ffffff']], cash: [[0, '#ffd35c'], [1, '#ffc02e']], alarm: [[0, '#ff7452'], [1, '#ff4a26']], cool: [[0, '#b5efff'], [1, '#8fe3ff']], ink: [[0, '#0b1220'], [1, '#0b1220']],
 };
-const EDGE: Record<SlamStyle, string> = { gold: 'rgba(28,8,2,.94)', white: 'rgba(6,10,20,.86)', red: 'rgba(30,2,2,.94)' };
-const RASTER = [18, 26, 38, 56, 80, 116, 168, 240];
+const EDGE: Record<SlamStyle, string> = { gold: 'rgba(28,8,2,.94)', white: 'rgba(6,10,20,.86)', red: 'rgba(30,2,2,.94)', sign: 'rgba(3,11,28,.8)', cash: 'rgba(24,12,2,.86)', alarm: 'rgba(28,4,2,.86)', cool: 'rgba(3,16,32,.82)', ink: 'rgba(0,0,0,0)' };
+const RASTER = [16, 22, 30, 40, 56, 80, 116, 168, 240];
 const PAD = 0.34, TOP = 1.02, H = 1.42; // em
 
 interface Glyph { edge: HTMLCanvasElement; fill: HTMLCanvasElement; px: number; }
@@ -48,12 +52,12 @@ function glyph(ch: string, style: SlamStyle, weight: number, px: number): Glyph 
   const w = Math.ceil((adv(ch, weight) + PAD * 2) * px), h = Math.ceil(H * px), x = PAD * px, y = TOP * px;
   const make = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = c.getContext('2d')!; t.font = font(weight, px); t.lineJoin = 'round'; return t; };
   const e = make(), f = make();
-  e.shadowColor = 'rgba(0,0,0,.55)'; e.shadowBlur = px * 0.09; e.shadowOffsetY = px * 0.045;
-  e.strokeStyle = EDGE[style]; e.lineWidth = px * (weight === 900 ? (px > 100 ? 0.105 : 0.135) : 0.12); e.strokeText(ch, x, y);
+  const flat = FLAT[style];
+  if (style !== 'ink') { e.shadowColor = flat ? 'rgba(3,11,28,.5)' : 'rgba(0,0,0,.55)'; e.shadowBlur = px * (flat ? 0.12 : 0.09); e.shadowOffsetY = px * (flat ? 0.03 : 0.045); e.strokeStyle = EDGE[style]; e.lineWidth = flat ? Math.max(2.2, px * 0.085) : px * (weight === 900 ? (px > 100 ? 0.105 : 0.135) : 0.12); e.strokeText(ch, x, y); }
   const grad = f.createLinearGradient(0, y - 0.72 * px, 0, y + 0.02 * px);
   for (const [s, c] of FILL[style]) grad.addColorStop(s, c);
   f.fillStyle = grad; f.fillText(ch, x, y);
-  f.globalCompositeOperation = 'source-atop'; f.strokeStyle = 'rgba(255,255,255,.5)'; f.lineWidth = Math.max(1, px * 0.022); f.strokeText(ch, x + px * 0.006, y + px * 0.014);
+  if (!flat) { f.globalCompositeOperation = 'source-atop'; f.strokeStyle = 'rgba(255,255,255,.5)'; f.lineWidth = Math.max(1, px * 0.022); f.strokeText(ch, x + px * 0.006, y + px * 0.014); }
   g = { edge: e.canvas, fill: f.canvas, px }; glyphs.set(k, g);
   return g;
 }

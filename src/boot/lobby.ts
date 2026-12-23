@@ -1,12 +1,12 @@
 /**
- * The opening screen, standing on its own. It is a small first chunk: menu, leaderboard and settings work in the first second, while the
- * game behind them is still arriving. Everything the screens may ask for goes through here: from the settings while there is no game,
+ * The opening screen, standing on its own. index.html has painted it already; this small first chunk makes the board and the settings work while
+ * the game behind them is still arriving. Everything the screens may ask for goes through here: from the settings while there is no game,
  * from the game once there is one. LAUNCH pressed early is remembered by the screens and carried out by ready().
  */
 import type { GameHost, Leaderboard } from '../contracts.ts';
 import { createScreens, type GameScreens, type ReplayHost } from '../ui/screens.ts';
 import { createQuickBoard } from './board.ts';
-import { outdated, readLink, type Link } from './link.ts';
+import { readLink, type Link } from './link.ts';
 import { settings } from './settings.ts';
 import { sound } from './sound.ts';
 
@@ -25,7 +25,7 @@ export interface Lobby {
 export function openLobby(ui: HTMLElement): Lobby {
   const board = createQuickBoard(); let game: (GameHost & ReplayHost) | null = null;
   const host: GameHost & ReplayHost = {
-    board, start: () => game?.start(), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
+    board, start: (place) => game?.start(place), dropIn: (place) => game?.dropIn(place), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
     makeClip: (o) => (game ? game.makeClip(o) : Promise.reject(new Error('no game yet'))),
     setTier: (t) => { if (game) game.setTier(t); else settings.tier = t; }, tier: () => { if (!game) throw new Error('no engine yet'); return game.tier(); },
     setMuted: (m) => { if (game) game.setMuted(m); else settings.muted = m; }, muted: () => settings.muted,
@@ -37,11 +37,11 @@ export function openLobby(ui: HTMLElement): Lobby {
   const wake = () => sound.unlock(), gestures = ['pointerdown', 'keydown', 'touchend'] as const; for (const g of gestures) addEventListener(g, wake, { passive: true, capture: true });
   const lobby: Lobby = {
     screens, board, link,
-    progress: (p, label) => screens.setLoading(p, label),
+    progress: () => {}, // nobody is shown how far it is: the opening screen works, and that is all it says
     attach(g) { game = g; },
     ready() { for (const g of gestures) removeEventListener(g, wake, { capture: true }); screens.setReady(); },
-    menu(c) { ui.classList.toggle('bygone', !!c && outdated(c.code)); ui.classList.toggle('torn', !c && location.hash.startsWith('#r=')); screens.show('menu', { challenge: c ?? undefined }); }, // index.html says why there is nothing to watch
+    menu(c) { screens.show('menu', { challenge: c ?? undefined }); },
   };
-  screens.setLoading(0, 'Fuelling'); lobby.menu(link); if (location.hash === '#board') screens.show('board');
+  screens.setLoading(0, ''); lobby.menu(link); if (location.hash === '#board') screens.show('board');
   return lobby;
 }

@@ -18,9 +18,12 @@ export type StructStyle =
  * lattice: riveted iron tower on four splayed legs, the mask gives the taper (style 'crane'). spire: needle on top of a tower. pylon: stone or steel bridge tower with an arch. cable: main cable and hangers
  * of a suspension bridge, one cell = one hanger bay. statue: large green robed figure on a plinth, generic. collider: experiment hall over a shaft, corrugated, painted with a large detector cross-section.
  * mansard: six-storey limestone block with zinc roof, dormers and iron balconies. brownstone: row house with stoop, cornice and fire escape. walkup: tenement with fire escapes and a water tank.
+ * jet: parked aircraft, 3 x 1 x 3 cells, nose along local -X, plain white or grey, no markings. saucer: parked disc, about 18 m across. bunker: earth-covered concrete arch with a steel door. sphere: spherical pressure
+ * tank on legs (style 'tank'). monument: big stone arch with one opening, the mask says where.
  * neon: narrow Tokyo building, every floor another sign (invented words). tiled: low house with a tiled roof. mission: white stucco, red tiles, arches. hall: iron and glass market hall. terminal: long low airport or cruise terminal.
  */
-export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal';
+export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal'
+  | 'jet' | 'saucer' | 'bunker' | 'sphere' | 'monument';
 
 /** What things are made of. Decides how they break and what they do to whatever they land on. */
 export type Material = 'steel' | 'glass' | 'concrete' | 'brick' | 'wood' | 'fuel' | 'asphalt' | 'dough';
@@ -54,7 +57,8 @@ export interface StructureDef {
   /** Energy needed to break a cell (arbitrary "toughness" units, 1 = normal office cell). */
   hp: number;
   /** Detonates when any cell breaks. */
-  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number };
+  /** lights: fuses, gas mains, ring tunnels: when this one goes off, structure `id` goes off `after` seconds later, however far away it is (nothing happens if that one is gone already). */
+  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number; lights?: readonly { readonly id: number; readonly after: number }[] };
   tint: Vec3;           // linear-ish 0..1 base colour of the facade
   seed: number;         // integer
   hero: boolean;        // named landmark: gets a label in the world and priority in the tally tour
@@ -94,7 +98,8 @@ export type PropType =
 
 export interface PropDef { id: number; type: PropType; x: number; y: number; z: number; yaw: number; scale: number; value: number; label: string; }
 
-export type PickupType = 'x2' | 'x3' | 'x5' | 'half' | 'fuel' | 'cash';
+/** x4 replaces an x2. heartbreaker: halves the damage so far and cancels the multiplier. crashbreaker: goes off at once, whatever the count says. (x3, x5, half: up in space.) */
+export type PickupType = 'x2' | 'x3' | 'x5' | 'half' | 'fuel' | 'cash' | 'x4' | 'heartbreaker' | 'crashbreaker';
 export interface PickupDef { id: number; stage: 'orbit' | 'approach' | 'crash'; type: PickupType; x: number; y: number; z: number; r: number; label: string; value: number; }
 
 export type SatelliteType = 'comsat' | 'spy' | 'telescope' | 'cubesat' | 'station' | 'dish' | 'roadster' | 'toolbag'
@@ -191,6 +196,12 @@ export interface RoadUse { kind: 'bridge' | 'elevated' | 'runway'; axis: 0 | 2; 
 /** What a structure is to the rest of the world: decides the consequences of losing it. */
 export type Role = 'power' | 'comms' | 'cooling' | 'paperwork' | 'silo';
 
+/**
+ * Where a run begins. drop = false: the launch over the Atlantic (GLOBE.START), nose towards `place`; where you go from there is up to you. drop = true: at the top of the dive onto `place`
+ * (retry, or a place you have been to before), a quarter of a second before 'entry'.
+ */
+export interface Start { readonly drop: boolean; readonly place: number; }
+
 /** What grows or stands on the land, index into LandField.cover. */
 export const COVER = ['sea', 'town', 'trees', 'grass', 'field', 'bare', 'ice'] as const;
 /** Coast and hills around a place, cut from real data, frozen in the repo. n x n samples, `cell` metres apart, sample (i, j) at x = (i - (n - 1) / 2) * cell, z likewise with j; index i + n * j. Read it with src/sim/places/land.ts. */
@@ -221,6 +232,8 @@ export interface GlobeView {
   /** Degrees of flight left: engine first, then the fall. The ring on the little globe. */ readonly range: number;
   /** The tank is dry and the ship is coming down, wherever that is. Steering still works. */ readonly falling: boolean;
   /** The place we are heading for. angle: degrees to go; bearing: radians, right positive; eta: seconds at this speed. */
+  /** The Endurable in ball space: it turns its docking port (local +Z) towards whoever comes near, so where it points is state, not a function of time. null = gone or docked. (Filled by the flight package.) */
+  readonly ring?: null | { readonly at: Vec3; readonly quat: Quat };
   readonly lock: null | { readonly place: number; readonly angle: number; readonly bearing: number; readonly eta: number; readonly reach: boolean };
 }
 
@@ -253,6 +266,9 @@ export interface RocketState {
   live: boolean;
 }
 
+/** One blow a vehicle has taken, in its own axes (nose = -Z, origin = centre of the undamaged body): where, which way the metal was pushed (unit vector), and how deep, metres. */
+export interface Dent { x: number; y: number; z: number; nx: number; ny: number; nz: number; depth: number; }
+
 /** Dynamic rigid bodies (vehicles, chunky debris, rocket sections, the donut). */
 /** ring: the ring ship on the loose, one body: ref = satellite id, hx = hy = outer radius, hz = tube radius, axle along local Z. */
 export type BodyKind = 'vehicle' | 'chunk' | 'rocket' | 'donut' | 'container' | 'ring';
@@ -271,6 +287,10 @@ export interface BodyState {
   crumple: number;
   /** Vehicles: height left after something flattened it, 1 = full, 0.35 = pancake. hy already includes it. */
   squash: number;
+  /** Vehicles: the deepest blows so far, at most four; a deeper one replaces the shallowest. Same array object for the life of the body, so compare lengths and depths, not identity. */
+  dents?: readonly Dent[];
+  /** Vehicles: bit 0..3 = wheel gone (front left, front right, rear left, rear right), 4 = bonnet, 5 = boot, 6 = front bumper, 7 = rear bumper, 8 = left door, 9 = right door. */
+  lost?: number;
   hidden: boolean;             // sank / removed
 }
 
@@ -369,7 +389,9 @@ export type SimEvent =
   | { t: 'arrive'; place: number; from: Vec3; to: Vec3; yaw: number }
   /** The tank ran dry on the globe. */
   | { t: 'dry' }
-  | { t: 'medal'; tier: 1 | 2 | 3 };
+  | { t: 'medal'; tier: 1 | 2 | 3 }
+  /** More traffic is on its way into the crash: n vehicles, led by `lead` (a vehicle id, already a body), from pos, there in `eta` seconds. */
+  | { t: 'wave'; lead: number; n: number; pos: Vec3; eta: number; label: string };
 
 /** For the docking reticle. Metres, m/s, rad/s; rates are clockwise-positive as seen by the player, like sx. */
 export interface DockView {
@@ -385,7 +407,15 @@ export interface SimView {
   readonly space: SpaceLayout;
   /** Number of the place we are at; 0 on the globe. */ readonly place: number;
   /** null from 'entry' on. */ readonly globe: GlobeView | null;
+  /** Degrees: the point of the Earth that is (0, 0) of the city space, and how its axes are turned (PlaceDef.turn). For a real place the same as in layout.def, for "nowhere in particular" wherever the ship came down. */
+  readonly origin?: { readonly lat: number; readonly lon: number; readonly turn: number };
+  /** During the crash: the yaw of the aftertouch, after the wreck has been turned along its street. "Stick up" pushes towards (-sin aim, -cos aim). The camera stands behind it, otherwise up is not away. */ readonly aim?: number;
   /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
+  readonly start: Start;
+  /** Seconds on the crash clock (15 at first contact, then 0), -1 before and after. Counts in seconds of the player, not of the slowed-down world. */ readonly crashLeft: number;
+  /** Vehicles and buildings still to be wrecked before the next crashbreaker is ready; 0 = ready (boomReady), -1 = there will not be another. */ readonly boomIn: number;
+  /** How many it took for this one, for a strip that fills up. */ readonly boomOf: number;
+  /** Best medal of layout.def.medals reached so far. */ readonly medal: 0 | 1 | 2 | 3;
   readonly step: number;       // steps since start
   readonly time: number;       // step * SIM_DT
   readonly phase: Phase;
@@ -474,6 +504,8 @@ export interface Replay {
   name: string;                // player tag, [A-Za-z0-9_ .-]{1,16}
   score: number;               // claimed total; verified by re-simulating
   steps: number;               // sim steps until settled
+  start: Start;
+  /** Where it came down. A claim for quick labels; the referee works out the real one. */ place: number;
   frames: InputFrame[];        // one per INPUT_EVERY steps
 }
 
@@ -485,6 +517,7 @@ export interface BoardEntry {
   verified: boolean;
   mine?: boolean;
   place?: string;              // impact place, only set by the verifier
+  /** Number of the place (PlaceDef.n), from the code's own header until the verifier has set it. */ where?: number;
   pub?: string;                // the browser it came from, a random number
 }
 

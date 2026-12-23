@@ -12,8 +12,8 @@ import { type BurstStyle, Shards } from './shards.ts';
 import { fxBlending } from '../passes.ts';
 import { sharedModels, worldOf } from './util.ts';
 
-const CELL: Record<PickupType, number> = { x2: 0, x3: 1, x5: 2, half: 3, fuel: 4, cash: 5 };
-const COLOR: Record<PickupType, [number, number, number]> = { x2: [0.30, 0.82, 1.0], x3: [1.0, 0.66, 0.16], x5: [1.0, 0.24, 0.42], half: [1.0, 0.07, 0.035], fuel: [0.42, 1.0, 0.58], cash: [0.62, 1.0, 0.24] };
+const CELL: Record<PickupType, number> = { x2: 0, x3: 1, x5: 2, half: 3, fuel: 4, cash: 5, x4: 2, heartbreaker: 3, crashbreaker: 4 };
+const COLOR: Record<PickupType, [number, number, number]> = { x2: [0.30, 0.82, 1.0], x3: [1.0, 0.66, 0.16], x5: [1.0, 0.24, 0.42], half: [1.0, 0.07, 0.035], fuel: [0.42, 1.0, 0.58], cash: [0.62, 1.0, 0.24], x4: [1.0, 0.24, 0.42], heartbreaker: [1.0, 0.07, 0.035], crashbreaker: [1.0, 0.66, 0.16] };
 const FACE = `italic 900 %px "Barlow Condensed", "Arial Narrow", sans-serif-condensed, sans-serif`;
 const face = (px: number) => FACE.replace('%', String(px));
 

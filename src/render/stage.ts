@@ -1,0 +1,169 @@
+/**
+ * Puts the picture together: owns the engine, the modules and their lives. The game asks for a frame; what is not there yet is simply not in it.
+ *
+ *   home()      space and the ship, nothing else: the first scene, and all a launch needs
+ *   rest()      everything else, behind the picture, in the order of need
+ *   prepare(n)  fill the city with this place while nobody sees it; the newest call wins
+ *   ready       number of the place that is complete, -1 while there is none; finish(n) waits for it (films are cut after the fact, they can)
+ *
+ * A module is found by itself as soon as its file exists (SLOTS). Its life: made (its own files, its materials on meshes) -> programs handed to the
+ * driver -> filled with a place -> pictures up, every program drawn once out of sight -> shown. So whatever is shown has nothing left that could hold up a frame.
+ */
+import * as THREE from 'three';
+import type { PinView } from '../contracts.ts';
+import type { QualityTier, SimEvent, SimView, World } from '../types.ts';
+import { layoutOf } from '../sim/places/index.ts';
+import { Backlog, Warmer, type Work } from '../boot/warm.ts';
+import type { Director } from './director.ts';
+import { Engine } from './engine.ts';
+import { type LightPreset, mixPreset, PRESETS, setLight } from './light/index.ts';
+import type { FrameCtx, PlaceModule, PlaceModuleFactory, StageCtx } from './module.ts';
+import type { Distortion } from './post.ts';
+import { MAX_WAVES } from './post.ts';
+import type { DoomModule } from './doom/index.ts';
+import type { MoonModule } from './moon/index.ts';
+
+export type Slot = 'space' | 'ship' | 'fx' | 'sky' | 'land' | 'buildings' | 'cars' | 'streetside';
+/** What a module may have beyond PlaceModule. Looked up by name; nobody has to offer any of it. */
+export interface StageModule extends PlaceModule {
+  /** Overrides when it is seen (and updated). */
+  shows?(f: FrameCtx): boolean;
+  /** space: signs for the HUD, CSS pixels; light on the globe; "this place is probably next". */
+  pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void;
+  /** fx: what blasts do to the lens. ship: the hot air behind it. */
+  readonly flash?: number; readonly shake?: number; readonly distortions?: readonly Distortion[]; readonly shimmer?: Distortion;
+}
+/** Handed to every module. early(): the materials hang on meshes, the files are still on their way: the driver may begin. */
+export interface EarlyCtx extends StageCtx { early(o: THREE.Object3D): void }
+interface Part { slot: Slot; rank: number; city: boolean; m: StageModule | null; made: Promise<void> | null; /** Every program has been drawn. */ built: boolean; /** Place it is filled with, -1 = none, or half of one. */ place: number; /** Place it could not be filled with. */ lame: number; filling: Promise<void> | null }
+
+const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/index.ts', './sky/index.ts', './land/index.ts', './build/index.ts', './cars/index.ts', './street/index.ts']) as Record<string, () => Promise<Record<string, PlaceModuleFactory>>>;
+/** File, factory, and its turn: ranks up to 9 belong to the place somebody is falling towards. */
+const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number, city: boolean]> = {
+  space: ['./space3/index.ts', 'createSpace', 0, false], ship: ['./ship/index.ts', 'createShip', 0, false], fx: ['./fx3/index.ts', 'createFx', 2, false],
+  land: ['./land/index.ts', 'createLand', 3, true], sky: ['./sky/index.ts', 'createSky', 4, true], buildings: ['./build/index.ts', 'createBuildings', 5, true], cars: ['./cars/index.ts', 'createCars', 6, true], streetside: ['./street/index.ts', 'createStreetside', 7, true],
+};
+const LENS = 1, PLACE = 2.5, EXTRA = 20;
+/** Docking happens in orbit, whatever the simulation calls it. */
+const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world);
+/** One dropped file must not cost the Moon. */
+const again = <T>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get));
+
+export class Stage {
+  readonly engine: Engine; readonly work: Backlog; readonly warm: Warmer;
+  private parts: Record<Slot, Part>; private want = -1; private lit = ''; private globe: { preset: LightPreset; sun: THREE.Vector3 } = { preset: PRESETS.dusk, sun: new THREE.Vector3(0, 0.3, -1).normalize() };
+  private moon: MoonModule | null = null; private doom: DoomModule | null = null; private more: Promise<void> | null = null; private moonDay: boolean | null = null;
+  /** The Moon will not come (offline, say): never wait for it. */
+  stranded = false;
+
+  /** off = compile and draw everything when it is first seen (still pictures for tests). */
+  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false) {
+    this.engine = new Engine(canvas, tier); this.work = new Backlog(this.engine.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(this.engine, this.work, off);
+    this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], city: SLOTS[slot][3], m: null, made: null, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
+  }
+
+  // ── Building ─────────────────────────────────────────────────────────────────────────────────
+  async home(): Promise<void> { await Promise.all([this.make('space'), this.make('ship')]); }
+  /** Everything else. Resolves when the last lamp stands. */
+  async rest(): Promise<void> {
+    const E = this.engine as Engine & { warm?(): Work }; if (E.warm) void this.work.add('lenses', LENS, E.warm()).catch((e: unknown) => console.warn('[stage] lenses', e));
+    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made); // files side by side, the rest in turn
+    for (const r of await Promise.allSettled(all.map((s) => this.make(s)))) if (r.status === 'rejected') console.warn('[stage]', r.reason);
+  }
+  /** Which modules are version 3's own. */
+  get own(): Slot[] { return (Object.keys(SLOTS) as Slot[]).filter((s) => !!FILES[SLOTS[s][0]]); }
+
+  private make(slot: Slot): Promise<void> {
+    const p = this.parts[slot], [file, name] = SLOTS[slot]; return (p.made ??= (async () => {
+      const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
+      const m: StageModule = FILES[file] ? await (await again(FILES[file]))[name](c) : await (await again(() => import('./standins.ts'))).standin(slot, c, this.engine);
+      p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); await this.fill(p);
+    })());
+  }
+  /** A module that cannot take a place (lame) is left out of the picture there; trying it again and again would only stop the page. */
+  private fill(p: Part): Promise<void> {
+    return (p.filling ??= this.work.add(p.slot, p.rank, this.filling(p)).then(() => { p.lame = 0; }, (e: unknown) => { p.lame = this.want; console.error(`[stage] ${p.slot} cannot take place ${this.want}`, e); })
+      .finally(() => { p.filling = null; if (p.city && p.place !== this.want && p.lame !== this.want) void this.fill(p); }));
+  }
+  /** Programs, then the numbers of the place, then everything onto the card. Starts over when somebody wants another place in the meantime. */
+  private *filling(p: Part): Work {
+    const m = p.m!; if (!p.built) yield* this.warm.ask(m.object, p.slot);
+    for (let n = p.city ? this.want : 0; !p.built || p.place !== n; n = p.city ? this.want : 0) {
+      p.place = -1; if (n > 0) { const load = m.load(layoutOf(n)); let cut = false; for (;;) { if (this.want !== n) { load.return(); cut = true; break; } if (load.next().done) break; yield; } if (cut) continue; }
+      yield* this.warm.ready(m.object, p.slot); p.built = true; p.place = n;
+    }
+  }
+
+  /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
+  prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.city && p.m) void this.fill(p); }
+  get ready(): number { return Object.values(this.parts).every((p) => (p.city && p.lame === this.want) || (p.built && (!p.city || p.place === this.want))) ? this.want : -1; }
+  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.all(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
+
+  // ── The two ends of the world ────────────────────────────────────────────────────────────────
+  /** The Moon and the end of the world: hardly any run gets to see them, so they come last. */
+  extras(): Promise<void> { return (this.more ??= this.work.add('moon and doom', EXTRA, this.extra()).catch((e: unknown) => { console.warn('[stage] extras', e); this.stranded = true; this.more = null; })); }
+  private *extra(): Work {
+    const E = this.engine, L = layoutOf(1), got: { M?: typeof import('./moon/index.ts'); D?: typeof import('./doom/index.ts') } = {};
+    yield Promise.all([again(() => import('./moon/index.ts')).then((m) => { got.M = m; }), again(() => import('./doom/index.ts')).then((m) => { got.D = m; })]);
+    if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield moon.preload(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
+    if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield doom.preload(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; }
+  }
+  /** The run got to the Moon, or to the end of the world, before the scenery did. */
+  missing(s: SimView): boolean { const m = !this.stranded && ((s.world === 'moon' && !this.moon) || (!!s.doom && !this.doom)); if (m) void this.extras(); return m; }
+
+  // ── Every frame ──────────────────────────────────────────────────────────────────────────────
+  /** Camera, modules, lens, picture. `pose` may still move the camera after the director has. */
+  present(f: FrameCtx, events: readonly SimEvent[], dir: Director, pose?: () => void): void {
+    const E = this.engine, P = E.post, { sim } = f, D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
+    if (end) dir.film = null; else { dir.update(f, events); pose?.(); }
+    this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
+    if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
+    for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
+    E.render(f);
+  }
+  /** One world at a time: the globe, a city, the Moon, or what is left of the planet. The others cost nothing, not even an update. */
+  update(f: FrameCtx, events: readonly SimEvent[]): void {
+    const w = worldOf(f.sim), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.lighten(f, w);
+    for (const p of Object.values(this.parts)) { const m = p.m; if (!m) continue; const on = p.built && !gone && (m.shows?.(f) ?? this.shows(p, f, w)); m.object.visible = on; if (on) this.turn(m, f, events); }
+    if (D) { D.object.visible = over; if (over) this.turn(D, f, events); }
+    if (this.moon) { const on = w === 'moon' && !gone; this.moon.object.visible = on; if (on) this.turn(this.moon, f, events); }
+  }
+  private turn(m: { onEvents?(e: readonly SimEvent[], f: FrameCtx): void; update(f: FrameCtx): void }, f: FrameCtx, events: readonly SimEvent[]): void { if (events.length) m.onEvents?.(events, f); m.update(f); }
+  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' : w === 'city' && p.place === f.sim.place; }
+
+  /** The hour goes with the place: the globe has its own light, a place its preset, and while the ship falls through the air the one becomes the other. The Moon brings its own sun. */
+  private lighten(f: FrameCtx, w: World): void {
+    const E = this.engine, moon = w === 'moon' ? this.moon : null;
+    if (moon) { const s = moon.sun, day = s.day > 0.5; E.relight(s); if (day !== this.moonDay) { this.moonDay = day; this.reflect(moon.envMaps(f.renderer)[day ? 0 : 1]); } return; }
+    if (this.moonDay !== null) { this.moonDay = null; this.lit = ''; }
+    if (w === 'orbit') { const g = this.parts.space.m?.globeLight?.(f); if (g) { this.globe.preset = g.preset; this.globe.sun.copy(g.sun); } this.light(`globe ${this.globe.sun.toArray().map((v) => v.toFixed(2))} ${this.globe.preset.el}`, () => setLight(this.globe.preset, g ? this.globe.sun : undefined)); return; }
+    const to = PRESETS[f.sim.layout.def.light]; if (!to) return; const k = f.phase === 'entry' ? Math.round(THREE.MathUtils.smoothstep(f.sim.phaseTime, 0.15, 1.1) * 12) / 12 : 1;
+    this.light(`${f.sim.layout.def.light} ${k}`, () => { if (k < 1) setLight(mixPreset(this.globe.preset, to, k)); else setLight(to); });
+  }
+  private light(key: string, set: () => void): void { if (key !== this.lit) { this.lit = key; set(); } }
+  /** The ship mirrors where it is; its own module takes over again as soon as a run is back in space. */
+  private reflect(t: THREE.Texture): void { this.parts.ship.m?.object.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.envMap = t; m.envMapIntensity = 1; } }); }
+  /** What blasts and engines do to the lens. */
+  private lens(P: Engine['post'], dir: Director): void {
+    const fx = this.parts.fx.m, ship = this.parts.ship.m, waves = fx?.distortions; P.flash = (fx?.flash ?? 0) * (dir.film && dir.mode === 'cinematic' ? 0.55 : 1); /* a replay stands closer than anyone should */ dir.tremor = (fx?.shake ?? 0) * 0.8;
+    P.waves.length = 0; if (waves) for (const w of waves) P.waves.push(w); const hot = ship?.shimmer;
+    if (hot && hot.strength > 0 && ship!.object.visible) { let i = 0; while (i < P.waves.length && P.waves[i]?.strength > 0) i++; if (i < MAX_WAVES) P.waves[i] = hot; }
+  }
+  /** The end of the world directs itself: its camera, its light, its cuts. */
+  private lastDays(D: DoomModule, f: FrameCtx): void {
+    const p = this.engine.post, space = D.shot === 'space'; p.flash = D.flash; p.space = space ? 1 : 0; p.bars = 1; p.rush = p.aperture = p.focus = p.whiteout = p.fade = 0; p.aberration = D.shake * 0.5; p.sharpWithin = 1e5; if (space) p.waves.length = 0; if (D.cut) p.cut = true;
+    f.focus.copy(f.camera.position); if (!space) f.focus.addScaledVector(f.camera.getWorldDirection(AHEAD), 160).setY(20);
+  }
+  /** Signs for what lies on and above the globe. */
+  pins(f: FrameCtx, w: number, h: number): readonly PinView[] { this.signs.length = 0; return worldOf(f.sim) === 'orbit' ? (this.parts.space.m?.pins?.(f, w, h, this.signs) ?? this.signs) : this.signs; }
+  private signs: PinView[] = [];
+
+  /** Everything as it was before anybody crashed into it. */
+  reset(): void { for (const p of Object.values(this.parts)) p.m?.reset?.(); this.moon?.reset?.(); this.doom?.reset?.(); this.engine.chain.reset(); this.engine.shadowDirty = true; }
+  /** Another number of samples: for the driver every program is new again. */
+  setTier(t: QualityTier): void {
+    const E = this.engine, was = E.quality.tier; E.setTier(t); if (E.quality.tier === was) return; this.warm.forget();
+    for (const p of Object.values(this.parts)) if (p.m && p.built) void this.work.add(`${p.slot}: again`, p.rank, this.warm.ready(p.m.object, p.slot));
+  }
+}
+const AHEAD = new THREE.Vector3();

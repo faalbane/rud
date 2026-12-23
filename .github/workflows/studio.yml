@@ -1,0 +1,35 @@
+# Takes pictures of the dev pages, or of the game, on a real Apple graphics chip and says what every module of the picture costs there (tools/studio.mjs).
+# Started by hand; reads the repository, writes nothing. Pictures come out as text in the log, too:
+#   gh workflow run studio.yml --ref main [-f shots='[{"page":"/dev/place.html?p=2&q=high&v=none","shots":[{"name":"a","eval":"cam(3,3,214,-14,4,120,62)","cost":true}]}]']
+#   gh api repos/OWNER/REPO/actions/jobs/JOB/logs > job.log && node tools/mac-probe.mjs --unpack job.log --out pictures
+name: Photo studio
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: 'Branch, tag or full commit id (empty = the commit this was started on)', default: '' }
+      shots: { description: 'The list as JSON (empty = tools/studio.json)', default: '' }
+      browser: { description: 'chrome or webkit', default: 'chrome' }
+permissions: { contents: read }
+env: { FORCE_COLOR: 0, PLAYWRIGHT: '1.63.0' }
+jobs:
+  studio:
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.commit || github.sha }}', persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Playwright, with Chrome from the machine
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "${{ inputs.browser == 'webkit' && '0' || '1' }}", BROWSER: '${{ inputs.browser }}' }
+        run: |
+          mkdir -p pw && cd pw && npm init -y >/dev/null && npm i --no-audit --no-fund "playwright@$PLAYWRIGHT"
+          if [ "$BROWSER" = webkit ]; then npx playwright install webkit; fi
+      - name: Pictures
+        env: { SHOTS: '${{ inputs.shots }}', BROWSER: '${{ inputs.browser }}', PART: '${{ matrix.part }}/3' }
+        run: node tools/studio.mjs --json "$SHOTS" --part "$PART" --browser "$BROWSER" --out studio --log-pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'studio-${{ matrix.part }}', path: studio, retention-days: 3 }

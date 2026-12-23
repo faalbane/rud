@@ -1,0 +1,110 @@
+/**
+ * The town's ground as instances of one square of 96 m: a plot with its pavement and kerb in the middle, half a street on every side. The vertex shader
+ * bends it to what is really there (sides without a street, ramps, slopes, craters) from five texels per square, so a new place is 1,225 x 5 numbers.
+ */
+import * as THREE from 'three';
+import type { PlaceLayout } from '../../types.ts';
+import { CORNER, HALF, hash, KINDS, Plots, WALK } from './height.ts';
+
+/** Most squares each way that fit on the land field. */
+export const SPAN = 36;
+const E = 48 - HALF, C = E - CORNER;
+/** Zones of the mesh: carriageway, kerbstone, everything inside. */
+const ROAD = 0, STONE = 1, PLOT = 2;
+
+/** One quadrant is worked out, the other three are its mirror images. `along`: metres from the middle of a side towards the corner; `arc`: pieces of the corner; `road`, `walk`: distances of the rings from the kerb. */
+function square(along: number[], arc: number, road: number[], walk: number[], fine: boolean, inner: number): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], zone: number[] = [], idx: number[] = [];
+  /** Points of the kerb line of a quadrant: place, direction outwards, place on the outer square, metres along. */
+  const line: { x: number; z: number; nx: number; nz: number; ox: number; oz: number; s: number; corner: boolean }[] = [];
+  for (const a of along) line.push({ x: a, z: E, nx: 0, nz: 1, ox: a, oz: 48, s: a, corner: false });
+  for (let i = 1; i < arc; i++) { const t = i / arc, g = (t * Math.PI) / 2, nx = Math.sin(g), nz = Math.cos(g); line.push({ x: C + CORNER * nx, z: C + CORNER * nz, nx, nz, ox: t <= 0.5 ? C + (48 - C) * t * 2 : 48, oz: t <= 0.5 ? 48 : 48 - (48 - C) * (t * 2 - 1), s: C + CORNER * g, corner: true }); }
+  for (let i = along.length - 1; i >= 0; i--) line.push({ x: E, z: along[i], nx: 1, nz: 0, ox: 48, oz: along[i], s: C + CORNER * Math.PI / 2 + C - along[i], corner: false });
+  type Ring = { d: number; y: number; n: number /** 1 = the normal points outwards, 0 = up. */; z: number };
+  const at = (p: (typeof line)[number], r: Ring): [number, number, number, number] => { // x, z, and the normal's share outwards
+    if (r.d >= 0) { const w = r.d / HALF; return [p.x + (p.ox - p.x) * w, p.z + (p.oz - p.z) * w, 0, 0]; }
+    if (r.d > -CORNER) return [p.x + p.nx * r.d, p.z + p.nz * r.d, 0, 0];
+    const h = E + r.d; return p.corner ? [h, h, 0, 0] : p.nz ? [Math.min(p.x, h), h, 0, 0] : [h, Math.min(p.z, h), 0, 0];
+  };
+  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => { if (flip) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); };
+  const band = (o: Ring, i: Ring) => {
+    for (let q = 0; q < 4; q++) { const sx = q & 1 ? -1 : 1, sz = q & 2 ? -1 : 1, first = pos.length / 3;
+      for (const p of line) for (const r of [o, i]) { const [x, z] = at(p, r); pos.push(x * sx, r.y, z * sz); const l = Math.hypot(r.n, 1 - r.n) || 1; nor.push((p.nx * r.n * sx) / l, (1 - r.n) / l, (p.nz * r.n * sz) / l); uv.push(p.s, r.d); zone.push(r.z); }
+      for (let k = 0; k < line.length - 1; k++) { const a = first + k * 2; quad(a, a + 1, a + 2, a + 3, sx * sz < 0); }
+    }
+  };
+  for (let k = 0; k < road.length - 1; k++) band({ d: road[k], y: 0, n: 0, z: ROAD }, { d: road[k + 1], y: 0, n: 0, z: ROAD });
+  if (fine) { const p: Ring[] = [{ d: 0, y: 0, n: 0.94, z: STONE }, { d: -0.010, y: 0.86, n: 0.94, z: STONE }, { d: -0.022, y: 0.955, n: 0.5, z: STONE }, { d: -0.045, y: 1, n: 0.0, z: STONE }, { d: -0.16, y: 1, n: 0, z: STONE }]; for (let k = 0; k < p.length - 1; k++) band(p[k], p[k + 1]); }
+  else { band({ d: 0, y: 0, n: 0.94, z: STONE }, { d: -0.03, y: 1, n: 0.6, z: STONE }); band({ d: -0.03, y: 1, n: 0, z: STONE }, { d: -0.16, y: 1, n: 0, z: STONE }); }
+  for (let k = 0; k < walk.length - 1; k++) band({ d: walk[k], y: 1, n: 0, z: PLOT }, { d: walk[k + 1], y: 1, n: 0, z: PLOT });
+  { const h = E + walk[walk.length - 1], first = pos.length / 3, n = inner, line2 = Array.from({ length: n + 1 }, (_, i) => (n === 2 * Math.ceil(h) ? Math.max(-h, Math.min(h, i - n / 2)) : -h + (2 * h * i) / n)); // the plot; with metre squares its edge has the points of the pavement's
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { pos.push(line2[i], 1, line2[j]); nor.push(0, 1, 0); uv.push(0, -20); zone.push(PLOT); }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = first + i + j * (n + 1); idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
+  { const y = -4, first = pos.length / 3, e = [[-48, -48], [48, -48], [48, 48], [-48, 48]]; // a skirt: hides the seam to neighbours of another fineness on a slope
+    for (let s = 0; s < 4; s++) { const [x0, z0] = e[s], [x1, z1] = e[(s + 1) % 4], a = first + s * 4; for (const [x, z, yy] of [[x0, z0, 0], [x1, z1, 0], [x0, z0, y], [x1, z1, y]]) { pos.push(x, yy, z); nor.push(0, 1, 0); uv.push(0, 9); zone.push(ROAD); } idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aZone', new THREE.Float32BufferAttribute(zone, 1)); g.setIndex(idx); return g;
+}
+const steps = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
+/** From one metre away to the horizon. */
+const LODS = [
+  () => square(steps(C), 8, [HALF, 9.2, 8.2, 7.2, 6.2, 5.2, 4.2, 3.2, 2.2, 1.2, 0.45, 0], [-0.16, -0.7, -1.3, -2.1, -3.2, -WALK], true, 2 * Math.ceil(E - WALK)),
+  () => square([0, 12, 24, 31, 32, C], 4, [HALF, 0], [-0.16, -1.3, -WALK], true, 6),
+  () => square([0, 31, 32, C], 2, [HALF, 0], [-0.16, -WALK], false, 2),
+];
+/** Distances (m, for a 55 degree lens) at which the next coarser mesh takes over. */
+const REACH = [95, 300, 1e9];
+
+/** The numbers the shaders read, five texels per square:
+ *  0  street west, east, north, south: 0 = none, else 1 + class
+ *  1  kind, random number 0..1, 1 = touches water, 1 = outside the block map
+ *  2  middle and half size of the group of squares it belongs to (stadium)
+ *  3  a random number for each of the four streets, the same on both sides of the street
+ *  4  class of the four crossings: north-west, north-east, south-west, south-east */
+export const TEXELS = 5;
+
+export class Tiles {
+  readonly tTile: THREE.DataTexture; readonly meshes: THREE.Mesh[] = []; readonly uTile = { value: new THREE.Vector4() };
+  private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
+  /** Per used square: index, middle, lowest and highest point. */
+  private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0;
+  constructor(material: THREE.Material, private readonly far: number) {
+    this.tTile = new THREE.DataTexture(new Float32Array(SPAN * TEXELS * SPAN * 4), SPAN * TEXELS, SPAN, THREE.RGBAFormat, THREE.FloatType); this.tTile.needsUpdate = true;
+    for (const make of LODS) {
+      const b = make(), g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
+      const a = new Float32Array(SPAN * SPAN), at = new THREE.InstancedBufferAttribute(a, 1); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTile', at); g.instanceCount = 0; this.list.push(a); this.attr.push(at);
+      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; this.meshes.push(m);
+    }
+  }
+  /** Writes a place into the texture. `lift`: height of the ground at a point. */
+  *load(l: PlaceLayout, lift: (x: number, z: number) => number, shore: (x: number, z: number) => number): Generator<void> {
+    const P = Plots.of(l), g = l.grid, d = this.tTile.image.data as unknown as Float32Array, W = SPAN * TEXELS * 4; d.fill(0); this.n = 0; const nc = Math.min(P.nc, SPAN), nr = Math.min(P.nr, SPAN), kindAt = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? -1 : P.kind[c + P.nc * r]);
+    this.uTile.value.set(g.x0 + P.c0 * g.pitch, g.z0 + P.r0 * g.pitch, g.pitch, 0);
+    const klass = (axis: number, i: number, a: number, b: number) => streetClass(l, axis, i, a, b), stadium = KINDS.indexOf('stadium');
+    for (let r = 0; r < nr; r++) {
+      for (let c = 0; c < nc; c++) {
+        const k = P.kind[c + P.nc * r]; if (k < 0) continue; const s = P.sides[c + P.nc * r], o = r * W + c * TEXELS * 4, C0 = c + P.c0, R0 = r + P.r0, x = g.x0 + (C0 + 0.5) * g.pitch, z = g.z0 + (R0 + 0.5) * g.pitch;
+        const w = s & 1 ? 1 + klass(2, C0, kindAt(c - 1, r), k) : 0, e = s & 2 ? 1 + klass(2, C0 + 1, k, kindAt(c + 1, r)) : 0, n = s & 4 ? 1 + klass(0, R0, kindAt(c, r - 1), k) : 0, u = s & 8 ? 1 + klass(0, R0 + 1, k, kindAt(c, r + 1)) : 0;
+        d[o] = w; d[o + 1] = e; d[o + 2] = n; d[o + 3] = u; let wet = 1e9, lo = 1e9, hi = -1e9; for (let a = -48; a <= 48; a += 24) for (let b = -48; b <= 48; b += 24) { wet = Math.min(wet, shore(x + a, z + b)); const y = lift(x + a, z + b); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+        d[o + 4] = k; d[o + 5] = hash(C0 * 13 + l.def.n, R0 * 7 + l.seed); d[o + 6] = wet < 14 ? 1 : 0; d[o + 7] = C0 < 0 || R0 < 0 || C0 >= g.cols || R0 >= g.rows ? 1 : 0;
+        let a0 = c, a1 = c, b0 = r, b1 = r; if (k === stadium) { while (kindAt(a0 - 1, r) === k) a0--; while (kindAt(a1 + 1, r) === k) a1++; while (kindAt(c, b0 - 1) === k) b0--; while (kindAt(c, b1 + 1) === k) b1++; }
+        d[o + 8] = g.x0 + (P.c0 + (a0 + a1 + 1) / 2) * g.pitch; d[o + 9] = g.z0 + (P.r0 + (b0 + b1 + 1) / 2) * g.pitch; d[o + 10] = ((a1 - a0 + 1) * g.pitch) / 2; d[o + 11] = ((b1 - b0 + 1) * g.pitch) / 2;
+        d[o + 12] = hash(C0 * 2, R0 * 91 + 5); d[o + 13] = hash(C0 * 2 + 2, R0 * 91 + 5); d[o + 14] = hash(C0 * 91 + 3, R0 * 2 + 1); d[o + 15] = hash(C0 * 91 + 3, R0 * 2 + 3);
+        for (let q = 0; q < 4; q++) d[o + 16 + q] = Math.max(q & 1 ? e : w, q & 2 ? u : n) ? 1 + Math.floor(hash(C0 + (q & 1) + 400, R0 + (q >> 1) + 77) * 6) : 0;
+        const i = this.n++; this.ids[i] = c + r * SPAN; this.x[i] = x; this.z[i] = z; this.h[i] = hi - Math.min(lo, 0) > 1 ? hi : 0;
+      }
+      yield;
+    }
+    this.tTile.needsUpdate = true;
+  }
+  /** Picks fineness and throws out what is not in view. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
+  cull(see: (x: number, y: number, z: number, r: number) => number): void {
+    const { list, attr, meshes } = this; let a = 0, b = 0, c = 0;
+    for (let i = 0; i < this.n; i++) { const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (d < 0 || d > this.far) continue; const e = d - 48; if (e < REACH[0]) list[0][a++] = this.ids[i]; else if (e < REACH[1]) list[1][b++] = this.ids[i]; else list[2][c++] = this.ids[i]; }
+    const n = [a, b, c]; for (let k = 0; k < 3; k++) { (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n[k]; meshes[k].visible = n[k] > 0; if (n[k]) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n[k]); attr[k].needsUpdate = true; } }
+  }
+}
+/** 0 ordinary, 1 avenue (new asphalt, bus lane), 2 old (patched; cobbles in Paris), 3 industrial (concrete), 4 residential. The same along a whole line unless the plots on both sides say otherwise. */
+function streetClass(l: PlaceLayout, axis: number, i: number, a: number, b: number): number {
+  const K = (k: number) => KINDS[k], yard = (k: number) => k >= 0 && (K(k) === 'refinery' || K(k) === 'port' || K(k) === 'substation'), home = (k: number) => k < 0 || K(k) === 'suburb' || k > 8;
+  if (yard(a) && yard(b)) return 3; if (home(a) && home(b)) return 4; const h = hash(i * 7 + axis * 131, l.def.n * 977 + 13); return h < 0.24 ? 1 : h < 0.52 ? 2 : 0;
+}

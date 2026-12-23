@@ -15,7 +15,8 @@ const mem = new Map<string, string>();
 const good = await startDatabase(), silent = await startDatabase({ silent: true }), down = await startDatabase({ down: true });
 after(() => { good.close(); silent.close(); down.close(); });
 /** A run nobody else flew: n goes into the inputs. */
-const run = (n: number, score: number, name = 'ACE'): Replay => ({ v: 2, name, score, steps: 30, frames: Array.from({ length: 10 }, (_, i) => ({ sx: ((n >> i) & 1) * 3, sy: 0, burn: false, boom: false })) });
+const HEAD = { start: { drop: false, place: 2 }, place: 1 };
+const run = (n: number, score: number, name = 'ACE'): Replay => ({ ...HEAD, v: 2, name, score, steps: 30, frames: Array.from({ length: 10 }, (_, i) => ({ sx: ((n >> i) & 1) * 3, sy: 0, burn: false, boom: false })) });
 const player = 'ab'.repeat(12), someone = (n: number) => (1000 + n).toString(16).padStart(24, '0');
 
 test('names are cleaned for display, ordinary names survive', () => {
@@ -97,7 +98,7 @@ test('without a database the board still has your own runs, and says that nothin
 const flown = (seed: number, score: number, name = 'ACE', change?: (f: Replay['frames']) => void): Replay => {
   let r = seed * 7919 + 1; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647, frames: Replay['frames'] = []; let sx = 0, sy = 0, burn = false;
   for (let i = 0; i < 400; i++) { if (rnd() < 0.08) sx = Math.floor(rnd() * 15) - 7; if (rnd() < 0.05) sy = Math.floor(rnd() * 15) - 7; if (rnd() < 0.03) burn = !burn; frames.push({ sx, sy, burn, boom: false }); }
-  change?.(frames); return { v: 2, name, score, steps: 1200, frames };
+  change?.(frames); return { ...HEAD, v: 2, name, score, steps: 1200, frames };
 };
 
 test('a copied run is recognised, two honest ones are not', () => {
@@ -105,7 +106,7 @@ test('a copied run is recognised, two honest ones are not', () => {
   const copies = [flown(1, 9e9, 'B', (f) => { f[20].boom = f[21].boom = true; }), flown(1, 91e8, 'B', (f) => { f[390].sx = f[390].sx > 0 ? f[390].sx - 1 : f[390].sx + 1; }), flown(1, 92e8, 'B', (f) => { f.splice(300, 0, f[300]); }), flown(1, 93e8, 'B', (f) => { for (let i = 330; i < 340; i++) f[i] = { ...f[i], sx: 0 }; })];
   for (const [i, c] of copies.entries()) assert.equal(isCopy(m(c), a, false), true, 'copy ' + i);
   for (let i = 2; i < 200; i++) assert.equal(isCopy(m(flown(i, 9e9)), a, true), false);
-  const lazy = (at: number, score: number) => m({ v: 2, name: 'L', score, steps: 1200, frames: Array.from({ length: 400 }, (_, i) => ({ sx: 0, sy: 0, burn: i > at, boom: false })) });
+  const lazy = (at: number, score: number) => m({ ...HEAD, v: 2, name: 'L', score, steps: 1200, frames: Array.from({ length: 400 }, (_, i) => ({ sx: 0, sy: 0, burn: i > at, boom: false })) });
   assert.equal(isCopy(lazy(40, 5), lazy(41, 6), false), false, 'two beginners who hold one key'); assert.equal(isCopy(lazy(40, 5), lazy(40, 5), true), true);
 });
 
