@@ -1,5 +1,6 @@
 /** The one light everything stands in: a set of uniforms shared by reference by every material of the game. setLight() changes the time of day for all of them at once; no shader is ever rebuilt for it. */
 import * as THREE from 'three';
+import { BLAST } from '../fx3/lamps.ts';
 import { PRESETS, type LightName, type LightPreset } from './presets.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), v4 = (x = 0, y = 0, z = 0, w = 0) => new THREE.Vector4(x, y, z, w);
@@ -32,6 +33,8 @@ export const LIGHT = {
   uPlanet: { value: v4() },
   /** The layer of cumulus (sky module): how far inside a cloud a point is, a tile that repeats. A: x 1 / tile (m), zw where it lies; B: x height of the flat bellies, y 1 / thickness of the layer, z metres they have grown, w 0..1 there are any. */
   tCloud: { value: OPEN as THREE.Data3DTexture }, uCloudA: { value: v4(1 / 6144, 0, 0, 0) }, uCloudB: { value: v4(1250, 1 / 600, 0, 0) },
+  /** Explosions and fires, four at a time; the effects write them. */
+  ...BLAST,
   /** Seconds, runs slower in slow motion. */
   uTime: { value: 0 },
 };
