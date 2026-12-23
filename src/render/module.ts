@@ -42,5 +42,9 @@ export interface StageCtx { renderer: THREE.WebGLRenderer; quality: Quality; ear
  * city while it runs. Every material must hang on a mesh somewhere under `object` from the start (count = 0 or visible = false is fine), so
  * that the driver can be made to build its programs before anybody plays.
  */
-export interface PlaceModule extends RenderModule { load(l: PlaceLayout): Generator<void, void, void>; }
+export interface PlaceModule extends RenderModule {
+  load(l: PlaceLayout): Generator<void, void, void>;
+  /** What comes a moment after load() (the Earth around the place from close by, the names on the houses) is in the picture. For whoever cannot wait: photographs, films, tests. */
+  there?(place: number): Promise<void>;
+}
 export type PlaceModuleFactory = (c: StageCtx) => Promise<PlaceModule>;
