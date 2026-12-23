@@ -55,7 +55,7 @@ class Engine {
   update(f: AudioFrame, now: number): void {
     const { sim, realDt: dt } = f, { d, mix } = this; d.look(f.cam); const moon = sim.world === 'moon';
     const billed = f.screen === 'invoice' || f.screen === 'clip' || (f.screen === 'board' && f.mode === 'tour'), scene = f.mode === 'menu' ? 'menu' : sim.doom ? 'doom' : billed ? 'bill' : f.tour ? 'tour' : sim.phase === 'settled' ? 'crash' : sim.phase;
-    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim.globe); if (scene === 'approach') this.street.arrive(sim.place); }
+    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim); if (scene === 'approach') this.street.arrive(sim.place); }
     if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
@@ -78,15 +78,15 @@ class Engine {
 
   /** Out there the music is far away: it comes closer when there is somewhere to go. */
   private launch(now: number, attack: number): void { this.score.hit(now, 0.46, 0, attack); this.mix.musicCut.jump(7000, now); this.mix.musicCut.to(2600, now, 1.2); }
-  private enter(scene: string, now: number, moon: boolean, G: SimView['globe']): void {
-    const was = this.scene, S = this.score; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
+  private enter(scene: string, now: number, moon: boolean, sim: SimView): void {
+    const was = this.scene, S = this.score, G = sim.globe; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
     if (scene === 'docking' || scene === 'lunar' || scene === 'doom' || (scene === 'approach' && this.special)) void this.a.want('pads').catch(() => {});
     if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9); this.mix.musicCut.jump(900, now); }
     else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else { this.launch(now, 0.35); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } } } // who starts above the roofs has no countdown
     else if (scene === 'approach') { S.hit(now, 0.26, 0.3); this.mix.musicCut.jump(20000, now); }
     else if (scene === 'docking') { S.stop(now, 0.1); this.mix.musicCut.jump(420, now); }
     else if (scene === 'lunar') { S.stop(now, 0.1); this.mix.musicCut.jump(500, now); }
-    else if (scene === 'crash' && moon) S.stop(now);
+    else if (scene === 'crash' && moon) S.stop(now); else if (scene === 'crash' && !was && sim.crashLeft > 1) S.rush(now, 15 - sim.crashLeft, RUSH, 0.4); // the sound came on in the middle of it
     else if (scene === 'tour') { S.hit(now, 0.5, 0, 0.12); this.mix.musicCut.jump(900, now); } // counting again, with a foot tapping next door
     else if (scene === 'doom') { S.stop(now, 0.004); this.d.silence(now, 0.012); for (const a of this.alarms) a.loop.stop(now, 0.004); this.alarms = []; this.riser = null; this.mix.duck(now, 0, 0.01, 0.02); }
   }

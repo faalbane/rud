@@ -2,13 +2,14 @@
 import type { HudFrame } from '../contracts.ts';
 import { toLevel } from '../sim/globe.ts';
 import { satelliteAt } from '../sim/orbital.ts';
-import type { SimEvent, Vec3 } from '../types.ts';
+import type { LunarTargetDef, SimEvent, Vec3 } from '../types.ts';
 import { insured } from './format.ts';
 import { CALM, GOLD, ICE, RED, cased, clamp, corners, easeOut, type Ctx, type Stage } from './ink.ts';
 import { slam, slamWidth, type SlamStyle } from './slam.ts';
 
 const name = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
 interface Thing { x: number; y: number; z: number; r: number; d: number; name: string; price: string; style: SlamStyle; }
+interface Hoop { x: number; y: number; r: number }
 interface Wave { lead: number; n: number; at: number; label: string; pos: Vec3; }
 /** Seconds a warning stays. */
 const WARN = 1.7;
@@ -18,11 +19,12 @@ export class Tags {
   reset(): void { this.waves.length = 0; this.hand[0] = this.hand[1] = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'wave') { this.waves.push({ lead: e.lead, n: e.n, at: now, label: e.label, pos: [...e.pos] }); if (this.waves.length > 3) this.waves.shift(); } }
 
-  /** Four corners round a thing and its name beside it. No room for the name: nothing at all. */
-  private tag(c: Ctx, st: Stage, f: HudFrame, o: Thing, a: number): boolean {
+  /** Four corners round a thing and its name beside it. No room for the name: nothing at all. What is seen through the ring on our nose has its name outside of it, on a line. */
+  private tag(c: Ctx, st: Stage, f: HudFrame, o: Thing, a: number, hoop: Hoop | null = null): boolean {
     const { W, H, q, dpr } = st, z = Math.max(14, 2.5 * q); if (!st.project(o.x, o.y, o.z)) return false; const px = st.x, py = st.y, wide = (o.r * 1.25 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, b = Math.max(9, wide); a *= clamp((H * 0.13 - wide) / (H * 0.04)); /* large enough to speak for itself */ if (a <= 0.02) return false; if (px < 8 || px > W - 8 || py < 8 || py > H - 8 || !st.free(px - b, py - b, b * 2, b * 2)) return false;
-    const w = Math.max(slamWidth(o.name, { weight: 700 }), slamWidth(o.price)) * z, h = z * (o.price ? 1.95 : 1), y = py - b, spot = [px + b + 8, px - b - 8 - w].find((x) => x > 5 && x + w < W - 5 && st.free(x, y, w, h)); if (spot === undefined) return false; const left = spot < px;
-    c.save(); c.globalAlpha *= a; c.beginPath(); corners(c, px, py, b, b * 0.36); cased(c, o.style === 'cash' ? '#fff' : o.style === 'alarm' ? RED : ICE, 1.7, 'rgba(3,11,28,.5)'); const x = left ? spot + w : spot, align = left ? 'right' as const : 'left' as const; slam(c, dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); if (o.price) slam(c, dpr, o.price, x, y + z * 1.72, z, o.style, { align }); c.restore(); st.take(px - b, py - b, b * 2, b * 2); st.take(spot, y, w, h); return true;
+    const w = Math.max(slamWidth(o.name, { weight: 700 }), slamWidth(o.price)) * z, h = z * (o.price ? 1.95 : 1), clear = (x: number, y: number) => x > 5 && x + w < W - 5 && y > 5 && st.free(x, y, w, h) && !(hoop && x < hoop.x + hoop.r && x + w > hoop.x - hoop.r && y < hoop.y + hoop.r && y + h > hoop.y - hoop.r), through = !!hoop && Math.abs(px - hoop.x) < hoop.r + b && Math.abs(py - hoop.y) < hoop.r + b;
+    let y = py - b, x = [px + b + 8, px - b - 8 - w].find((v) => clear(v, y)), line = false; if (x === undefined && through && hoop) { line = true; const r = hoop.x + hoop.r + 12, l = hoop.x - hoop.r - 12 - w, m = clamp(px - w / 2, 8, W - 8 - w); y = py - h / 2; x = (px < hoop.x ? [l, r] : [r, l]).find((v) => clear(v, y)); if (x === undefined) { y = hoop.y - hoop.r - h - 10; if (clear(m, y)) x = m; } } if (x === undefined) return false; const left = x + w / 2 < px, align = line && x < px && x + w > px ? 'center' as const : left ? 'right' as const : 'left' as const, tx = align === 'center' ? x + w / 2 : left ? x + w : x;
+    c.save(); c.globalAlpha *= a; c.beginPath(); corners(c, px, py, b, b * 0.36); if (line) { if (align === 'center') { c.moveTo(tx, y + h + 3); c.lineTo(px, py - b); } else { c.moveTo(left ? tx + 6 : tx - 6, y + h / 2); c.lineTo(left ? px - b : px + b, py); } } cased(c, o.style === 'cash' ? '#fff' : o.style === 'alarm' ? RED : ICE, 1.7, 'rgba(3,11,28,.5)'); slam(c, dpr, o.name, tx, y + z * 0.8, z, 'sign', { weight: 700, align }); if (o.price) slam(c, dpr, o.price, tx, y + z * 1.72, z, o.style, { align }); c.restore(); st.take(px - b, py - b, b * 2, b * 2); st.take(x, y, w, h); return true;
   }
 
   /** Around the Earth: what lies ahead within a few seconds, two at a time. */
@@ -32,8 +34,12 @@ export class Tags {
     for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id] && (q.type === 'fuel' || q.type === 'half')) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : 'FUEL', q.type === 'half' ? '×½' : `+${Math.round(q.value * 100)}%`, q.type === 'half' ? 'alarm' : 'cool'); // the others say on their face what they are
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }
-  moon(c: Ctx, st: Stage, f: HudFrame): void {
-    const { sim } = f, p = sim.rocket.pos, L = sim.space.lunar; let n = 0; for (const t of L.targets) { if (n >= 3) break; const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 2100) continue; if (this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((2100 - ahead) / 500) * clamp((ahead - 60) / 160))) n++; }
+  /** On the Moon, two at a time: the next one, and the best that is in reach behind it. Then what cannot be seen yet: that there is something behind the ridge. */
+  moon(c: Ctx, st: Stage, f: HudFrame, hoop: Hoop): void {
+    const { sim } = f, p = sim.rocket.pos, L = sim.space.lunar, dark = p[2] < L.terminatorZ + 200; let next: LunarTargetDef | null = null, best: LunarTargetDef | null = null;
+    for (const t of L.targets) { const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 1900 || t.z < L.terminatorZ !== dark) continue; if (!next || t.z > next.z) next = t; if (!best || t.value > best.value) best = t; }
+    for (const t of [next, best === next ? null : best]) if (t) { const ahead = p[2] - t.z; this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((1900 - ahead) / 400) * clamp((ahead - 60) / 160), hoop); }
+    if (!dark) { const far = p[2] - L.terminatorZ; this.tag(c, st, f, { x: 0, y: 130, z: L.terminatorZ, r: 1, d: far, name: 'THE FAR SIDE', price: far > 1400 ? 'NOBODY HAS LOOKED' : 'LIGHTS ARE ON', style: 'cool' }, clamp((far - 300) / 300) * clamp(sim.phaseTime - 3.4), hoop); }
   }
   /** Your own satellites on their way down, with the seconds they still need. */
   falling(c: Ctx, st: Stage, f: HudFrame): void {
@@ -45,9 +51,10 @@ export class Tags {
     if (!st.project(X, Y + 2.6, Z)) return; const px = st.x, py = st.y, small = clamp((0.17 - (8 * k) / (st.d * st.W)) / 0.07), a = Math.max(small, m > 0.1 ? 0.75 : 0);
     if (a > 0.02 && px > 0 && px < st.W && py > 0 && py < st.H) { const s = Math.max(7, 1.25 * st.q), y = py - s * 1.4 - (CALM ? 0 : Math.abs(Math.sin(st.now * 5)) * s * 0.35); c.save(); c.globalAlpha *= a; c.beginPath(); c.moveTo(px - s, y - s * 0.9); c.lineTo(px, y - s * 0.45); c.lineTo(px + s, y - s * 0.9); c.lineTo(px, y + s * 0.75); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); c.restore(); }
     const l = Math.hypot(this.hand[0], this.hand[1]); if (l < 0.12) return; const h = sim.aim ?? 0, C = Math.cos(h), S = Math.sin(h), u = this.hand[0] / l, v = this.hand[1] / l, dx = C * u - S * v, dz = -S * u - C * v, y = Math.max(0.35, Y - 1.4);
-    c.save(); c.lineCap = 'butt'; c.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { // three of them, one behind the other, lit in turn: drawn upright enough to be arrows from any side, on the ground they would be flat bars
-      const r = 7.2 + i * 2.3; if (!st.project(X + dx * (r + 1), y, Z + dz * (r + 1))) continue; const x1 = st.x, y1 = st.y; if (!st.project(X + dx * r, y, Z + dz * r)) continue; const gx = x1 - st.x, gy = y1 - st.y, g = Math.hypot(gx, gy) || 1, s = Math.min(((1.5 - i * 0.16) * k) / st.d, 7 * st.q), ax = (gx / g) * s, ay = (gy / g) * s, x = st.x, Y0 = st.y, q = 0.74;
-      c.globalAlpha = Math.min(1, l * 1.3) * (CALM ? 0.8 : 0.45 + 0.55 * Math.max(0, Math.sin(st.now * 11 - i * 1.25))); c.beginPath(); c.moveTo(x - ax * 0.45 - ay, Y0 + (-ay * 0.45 + ax) * q); c.lineTo(x + ax * 0.45, Y0 + ay * 0.45 * q); c.lineTo(x - ax * 0.45 + ay, Y0 + (-ay * 0.45 - ax) * q); const t = clamp(s * 0.36, 2.5, 2.2 * st.q); c.lineWidth = t + 3; c.strokeStyle = 'rgba(3,11,28,.55)'; c.stroke(); c.lineWidth = t; c.strokeStyle = GOLD; c.stroke(); }
+    if (!st.project(X + dx * 8, y, Z + dz * 8)) return; const x0 = st.x, y0 = st.y, s0 = Math.min((1.5 * k) / st.d, 6 * st.q), away = st.project(X + dx * 11, y, Z + dz * 11); if (!away) return; const gx = st.x - x0, gy = st.y - y0, g = Math.hypot(gx, gy) || 1, X1 = gx / g, Y1 = gy / g, gap = Math.max(g / 1.4, s0 * 0.78), q = 0.74;
+    c.save(); c.lineCap = 'butt'; c.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { // three of them, one behind the other, lit in turn: drawn upright and at arm's length from each other, on the ground they would be flat bars, or all on one spot when they point into the picture
+      const s = s0 * (1 - i * 0.12), ax = X1 * s, ay = Y1 * s, x = x0 + X1 * gap * i, Y0 = y0 + Y1 * gap * i * q;
+      c.globalAlpha = Math.min(1, l * 1.3) * (CALM ? 0.8 : 0.45 + 0.55 * Math.max(0, Math.sin(st.now * 11 - i * 1.25))); c.beginPath(); c.moveTo(x - ax * 0.45 - ay, Y0 + (-ay * 0.45 + ax) * q); c.lineTo(x + ax * 0.45, Y0 + ay * 0.45 * q); c.lineTo(x - ax * 0.45 + ay, Y0 + (-ay * 0.45 - ax) * q); const t = clamp(s * 0.34, 2.5, 2 * st.q); c.lineWidth = t + 3; c.strokeStyle = 'rgba(3,11,28,.55)'; c.stroke(); c.lineWidth = t; c.strokeStyle = GOLD; c.stroke(); }
     c.restore();
   }
   private hand = [0, 0];
