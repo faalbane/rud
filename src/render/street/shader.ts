@@ -36,6 +36,7 @@ void main() {
   vec3 V = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
 #endif
 #ifndef SOLID
+  if (bits == 254) { away(); return; } // this one has been knocked over
   if (bits == 255) { // a tree far away: a picture of it, taken from the nearest of 8 x 4 sides
     int sp = int(T3.z + 0.5); vec4 im = uImp[sp]; vec3 c = T0.xyz + vec3(0.0, im.z * T0.w, 0.0), e = uEye - c; float d = length(e), k = smoothstep(uLod.z, uLod.w, d); if (k <= 0.0) { away(); return; }
 #ifndef DEPTH
@@ -67,7 +68,7 @@ void main() {
     vec3 d = T1.xyz, S = normalize(vec3(-d.z, 0.0, d.x)); float t = p.x, sw = sin(uTime * 1.1 + T2.w * 9.0 + p.z * 2.0) * 0.05 * uWind.z; vec3 c = T0.xyz + d * t + S * (p.z + sw * 4.0 * t * (1.0 - t)) + vec3(0.0, p.y - T1.w * 4.0 * t * (1.0 - t), 0.0); c.xz += blast(c).xz * 0.6 * t * (1.0 - t) * 4.0; vec3 e = uEye - c; float l = length(e), real = 0.011, wide = max(real, l * uPixel * 0.75); vec3 X = normalize(cross(d, e)); vW = c + X * (w.y - 0.5) * 2.0 * wide; vN = normalize(e / l + vec3(0.0, 0.5, 0.0)); vU.w = real / wide; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return; }
 #endif
   float cut = T3.x, dmg = T3.y; vec3 g = vec3(0.0);
-  if (cut != 0.0) { float a = atan(p.x, p.z), h = abs(cut) + 0.045 * sin(a * 3.0 + T2.w * 20.0) + 0.02 * sin(a * 7.0); if (cut > 0.0 ? p.y < h : p.y > h) { p.y = h; float r = length(p.xz); p.xz *= min(1.0, 0.13 / max(r, 1e-4)); vV.x = 1.0; vL.y = h; } }
+  if (cut != 0.0) { float a = atan(p.x, p.z), h = abs(cut) + 0.045 * sin(a * 3.0 + T2.w * 20.0) + 0.02 * sin(a * 7.0); if (cut > 0.0 ? p.y < h : p.y > h) { p.y = h; float r = length(p.xz); p.xz *= min(1.0, 0.13 / max(r, 1e-4)); vV.x = 2.0; vL.y = h; } }
   if (mode == ${MODE.tube}) { float h = max(p.y - 0.7, 0.0), on = T3.z, t = uTime * 1.25 + T2.w * 40.0; vec2 A = vec2(sin(t * 2.3 - h * 0.75) + 0.6 * sin(t * 3.7 - h * 1.3 + 1.0), cos(t * 1.9 - h * 0.7 + T2.w * 9.0) + 0.5 * sin(t * 4.1 - h * 1.1)); float am = 0.17 * h * smoothstep(0.0, 3.0, h) * on; p.xz += A * am; p.y -= am * am * 0.10 + h * (1.0 - on) * 0.93; p.x += (sin(h * 5.0) * 0.4 + p.x * 0.5) * (1.0 - on) * min(h, 1.0); n = normalize(n + vec3(0.0, dot(A, n.xz) * -0.25, 0.0)); if (h > 2.9 && abs(p.x - A.x * am) > 0.25) p.y += sin(t * 9.0 + sign(p.x) * 1.5) * 0.35 * (abs(p.x - A.x * am) - 0.25) * on; }
   if (mode == ${MODE.spin}) { float a = T3.y * uTime + T2.w * 6.28, c = cos(a), s = sin(a); mat2 M = mat2(c, -s, s, c); p.xz = M * p.xz; n.xz = M * n.xz; dmg = 0.0; }
   if (mode == ${MODE.cloth}) { float s = w.z, z = p.z, t = uTime * 6.5 + T2.w * 7.0; p.x += s * (0.75 * sin(z * 0.55 - t) + 0.30 * sin(z * 1.25 - t * 1.6 + p.y * 0.5)); p.y += s * 0.22 * sin(z * 0.4 - t * 0.8) - s * s * 0.6; n = normalize(n + vec3(0.0, 0.0, -sign(n.x) * s * (0.41 * cos(z * 0.55 - t) + 0.37 * cos(z * 1.25 - t * 1.6)))); dmg = 0.0; }
@@ -79,7 +80,10 @@ void main() {
     if (KIND(${K.leaf}) || KIND(${K.bloom})) { float f = w.y * (0.35 + 0.65 * gust) * (0.35 + uWind.z); wp += (N * sin(uTime * (3.1 + 2.7 * w.w) + w.w * 44.0) + vec3(0.6, 0.2, -0.5) * sin(uTime * (2.2 + 1.9 * w.w) + w.w * 91.0)) * 0.035 * f * H; }
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
-    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+#ifdef DEPTH
+    vU.w = 1.0; // the shadow takes one version of a tree, whole
+#endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
 #ifdef DEPTH
@@ -100,7 +104,7 @@ float edge(float a) { return clamp((a - 0.5) / max(fwidth(a), 0.10) + 0.5, 0.0, 
 `;
 
 const SOLID_FRAGMENT = /* glsl */ `${COMMON}
-precision mediump sampler2DArray; uniform sampler2DArray tSurf; uniform float uSig[6], uGlass; uniform float uTime;
+precision mediump sampler2DArray; uniform sampler2DArray tSurf; uniform float uSig[6]; uniform float uTime;
 float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
 void main() {
   vec3 N = normalize(vN), c, base = vC.rgb; float layer = vM.y, rough = vC.a, metal = vM.x, wear = vM.w; vec2 uv, gx, gy; vec3 dx = dFdx(vL), dy = dFdy(vL), an = abs(vO); if (KIND(${K.tint})) base *= vT.rgb;
@@ -110,7 +114,7 @@ void main() {
     float e = smoothstep(0.80, 1.0, vV.y + (lum - 0.5) * 1.6) * min(wear * 1.4, 1.0) * clamp(1.6 - px * 60.0, 0.0, 1.0); al = mix(al, vec3(0.27, 0.26, 0.25), e * 0.8); rough = mix(rough, 0.45, e); } // where hands and shoes pass, the paint is gone
   float relief = layer < 0.5 ? 0.0004 : layer < 1.5 ? 0.0012 : layer < 2.5 ? 0.0003 : layer < 3.5 ? 0.004 : layer < 4.5 ? 0.003 : layer < 5.5 ? 0.004 : layer < 6.5 ? 0.030 : layer < 7.5 ? 0.030 : 0.0; relief *= clamp(1.5 - px * 14.0, 0.0, 1.0);
   if (relief > 0.0) { vec3 px_ = dFdx(vW), py_ = dFdy(vW), a = cross(py_, N), b = cross(N, px_); float d = dot(px_, a), s = lum * relief; N = normalize(abs(d) * N - sign(d) * (dFdx(s) * a + dFdy(s) * b)); rough = clamp(rough + (0.5 - lum) * 0.25, 0.05, 1.0); }
-  float foot = vS.x <= 0.0 && vS.y == 0.0 ? smoothstep(0.0, 0.45, vL.y) : 1.0; al *= mix(0.72, 1.0, foot); al *= 1.0 - 0.45 * clamp(vS.y, 0.0, 1.0) * smoothstep(0.35, 0.65, lum * 0.6 + h1(floor(vL.y * 9.0)) * 0.4); if (vV.x > 0.999 && vS.x != 0.0) { al = mix(al, vec3(0.45, 0.43, 0.40), 0.6); rough = 0.5; }
+  float foot = vS.x <= 0.0 && vS.y == 0.0 ? smoothstep(0.0, 0.45, vL.y) : 1.0; al *= mix(0.72, 1.0, foot); al *= 1.0 - 0.45 * clamp(vS.y, 0.0, 1.0) * smoothstep(0.35, 0.65, lum * 0.6 + h1(floor(vL.y * 9.0)) * 0.4); if (vV.x > 1.5) { al = mix(al, vec3(0.45, 0.43, 0.40), 0.6); rough = 0.5; }
   Surf s = rudSurf(al, N); s.rough = rough; s.metal = metal; s.ao = vU.z; float night = uAir.z * vS.z;
   if (KIND(${K.lamp})) s.emit = vec3(1.0, 0.80, 0.52) * 9.0 * smoothstep(0.10, 0.5, uAir.z) * vS.z;
   else if (vM.z > 2.5 && vM.z < 8.5) { int i = int(vM.z + 0.5) - 3, q = i % 3; float on = uSig[i] * vS.z; vec3 k = q == 0 ? vec3(1.0, 0.045, 0.02) : q == 1 ? vec3(1.0, 0.42, 0.03) : vec3(0.05, 0.95, 0.42); float r = length(vL.xy - floor(vL.xy)); s.emit = k * on * (2.6 + 3.0 * uAir.z) * (0.75 + 0.25 * sin(vL.x * 260.0) * sin(vL.y * 260.0) * clamp(1.5 - px * 200.0, 0.0, 1.0)); s.albedo *= 0.35 + 0.65 * on; s.coat = 0.6; }
@@ -144,13 +148,15 @@ void main() {
   if (a < mix(0.04, 0.5, uHard)) discard; gl_FragColor = vec4(rudShade(s, vW), a);
 }`;
 const DEPTH_FRAGMENT = /* glsl */ `${COMMON}${LEAF_ALPHA}
-void main() { if (vM.y > 90.0) { if (KIND(${K.wire}) || KIND(${K.glass}) || KIND(${K.water}) || KIND(${K.fly})) discard; if (KIND(${K.mesh})) { vec2 q = abs(fract(vec2(vU.x + vU.y, vU.x - vU.y) * 10.0) - 0.5); if (max(q.x, q.y) < 0.40) discard; } else { vec4 t = vM.w > 4.0 ? leafAt(vU.xy, 3.0) : leafAt(vU.xy * vec2(256.0, 128.0), 4.0); if (t.a * vU.w < 0.45) discard; } } }`;
+void main() { if (vM.y > 90.0) { if (KIND(${K.wire}) || KIND(${K.glass}) || KIND(${K.water}) || KIND(${K.fly})) discard; if (KIND(${K.mesh})) { vec2 q = abs(fract(vec2(vU.x + vU.y, vU.x - vU.y) * 10.0) - 0.5); if (max(q.x, q.y) < 0.40) discard; } else { vec4 t = vM.w > 4.0 ? leafAt(vU.xy, 3.0) : leafAt(vU.xy * vec2(256.0, 128.0), 4.0); if (t.a * vU.w < 0.45) discard; } } gl_FragColor = vec4(1.0); }`;
 
 type U = Record<string, THREE.IUniform>;
+/** Alpha in the picture says how mirror-like the ground is; the coverage of a leaf must not end up there. So: colours as they are, the larger alpha of the two. */
+const KEEP = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendEquation: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation } as const;
 export function materials(uniforms: U): { solid: THREE.ShaderMaterial; leaf: THREE.ShaderMaterial; depth: THREE.ShaderMaterial } {
   return {
     solid: rudMaterial({ name: 'street', vertex: `#define SOLID\n${VERTEX}`, fragment: SOLID_FRAGMENT, uniforms }),
-    leaf: rudMaterial({ name: 'street leaf', vertex: VERTEX, fragment: LEAF_FRAGMENT, uniforms, rest: { side: THREE.DoubleSide, alphaToCoverage: true } }),
+    leaf: rudMaterial({ name: 'street leaf', vertex: VERTEX, fragment: LEAF_FRAGMENT, uniforms, rest: { side: THREE.DoubleSide, alphaToCoverage: true, ...KEEP } }),
     depth: rudDepth('street depth', `#define DEPTH\n${VERTEX}`, uniforms, DEPTH_FRAGMENT),
   };
 }

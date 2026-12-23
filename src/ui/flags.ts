@@ -41,9 +41,9 @@ export class Flags {
     for (const o of this.list) if (!o.tour) o.touched = Math.min(o.touched, now - o.life);
   }
 
-  /** solid: HUD blocks that a leader line stops at instead of crossing. over: something shouting in the middle, which lines pass behind. */
-  draw(c: Ctx, st: Stage, solid: readonly Rect[], over: Rect | null): void {
-    const { W, H, now, dt } = st, L = this.list, k = st.tall ? st.p : Math.max(st.u, 0.72), first = st.taken.length, max = st.small ? 4 : st.tall ? 5 : 6; let n = 0;
+  /** solid: HUD blocks that a leader line stops at instead of crossing. over: something shouting in the middle, which lines pass behind. max: how many may hang at once. */
+  draw(c: Ctx, st: Stage, solid: readonly Rect[], over: Rect | null, max: number): void {
+    const { W, H, now, dt } = st, L = this.list, k = st.tall ? st.p : Math.max(st.u, 0.72), first = st.taken.length; let n = 0;
     for (let i = L.length - 1; i >= 0; i--) {
       const l = L[i]; if (now - l.touched > l.life + 0.4) { L.splice(i, 1); for (const [key, o] of this.owner) if (o === l && !l.tour) this.owner.delete(key); continue; }
       l.pr = Math.log10(l.value + 1) + (l.hero ? 1.6 : 0) + (l.again && now - l.born < 1.8 ? 4.6 : 0) + (l.tour ? 20 - (now - l.born) : -(now - l.touched) * 1.2) + (l.alpha > 0.5 ? 1.2 : 0);
@@ -74,7 +74,7 @@ export class Flags {
     c.restore();
     for (const l of L) { // text goes over every line, never under one
       const age = now - l.born; if (!l.alpha || age < 0.03) continue; const pop = 1 + 0.35 * (1 - easeOut(age / 0.2)), right = l.side < 0, x = right ? l.bx + l.tw : l.bx, align = right ? 'right' as const : 'left' as const;
-      c.save(); c.globalAlpha *= l.alpha; slam(c, st.dpr, this.title(l), x, l.top + l.nsz * 0.86, l.nsz * pop, l.again ? 'red' : 'white', { weight: 700, align }); slam(c, st.dpr, money(l.shown), x, l.top + l.nsz + l.vs * 0.84, l.vs * pop, 'gold', { align, tabular: true });
+      c.save(); c.globalAlpha *= l.alpha; slam(c, st.dpr, this.title(l), x, l.top + l.nsz * 0.86, l.nsz * pop, l.again ? 'alarm' : 'sign', { weight: 700, align }); slam(c, st.dpr, money(l.shown), x, l.top + l.nsz + l.vs * 0.84, l.vs * pop, 'gold', { align, tabular: true });
       if (l === L[0] && l.tour && l.note) { let z = 15 * l.k, w = text(c, l.note, 0, -99, z); if (w > W - 20) { z *= (W - 20) / w; w = W - 20; } text(c, l.note, clamp(right ? x - 2 - w : x + 2, 10, W - 10 - w), l.top + l.nsz + l.vs + 15 * l.k, z, { a: clamp((age - 0.25) * 4) }); } c.restore();
     }
   }

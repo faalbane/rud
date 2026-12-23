@@ -2,18 +2,18 @@
 import { DIVE, FUEL, GLOBE, MACH1, SHIP, SIM_DT, STACK, STEER, WATER_Y } from '../config.ts';
 import type { DockView, Vec3 } from '../types.ts';
 import { clamp, dasin, datan2, dcos, dexp, dsin, PI, quatYPR, smooth, TAU } from './dmath.ts';
-import { arrival, dlog, latLonOf, type Origin } from './globe.ts';
+import { ARRIVE_SCALE, arrival, dlog, farOf, latLonOf, sightDown, type Origin } from './globe.ts';
 import { DEG, ease, Helm } from './helm.ts';
 import { Orbit, type Host, type SampledInput, type Spot } from './orbit.ts';
-import { PLACES } from './places/index.ts';
+import { nowhereAt, PLACES, streetsOf } from './places/index.ts';
 import { segDist2 } from './vec.ts';
 import { visitorAt } from './visitors.ts';
 
 export { curve as stick } from './helm.ts';
 
 const HALF = SHIP.LENGTH / 2;
-/** City metres per globe metre at the moment of the change, and real metres per city metre then: nothing jumps. */
-const UNITS = GLOBE.TOP / GLOBE.ENTRY, SCALE = GLOBE.REAL / UNITS;
+/** City metres per globe metre at the moment of the change. */
+const UNITS = GLOBE.TOP / GLOBE.ENTRY;
 /** Part of the speed above cruising that is still there after the entry. */
 const KEEP = 0.26;
 const PUSH = ease(3), SLOWER = ease(0.28), FASTER = ease(0.9), LIMIT = ease(6), HOLD = ease(4);
@@ -23,9 +23,9 @@ const AHEAD = 1_500;
 export class Flight {
   /** null from 'entry' on. */ globe: Orbit | null; scale: number = GLOBE.REAL; /** The point of the Earth that is (0, 0) down here. */ origin: Origin | null = null;
   readonly helm: Helm; yaw = 0; pitch = 0; speed = 0; /** Seconds since 'arrive'. */ age = 0;
-  /** Levelling out has been asked for. */ private armed = false; private notch = 0; private stray = 0; private skips = 0; private machs = 0; private fade = 0;
+  /** Seconds the stick has been pulled back all the way. */ private pull = 0; /** Levelling out has been asked for. */ private armed = false; private notch = 0; private stray = 0; /** Seconds without fuel. */ private dry = 0; private skips = 0; /** In the air after a skip, on its way back to the water. */ private hop = false; private machs = 0; private trail = 0; private fade = 0;
 
-  constructor(private sim: Host, places: readonly Spot[] = PLACES, private nowhere: (lat: number, lon: number) => number = () => 240) { this.globe = new Orbit(sim, places); this.helm = this.globe.helm; }
+  constructor(private sim: Host, places: readonly Spot[] = PLACES, private nowhere: (lat: number, lon: number) => number = nowhereAt) { this.globe = new Orbit(sim, places); this.helm = this.globe.helm; }
   get dock(): DockView | null { return this.globe ? this.globe.dock : null; }
 
   step(i: SampledInput): void {
@@ -39,7 +39,7 @@ export class Flight {
     const sim = this.sim, r = sim.rocket, n = g.landing, at = g.places.find((p) => p.n === n); let o: Origin, id = n;
     if (at) o = at; else { const a = Math.min(AHEAD / UNITS, g.height * dcos(g.pitch) / Math.max(0.05, -dsin(g.pitch))) / GLOBE.R, [lat, lon] = latLonOf([0, 1, 2].map((k) => g.up[k] * dcos(a) + g.ahead[k] * dsin(a)) as Vec3); id = this.nowhere(lat, lon); o = { lat, lon, turn: 0 }; }
     const a = arrival(g.up, g.ahead, o), from: Vec3 = [r.pos[0], r.pos[1], r.pos[2]], to: Vec3 = [a.x * UNITS, g.height * UNITS, a.z * UNITS], by = a.yaw - g.yaw, c = dcos(by), s = dsin(by);
-    this.globe = null; this.origin = o; sim.arrive(id, from, to, by); this.fade = dlog(SCALE / sim.layout.def.squeeze); this.scale = SCALE;
+    this.globe = null; this.origin = o; sim.arrive(id, from, to, by); this.fade = dlog(ARRIVE_SCALE / sim.layout.def.squeeze); this.scale = ARRIVE_SCALE;
     this.yaw = a.yaw; this.pitch = g.pitch; this.speed = DIVE.SPEED + (g.speed - GLOBE.SPEED) * KEEP; const x = r.prev[0] - from[0], z = r.prev[2] - from[2]; r.prev[0] = to[0] + x * c + z * s; r.prev[1] += to[1] - from[1]; r.prev[2] = to[2] + z * c - x * s; for (let k = 0; k < 3; k++) r.pos[k] = to[k];
     const h = by / 2, qw = dcos(h), qy = dsin(h), q = r.prevQuat, [px, py, pz, pw] = q; q[0] = qw * px + qy * pz; q[1] = qw * py + qy * pw; q[2] = qw * pz - qy * px; q[3] = qw * pw - qy * py; this.pose(); sim.debris.begin();
   }
@@ -47,12 +47,20 @@ export class Flight {
   // ───────────── the dive ─────────────
   private dive(i: SampledInput): void {
     const sim = this.sim, r = sim.rocket, p = r.pos, h = this.helm, stack = sim.docked; this.age += SIM_DT; for (let k = 0; k < 3; k++) r.prev[k] = p[k]; for (let k = 0; k < 4; k++) r.prevQuat[k] = r.quat[k];
-    if (sim.phase === 'entry') { const u = Math.min(1, sim.phaseTime / DIVE.ENTRY_TIME); this.scale = u < 1 ? SCALE * dexp(-this.fade * smooth(0, 1, u)) : sim.layout.def.squeeze; if (u >= 1) sim.setPhase('approach'); }
-    this.engine(i); h.step(i.sx, i.sy, this.speed, stack ? STEER.DIVE_STACK : STEER.DIVE); const up = this.cushion(i); this.lane();
+    const high = sim.phase === 'entry'; if (high) this.entry(); this.engine(i); h.step(i.sx, i.sy, this.speed, stack ? STEER.DIVE_STACK : STEER.DIVE); const up = high ? h.climb : this.cushion(i); if (!high) this.lane();
     this.yaw -= (h.turn + h.helpX) * SIM_DT / Math.max(0.35, dcos(this.pitch)); this.pitch += (up + h.helpY) * SIM_DT; this.limits();
     this.pose(); for (let k = 0; k < 3; k++) p[k] += r.vel[k] * SIM_DT; r.altKm = Math.max(0, p[1] - WATER_Y) / 1000; r.heat = 0.35 + 0.65 * smooth(0, 0.3, this.age) * (1 - smooth(0.55, 1.5, this.age)); if (this.age > 1) r.heat *= 1 - smooth(1, 2.2, this.age);
     r.mach = this.speed / MACH1; while (this.machs < 5 && r.mach >= this.machs + 1) { this.machs++; sim.emit({ t: 'mach', n: this.machs, pos: [p[0], p[1], p[2]] }); }
-    sim.debris.approach(); this.sweepAir(); this.contact();
+    sim.debris.approach(); this.boom(); this.sweepAir(); this.contact();
+  }
+  /**
+   * The ground comes up fifty times while you keep steering. It also gets flat: seen from up here the place lies up to three degrees lower than on a flat map, so the ship is moved towards it by as much as the curve goes out of the ground,
+   * and what was under the nose stays under the nose. Whoever has not touched anything is on his way to the middle of the picture and gets there.
+   */
+  private entry(): void {
+    const { sim } = this, p = sim.rocket.pos, h = this.helm, u = Math.min(1, sim.phaseTime / DIVE.ENTRY_TIME), was = this.scale / GLOBE.REAL, now = (this.scale = u < 1 ? ARRIVE_SCALE * dexp(-this.fade * smooth(0, 1, u)) : sim.layout.def.squeeze) / GLOBE.REAL, d = Math.sqrt(p[0] * p[0] + p[2] * p[2]) + 1e-9;
+    const down = sightDown(p[1] * was, d * was / GLOBE.R), k = farOf(p[1] * now, down) * GLOBE.R / (now * d); p[0] *= k; p[2] *= k; if (u >= 1) sim.setPhase('approach');
+    const x = wrap(this.yaw - datan2(p[0], p[2])), y = -down - this.pitch, most = STEER.MAGNET * DEG, on = Math.abs(x) < 6 * DEG && Math.abs(y) < 6 * DEG; h.help(on ? clamp(x * 3, -most, most) : 0, on ? clamp(y * 3, -most, most) : 0);
   }
   private pose(): void {
     const r = this.sim.rocket, c = dcos(this.pitch), v = this.speed; r.yaw = this.yaw; r.pitch = this.pitch; r.roll = -this.helm.bank; r.speed = v; quatYPR(r.yaw, r.pitch, r.roll, r.quat); r.vel[0] = -dsin(this.yaw) * c * v; r.vel[1] = dsin(this.pitch) * v; r.vel[2] = -dcos(this.yaw) * c * v;
@@ -65,11 +73,11 @@ export class Flight {
   }
   private limits(): void {
     const { rocket: r, layout: { bounds: b } } = this.sim, p = r.pos, D = DIVE; if (this.speed < D.STALL) this.pitch -= (1 - this.speed / D.STALL) * 90 * DEG * SIM_DT;
-    if (p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2) this.stray += SIM_DT; else this.stray = 0;
-    if (this.stray > D.STRAY) { // home is where the invoice is
-      const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); this.pitch += clamp(-datan2(Math.max(0, p[1] - 200), Math.sqrt(x * x + z * z)) - this.pitch, -most, most);
-    }
-    const n = GLOBE.NOSE * DEG, a = this.pitch > n ? n : this.pitch < -n ? -n : this.pitch; if (a !== this.pitch) { this.pitch += (a - this.pitch) * LIMIT; this.helm.climb = 0; }
+    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2;
+    this.stray = out && (r.vel[0] * x + r.vel[2] * z) / l < 0.6 * this.speed * dcos(this.pitch) ? this.stray + SIM_DT : Math.max(0, this.stray - 2 * SIM_DT);
+    if (this.stray > D.STRAY) { const most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); if (p[1] > 200) this.pitch += clamp(-datan2(p[1] - 200, l) - this.pitch, -most, most); } // home is where the invoice is
+    this.dry = r.fuel > 0 ? 0 : this.dry + SIM_DT; // without an engine it can hold its nose up for a while, then no more
+    const n = clamp(this.pitch, -GLOBE.NOSE * DEG, (this.dry ? clamp(D.DRY_NOSE - D.DRY_SINK * this.dry, D.DRY_LEAST, GLOBE.NOSE) : GLOBE.NOSE) * DEG); if (n !== this.pitch) { this.pitch += (n - this.pitch) * LIMIT; this.helm.climb = 0; }
   }
 
   // ───────────── flying low ─────────────
@@ -80,25 +88,35 @@ export class Flight {
    * Anywhere else it only makes a late pull a little stronger. Returns the rate of climb of the nose, rad/s.
    */
   private cushion(i: SampledInput): number {
-    const h = this.helm, D = DIVE, low = this.clear; if (i.sy < 0) { this.armed = false; this.notch = 0; } else if (i.sy >= 5 && low < D.CUSHION && this.pitch < 0) { this.armed = true; this.notch = 0.45; }
+    const h = this.helm, D = DIVE, low = this.clear; if (this.hop) { if (i.sy) this.hop = false; else { this.level(0); return -HOP / this.speed; } } this.pull = i.sy >= 6 ? this.pull + SIM_DT : 0; if (i.sy < 0) { this.armed = false; this.notch = 0; } else if (this.pull > 0.15 && low < D.CUSHION && this.pitch < 0) { this.armed = true; this.notch = 0.45; } // a tap is a correction, a pull is a decision
     const most = Helm.top(this.sim.docked ? STEER.DIVE_STACK : STEER.DIVE, this.speed) * STEER.PITCH; let level = 0;
     if (this.armed && this.pitch < -0.004) {
       const need = this.speed * (1 - dcos(this.pitch)) / Math.max(1.5, low - D.LEVEL); if (this.street) { const w = clamp(need * 1.06, 0.15 * most, 1.7 * most); h.climb += (w - h.climb) * HOLD * 3; return Math.max(0, h.climb); }
       return Math.max(h.climb, Math.min(need, 1.5 * most));
     }
     if (this.armed && this.notch > 0) { this.notch -= SIM_DT; h.climb = 0; this.pitch *= 0.8; return 0; } if (this.armed && i.sy > 0) this.armed = false;
-    if (low < 90 && Math.abs(this.pitch) < 5 * DEG) level = -this.pitch * 3; h.help(h.helpX, level); return h.climb;
+    if (low < 90 && Math.abs(this.pitch) < (this.armed ? 6 : 2.5) * DEG && this.speed > D.STALL) level = -this.pitch * 3; this.level(level); return h.climb;
   }
+  private level(y: number): void { const h = this.helm; h.helpY += ((h.idleY > 0.1 ? y : 0) - h.helpY) * HOLD * 2; }
   /** True while there is a street under the nose that runs its way. */
   private street = false;
-  /** Low over a street and roughly along it, hands off: the ship keeps to the middle. */
+  /** Low, shallow and roughly along a street, hands off (or already steering there): the ship finds the middle of it and keeps to it. Whoever comes steeply is aiming at something and is left alone, unless he has pulled up. */
   private lane(): void {
-    const { rocket: { pos: p }, layout: { grid: G }, land } = this.sim, h = this.helm; this.street = false; let x = 0;
-    if (p[1] < D_LOW && G.cols > 0 && land.streets(p[0], p[2])) {
-      const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), across = q % 2 ? 2 : 0, a0 = across ? G.z0 : G.x0, d = p[across] - a0, e0 = d - clamp(Math.round(d / G.pitch), 0, across ? G.rows : G.cols) * G.pitch, sign = ((q % 4) + 4) % 4 < 2 ? 1 : -1, e = q % 2 ? -e0 * sign : e0 * sign; // e: metres to the right of the middle
-      if (Math.abs(off) < 15 * DEG && Math.abs(e - dsin(off) * 60) < 24) { this.street = true; x = clamp((off + dasin(-clamp(e, -30, 30) / 105)) * 3.4, -STEER.MAGNET * 2 * DEG, STEER.MAGNET * 2 * DEG) * smooth(D_LOW, 90, p[1]); }
+    const { rocket: { pos: p }, layout: L, land } = this.sim, h = this.helm; this.street = false; let x = 0; const wish = this.armed ? 1 : smooth(40 * DEG, 29 * DEG, -this.pitch);
+    if (p[1] < LANE_FROM && wish > 0 && land.streets(p[0], p[2])) {
+      const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), axis = q % 2 ? 0 : 2, way = ((q % 4) + 4) % 4 < 2 ? -1 : 1, side = axis ? p[0] : p[2], along = axis ? p[2] : p[0], next = along + way * this.speed * 0.5; let e = 1e9; // e: metres to the right of the middle
+      if (Math.abs(off) < 24 * DEG) { const S = streetsOf(L); for (let k = 0; k < S.length; k++) { const s = S[k], d = side - s.line; if (s.axis === axis && Math.abs(d) < Math.abs(e) && Math.abs(d) < 48 && next > s.lo && next < s.hi) e = d; } }
+      if (e < 1e8) {
+        if ((axis === 2) === (way > 0)) e = -e; // right is +x going north, +z going east, and the other way round
+        const most = LANE_RATE * DEG * wish * smooth(LANE_FROM, LANE_FROM * 0.6, p[1]); this.street = Math.abs(off) < 15 * DEG && Math.abs(e) < 26; x = clamp((off - dasin(clamp(e / Math.max(90, this.speed * 0.5), -0.4, 0.4))) * 5, -most, most);
+      }
     }
-    h.help(x, h.helpY, 0.1);
+    h.across(x, h.idleX > 0.1 || h.turn * x > 0);
+  }
+  /** What a supersonic pass between the houses does to the windows, a moment after the ship. */
+  private boom(): void {
+    const { sim } = this, r = sim.rocket, m = r.mach, p = r.pos; if (m < 1.15 || p[1] > 70) { this.trail = 0; return; } this.trail += this.speed * SIM_DT; if (this.trail < TRAIL) return; this.trail -= TRAIL;
+    sim.boomTrail(p[0], p[1], p[2], m, 2 + Math.round(this.clear * Math.sqrt(m * m - 1) / (m * MACH1 * SIM_DT)));
   }
 
   // ───────────── what it touches ─────────────
@@ -120,7 +138,7 @@ export class Flight {
       const t = k / n * SIM_DT, x = b[0] + v[0] * t + nx * HALF, y = b[1] + v[1] * t + ny * HALF, z = b[2] + v[2] * t + nz * HALF, c = y < top + 2 ? sim.destruct.cellAt(x, y, z, 1.8) : -1; if (c >= 0) { sim.wreck.impact('building', x, y, z, c); return; }
       if (land.wet(x, z)) {
         if (y >= WATER_Y + 1) continue; // shallow and fast: it skips like a very expensive stone
-        if (this.skips < 3 && ny > -0.3 && this.speed > 200) { this.skips++; this.pitch = dasin(Math.abs(ny) * 0.55 + 0.03); this.helm.climb = 0; this.speed *= 0.93; r.pos[1] = Math.max(r.pos[1], b[1] + 0.5); this.pose(); sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 1.4 }); return; }
+        if (this.skips < 3 && ny > -0.3 && this.speed > 200) { this.skips++; this.hop = true; this.pitch = dasin(Math.abs(ny) * 0.55 + 0.03); this.helm.climb = 0; this.speed *= 0.93; r.pos[1] = Math.max(r.pos[1], b[1] + 0.5); this.pose(); sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 1.4 }); return; }
         sim.wreck.impact('water', x, y, z, -1); return;
       }
       if (y < 1 + Math.max(0, land.height(x, z))) { sim.wreck.impact(land.out(x, z) ? 'hill' : 'ground', x, y, z, -1); return; }
@@ -141,6 +159,10 @@ export class Flight {
     return false;
   }
 }
-/** Below this the ship looks for a street to follow. */
-const D_LOW = 260;
+/** Below this height the ship looks for a street to follow, and turns this many degrees per second at most to get there. */
+const LANE_FROM = 330, LANE_RATE = 22;
+/** What pulls the ship down again after it has skipped, m/s2. */
+const HOP = 38;
+/** Metres between two bangs of a sonic boom. */
+const TRAIL = 40;
 const AT: Vec3 = [0, 0, 0], TO: Vec3 = [0, 0, 0], wrap = (a: number): number => a - Math.round(a / TAU) * TAU;

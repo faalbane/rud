@@ -23,8 +23,8 @@ console.log(`${got.runs.length} submissions to look at`);
 await initPhysics();
 const r = referee({
   old, memory: load(notes), subs: got.runs, readTo: got.readTo, mod: JSON.parse(readFileSync(new URL('../moderation.json', import.meta.url), 'utf8')),
-  fly: (code) => { const x = runReplay(code); return { ok: x.ok, score: x.score, place: x.stats.impactPlace }; }, over: () => Date.now() - started > budget, log: (l) => console.log(l),
+  fly: (code) => { const x = runReplay(code); return { ok: x.ok, score: x.score, place: x.stats.impactPlace, where: x.where }; }, over: () => Date.now() - started > budget, log: (l) => console.log(l),
 });
 writeFileSync(out, JSON.stringify(r.file)); if (notes) writeFileSync(notes, JSON.stringify(r.memory));
-console.log(`verified ${r.good}, rejected ${r.bad}, deferred ${r.waiting}; board has ${r.file.top.length} + ${r.file.doom.length} planets, best $${r.file.top[0]?.score ?? 0}`);
+console.log(`verified ${r.good}, rejected ${r.bad}, deferred ${r.waiting}; board has ${r.file.top.length} + ${r.file.doom.length} planets in ${Object.keys(r.file.places).length} places, best $${r.file.top[0]?.score ?? 0}`);
 process.exit(0);

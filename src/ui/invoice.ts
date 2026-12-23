@@ -1,15 +1,16 @@
 import type { RunSummary } from '../contracts.ts';
 import type { LedgerItem } from '../types.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
+import { placeInfo } from './atlas.ts';
 import { compareTotal } from './compare.ts';
 import { el } from './dom.ts';
 import { COND, MONO } from './fonts.ts';
-import { SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
+import { MEDALS, SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
 import type { Rank } from './format.ts';
 
 export interface InvoiceRow { label: string; note?: string; qty: number; value: number; }
 export interface InvoiceModel {
-  claim: string; date: string; holder: string; place: string; speed: string; rows: InvoiceRow[]; rest: { count: number; value: number };
+  claim: string; date: string; holder: string; place: string; /** ', New York', or '' where the place says it all. */ town: string; speed: string; rows: InvoiceRow[]; rest: { count: number; value: number };
   subtotal: number; multiplier: number; total: number; rank: Rank; hash: number;
   /** "2.6× the GDP of Fiji", or ''. */
   scale: string;
@@ -41,10 +42,10 @@ export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): Inv
   const jokes = Math.min(Math.floor(maxRows / (doom ? 2 : 3)), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), tail = all.slice(maxRows - jokes);
   const silly = tail.filter((r) => r.silly >= 2 && r.value < 5e6).map((r) => ({ r, k: r.silly + (hash(r.label + h) % 100) / 60 })).sort((a, b) => b.k - a.k).slice(0, jokes).map((x) => x.r).sort((a, b) => b.value - a.value);
   const rows = [...top, ...silly], left = all.filter((r) => !rows.includes(r));
-  const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed;
+  const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed, at = cap(publicPlace(s.stats.impactPlace || 'Unknown')), town = placeInfo(s.place)?.name;
   return {
     claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
-    holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : cap(publicPlace(s.stats.impactPlace || 'Unknown')), speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : at, town: doom || !town || at.includes(town) || at.length + town.length > 30 ? '' : `, ${town}`, speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
   };
@@ -53,25 +54,30 @@ export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): Inv
 /** Bars for the barcode, derived from the claim so every invoice has its own. */
 const bars = (h: number): number[] => { const out: number[] = []; let x = h || 1; for (let i = 0; i < 46; i++) { x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0; x ^= x << 5; x >>>= 0; out.push(1 + (x % 3)); } return out; };
 
-const FACTS = (m: InvoiceModel): [string, string][] => [
-  ['Policyholder', m.holder], ['Vehicle', 'Orbital rocket (1), used'], ['Cause of loss', 'Rapid Unscheduled Disassembly'], ['Point of impact', m.place], ['Impact speed', m.speed],
+const FACTS = (m: InvoiceModel): [string, string, string?][] => [
+  ['Policyholder', m.holder], ['Vehicle', 'Orbital rocket (1), used'], ['Cause of loss', 'Rapid Unscheduled Disassembly'], ['Point of impact', m.place, m.town], ['Impact speed', m.speed],
 ];
 const FINE = 'Payment due: immediately. We accept cash, card, or a replacement city. The good driver discount has been reviewed and found hilarious.';
 
 /** Long stamps are set in two lines, split near the middle. */
 const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; const mid = s.length / 2, at = [...s.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]; return [s.slice(0, at), s.slice(at + 1)]; };
 
+/** What the player has earned with it, as a second stamp. */
+export interface Seal { tier: 0 | 1 | 2 | 3; place: string; }
+const METAL = ['', '#94541f', '#5d6b7c', '#a87400'] as const;
+
 /** The paper itself. Purely presentational: animation classes are applied by the invoice screen. */
-export function invoicePaper(m: InvoiceModel): HTMLElement {
+export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLElement {
   const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
   const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
   const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
-  return el('article', { class: 'paper', 'aria-label': `Statement of damages, total ${grand(m.total)}` },
+  return el('article', { class: `paper${seal?.tier ? ' sealed' : ''}`, 'aria-label': `Statement of damages, total ${grand(m.total)}` },
     el('header', { class: 'inv-head' }, el('div', {}, el('strong', {}, 'R.U.D. MUTUAL'), el('span', {}, 'Orbital Liability Division')), code),
     el('h2', {}, 'STATEMENT OF DAMAGES'),
-    el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
-    el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)), // the corner right of it belongs to the medal
+    el('dl', {}, ...FACTS(m).flatMap(([k, v, more]) => [el('dt', {}, k), el('dd', {}, v, more ? el('span', { class: 'town' }, more) : null)])),
+    seal?.tier ? el('div', { class: 'seal', style: `--ink:${METAL[seal.tier]}`, role: 'img', 'aria-label': `${MEDALS[seal.tier]} medal, ${seal.place}` }, el('small', {}, seal.place), el('b', {}, MEDALS[seal.tier]), el('small', {}, 'certified')) : '',
     el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }) : null),
     el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
@@ -90,20 +96,20 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
   };
   const rule = (a = 0.85, h = 1.5) => { if (!measureOnly) { c.globalAlpha = a; c.fillStyle = ink; c.fillRect(L, y, R - L, h); c.globalAlpha = 1; } };
   const fit = (str: string, max: number, size: number) => { if (measureOnly) return str; c.font = `400 ${size}px ${MONO}`; let o = str; while (o.length > 4 && c.measureText(o).width > max) o = o.slice(0, -2).trimEnd() + '…'; return o; };
-  const leader = (k: string, v: string, size: number, b = false) => {
-    const kk = fit(k, Math.max((R - L) * 0.64, R - L - v.length * size * 0.6 - size * 1.25), size); t(kk, L, size, { b }); t(v, R, size, { r: true, b });
-    if (!measureOnly) { c.font = `400 ${size}px ${MONO}`; const a = L + c.measureText(kk).width + size * 0.6, z = R - c.measureText(v).width - size * 0.6; c.globalAlpha = 0.4; for (let x = a; x < z; x += size * 0.55) c.fillRect(x, y - size * 0.05, 1.3, 1.3); c.globalAlpha = 1; }
+  const leader = (k: string, v: string, size: number, from = L) => {
+    const kk = fit(k, Math.max((R - from) * 0.64, R - from - v.length * size * 0.6 - size * 1.25), size); t(kk, from, size); t(v, R, size, { r: true });
+    if (!measureOnly) { c.font = `400 ${size}px ${MONO}`; const a = from + c.measureText(kk).width + size * 0.6, z = R - c.measureText(v).width - size * 0.6; c.globalAlpha = 0.4; for (let x = a; x < z; x += size * 0.55) c.fillRect(x, y - size * 0.05, 1.3, 1.3); c.globalAlpha = 1; }
   };
   y += s * 0.9; t('R.U.D. MUTUAL', L, s * 1.15, { b: true }); if (!measureOnly) { let x = R; bars(m.hash).forEach((bw, i) => { x -= bw * 1.5; if (!(i % 2)) c.fillRect(x, y - s, bw * 1.5, s * 1.9); }); }
   y += s * 1.25; t('Orbital Liability Division', L, s * 0.82, { a: 0.7 });
   y += s * 1.15; rule(); y += s * 2; t('STATEMENT OF DAMAGES', L, s * 1.72, { b: true });
-  y += s * 1.4; t(`Claim ${m.claim}`, L, s * 0.86, { a: 0.75 }); t(m.date, R, s * 0.86, { r: true, a: 0.75 });
-  y += s * 0.7; for (const [k, v] of FACTS(m).slice(2)) { y += s * 1.3; t(k, L, s * 0.86, { a: 0.62 }); t(fit(v, (R - L) * 0.66, s * 0.86), L + (R - L) * 0.34, s * 0.86); }
+  y += s * 1.4; t(`Claim ${m.claim}   ${m.date}`, L, s * 0.86, { a: 0.75 });
+  y += s * 0.7; for (const [k, v, more] of FACTS(m).slice(2)) { y += s * 1.3; t(k, L, s * 0.86, { a: 0.62 }); t(fit(v + (more ?? ''), (R - L) * 0.66, s * 0.86), L + (R - L) * 0.34, s * 0.86); }
   y += s * 0.85; rule(0.3, 1); y += s * 0.35;
   for (const r of m.rows) { y += s * 1.55; leader(`${r.qty > 1 ? commas(r.qty) + '× ' : ''}${r.label}`, money(r.value), s * 0.98); if (r.note) { y += s * 1.12; t(fit(r.note, (R - L) * 0.8, s * 0.76), L + s, s * 0.76, { a: 0.62 }); } }
   if (m.rest.count) { y += s * 1.55; leader(`Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, money(m.rest.value), s * 0.98); }
-  y += s * 0.85; rule(0.3, 1); y += s * 1.5; leader('Subtotal', subtotal(m), s * 0.98); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98);
-  if (isDoom(m.total)) { y += s * 1.45; leader('Planet lasted', formatDoom(m.total), s * 0.98); }
+  const M = L + (R - L) * 0.46; y += s * 0.85; rule(0.3, 1); y += s * 1.75; leader('Subtotal', subtotal(m), s * 0.98, M); y += s * 1.45; leader('Multiplier', multiplierText(m.multiplier), s * 0.98, M); y += s * 1.45;
+  leader(...(isDoom(m.total) ? ['Planet lasted', formatDoom(m.total)] : ['Deductible', '$500 (met)']) as [string, string], s * 0.98, M); if (!measureOnly) { c.save(); c.translate(L + (R - L) * 0.215, y - s * 1.55); c.rotate(-0.15); const n = m.rank.stamp; paintStamp(c, n, n.length > 10 ? s * 2 : s * 3 * Math.min(1, 7 / n.length)); c.restore(); }
   y += s * 0.8; rule(1, 2.5); y += s * 2.15; t('TOTAL', L, s * 1.5, { b: true }); t(grand(m.total), R, Math.min(s * 2, ((R - L) * 0.76) / (grand(m.total).length * 0.6)), { r: true, b: true });
   if (m.scale) { y += s * 1.45; t(fit(`That is ${m.scale}.`, R - L, s * 0.92), L, s * 0.92, { b: true }); }
   y += s * 1.5; t('Payment due: immediately.', L, s * 0.82, { a: 0.7 }); t(SITE, R, s * 0.82, { r: true, a: 0.7 });
@@ -119,6 +125,15 @@ export function inkGrit(): HTMLCanvasElement {
   for (let i = 0; i < 1500; i++) { g.globalAlpha = 0.25 + r() * 0.65; const s = 0.4 + r() ** 5 * 5; g.beginPath(); g.ellipse(r() * 320, r() * 160, s * (1 + r()), s, r() * 3, 0, 7); g.fill(); }
   for (let i = 0; i < 9; i++) { g.globalAlpha = 0.4; g.lineWidth = 0.5 + r(); g.beginPath(); const y = r() * 160; g.moveTo(0, y); g.lineTo(320, y + (r() - 0.5) * 50); g.stroke(); }
   return (grit = c);
+}
+
+/** The medal as a round stamp, centred on the origin. */
+export function paintSeal(c: CanvasRenderingContext2D, seal: Seal, r: number): void {
+  if (!seal.tier) return; const t = document.createElement('canvas').getContext('2d')!, n = Math.ceil(r * 2.2); t.canvas.width = t.canvas.height = n; t.translate(n / 2, n / 2); t.strokeStyle = t.fillStyle = METAL[seal.tier]; t.textAlign = 'center';
+  t.lineWidth = r * 0.075; t.beginPath(); t.arc(0, 0, r * 0.96, 0, 7); t.stroke(); t.lineWidth = r * 0.025; t.beginPath(); t.arc(0, 0, r * 0.84, 0, 7); t.stroke();
+  const line = (s: string, y: number, size: number, w: number, max: number) => { t.font = `italic ${w} ${size}px ${COND}`; const k = Math.min(1, max / t.measureText(s).width); t.font = `italic ${w} ${size * k}px ${COND}`; t.fillText(s, 0, y); };
+  line(MEDALS[seal.tier].toUpperCase(), r * 0.2, r * 0.66, 900, r * 1.5); line(seal.place.toUpperCase(), -r * 0.36, r * 0.26, 700, r * 1.25); line('CERTIFIED', r * 0.5, r * 0.22, 700, r * 1.1);
+  t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'destination-in'; t.drawImage(inkGrit(), 0, 0, n, n); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha *= 0.86; c.drawImage(t.canvas, -n / 2, -n / 2); c.restore();
 }
 
 /** Rubber stamp centred on the origin. */

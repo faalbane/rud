@@ -34,7 +34,10 @@ class Body:
         ax = np.abs(x); w, kw = slope(b.cabside, z, y); rf = b.roof(z) - b.crown * (ax / .6) ** 2; ws = b.ws(y) + b.bow * (ax / .78) ** 2.2; bl = b.bl(y) - b.bowr * (ax / .75) ** 2.2
         kf = 1 / np.sqrt(1 + ((b.ws(y + .01) - b.ws(y - .01)) / .02) ** 2); kr = 1 / np.sqrt(1 + ((b.bl(y + .01) - b.bl(y - .01)) / .02) ** 2)
         q = rmax(b.g.get('rr', .055), (ax - w) * kw, y - rf); q = rmax(b.g.get('ra', .05), q, (ws - z) * kf); return rmax(b.g.get('rc', .05), q, (z - bl) * kr)
-    def __call__(b, x, y, z): return smin(b.c.get('melt', .02), b.tub(x, y, z), np.maximum(b.cab(x, y, z), b.belt(np.clip(z, -b.h, b.h)) - .10 - y))
+    def __call__(b, x, y, z):
+        f = smin(b.c.get('melt', .02), b.tub(x, y, z), np.maximum(b.cab(x, y, z), b.belt(np.clip(z, -b.h, b.h)) - .10 - y))
+        for c, h, r in b.c.get('holes', ()): f = rmax(.018, f, -sdbox(x, y, z, c, h, r))
+        return f
     def xat(b, z, y, lo=.35, hi=1.35):
         """How far out the finished surface is at (z, y)."""
         z, y = np.broadcast_arrays(A(z, float), A(y, float)); a, c = np.full(z.shape, lo), np.full(z.shape, hi)
@@ -128,15 +131,49 @@ def chassis(b, c, y=.17):
 # ───────────── the whole car ─────────────
 class Car:
     """half: right side, mirrored in the game. whole: what is not symmetrical. wheels: [(soup, [(x, y, z, steers)])]."""
-    def __init__(k, name): k.name = name; k.half, k.whole, k.wheels, k.info = [], [], [], {}
+    def __init__(k, name): k.name = name; k.cells = []; k.far = None; k.half, k.whole, k.wheels, k.info = [], [], [], {}
     def soup(k):
         L = [join(k.half).both(SWAP)] if k.half else []; L += k.whole
         for w, at in k.wheels:
             for x, y, z, *_ in at: q = (w if x > 0 else w.mirror()).at(x, y, z); q.p[:] = (P_FL if z < 0 else P_RL) + (x > 0); L.append(q)
         return join(L)
+def loft(rows, mats_, part=P_BODY):
+    """Rows of points (stations from nose to tail, each from sill to roof) -> smooth skin; mats_[i][j] = material of the field between. For the look from far away."""
+    G = A(rows, float); Q, M = [], []
+    for i in range(len(G) - 1):
+        for j in range(G.shape[1] - 1): Q.append([G[i, j], G[i, j + 1], G[i + 1, j + 1], G[i + 1, j]]); M.append(mats_[i][j])
+    q = quads(Q, np.array(M), part, 60); c = q.P.mean((0, 1)) * [0, 1, 1]; return q if (q.N.mean(1) * (q.P.mean(1) - c)).sum() > 0 else q.flip()
+def far_car(b, zA, zC, cowl, ytop, rtop, rlow, zf, zr, R, k, c):
+    """About 200 triangles that keep the outline, the glass and the lamps."""
+    h = b.h; wsz = lambda y: float(b.ws(y)); blz = lambda y: float(b.bl(y)); Z = [(-h + .015, 0), (-h + .16, 0), ((-h + wsz(cowl)) / 2, 0), (wsz(cowl), 0), (wsz(ytop) + .10, 1), ((wsz(ytop) + blz(rtop)) / 2, 1), (blz(rtop) - .10, 1), (blz(rlow), 0), (h - .16, 0), (h - .02, 0)]; rows = []
+    for z, roof in Z:
+        lo_ = float(b.y0(z)); cr = float(b.crease(z)); be = float(b.belt(z)); x = lambda y: float(b.xat(z, y)); top = float(b.yat(0, z)); rl = float(b.rail(z)) if roof else top - .01; xr = float(b.wt(z)) if roof else x(be) * .62; end = abs(z) > h - .03
+        rows.append([(x(lo_ + .12) if not end else b.W * .36, lo_ + .02, z), (x(cr) if not end else b.W * .37, cr if not end else min(cr, top - .10), z), (x(be) * .985 if not end else b.W * .33, be + .01 if not end else min(be, top - .03), z), (xr if not end else b.W * .2, rl, z), (0, top, z)])
+    n = len(Z); M = [[PAINT] * 4 for _ in range(n - 1)]
+    for i in (3, 4, 5, 6): M[i][2] = GLASS
+    M[3][3] = GLASS; M[6][3] = g if (g := (GLASS if c.get('d', {}).get('backlight', True) else PAINT)) else PAINT; q = loft(rows, M); N_ = [q]
+    for i, e in ((0, -1), (-1, 1)): r = rows[i]; f = quads([[r[0], r[1], (0, r[1][1], r[1][2]), (0, r[0][1], r[0][2])], [r[1], r[2], (0, r[4][1], r[2][2]), (0, r[1][1], r[1][2])]], [PLASTIC, PAINT], P_BODY, 20); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
+    for lamp, e, m, a in ((c['headlamp'], -1, HEAD, c['headlamp']['a']), (c['taillamp'], 1, BRAKE, c['taillamp']['a'])):
+        P = A([p[:2] for p in lamp['pts']]); u0, u1, y0, y1 = P[:, 0].min() + .02, P[:, 0].max() - .05, P[:, 1].min(), P[:, 1].max(); X = np.linspace(.0, b.W / 2 - .02, 60); T = []
+        for u, y in ((u0, (y0 + y1) / 2 - .05), (u1, (y0 + y1) / 2 - .02), (u1, (y0 + y1) / 2 + .05), (u0, (y0 + y1) / 2 + .02)): Zs = b.zat(X, np.full(60, y), e); U = lamp_axes(b, a, e < 0)(X, y, Zs); T.append((float(np.interp(u, U, X)) + .03, y, float(np.interp(u, U, Zs)) + e * .03))
+        f = quads([T], m, P_LFR if e < 0 else P_LRR); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
+    xo = b.W / 2 - .02; N_ += [lathe([(R, xo - .20), (R, xo), (R * .62, xo + .004)], 12, TYRE, 'x').at(0, R, z) for z in (zf, zr)] + [disc(R * .62, 10, RIM if c.get('rimm') is None else c['rimm'], h=xo + .004).at(0, R, z) for z in (zf, zr)]; return join(N_)
 def on_side(b, pts, w, m, part, lift=.0006, sign=1):
     """A closed painted line on the flank: pts in (z, y)."""
     P = A(pts); n = unit(np.roll(P, -1, 0) - np.roll(P, 1, 0)); n = np.stack([n[:, 1], -n[:, 0]], 1); R = [P + n * w / 2, P - n * w / 2]; q = sheet([np.stack([b.xat(r[:, 0], r[:, 1]) + lift, r[:, 1], r[:, 0]], 1) for r in R], m, part, 60, (False, True)); q = q if q.N[..., 0].mean() > 0 else q.flip(); return q if sign > 0 else q.mirror()
+def decal(s, z0, z1, y0, y1, cell, where=None, axis='x', skin=None):
+    """Cuts a rectangle into the right side (axis x: z, y) or the roof (axis y: x, z) that shows the cell (u0, v0, u1, v1) of the atlas over the paint."""
+    g = (lambda x, y, z: np.maximum(np.maximum(z0 - z, z - z1), np.maximum(y0 - y, y - y1))) if axis == 'x' else (lambda x, y, z: np.maximum(np.maximum(z0 - x, x - z1), np.maximum(y0 - z, z - y1)))
+    w = where or ((lambda q, n: n[:, 0] > .4) if axis == 'x' else (lambda q, n: n[:, 1] > .5))
+    for q in (lambda x, y, z: z - z0, lambda x, y, z: z - z1, lambda x, y, z: y - y0, lambda x, y, z: y - y1) if axis == 'x' else (lambda x, y, z: x - z0, lambda x, y, z: x - z1, lambda x, y, z: z - y0, lambda x, y, z: z - y1): c = s.mid; s.cut(q, w(c, s.fn) & (g(*c.T) < .06))
+    c = s.mid; r = (g(*c.T) < 0) & w(c, s.fn) & np.isin(s.m, (PAINT, WHITE, BLACKP)); s.decals = getattr(s, 'decals', []) + [(axis, z0, z1, y0, y1, cell)]; k = SKINP; s.m[r] = skin if skin is not None else np.where(s.m[r] == WHITE, SKINW, np.where(s.m[r] == BLACKP, SKINK, SKINP)); return r
+def decal_uv(sh, decals):
+    """Corner coordinates into the atlas. Seen from the right the nose points right, so u runs against z."""
+    for i in np.nonzero(np.isin(sh.m, (SKINP, SKINW, SKINK, SKINO)))[0]:
+        P = sh.P[i]; c = P.mean(0)
+        for axis, a0, a1, b0, b1, cell in decals:
+            u, v = (P[:, 2], P[:, 1]) if axis == 'x' else (P[:, 0], P[:, 2]); cu, cv = (c[2], c[1]) if axis == 'x' else (c[0], c[2])
+            if a0 <= cu <= a1 and b0 <= cv <= b1: sh.uv[i] = np.stack([cell[0] + (cell[2] - cell[0]) * (a1 - u) / (a1 - a0), cell[1] + (cell[3] - cell[1]) * (b1 - v) / (b1 - b0)], 1); break
 def lamp_axes(b, A_, front):
     ca, sa = math.cos(math.radians(A_)), math.sin(math.radians(A_)); return (lambda x, y, z: x * ca + (z + b.h) * sa) if front else (lambda x, y, z: x * ca + (b.h - z) * sa)
 def bowl(r, d, m=LAMPCUP, n=14): return lathe([(r * .22, 0), (r * .5, d * .18), (r * .8, d * .5), (r, d)], n, m, 'z', sharp=60).flip().rot('y', 180)
@@ -152,11 +189,11 @@ def build(c, name='car'):
     zA = lambda y: b.ws(y) + b.bow * .92 + g_('apil', .095); zC = lambda y: b.bl(y) - b.bowr * .9 - g_('cpil', .15); zB = lambda y: g_('zb', .12) + g_('brake', .10) * (y - 1.0); dl, dt = g_('dl', .022), g_('dt', .034)
     lo = lambda y, z: (b.belt(z) + dl) - y; hi = lambda y, z: y - (b.rail(z) - dt); kA = .72; bp = g_('bp', .046)
     dlo = lambda x, y, z: rmax(.045, lo(y, z), hi(y, z), (zA(y) - z) * kA, (z - zC(y)) * g_('kc', .8)); wins = []; e = .013
-    splits = g_('splits', None) or [zB]; edges = [None] + splits + [None]
+    splits = [zB] + ([lambda y: g_('quarter', 0) + .12 * (y - 1.)] if 'quarter' in D else []) + ([lambda y, q=q: q + 0 * y for q in D.get('posts', ())]); thin = g_('thin', (2,) if 'quarter' in D else ()); edges = [None] + splits + [None]
     for i in range(len(edges) - 1):
         a, d = edges[i], edges[i + 1]; pa = bp if i else 0; pd = bp if i < len(splits) else 0
-        if i and (i in g_('thin', ())): pa = .016
-        if (i + 1) in g_('thin', ()): pd = .016
+        if i and i in thin: pa = .016
+        if (i + 1) in thin: pd = .016
         wins.append(lambda x, y, z, a=a, d=d, pa=pa, pd=pd: rmax(.032, lo(y, z) + e, hi(y, z) + e, ((zA(y) - z) * kA + e) if a is None else (a(y) + pa - z), ((z - zC(y)) * g_('kc', .8) + e) if d is None else (z - d(y) + pd)))
     w_side = lambda q, n: (n[:, 0] > .35) & (q[:, 1] > b.belt(q[:, 2]) - .05)
     s.region(lambda x, y, z: dlo(x, y, z) - .016, w_side, m=g_('trim', GLOSS)); s.region(dlo, w_side, m=GLOSS)
@@ -171,10 +208,10 @@ def build(c, name='car'):
     hx = crv(g_('hx', [(-2.3, .60), (-1.6, .72), (-.9, .765)])); zh0 = lambda x: b.front(x, g_('hy', .74)) + g_('h0', .085); zh1 = lambda x: b.ws(cowl) + b.bow * (np.abs(x) / .78) ** 2.2 - g_('h1', .085)
     hood = lambda x, y, z: rmax(.05, np.abs(x) - hx(z), zh0(x) - z, z - zh1(x)); w_top = lambda q, n: (n[:, 1] > .18) & (q[:, 2] < zB(1.) - .2) & (q[:, 1] < b.topc(q[:, 2]) + .03)
     s.region(lambda x, y, z: rmax(.02, zh1(x) - .01 - z, np.abs(x) - hx(z) - .02), lambda q, n: (s.m[...] == PAINT) & (n[:, 1] > .3) & (q[:, 1] < cowl + .03) & (q[:, 2] < zB(1.) - .2), m=PLASTIC)
-    sill = g_('sill', .115); zd0 = lambda y: g_('d0', -.88) - .10 * step(.95, .35, y) * g_('d0k', 1.) + np.maximum(0, y - .93) * g_('d0a', 1.05); zE = lambda y: np.minimum(zC(np.maximum(y, .95)) + .045, 9)
+    sill = g_('sill', .115); zd0 = lambda y: g_('d0', -.88) - .10 * step(.95, .35, y) * g_('d0k', 1.) + np.maximum(0, y - .93) * g_('d0a', 1.05); zE = (lambda y: np.minimum(zC(np.maximum(y, .95)) + .045, 9)) if 'dend' not in D else (lambda y: D['dend'] + .12 * (y - 1.))
     top = lambda y, z: y - (b.rail(z) - dt + .020); low = lambda y, z: b.y0(z) + sill - y; ra = R + g_('archgap', .045); wh = lambda y, z: ra + .055 - np.hypot(z - zr, y - R - .01)
     d1 = lambda x, y, z: rmax(.05, zd0(y) - z, z - zB(y), low(y, z), top(y, z), (zA(y) - .045 - z) * kA); doors = [(d1, P_DOORR)]
-    if g_('doors', 4) == 4: doors.append((lambda x, y, z: rmax(.05, zB(y) - z, z - zE(y), low(y, z), top(y, z), wh(y, z)), P_RDOORR))
+    if g_('doors', 4) == 4: zR = (lambda y: zB(y)) if 'rdoor0' not in D else (lambda y: D['rdoor0'] + 0 * y); doors.append((lambda x, y, z: rmax(.05, zR(y) - z, z - zE(y), low(y, z), top(y, z), wh(y, z)), P_RDOORR))
     zbl = lambda x: b.bl(rlow) - b.bowr * (np.abs(x) / .75) ** 2.2 + g_('b0', .075); bx = lambda y, z: g_('bx', .70) - g_('bxk', .16) * step(.98, .70, y); yb = g_('by', .70)
     boot = g_('boot', lambda x, y, z: rmax(.05, np.abs(x) - bx(y, z), zbl(x) - z, yb - y)); w_boot = g_('w_boot', lambda q, n: ((n[:, 1] > .3) | (n[:, 2] > .3)) & (q[:, 2] > zr - .3) & (s.m == PAINT))
     yfb = crv(g_('fb', [(-2.4, .80), (-2.25, .72), (-2.1, .665), (-1.9, .63)])); yrb = crv(g_('rb', [(1.7, .60), (2.0, .635), (2.4, .655)])); fb = lambda x, y, z: rmax(.01, y - yfb(z), z - zf); rb = lambda x, y, z: rmax(.01, y - yrb(z), zr - z)
@@ -202,7 +239,7 @@ def build(c, name='car'):
     for G in c.get('front', ()): # openings in the nose: outline in (x, y)
         P = outline(G['pts'], 6) if not G.get('smooth') else smooth_loop(G['pts'], 120); fn = lambda x, y, z: inside(P, np.abs(x), y); dp = G.get('deep', .03); recess(fn, lambda q, n: (n[:, 2] < -.15) & (q[:, 2] < zf - .1), lambda V, N: np.stack([0 * V[:, 0], 0 * V[:, 0], np.full(len(V), dp)], 1), G.get('floor', GRILLE), G.get('rim', GLOSS), P_FBUMP if G.get('low', 1) else P_BODY, G.get('ring'))
     for G in c.get('rear', ()): P = outline(G['pts'], 6); fn = lambda x, y, z: inside(P, np.abs(x), y); dp = G.get('deep', .02); recess(fn, lambda q, n: (n[:, 2] > .2) & (q[:, 2] > zr + .1), lambda V, N: np.stack([0 * V[:, 0], 0 * V[:, 0], np.full(len(V), -dp)], 1), G.get('floor', PLASTIC), G.get('rim', PLASTIC), G.get('part', P_RBUMP), G.get('ring'))
-    if 'extra_cuts' in c: c['extra_cuts'](b, s, k, dict(zB=zB, zr=zr, zf=zf, R=R, lo=lo))
+    if 'extra_cuts' in c: c['extra_cuts'](b, s, k, dict(zB=zB, zr=zr, zf=zf, R=R, lo=lo, recess=recess, extra=extra, side=side, top=top))
     # ── gaps last, so that nothing paints over them ──
     pnt = lambda extra_w: (lambda q, n: np.isin(s.m, (PAINT, PLASTIC, BLACKP, WHITE)) & extra_w(q, n)); gw = .006
     s.gap(hood, gw, pnt(w_top), GAP)
@@ -233,7 +270,7 @@ def build(c, name='car'):
         X = np.linspace(0, bar['x'], bar.get('n', 9)); Z = b.zat(X, np.full(len(X), bar['y']), -1) + bar.get('in', .010); q = tube([(x, bar['y'] + bar.get('bend', 0) * (x / bar['x']) ** 2, z) for x, z in zip(X, Z)], bar.get('r', .008), 6, bar.get('m', CHROME), P_FBUMP, cap=False); H.append(q)
     # plates
     for y, end, part in ((g_('py', .40), -1, P_FBUMP), (g_('pyr', .80), 1, g_('prp', P_BOOT))):
-        z = float(b.zat(.0, y, end)); sl = float(b.zat(.0, y + .05, end) - b.zat(.0, y - .05, end)) / .1; q = join([rbox((.56, .135, .014), .005, GLOSS), rbox((.53, .118, .006), .002, CHROME).at(0, 0, .008), plate(outline([(-.26, -.055, .012), (.26, -.055, .012), (.26, .055, .012), (-.26, .055, .012)]), 'z', .0112, .0113, PLATE, uv=(0, 1, 1, 0), back=False)]); q = q if end > 0 else q.rot('y', 180); a = math.degrees(math.atan(sl)); Wh.append(q.rot('x', a).at(0, y, z + end * (.012 + (.02 if end < 0 else .006))).part(part))
+        z = float(b.zat(.0, y, end)); sl = float(b.zat(.0, y + .05, end) - b.zat(.0, y - .05, end)) / .1; q = join([rbox((.56, .135, .014), .005, GLOSS), rbox((.53, .118, .006), .002, CHROME).at(0, 0, .008), plate(outline([(-.26, -.055, .012), (.26, -.055, .012), (.26, .055, .012), (-.26, .055, .012)]), 'z', .0112, .0113, TAG, uv=(0, 1, 1, 0), back=False)]); q = q if end > 0 else q.rot('y', 180); a = math.degrees(math.atan(sl)); Wh.append(q.rot('x', a).at(0, y, z + end * (.012 + (.02 if end < 0 else .006))).part(part))
     # wipers, fin, exhaust
     if g_('wipers', True):
         for x0, x1, y0_, y1_ in ((-.58, -.02, .025, .10), (.10, .62, .025, .085)): T = []; X = np.linspace(x0, x1, 7); Y = cowl + np.linspace(y0_, y1_, 7); Z = b.zat(X, Y, -1); Wh.append(tube(np.stack([X, Y + .010, Z - .016], 1), .007, 5, PLASTIC, P_BODY)); Wh.append(tube([(x0 + .02, cowl - .02, float(b.zat(x0, cowl + .01, -1)) - .03), (X[2], Y[2] + .02, Z[2] - .03), (X[3], Y[3] + .014, Z[3] - .024)], .009, 5, PLASTIC, P_BODY))
@@ -245,6 +282,7 @@ def build(c, name='car'):
     if g_('shelf', True): zz = (rear[0] if rear else .6) + .42; Wh.append(sheet([[(x, y, z) for x in np.linspace(-.66, .66, 3)] for y, z in ((float(b.belt(zz)) - .03, zz - .10), (float(b.belt(zz)) + .0, float(b.bl(rlow)) - .10))], DASH, P_IN)); 
     Wh.append(motor(b, c, -h + .32, float(b.ws(cowl)) - .12, float(b.topc(-1.5)) - .02, g_('bayw', .58))); Wh.append(chassis(b, c, float(b.y0(0)) - .012)); Wh.append(rbox((.10, .05, .04), .015, GLOSS, P_IN, (0, ytop - .06, float(b.ws(ytop - .06)) + .07)))
     sh = s.tidy().out(); gl = np.isin(sh.m, (GLASS, PRIVACY)); P = sh.P[gl].reshape(-1, 3).T; sh.e[gl] = np.clip(-np.min([w(*P) for w in wins], 0), 0, 1).reshape(-1, 3); sh.N = np.where((sh.m == GAP)[:, None, None], sh.N, sh.N)
-    k.half = [sh] + [q for q in extra if q is not None] + Lens + ar + H; k.whole = Wh; k.b = b; k.info = dict(L=b.L, W=b.W, H=b.H, ax=[zf, zr], R=R, belt=float(b.belt(0)), hood=[float(b.ws(cowl)) - .10, float(b.topc(b.ws(cowl))) - .01], doorz=[float(zd0(.6)), float(zB(.6))], rdoorz=float(zB(.6)) + .03)
+    decal_uv(sh, getattr(s, 'decals', [])); k.cells = [[float(x) for x in q[5]] for q in getattr(s, 'decals', [])]; k.half = [sh] + [q for q in extra if q is not None] + Lens + ar + H; k.whole = Wh; k.b = b; k.info = dict(L=c.get('len', b.L), W=c.get('wid', b.W), H=c.get('tall', b.H), ax=[zf, zr], R=R, belt=float(b.belt(0)), hood=[float(b.ws(cowl)) - .10, float(b.topc(b.ws(cowl))) - .01], doorz=[float(zd0(.6)), float(zB(.6))], rdoorz=float(zB(.6)) + .03)
+    k.far = far_car(b, zA, zC, cowl, ytop, rtop, rlow, zf, zr, R, k, c)
     if 'more' in c: c['more'](b, s, k, dict(zB=zB, zA=zA, zC=zC, zr=zr, zf=zf, R=R, cowl=cowl, ytop=ytop, rtop=rtop))
     return k

@@ -1,0 +1,126 @@
+/** Who stands where: the props of the simulation, everything nobody pays for along the streets, gardens and woods, what the evacuation left behind, the base. Drawn only; the same city every time, because every choice is a hash of the place. */
+import { streetsOf } from '../../sim/places/index.ts';
+import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
+import { COVER, type PlaceId, type PlaceLayout, type PropDef } from '../../types.ts';
+import { groundY, outerBlocks } from '../land/height.ts';
+import type { Shape, Store } from './data.ts';
+import { DYN } from './shader.ts';
+
+const P = 96, PI = Math.PI;
+export const rnd = (a: number, b: number): number => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+/** A stream of numbers that depends on where you are. */
+class Dice { private k = 0; private a: number; private b: number; constructor(x: number, z: number, salt = 0) { this.a = Math.round(x * 7) + salt * 7919; this.b = Math.round(z * 7); } next(): number { return rnd(this.a + this.k++ * 131, this.b); } in(lo: number, hi: number): number { return lo + (hi - lo) * this.next(); } hit(p: number): boolean { return this.next() < p; } }
+
+export const MAX = 24064, ROWS = MAX / 256; // four texels per object, 1024 wide
+if (MAX > DYN) throw new Error('street: too many objects for 16 bits');
+/** Every object that does not move by itself: 16 floats each, straight into a texture. */
+export class Field {
+  readonly data = new Float32Array(ROWS * 1024 * 4); readonly shape: (readonly Shape[])[] = []; readonly radius = new Float32Array(MAX); readonly mid = new Float32Array(MAX);
+  /** Bit 0: a tree with a picture for the distance. Bit 1: gone (knocked over). Bit 2: leaves only up close. */ readonly flag = new Uint8Array(MAX);
+  /** Farthest distance it is drawn from, metres. */ readonly far = new Float32Array(MAX); n = 0;
+  constructor(private store: Store) {}
+  add(name: string, x: number, y: number, z: number, yaw: number, scale = 1, o: { tint?: readonly number[]; on?: number; ground?: number; far?: number } = {}): number {
+    const s = this.store.shapes.get(name); if (!s || this.n >= MAX) return -1; const i = this.n++, k = i * 16, d = this.data, b = s[0].box, t = o.tint ?? WHITE; d[k] = x; d[k + 1] = y; d[k + 2] = z; d[k + 3] = scale; d[k + 4] = 0; d[k + 5] = Math.sin(yaw / 2); d[k + 6] = 0; d[k + 7] = Math.cos(yaw / 2); d[k + 8] = t[0]; d[k + 9] = t[1]; d[k + 10] = t[2]; d[k + 11] = rnd(Math.round(x * 10), Math.round(z * 10) + 5); d[k + 12] = 0; d[k + 13] = 0; d[k + 14] = o.on ?? 1; d[k + 15] = o.ground ?? y;
+    const w = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * scale; this.shape[i] = s; this.mid[i] = ((b[1] + b[4]) / 2) * scale; this.radius[i] = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 * scale + Math.hypot((b[0] + b[3]) / 2, (b[2] + b[5]) / 2) * scale; this.flag[i] = 0; this.far[i] = o.far ?? Math.min(900, 60 + w * 130); return i;
+  }
+  tree(name: string, x: number, y: number, z: number, yaw: number, scale: number): number { const sp = SPECIES.indexOf(name.replace(/\d$/, '')), h = rnd(Math.round(x * 9), Math.round(z * 9)), g = 0.86 + 0.28 * h, i = this.add(name, x, y, z, yaw, scale, { tint: [g * (0.94 + 0.16 * rnd(Math.round(z * 5), 3)), g, g * 0.95], on: sp }); if (i >= 0 && sp >= 0) this.flag[i] = 1; return i; }
+}
+const WHITE = [1, 1, 1] as const, SPECIES = ['plane', 'maple', 'lime', 'young', 'conifer', 'fanpalm', 'datepalm', 'cherry'];
+const CASES = [[0.03, 0.03, 0.035], [0.25, 0.03, 0.03], [0.04, 0.10, 0.16], [0.42, 0.40, 0.36], [0.30, 0.22, 0.06], [0.06, 0.16, 0.12]], PAINT = [[0.62, 0.60, 0.56], [0.05, 0.05, 0.06], [0.32, 0.05, 0.04], [0.05, 0.14, 0.28], [0.30, 0.42, 0.40], [0.50, 0.30, 0.05]];
+
+/** What grows here. Shares add up to 1. */
+type Mix = readonly (readonly [name: string, share: number, lo: number, hi: number])[];
+const pick = (m: Mix, h: number): Mix[number] => { let s = 0; for (const e of m) { s += e[1]; if (h < s) return e; } return m[m.length - 1]; };
+const STREET: Record<PlaceId, Mix> = (() => {
+  const la: Mix = [['plane0', 0.26, 0.85, 1.08], ['plane1', 0.24, 0.85, 1.08], ['maple1', 0.14, 0.85, 1.05], ['lime0', 0.10, 0.8, 1.0], ['young0', 0.26, 0.95, 1.25]], ny: Mix = [['plane0', 0.24, 0.9, 1.15], ['plane1', 0.22, 0.9, 1.15], ['lime0', 0.26, 0.85, 1.1], ['maple0', 0.10, 0.9, 1.1], ['young0', 0.18, 1, 1.25]], north: Mix = [['lime0', 0.34, 0.9, 1.1], ['maple0', 0.22, 0.9, 1.1], ['maple1', 0.18, 0.9, 1.1], ['conifer1', 0.12, 0.8, 1.05], ['young0', 0.14, 1, 1.2]], paris: Mix = [['plane0', 0.32, 0.95, 1.15], ['plane1', 0.30, 0.95, 1.15], ['lime0', 0.30, 0.9, 1.05], ['young0', 0.08, 1, 1.2]], tokyo: Mix = [['cherry0', 0.55, 0.9, 1.15], ['maple1', 0.20, 0.7, 0.95], ['lime0', 0.12, 0.7, 0.9], ['young0', 0.13, 1, 1.2]], dry: Mix = [['datepalm0', 0.4, 0.7, 0.9], ['young0', 0.6, 0.8, 1.1]];
+  return { losangeles: la, newyork: ny, sandiego: la, nevada: dry, cern: north, paris, tokyo, sea: la, plain: north, desert: dry, ice: north };
+})();
+const PALMS: Mix = [['fanpalm0', 0.72, 0.82, 1.18], ['datepalm0', 0.28, 0.85, 1.1]];
+/** Share of the streets that are lined with palms, and how close the trees of a street stand (share of the 12 m places). */
+const LINED: Record<PlaceId, readonly [palms: number, close: number]> = { losangeles: [0.42, 0.62], newyork: [0, 0.6], sandiego: [0.6, 0.6], nevada: [0.4, 0.25], cern: [0, 0.5], paris: [0, 0.85], tokyo: [0, 0.6], sea: [0.5, 0.5], plain: [0, 0.4], desert: [0.5, 0.2], ice: [0, 0.3] };
+/** One street, one kind of tree, as gardeners do it; a few have died and been replaced. */
+const lined = (place: PlaceId, axis: number, i: number, h: number, palm?: boolean): Mix[number] => { const k = rnd(i * 13 + axis * 5 + 3, 77), p = palm ?? rnd(i * 7 + axis, 31) < LINED[place][0], m = p ? PALMS : STREET[place], e = pick(m, p ? (k < 0.7 ? 0 : 0.9) : k * (1 - m[m.length - 1][1])); return h > 0.86 && !p ? m[m.length - 1] : e; };
+/** Beyond the blocks: a wood, and what stands alone between houses and in fields. */
+const WOOD: Record<PlaceId, Mix> = (() => { const pine: Mix = [['conifer0', 0.40, 0.8, 1.3], ['conifer1', 0.24, 0.8, 1.3], ['maple0', 0.16, 0.9, 1.35], ['lime0', 0.20, 0.8, 1.15]], leaf: Mix = [['maple0', 0.30, 0.9, 1.4], ['lime0', 0.30, 0.9, 1.3], ['plane0', 0.24, 0.9, 1.25], ['conifer0', 0.16, 0.8, 1.2]], oak: Mix = [['maple0', 0.38, 0.7, 1.1], ['conifer1', 0.26, 0.7, 1.15], ['lime0', 0.22, 0.6, 0.95], ['conifer0', 0.14, 0.7, 1.1]], dry: Mix = [['young0', 1, 0.5, 0.9]]; return { losangeles: oak, newyork: leaf, sandiego: oak, nevada: dry, cern: pine, paris: leaf, tokyo: pine, sea: leaf, plain: leaf, desert: dry, ice: pine }; })();
+const GARDEN: Record<PlaceId, Mix> = (() => { const cal: Mix = [['fanpalm0', 0.34, 0.7, 1.15], ['datepalm0', 0.12, 0.7, 1.0], ['maple0', 0.20, 0.6, 0.95], ['plane0', 0.18, 0.6, 0.95], ['conifer1', 0.16, 0.6, 1.0]], eu: Mix = [['maple0', 0.28, 0.6, 1.0], ['lime0', 0.30, 0.6, 1.0], ['plane0', 0.22, 0.7, 1.0], ['conifer1', 0.20, 0.6, 1.0]], jp: Mix = [['cherry0', 0.22, 0.7, 1.0], ['maple0', 0.30, 0.5, 0.8], ['conifer0', 0.28, 0.5, 0.9], ['lime0', 0.20, 0.5, 0.8]], dry: Mix = [['young0', 0.7, 0.6, 1], ['datepalm0', 0.3, 0.6, 0.9]]; return { losangeles: cal, newyork: eu, sandiego: cal, nevada: dry, cern: eu, paris: eu, tokyo: jp, sea: cal, plain: eu, desert: dry, ice: eu }; })();
+const LAMP: Partial<Record<PlaceId, string>> = { newyork: 'lampB', paris: 'lampB', cern: 'lampC', tokyo: 'lampC' };
+
+export interface Plan { field: Field; /** Object of every prop, -1 = none; and the object that goes with it (grille). */ props: Int32Array; /** Objects of the extras that something can run over. */ loose: Int32Array; wires: Int32Array }
+
+export function* plan(l: PlaceLayout, store: Store): Generator<void, Plan, void> {
+  const f = new Field(store), place = l.def.id, props = new Int32Array(l.props.length).fill(-1), loose: number[] = [], wires: number[] = [], g = l.grid, gy = (x: number, z: number) => groundY(l, x, z);
+  const kindAt = (x: number, z: number): string => { const c = Math.floor((x - g.x0) / P), r = Math.floor((z - g.z0) / P); return c < 0 || r < 0 || c >= g.cols || r >= g.rows ? 'out' : l.blocks[c + g.cols * r]; };
+  // ── who is standing there already: 4 m squares
+  const busy = new Map<number, number[]>(), key = (x: number, z: number) => Math.round(x / 4) * 4096 + Math.round(z / 4), taken: number[] = [], claim = (x: number, z: number, r: number): void => { const k = key(x, z), i = taken.length / 3, b = busy.get(k); taken.push(x, z, r); if (b) b.push(i); else busy.set(k, [i]); };
+  const free = (x: number, z: number, r: number): boolean => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of busy.get(key(x + a * 4, z + b * 4)) ?? []) if (Math.hypot(taken[i * 3] - x, taken[i * 3 + 1] - z) < taken[i * 3 + 2] + r) return false; return true; };
+  // ── the props of the simulation
+  const NAME: Partial<Record<PropDef['type'], string>> = { signal: 'signal', hydrant: 'hydrant', hotdog: 'hotdog', mailbox: 'mailbox', bench: 'bench', meter: 'meter', trash: 'trash', tubeman: 'tubeman', umbrella: 'umbrella', portapotty: 'portapotty', billboardpost: 'billboardpost', planter: 'planter', scooter: 'scooter' }, WIDE: Partial<Record<PropDef['type'], number>> = { tree: 0.9, palm: 0.7, hotdog: 1.3, bench: 1.2, umbrella: 1.5, planter: 1, billboardpost: 1, tubeman: 0.8, portapotty: 0.9 };
+  let work = 0; for (const p of l.props) {
+    const D = new Dice(p.x, p.z), y = p.y > 1 ? p.y : gy(p.x, p.z), k = kindAt(p.x, p.z), u = (p.x - g.x0) / P, v = (p.z - g.z0) / P, i = Math.round(u), j = Math.round(v), along2 = Math.abs(u - i) < Math.abs(v - j), kerb = Math.min(Math.abs(u - i), Math.abs(v - j)) * P < 14; claim(p.x, p.z, WIDE[p.type] ?? 0.5);
+    if (p.type === 'tree' || p.type === 'palm') { const h = D.next(), m = kerb ? lined(place, along2 ? 2 : 0, along2 ? i : j, h, p.type === 'palm') : pick(p.type === 'palm' ? PALMS : STREET[place], h); props[p.id] = f.tree(m[0], p.x, y, p.z, p.yaw + D.next() * 6, p.scale ** 0.5 * D.in(m[2], m[3]) * (kerb || m[0] === 'young0' ? 1 : 1.12)); if (kerb && k !== 'park' && y > 0.05) f.add(p.type === 'tree' && (k === 'city' || k === 'plaza') ? 'grate' : 'pit', p.x, y, p.z, 0, m[0] === 'young0' ? 0.8 : 1); }
+    else props[p.id] = f.add(p.type === 'lamp' ? LAMP[place] ?? 'lampA' : NAME[p.type]!, p.x, y, p.z, p.yaw, p.scale, p.type === 'scooter' ? {} : undefined);
+    if (++work % 160 === 0) yield;
+  }
+  yield;
+  // ── along the streets
+  const left = l.def.traffic.left ? -1 : 1, wired = place === 'tokyo' ? 1 : place === 'losangeles' || place === 'sandiego' || place === 'nevada' ? 0.5 : 0, put = (name: string, x: number, z: number, yaw: number, r: number, o?: Parameters<Field['add']>[6], s = 1): number => { if (!free(x, z, r)) return -1; claim(x, z, r); const i = f.add(name, x, gy(x, z), z, yaw, s, o); if (i >= 0) loose.push(i); return i; };
+  for (const s of streetsOf(l)) for (let a0 = s.lo; a0 < s.hi - 1; a0 += P) for (const side of [-1, 1]) {
+    const at = (a: number, off: number): [number, number] => (s.axis === 0 ? [a, s.line + side * off] : [s.line + side * off, a]), [mx, mz] = at(a0 + 48, 16), kind = kindAt(mx, mz), D = new Dice(a0 + s.axis * 31, s.line, side + 3); if (shoreAt(l.land, mx, mz) < 4 || l.tunnels.some((t) => t.axis === s.axis && Math.abs(t.line - s.line) < 2 && a0 + 60 > t.lo && a0 + 36 < t.hi)) continue;
+    // signs look at the traffic that comes along this side; furniture looks at the street
+    const go = (s.axis === 0 ? side : -side) * left, sign = s.axis === 0 ? (go > 0 ? PI / 2 : -PI / 2) : go > 0 ? PI : 0, face = s.axis === 0 ? (side > 0 ? 0 : PI) : side > 0 ? PI / 2 : -PI / 2, near = go > 0 ? a0 + 19 : a0 + 77, add = (name: string, a: number, off: number, yaw: number, r: number, o?: Parameters<Field['add']>[6], sc = 1): number => { const [x, z] = at(a, off); return put(name, x, z, yaw, r, o, sc); }, lively = kind === 'city' || kind === 'plaza';
+    if (D.hit(0.55)) add(['sign_speed', 'sign_oneway', 'sign_evac', 'sign_evac', 'sign_detour'][Math.floor(D.next() * 5)], near + go * D.in(0, 3), 10.7, sign, 0.4);
+    if (D.hit(0.34)) { const [x, z] = at(go > 0 ? a0 + 12.2 : a0 + 83.8, 10.9); put('sign_street', x, z, 0, 0.4); }
+    if (lively && D.hit(0.16)) { const a = a0 + D.in(36, 58), [x, z] = at(a, 12.4); if (free(x, z, 2.6)) { put('shelter', x, z, face + PI, 2.4); add('sign_bus', a + go * 3.0, 10.7, sign, 0.4); } }
+    if (lively && D.hit(0.30)) add('newsrow', a0 + (D.hit(0.5) ? 16.5 : 78), 11.0, face, 0.95);
+    if (D.hit(0.40)) add('cabinet', a0 + (D.hit(0.5) ? 14.6 : 81.4), 12.6, face + PI, 0.7);
+    if (lively && D.hit(0.22)) { const a = a0 + D.in(24, 64); for (let i = 0; i < 4; i++) { const q = add('rack', a + i * 0.95, 11.5, face + PI / 2, 0.42); if (q >= 0 && D.hit(0.6)) { const [x, z] = at(a + i * 0.95 + 0.17, 11.5); f.add('bike', x, gy(x, z), z, face + (D.hit(0.5) ? PI : 0) + D.in(-0.06, 0.06), 1, { tint: PAINT[Math.floor(D.next() * 6)] }); loose.push(f.n - 1); } } }
+    if ((kind === 'plaza' || kind === 'stadium') || (lively && D.hit(0.12))) for (let i = 0; i < 9; i++) add('bollard', a0 + 32 + i * 3.6, 10.5, 0, 0.3);
+    if (place === 'paris' && lively && D.hit(0.16)) add('column', a0 + D.in(20, 76), 12.2, D.next() * 6, 1.2); if (place === 'tokyo' && lively) for (let i = 0; i < 3; i++) if (D.hit(0.4)) add('vending', a0 + D.in(18, 78), 13.7, face, 0.7, { tint: [[0.62, 0.62, 0.60], [0.45, 0.05, 0.04], [0.05, 0.12, 0.35]][Math.floor(D.next() * 3)] });
+    for (let a = 21 + D.next() * 4; a < 80; a += D.in(3.2, 6.4)) { // small things: no parking, bags, and what people put down when they stopped running
+      const h = D.next(), t = a0 + a; if (h < 0.10) add('sign_nopark', t, 10.7, sign, 0.35); else if (h < 0.135 && lively) add('bags', t, D.hit(0.5) ? 11.0 : 13.6, D.next() * 6, 0.7); else if (h < 0.150) add('parcel', t, 13.4, face + D.in(-0.4, 0.4), 0.7); else if (h < 0.170) { const i = add('suitcase', t, D.in(11.2, 13.2), D.next() * 6, 0.5, { tint: CASES[Math.floor(D.next() * 6)] }); if (i >= 0 && D.hit(0.4)) lay(f, i, D.next() * 6); } else if (h < 0.195) { const [x, z] = at(t, D.in(4, 13)); f.add('papers', x, 0, z, 0, 1, { ground: gy(x, z), on: 3, far: 70 }); f.data[(f.n - 1) * 16 + 13] = D.in(3, 7); f.data[(f.n - 1) * 16 + 7] = 0.16 + D.next() * 0.3; }
+    }
+    if (kind === 'lot' && D.hit(0.3)) add('dumpster', a0 + D.in(24, 70), 14.6, face, 1.2);
+    if (kind === 'suburb' || (kind === 'park' && D.hit(0.7))) { const q0 = a0 + D.in(18, 26), q1 = a0 + D.in(66, 78); if (D.hit(kind === 'park' ? 1 : 0.6)) for (let a = q0; a < q1; a += 1.92) add('hedge0', a, kind === 'park' ? 15.6 : 15.0, s.axis === 0 ? 0 : PI / 2, 0.5, { far: 220 }); }
+    // the wires: along one side only
+    if (wired && side > 0 && (kind === 'suburb' || kind === 'lot' || kind === 'refinery' || kind === 'port' || kind === 'out' || rnd(s.i * 7 + s.axis, 91) < wired * 0.4)) for (let i = 0; i < 3; i++) { const a = a0 + 16 + i * 32, [x, z] = at(a, 10.95); if (free(x, z, 0.5)) { const o = put('pole', x, z, s.axis === 0 ? 0 : PI / 2, 0.5, undefined, 0.94); if (o >= 0) wires.push(o, s.axis, s.i); } }
+    // the trees nobody has insured
+    { const close = LINED[place][1] * (lively || kind === 'park' ? 1 : kind === 'suburb' ? 0.8 : kind === 'out' ? 0.55 : 0.28), off = 11.7; for (let q = 0; q < 6; q++) { const a = a0 + 19.5 + q * 11.4 + D.in(-0.4, 0.4), h = D.next(), r = D.next(), [x, z] = at(a, off); if (h > close || !free(x, z, 1.5)) continue; claim(x, z, 0.9); const m = lined(place, s.axis, s.i, r), y = gy(x, z), i = f.tree(m[0], x, y, z, D.next() * 6, D.in(m[2], m[3]) * 0.96); if (i < 0) break; loose.push(i); if (y > 0.05) f.add(lively ? 'grate' : 'pit', x, y, z, 0, m[0] === 'young0' ? 0.8 : 1); } }
+    // a street somebody closed, and some cones that were on their way there
+    if (D.hit(0.07) && !(kind === 'out')) { const b = go > 0 ? a0 + 22 : a0 + 74; add('closed', b, 11.6, sign, 1.3); add('barrier', b + go * 3.2, 11.8, sign + 0.15, 1); for (let i = 0; i < 5; i++) add('cone', b - go * (1.2 + i * 1.7), 10.5 + D.in(0, 0.5), D.next() * 6, 0.25); } else if (D.hit(0.08)) { const b = a0 + D.in(20, 74); add('barrier', b, 11.3, sign + D.in(-0.4, 0.4), 1); for (let i = 0; i < 3; i++) add('cone', b + 1.8 + i * D.in(0.9, 1.6), D.in(10.6, 12), D.next() * 6, 0.25); }
+    if (++work % 24 === 0) yield;
+  }
+  for (let i = 0; i + 3 < wires.length; i += 3) for (let j = i + 3; j < Math.min(wires.length, i + 12); j += 3) { if (wires[i + 1] !== wires[j + 1] || wires[i + 2] !== wires[j + 2]) continue; const a = wires[i] * 16, b = wires[j] * 16, d = f.data, dx = d[b] - d[a], dz = d[b + 2] - d[a + 2], len = Math.hypot(dx, dz); if (len < 2 || len > 70) continue; const w = f.add('wires', d[a], d[a + 1] + 10.43 * 0.94, d[a + 2], 0, 1, { far: 420 }); if (w < 0) break; const k = w * 16; d[k + 4] = dx; d[k + 5] = d[b + 1] - d[a + 1]; d[k + 6] = dz; d[k + 7] = 0.30 + len * 0.014; f.radius[w] = len / 2 + 2; f.mid[w] = 0; d[k + 8] = wires[i]; d[k + 9] = wires[j]; break; }
+  yield;
+  // ── parks: shrubs under and between the trees
+  const parks = l.blocks.reduce((a, k) => a + +(k === 'park'), 0), groups = Math.min(46, Math.ceil(700 / Math.max(1, parks)));
+  for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) if (l.blocks[c + g.cols * r] === 'park') { const X = g.x0 + (c + 0.5) * P, Z = g.z0 + (r + 0.5) * P, D = new Dice(X, Z, 5); for (let i = 0; i < groups; i++) { const x = X + D.in(-30, 30), z = Z + D.in(-30, 30); if (Math.hypot(x - X, z - Z) < 13 || !free(x, z, 1.1)) continue; for (let q = 0; q < 3; q++) { const u = x + D.in(-1, 1), v = z + D.in(-1, 1); f.add(D.hit(0.5) ? 'shrub0' : 'shrub1', u, gy(u, v) - 0.04, v, D.next() * 6, D.in(0.7, 1.35), { tint: [0.9, 0.9 + D.next() * 0.2, 0.85], far: 190 }); } } yield; }
+  if (l.base && l.base.r > 0) yield* base(l, f, gy); if (l.biped && l.biped.r > 0) { const b = l.biped, fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw), x = b.x + fx * 24, z = b.z + fz * 24; f.add('camera', x, gy(x, z), z, b.yaw + PI, 1); }
+  if (l.donut && l.donut.R > 2) f.add('cradle', l.donut.x, l.donut.y - l.donut.R - l.donut.r, l.donut.z, l.donut.yaw, 1);
+  yield; yield* woods(l, f, place, kindAt, gy);
+  return { field: f, props, loose: Int32Array.from(loose), wires: Int32Array.from(wires) };
+}
+/** Tips an object over: on its side, resting on the ground. */
+function lay(f: Field, i: number, yaw: number): void { const k = i * 16, d = f.data, b = f.shape[i][0].box, c = Math.cos(yaw / 2), s = Math.sin(yaw / 2), h = Math.SQRT1_2; d[k + 1] += (b[5] - b[2]) / 2; d[k + 4] = c * h; d[k + 5] = s * h; d[k + 6] = -s * h; d[k + 7] = c * h; }
+
+function* base(l: PlaceLayout, f: Field, gy: (x: number, z: number) => number): Generator<void, void, void> {
+  const b = l.base!, F = b.fence, X0 = F.x - F.w / 2, Z0 = F.z - F.d / 2, gate = Math.round(F.d / 12); let k = 0;
+  for (const [x0, z0, dx, dz, len, yaw] of [[X0, Z0, 1, 0, F.w, 0], [X0, Z0 + F.d, 1, 0, F.w, PI], [X0, Z0, 0, 1, F.d, PI / 2], [X0 + F.w, Z0, 0, 1, F.d, -PI / 2]] as const) for (let i = 0; i < Math.floor(len / 6); i++) {
+    const x = x0 + dx * (i * 6 + 3), z = z0 + dz * (i * 6 + 3), y = gy(x, z), west = yaw === PI / 2; if (west && Math.abs(i - gate) < 1) { if (i === gate) f.add('booth', x + 3, y, z + 6, PI / 2); continue; }
+    f.add('fence', x, y, z, yaw, 1, { far: 700 }); if (i % 6 === 3) f.add('warning', x - Math.sin(yaw) * 1.6, y, z - Math.cos(yaw) * 1.6, yaw, 1, { far: 500 }); if (++k % 60 === 0) yield; }
+  const at = (u: number, v: number): [number, number, number] => { const x = F.x + u * F.w, z = F.z + v * F.d; return [x, gy(x, z), z]; }; f.add('radar', ...at(-0.36, 0.34), 0.3); for (const [u, v] of [[-0.44, -0.44], [0.44, -0.44], [0.44, 0.44], [-0.44, 0.44]] as const) f.add('mast', ...at(u, v), Math.atan2(-u, -v) + PI);
+}
+
+/** Woods where the land says so, single trees in fields, gardens and streets of the town around the blocks. */
+function* woods(l: PlaceLayout, f: Field, place: PlaceId, kindAt: (x: number, z: number) => string, gy: (x: number, z: number) => number): Generator<void, void, void> {
+  const L = l.land, H = landHalf(L) - 6, room = MAX - f.n - 64, cell = 12.5, n = Math.floor((2 * H) / cell), DENS: Partial<Record<(typeof COVER)[number], number>> = { trees: 0.80, town: 0.085, grass: 0.035, field: 0.010, bare: place === 'nevada' || place === 'desert' ? 0.02 : 0.006 };
+  let want = 0; for (let j = 0; j < n; j += 2) { if (j % 32 === 0) yield; for (let i = 0; i < n; i += 2) want += 4 * (DENS[COVER[coverAt(L, -H + (i + 0.5) * cell, -H + (j + 0.5) * cell)]] ?? 0); } yield; const thin = Math.min(1, room / Math.max(1, want)), grow = Math.min(1.35, 1 / Math.sqrt(thin)); let k = 0;
+  // trees along the streets of the outer blocks, where buildings leave them room
+  const outer = outerBlocks(l); yield; for (const b of outer) { if (++k % 60 === 0) yield; const D = new Dice(b.x, b.z, 9); if (b.kind === 'park') for (let i = 0; i < 14; i++) { const x = b.x + D.in(-32, 32), z = b.z + D.in(-32, 32), m = pick(GARDEN[place], D.next()); f.tree(m[0], x, gy(x, z), z, D.next() * 6, D.in(m[2], m[3]) * 1.1); } else for (let q = 0; q < 4; q++) for (let i = 0; i < 3; i++) if (D.hit(0.30)) { const a = -24 + i * 22 + D.in(-4, 4), o = q < 2 ? 36.2 : -36.2, x = b.x + (q % 2 ? a : o), z = b.z + (q % 2 ? o : a), m = pick(D.hit(0.3) && place === 'losangeles' ? PALMS : GARDEN[place], D.next()); f.tree(m[0], x, gy(x, z), z, D.next() * 6, D.in(m[2], m[3])); } }
+  yield; const B = l.biped && l.biped.r > 0 ? l.biped : undefined;
+  for (let j = 0; j < n; j++) { if (j % 6 === 0) yield; for (let i = 0; i < n; i++) {
+    const h = rnd(i * 3 + 1, j * 5 + l.seed), cx = -H + (i + 0.5) * cell, cz = -H + (j + 0.5) * cell; if (h > 0.85 * thin && h > 0.85) continue; const k = kindAt(cx, cz); if (k !== 'out' && l.def.blocks[Math.floor((cz - l.grid.z0) / P)]?.[Math.floor((cx - l.grid.x0) / P)] !== '.') continue;
+    const c = COVER[coverAt(L, cx, cz)], d = (DENS[c] ?? 0) * thin; if (h > d) continue; const x = cx + (rnd(i, j * 7 + 1) - 0.5) * cell * 0.9, z = cz + (rnd(i * 7 + 2, j) - 0.5) * cell * 0.9; if (shoreAt(L, x, z) < 9) continue; if (c === 'town' && (Math.abs(((x - l.grid.x0) % P + P) % P - 48) > 32 || Math.abs(((z - l.grid.z0) % P + P) % P - 48) > 32)) continue; if (l.base && l.base.r > 0 && Math.abs(x - l.base.fence.x) < l.base.fence.w / 2 + 4 && Math.abs(z - l.base.fence.z) < l.base.fence.d / 2 + 4) continue;
+    if (B && Math.hypot(x - B.x, z - B.z) < 60) { const u = (x - B.x) * -Math.sin(B.yaw) + (z - B.z) * -Math.cos(B.yaw), v = Math.abs((x - B.x) * -Math.cos(B.yaw) - (z - B.z) * -Math.sin(B.yaw)); if (Math.hypot(x - B.x, z - B.z) < 4 || (u > 0 && u < 34 && v < 6)) continue; }
+    const m = pick(c === 'trees' ? WOOD[place] : GARDEN[place], rnd(i + 11, j * 3)); f.tree(m[0], x, heightAt(L, x, z) - 0.1, z, rnd(i, j) * 6.28, (m[2] + (m[3] - m[2]) * rnd(j, i)) * (c === 'trees' ? grow : 1)); if (f.n >= MAX - 8) return;
+  } }
+}
