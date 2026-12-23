@@ -43,9 +43,9 @@ export class Crash {
   private T = new THREE.Vector3(); private V = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private d = new THREE.Vector3(); private eye = new THREE.Vector3(); private was = new THREE.Vector3();
 
   /** First contact. `from` = where the camera is now, behind the ship. If there is a good place beside it, the picture jumps there in the very frame of the hit. */
-  begin(S: Scene, s: Subject, vel: Vec3, from: Rig): void {
+  begin(S: Scene, s: Subject, vel: Vec3, from: Rig, hit: readonly number[] = s.p.toArray()): void {
     const h = Math.hypot(vel[0], vel[2]), l = Math.hypot(vel[0], vel[1], vel[2]) || 1; this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : s.yaw; this.since = this.dead = this.kick = this.hush = this.rested = this.fars = this.i = this.clock = this.blind = this.stuck = this.gap = this.idle = 0; this.lag.set(0, 0, 0); this.best = 9; this.far = null; this.size = SHIP.LENGTH; this.hot = null; for (const q of this.interests) q.until = -1;
-    this.T.copy(s.p); this.T.y += 1; this.V.set(0, 0, 0); this.hub.jump(this.T); this.aim.jump(this.T); this.dodge.jump(this.a.set(0, 0, 0)); this.pullY.jump(0); this.pullP.jump(0); this.stage.copy(s.p); this.fov.jump(clamp(from.fov, 50, 66)); this.was.copy(from.p); this.trailN = 0; for (let k = 0; k < TRAIL; k++) this.mark(s.p.x - (vel[0] / l) * STEP * (TRAIL - k), s.p.y - (vel[1] / l) * STEP * (TRAIL - k), s.p.z - (vel[2] / l) * STEP * (TRAIL - k));
+    this.T.fromArray(hit); if (this.T.distanceTo(s.p) > 60) this.T.copy(s.p); this.T.y += 1; /* the hole, not the wreck: with two steps between two pictures that one is 15 m inside the house already */ this.V.set(0, 0, 0); this.hub.jump(this.T); this.aim.jump(this.T); this.dodge.jump(this.a.set(0, 0, 0)); this.pullY.jump(0); this.pullP.jump(0); this.stage.copy(s.p); this.fov.jump(clamp(from.fov, 50, 66)); this.was.copy(from.p); this.trailN = 0; for (let k = 0; k < TRAIL; k++) this.mark(s.p.x - (vel[0] / l) * STEP * (TRAIL - k), s.p.y - (vel[1] / l) * STEP * (TRAIL - k), s.p.z - (vel[2] / l) * STEP * (TRAIL - k));
     this.polar(from.p); this.radius = this.length(S.aspect, 58); this.wantR = Math.min(this.r.x, 40); this.wantAz = this.az.x; this.wantEl = this.el.x; this.calm = 9; S.street.survey(S.sim.layout, S.sim, s.p.x, s.p.z, 60); this.score = 1; if (this.impact(S, vel)) { this.jump('contact'); this.leap = true; }
   }
   /**
@@ -53,14 +53,14 @@ export class Crash {
    * one sees where the wreck will fall. No such place: then the seat behind the ship, which has just flown through there, stays.
    */
   private impact(S: Scene, vel: Vec3): boolean {
-    const { sim, probe, street, aspect } = S, T = this.T, P = this.a, H = this.b, sun = LIGHT.uSunDir.value, l = Math.hypot(vel[0], vel[1], vel[2]) || 1; let best = 2.6; H.set(T.x + (vel[0] / l) * 5, T.y + (vel[1] / l) * 5, T.z + (vel[2] / l) * 5);
-    const clear = (x: number, y: number, z: number) => (1 - probe.ray(sim, P.x, P.y, P.z, x, y, z)) * Math.hypot(x - P.x, y - P.y, z - P.z) < 2.5;
-    for (const d of [34, 42, 28, 52]) for (const el of [0.2, 0.05, 0.36, -0.12, 0.55]) for (const az of FRONT) {
-      let c = Math.abs(Math.abs(az) - rad(46)) * 0.9 + Math.abs(el - 0.2) * 0.8 + Math.abs(d - 34) * 0.014; if (c >= best) continue; const a = this.heading + az, k = Math.cos(el) * d; P.set(T.x + Math.sin(a) * k, T.y + Math.sin(el) * d, T.z + Math.cos(a) * k); const g = probe.ground(P.x, P.z) + 1.6; if (P.y < g) { c += (g - P.y) * 0.02; P.y = g; }
-      if (probe.roof(sim, P.x, P.y, P.z, 4) > -Infinity || street.top(P.x, P.y, P.z, 1.2) > -Infinity || !clear(T.x - (vel[0] / l) * 5, T.y - (vel[1] / l) * 5, T.z - (vel[2] / l) * 5) || !clear(T.x, T.y, T.z)) continue; c += clamp((1 - probe.ray(sim, P.x, P.y, P.z, H.x, H.y, H.z)) * P.distanceTo(H) - 9, 0, 6) * 0.25; if (c >= best) continue; // the hole is on our side of the house, not behind the edge of its roof
-     
-      c += street.between(P, T) * 0.7 + street.corner(P, T, Math.tan(rad(29)) * aspect) * 0.35 + (Math.sin(a) * sun.x + Math.cos(a) * sun.z) * -0.2 + (clear(T.x - Math.sin(this.heading) * -9, 1.5, T.z - Math.cos(this.heading) * -9) ? 0 : 0.3); if (c >= best) continue;
-      c += Math.max(0, walled(sim, probe, P, T, 58, aspect, 25) - 0.07) * 4; if (c >= best) continue; c += Math.max(0, walled(sim, probe, P, T, 58, aspect, d + 40) - 0.4) * 1.6; if (c < best) { best = c; this.wantAz = az; this.wantEl = Math.asin(clamp((P.y - T.y) / d, -1, 1)); this.wantR = d; }
+    const { sim, probe, street, aspect } = S, T = this.T, P = this.a, H = this.b, sun = LIGHT.uSunDir.value, l = Math.hypot(vel[0], vel[1], vel[2]) || 1, ux = vel[0] / l, uy = vel[1] / l, uz = vel[2] / l; let best = 2.6; H.set(T.x + ux * 5, T.y + uy * 5, T.z + uz * 5);
+    const gap = (x: number, y: number, z: number) => (1 - probe.ray(sim, P.x, P.y, P.z, x, y, z)) * Math.hypot(x - P.x, y - P.y, z - P.z), seen = (k: number) => gap(T.x - ux * k, T.y - uy * k, T.z - uz * k) < 2.5;
+    for (const d of [34, 42, 28, 52]) for (const el of [0.2, 0.36, 0.05, 0.55, -0.12]) for (const az of FRONT) {
+      let c = Math.abs(Math.abs(az) - rad(46)) * 0.9 + Math.abs(el - 0.25) * 0.7 + Math.abs(d - 34) * 0.012; if (c >= best) continue; const a = this.heading + az, k = Math.cos(el) * d; P.set(T.x + Math.sin(a) * k, T.y + Math.sin(el) * d, T.z + Math.cos(a) * k); const g = probe.ground(P.x, P.z) + 1.6; if (P.y < g) { c += (g - P.y) * 0.02; P.y = g; }
+      if (probe.roof(sim, P.x, P.y, P.z, 4) > -Infinity || street.top(P.x, P.y, P.z, 1.2) > -Infinity || !seen(8) || !seen(3)) continue;
+      if (probe.roof(sim, P.x, P.y, P.z, 8) > -Infinity) c += 0.5; c += clamp(gap(H.x, H.y, H.z) - 7, 0, 6) * 0.35; if (c >= best) continue; // the hole is on our side of the house, not behind the edge of its roof
+      c += street.between(P, T) * 0.7 + street.corner(P, T, Math.tan(rad(29)) * aspect) * 0.35 + (Math.sin(a) * sun.x + Math.cos(a) * sun.z) * -0.2 + (gap(T.x + Math.sin(this.heading) * 9, 1.5, T.z + Math.cos(this.heading) * 9) < 2.5 ? 0 : 0.3); if (c >= best) continue;
+      c += Math.max(0, walled(sim, probe, P, T, 58, aspect, 25) - 0.07) * 5; if (c >= best) continue; c += Math.max(0, walled(sim, probe, P, T, 58, aspect, d + 40, true) - 0.27) * 2.5; if (c < best) { best = c; this.wantAz = az; this.wantEl = Math.asin(clamp((P.y - T.y) / d, -1, 1)); this.wantR = d; }
     }
     this.i = 0; if (best < 2.6) this.score = 1; return best < 2.6;
   }

@@ -22,6 +22,8 @@ for (const f of readdirSync(src).filter((f) => f.endsWith('.json')).sort()) {
   const j = JSON.parse(readFileSync(`${src}/${f}`)), byHand = j.chunks.some((c) => c.full), raw = readFileSync(`${src}/${j.name}.bin`), ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), lods = [[], [], []], sums = [0, 0, 0];
   for (const c of j.chunks) {
     const F = (k) => new Float32Array(ab, c.o[k][0], c.o[k][1]), B = (k) => new Uint8Array(ab, c.o[k][0], c.o[k][1]), P = F('P'), N = F('N'), U = F('U'), e = F('e'), a = F('a'), m = B('m'), p = B('p'), idx0 = new Uint32Array(ab, c.o.I[0], c.o.I[1]), n = c.n;
+    // positions are stored in steps of 0.6 mm: number plates (kind 12) stand two millimetres proud of their frames, or the frame shows through
+    for (let i = 0; i < n; i++) if (MATS[m[i]][5] === 12) for (let k = 0; k < 3; k++) P[i * 3 + k] += N[i * 3 + k] * .002;
     const A = new Float32Array(n * 7); for (let i = 0; i < n; i++) { A.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], a[i], U[i * 2], U[i * 2 + 1], Math.min(e[i], .15) * 4], i * 7); }
     const dent = new Uint8Array(n), best = new Map(), GRID = c.kind === 'wheel' ? 0 : j.info.L > 6.5 ? .5 : .3; // flat sheet metal keeps a point here and there, or a dent has nothing to bend
     if (GRID) for (let i = 0; i < n; i++) if (BENDS.has(MATS[m[i]][5])) { const g = [0, 1, 2].map((k) => Math.floor(P[i * 3 + k] / GRID)), d = g.reduce((s, x, k) => s + ((x + .5) * GRID - P[i * 3 + k]) ** 2, 0), key = g.join(), b = best.get(key); if (!b || d < b[0]) best.set(key, [d, i]); }
