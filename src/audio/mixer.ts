@@ -11,6 +11,8 @@ export class Knob {
 }
 
 const CEILING = 0.88;
+/** Everything that sounds at once, loops and music included. */
+const VOICES = 46;
 /** Transparent up to -4 dB, then bends towards the ceiling and never crosses it. Input domain is +-2. */
 function ceiling(): Float32Array<ArrayBuffer> {
   const n = 4097, c = new Float32Array(n), k = 0.62;
@@ -35,6 +37,10 @@ export class Mixer {
   /** Continuous beds sit on their own bus so that blasts can push them down. */
   readonly beds: GainNode; readonly music: GainNode;
   readonly worldCut: Knob; readonly worldGain: Knob; readonly musicCut: Knob;
+  /** Echo off the buildings: 1 in the street, 0 where there are none. */
+  readonly wet: Knob;
+  /** Sources currently looping. One-shots get whatever is left of VOICES. */
+  looping = 0;
   private duckers: GainNode[]; private dip = { depth: 0, until: 0 };
 
   constructor(readonly ctx: BaseAudioContext) {
@@ -46,7 +52,7 @@ export class Mixer {
     this.out = gain(1); master.connect(glue).connect(gain(0.72)).connect(limit).connect(gain(0.94 / 2)).connect(shaper).connect(this.out);
     const worldGain = gain(1, master), world = low(20000, worldGain); this.worldGain = new Knob(worldGain.gain, 0.05); this.worldCut = new Knob(world.frequency, 0.035);
     const duckBeds = gain(1, world), duckMusic = gain(1, master); this.duckers = [duckBeds, duckMusic];
-    const verb = ctx.createConvolver(); verb.normalize = false; verb.buffer = canyon(ctx); verb.connect(world);
+    const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; verb.buffer = canyon(ctx); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
     const near = gain(1, world), mid = low(4600, world), far = low(850, world); near.connect(gain(0.22, verb)); mid.connect(gain(0.42, verb)); far.connect(gain(0.6, verb));
     this.bus = { near, mid, far, hero: gain(1, master), ui: gain(1, master) };
     this.beds = gain(1, duckBeds); const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
@@ -56,7 +62,7 @@ export class Mixer {
     if (now < this.dip.until && depth < this.dip.depth) return; this.dip = { depth, until: now + hold };
     for (const g of this.duckers) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(1 - depth, now, 0.008); g.gain.setTargetAtTime(1, now + hold, release); }
   }
-  open(now: number): void { this.dip.until = 0; for (const g of this.duckers) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(1, now, 0.03); } this.worldCut.jump(20000, now); this.worldGain.jump(1, now); this.musicCut.jump(20000, now); }
+  open(now: number): void { this.dip.until = 0; for (const g of this.duckers) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(1, now, 0.03); } this.worldCut.jump(20000, now); this.worldGain.jump(1, now); this.wet.jump(1, now); this.musicCut.jump(20000, now); }
 }
 
 export interface PlayOpts { gain?: number; rate?: number; pan?: number; bus?: Bus; delay?: number; prio?: number; offset?: number; attack?: number; /** Follows slow motion. */ world?: boolean }
@@ -65,13 +71,13 @@ export interface Voice { src: AudioBufferSourceNode; amp: GainNode; end: number;
 /** One-shots. Polyphony is bounded by clock arithmetic rather than 'ended' events, which never fire before an offline render. */
 export class Voices {
   private list: Voice[] = []; private rate = 1;
-  constructor(private mix: Mixer, private max = 30) {}
+  constructor(private mix: Mixer, private max = 32) {}
   get count(): number { return this.list.length; }
   playing(tag: string): number { let n = 0; for (const v of this.list) if (v.tag === tag) n++; return n; }
 
   play(s: Sample, now: number, o: PlayOpts = {}, tag = ''): Voice | null {
     const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero' } = o; if (gain < 0.004) return null;
-    if (this.list.length >= this.max) { let w = this.list[0]; for (const v of this.list) if (v.prio < w.prio || (v.prio === w.prio && v.end < w.end)) w = v; if (w.prio > prio) return null; this.kill(w, now); }
+    if (this.list.length && this.list.length >= Math.min(this.max, VOICES - this.mix.looping)) { let w = this.list[0]; for (const v of this.list) if (v.prio < w.prio || (v.prio === w.prio && v.end < w.end)) w = v; if (w.prio > prio) return null; this.kill(w, now); }
     const { ctx } = this.mix, at = now + delay, src = ctx.createBufferSource(), amp = ctx.createGain(), r = rate * (world ? this.rate : 1), g = gain * s.gain, dur = s.dur - offset; let tail: AudioNode = amp;
     src.buffer = s.buffer; src.playbackRate.value = r; src.connect(amp);
     if (attack) { amp.gain.setValueAtTime(0, at); amp.gain.linearRampToValueAtTime(g, at + attack); } else amp.gain.value = g;
@@ -84,13 +90,16 @@ export class Voices {
     let k = 0; for (const v of this.list) if (v.end > now) this.list[k++] = v; this.list.length = k;
     if (Math.abs(slow - this.rate) > 0.012) { this.rate = slow; for (const v of this.list) if (v.world) { v.src.playbackRate.setTargetAtTime(v.rate * slow, now, 0.03); if (slow < 1) v.end = Math.max(v.end, now + (v.end - now) / slow); } }
   }
-  clear(now: number): void { for (const v of [...this.list]) this.kill(v, now, 0.02); this.rate = 1; }
+  /** Kill everything below a priority. */
+  clear(now: number, tau = 0.02, below = Infinity): void { for (const v of [...this.list]) if (v.prio < below) this.kill(v, now, tau); }
+  reset(): void { this.rate = 1; }
 }
 
+export interface LoopOpts { wide?: boolean; to?: AudioNode; cut?: number; tau?: number; at?: number }
 /** A looping bed that only exists while it can be heard. `wide` runs two decorrelated copies left and right. */
 export class Loop {
   private n: { src: AudioBufferSourceNode[]; amp: Knob; cut: Knob; pan: Knob | null } | null = null; private idle = 0; private r = 1;
-  constructor(private mix: Mixer, private s: Sample, private o: { wide?: boolean; to?: AudioNode; cut?: number; tau?: number; at?: number } = {}) {}
+  constructor(private mix: Mixer, private s: Sample, private o: LoopOpts = {}) {}
   get on(): boolean { return this.n !== null; }
   set(now: number, gain: number, rate = 1, cut = 20000, pan = 0): void {
     if (gain < 0.003) { if (this.n) { this.n.amp.to(0, now); if (now - this.idle > 0.6) this.stop(now); } return; }
@@ -99,13 +108,13 @@ export class Loop {
   }
   private start(now: number, rate: number, cut: number): NonNullable<Loop['n']> {
     const { ctx } = this.mix, { s, o } = this, amp = ctx.createGain(), f = ctx.createBiquadFilter(), wide = o.wide && s.buffer.numberOfChannels === 1; amp.gain.setValueAtTime(0, now); f.type = 'lowpass'; f.Q.value = 0.3; f.frequency.setValueAtTime(cut, now); this.r = rate;
-    let pan: Knob | null = null; if (wide || o.to) f.connect(amp).connect(o.to ?? this.mix.beds); else { const p = ctx.createStereoPanner(); f.connect(amp).connect(p).connect(this.mix.beds); pan = new Knob(p.pan, 0.06); }
+    let pan: Knob | null = null; const to = o.to ?? this.mix.beds; if (wide) f.connect(amp).connect(to); else { const p = ctx.createStereoPanner(); f.connect(amp).connect(p).connect(to); pan = new Knob(p.pan, 0.06); }
     const src = (wide ? [-0.75, 0.75] : [0]).map((side, i) => {
       const b = ctx.createBufferSource(); b.buffer = s.buffer; b.loop = true; b.loopStart = s.start; b.loopEnd = s.start + s.dur; b.playbackRate.value = rate;
       if (wide) { const p = ctx.createStereoPanner(); p.pan.value = side; b.connect(p).connect(f); } else b.connect(f);
       b.start(now, s.start + ((o.at ?? 0.37) + i * 0.47) % 1 * s.dur); return b;
-    });
+    }); this.mix.looping += src.length;
     return { src, amp: new Knob(amp.gain, o.tau ?? 0.05), cut: new Knob(f.frequency, 0.06), pan };
   }
-  stop(now: number, tau = 0.015): void { const n = this.n; if (!n) return; this.n = null; n.amp.p.cancelScheduledValues(now); n.amp.p.setTargetAtTime(0, now, tau); for (const s of n.src) s.stop(now + tau * 8); }
+  stop(now: number, tau = 0.015): void { const n = this.n; if (!n) return; this.n = null; this.mix.looping -= n.src.length; n.amp.p.cancelScheduledValues(now); n.amp.p.setTargetAtTime(0, now, tau); for (const s of n.src) s.stop(now + tau * 8); }
 }

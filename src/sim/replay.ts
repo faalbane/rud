@@ -3,7 +3,7 @@
  * so half a minute of play is a few hundred characters. Layout: format, sim version, name, score, steps, coded inputs, 24-bit checksum.
  */
 import { GAME, INPUT_EVERY } from '../config.ts';
-import type { InputFrame, Replay, RunStats } from '../types.ts';
+import type { DoomCause, InputFrame, Replay, RunStats } from '../types.ts';
 import { createSim, type RecordingSim } from './sim.ts';
 
 const FORMAT = 1;
@@ -93,12 +93,12 @@ export const makeReplay = (sim: RecordingSim, name: string): Replay => { const n
 /** What to feed tick() at a given step when playing back. */
 export const replayInput = (frames: readonly InputFrame[], step: number): InputFrame => frames[Math.floor(step / INPUT_EVERY)] ?? IDLE;
 
-export interface RunResult { ok: boolean; score: number; claimed: number; steps: number; stats: RunStats; name: string }
+export interface RunResult { ok: boolean; score: number; claimed: number; steps: number; stats: RunStats; name: string; /** What ended the world, if anything did. */ doom: DoomCause | null }
 /** Re-simulate a replay headlessly. ok = same sim version, same score, same length. Needs `await initPhysics()` first; throws on malformed codes. */
 export function runReplay(code: string): RunResult {
   const r = decodeReplay(code), sim = createSim();
   try {
     while (sim.phase !== 'settled' && sim.step < r.steps) { sim.tick(replayInput(r.frames, sim.step)); sim.drain(); }
-    return { ok: r.v === GAME.SIM_VERSION && sim.phase === 'settled' && sim.step === r.steps && sim.total === r.score, score: sim.total, claimed: r.score, steps: sim.step, stats: { ...sim.stats }, name: r.name };
+    return { ok: r.v === GAME.SIM_VERSION && sim.phase === 'settled' && sim.step === r.steps && sim.total === r.score, score: sim.total, claimed: r.score, steps: sim.step, stats: { ...sim.stats }, name: r.name, doom: sim.doom?.cause ?? null };
   } finally { sim.free(); }
 }

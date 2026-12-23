@@ -1,7 +1,7 @@
 /** Single source of truth for shared constants. World units are metres, +Y up, +X east, +Z south. */
 export const GAME = {
   /** Bump whenever ANY sim behaviour, city layout or catalogue value changes: old replays stop matching. */
-  SIM_VERSION: 1,
+  SIM_VERSION: 2,
   TITLE: 'R.U.D.',
   SUBTITLE: 'Rapid Unscheduled Disassembly',
   GITHUB_USER: 'faalbane',
@@ -37,8 +37,40 @@ export const ROCKET = { LENGTH: 46, RADIUS: 2.3, DRY_MASS: 26000, FUEL_MASS: 600
 
 export const ORBIT = {
   /** Orbit stage is a corridor. rocket.pos = (x, y, -s): it flies towards -Z in "orbit space". */
-  LENGTH: 7200, SPEED: 900, HALF_W: 150, HALF_H: 95, ALT_START_KM: 408, ALT_END_KM: 84,
+  LENGTH: 7200, SPEED: 900, BURN_SPEED: 1900, HALF_W: 150, HALF_H: 95, ALT_START_KM: 408, ALT_END_KM: 84,
 } as const;
-export const ENTRY = { DURATION: 3.4, ALT_START_KM: 84, ALT_END_KM: 2.1 } as const;
+export const ENTRY = { DURATION: 1.7, ALT_START_KM: 84, ALT_END_KM: 2.1 } as const;
 /** City-space start of the final approach. */
-export const APPROACH = { X: 0, Y: 1900, Z: 2700, PITCH: -0.6, SPEED: 290, BURN_SPEED: 520, MIN_SPEED: 240 } as const;
+export const APPROACH = { X: 0, Y: 2240, Z: 3200, PITCH: -0.62, SPEED: 330, BURN_SPEED: 1100, MIN_SPEED: 260 } as const;
+/** How the ship answers the stick. RATE: degrees per second at full deflection; SNAP: 1/s, how fast the turn rate reaches what the stick asks for and the flight path follows the nose (24 = 90% of both in about 0.15 s). Nothing else turns the ship. */
+export const STEER = { RATE: 16, SNAP: 24, SLIDE_X: 138, SLIDE_Y: 108, STACK_RATE: 14 } as const;
+/** Speed of sound, m/s. */
+export const MACH1 = 343;
+/** The other place you can end up. Lunar space: rocket.pos is local, flies towards -Z, ground around y = 0 (see lunarHeight in src/sim/moon.ts). */
+export const LUNAR = {
+  /** Seconds of the transfer cut ("3 days later") at the start of phase 'lunar'; the ship is on rails until then. */
+  TRANSFER: 2.5,
+  LENGTH: 7000, SPEED: 700, BURN_SPEED: 1500, HALF_W: 250, CEILING: 300, START_Y: 120, GRAVITY: 1.62,
+} as const;
+/** Seconds the end of the world stays on screen before the invoice. */
+export const DOOM_SHOW = 7;
+/** Bits of SimView.failsafes. */
+export const FAILSAFE = { warning: 1, power: 2, comms: 4, cooling: 8, paperwork: 16 } as const;
+/** What the tank is good for (rocket.fuel: 1 = one normal tank). Coasting is free everywhere. */
+export const FUEL = {
+  /** Seconds of burn in a full tank: over the city and the Moon, and in orbit. */
+  BURN_TIME: 11, ORBIT_BURN_TIME: 9,
+  /** Share of the tank per second of full lateral or vertical thrust in orbit. */
+  RCS: 0.022,
+} as const;
+/** The docking mini-game. sx = roll thrusters, sy > 0 = close faster, sy < 0 = slower (like aftertouch: forward / back), burning = regret. */
+export const DOCK = {
+  /** Starts within this distance of the port, this close to the axis, drifting slower than this, not burning. */
+  RANGE: 330, OFF_AXIS: 15, DRIFT: 45,
+  /** Metres to go and closing speed once the ship has braked. */
+  HOLD: 62, CLOSING: 16,
+  CLOSING_MIN: 5, CLOSING_MAX: 10, ROLL_MAX: 0.2,
+  ROLL_THRUST: 1.5, CLOSE_THRUST: 16,
+} as const;
+/** Rocket plus ring ship. MASS in kg, RADIUS = outer radius of the ring, FUEL in normal tanks, TLI_COST = what the way to the Moon takes, BURN_SPEED = top speed on the way down to the city. */
+export const STACK = { MASS: 150_000, RADIUS: 41, FUEL: 10, TLI_COST: 5, BURN_SPEED: 1700 } as const;

@@ -4,10 +4,10 @@ import { cellCenter } from './city.ts';
 import { STYLES } from './catalog.ts';
 import { dcos, dsin } from './dmath.ts';
 
-/** Uniform bucket grid over cell centres. */
+/** Uniform bucket grid over cell centres. The outermost buckets also hold everything beyond them. */
 export const BUCKET = 16, BX = 80, BZ = 64, BY = 17, BX0 = -640, BZ0 = -448, BY0 = -8;
 /** Structures are handed to the physics engine one map tile at a time. */
-export const TILE = 48, TX = 28, TZ = 24, TX0 = -672, TZ0 = -528;
+export const TILE = 48, TX = 44, TZ = 31, TX0 = -672, TZ0 = -528;
 
 export interface StructInfo {
   cells: number;                 // solid cells at start

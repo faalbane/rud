@@ -12,6 +12,8 @@ export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
 const KEEP_OWN = 20, SHOWN = 100, VERIFY_MAX = 6;
+/** Per season: a run from an older simulation neither replays nor compares. */
+const RUNS = `runs.v${GAME.SIM_VERSION}`;
 
 const store = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem('rud.' + k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } },
@@ -31,7 +33,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     if (Array.isArray(saved) && saved.length === 32) return Uint8Array.from(saved);
     const k = generateSecretKey(); store.set('key', Array.from(k)); return k;
   };
-  const own = (): BoardEntry[] => store.get<BoardEntry[]>('runs', []).filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string');
+  const own = (): BoardEntry[] => store.get<BoardEntry[]>(RUNS, []).filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string');
 
   const snapshot = (): Promise<BoardFile> => {
     if (file && Date.now() - fileAt < 60_000) return file;
@@ -103,7 +105,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       const at = Math.floor(Date.now() / 1000), name = cleanName(r.name);
       const ev = makeEvent(key(), { name, score: r.score, code, at });
       const runs = [{ id: ev.id, name, score: r.score, at, code, verified: true, mine: true } as BoardEntry, ...own().filter((e) => e.code !== code)];
-      store.set('runs', runs.sort((a, b) => b.score - a.score).slice(0, KEEP_OWN));
+      store.set(RUNS, runs.sort((a, b) => b.score - a.score).slice(0, KEEP_OWN));
       let accepted = 0;
       // One relay is enough to be on the board; give the others a moment, but never keep the player waiting for a slow one.
       await new Promise<void>((done) => {

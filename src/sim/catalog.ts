@@ -1,4 +1,4 @@
-import type { PropType, SatelliteType, StructStyle, VehicleSpec, VehicleType, AirborneType } from '../types.ts';
+import type { Material, PropType, SatelliteType, StructStyle, VehicleSpec, VehicleType, AirborneType, VisitorType } from '../types.ts';
 
 /** Everything that can be billed. Values in dollars, dimensions in metres, mass in tonnes. */
 export const VEHICLES: Record<VehicleType, VehicleSpec> = {
@@ -26,27 +26,33 @@ export const VEHICLES: Record<VehicleType, VehicleSpec> = {
 
 export const PAINTS = [0xd9dbdd, 0x16181b, 0x8d9297, 0x4a4f56, 0xf4f5f3, 0x9b1c22, 0x173a6b, 0x274d3c, 0xb8742a, 0x5d1f2c, 0x2f7f8a, 0xc9b48a] as const;
 
-/** Per-cell defaults by structural style: value ($ per cell), hp (toughness), mass (t). */
-export const STYLES: Record<StructStyle, { value: number; hp: number; mass: number }> = {
-  glass:      { value: 2_350_000, hp: 0.8,  mass: 90 },
-  concrete:   { value: 1_500_000, hp: 1.1,  mass: 130 },
-  brick:      { value: 890_000,   hp: 1.0,  mass: 120 },
-  deco:       { value: 2_050_000, hp: 1.2,  mass: 140 },
-  brutalist:  { value: 1_150_000, hp: 1.7,  mass: 190 },
-  retail:     { value: 640_000,   hp: 0.6,  mass: 60 },
-  warehouse:  { value: 520_000,   hp: 0.55, mass: 45 },
-  parking:    { value: 410_000,   hp: 1.2,  mass: 120 },
-  stadium:    { value: 3_600_000, hp: 1.3,  mass: 160 },
-  deck:       { value: 1_900_000, hp: 1.3,  mass: 210 },
-  tank:       { value: 9_800_000, hp: 0.6,  mass: 70 },
-  container:  { value: 185_000,   hp: 0.35, mass: 14 },
-  billboard:  { value: 260_000,   hp: 0.3,  mass: 6 },
-  canopy:     { value: 340_000,   hp: 0.4,  mass: 12 },
-  house:      { value: 310_000,   hp: 0.4,  mass: 30 },
-  crane:      { value: 2_900_000, hp: 0.7,  mass: 40 },
-  ship:       { value: 4_400_000, hp: 1.5,  mass: 220 },
-  greenhouse: { value: 480_000,   hp: 0.25, mass: 14 },
+/** Per-cell defaults by structural style: value ($ per cell), hp (toughness), mass (t), material. */
+export const STYLES: Record<StructStyle, { value: number; hp: number; mass: number; mat: Material }> = {
+  glass:      { value: 2_350_000, hp: 0.8,  mass: 90, mat: 'glass' },
+  concrete:   { value: 1_500_000, hp: 1.1,  mass: 130, mat: 'concrete' },
+  brick:      { value: 890_000,   hp: 1.0,  mass: 120, mat: 'brick' },
+  deco:       { value: 2_050_000, hp: 1.2,  mass: 140, mat: 'concrete' },
+  brutalist:  { value: 1_150_000, hp: 1.7,  mass: 190, mat: 'concrete' },
+  retail:     { value: 640_000,   hp: 0.6,  mass: 60, mat: 'wood' },
+  warehouse:  { value: 520_000,   hp: 0.55, mass: 45, mat: 'steel' },
+  parking:    { value: 410_000,   hp: 1.2,  mass: 120, mat: 'concrete' },
+  stadium:    { value: 3_600_000, hp: 1.3,  mass: 160, mat: 'concrete' },
+  deck:       { value: 1_900_000, hp: 1.3,  mass: 210, mat: 'concrete' },
+  tank:       { value: 9_800_000, hp: 0.6,  mass: 70, mat: 'fuel' },
+  container:  { value: 185_000,   hp: 0.35, mass: 14, mat: 'steel' },
+  billboard:  { value: 260_000,   hp: 0.3,  mass: 6, mat: 'steel' },
+  canopy:     { value: 340_000,   hp: 0.4,  mass: 12, mat: 'steel' },
+  house:      { value: 310_000,   hp: 0.4,  mass: 30, mat: 'wood' },
+  crane:      { value: 2_900_000, hp: 0.7,  mass: 40, mat: 'steel' },
+  ship:       { value: 4_400_000, hp: 1.5,  mass: 220, mat: 'steel' },
+  greenhouse: { value: 480_000,   hp: 0.25, mass: 14, mat: 'glass' },
+  cooling:    { value: 5_200_000, hp: 1.2,  mass: 110, mat: 'concrete' },
+  dome:       { value: 31_000_000, hp: 1.5, mass: 240, mat: 'concrete' },
+  silo:       { value: 0,         hp: 1e9,  mass: 900, mat: 'steel' },
 };
+
+/** Falling glass scratches and shatters, slabs flatten, beams spear. Multiplies what a vehicle suffers per m/s of collision with each material. */
+export const HURT: Record<Material, number> = { steel: 1.25, concrete: 1.15, brick: 1, asphalt: 0.9, fuel: 1, wood: 0.6, glass: 0.45, dough: 0.7 };
 
 export const PROPS: Record<PropType, { value: number; label: string }> = {
   lamp:          { value: 6_400,  label: 'Street Lamp' },
@@ -68,16 +74,21 @@ export const PROPS: Record<PropType, { value: number; label: string }> = {
 };
 
 export const SATELLITES: Record<SatelliteType, { r: number; value: number; label: string; note?: string }> = {
-  comsat:    { r: 15, value: 214_000_000,   label: 'Comms Satellite',    note: "Sports bar in Ohio loses signal" },
-  spy:       { r: 14, value: 890_000_000,   label: 'Weather* Satellite', note: '*not actually for weather' },
-  telescope: { r: 17, value: 1_600_000_000, label: 'Space Telescope',    note: 'It was looking right at you' },
+  comsat:    { r: 15, value: 214_000_000,   label: 'Comms Satellite',    note: "Sports bar loses signal" },
+  spy:       { r: 14, value: 480_000_000,   label: 'Weather* Satellite', note: '*not actually for weather' },
+  telescope: { r: 17, value: 2_100_000_000, label: 'Space Telescope',    note: 'It was looking right at you' },
   cubesat:   { r: 8,  value: 340_000,       label: "Student CubeSat",    note: 'Somebody just lost a PhD' },
-  station:   { r: 26, value: 2_400_000_000, label: 'Space Hotel (pre-opening)', note: 'One-star review pending' },
+  station:   { r: 26, value: 3_600_000_000, label: 'Space Station',      note: 'Evacuated. Deposit withheld.' },
+  ringship:  { r: 41, value: 3_200_000_000, label: 'The Endurable',      note: 'It was not' },
   dish:      { r: 13, value: 96_000_000,    label: 'Broadband Relay',    note: '41,000 more where that came from' },
   roadster:  { r: 9,  value: 109_000,       label: 'Somebody’s Convertible', note: 'Low mileage. Well, high mileage.' },
   toolbag:   { r: 6,  value: 100_000,       label: 'Lost Tool Bag',      note: 'Finally found it' },
 };
 
+export const VISITORS: Record<VisitorType, { r: number; value: number; label: string; note: string }> = {
+  ufo:  { r: 9, value: 900_000_000, label: 'Definitely a Weather Balloon', note: 'It was going 4,000 km/h, as balloons do' },
+  mint: { r: 8, value: 85_000_000,  label: 'Unidentified Breath Mint',     note: 'Refreshingly classified' },
+};
 export const AIRBORNE: Record<AirborneType, { r: number; value: number; label: string; note?: string }> = {
   blimp:          { r: 24, value: 21_000_000, label: 'Ad Blimp (unmanned)', note: 'Impressions: 1' },
   weatherballoon: { r: 11, value: 4_200,      label: 'Weather Balloon',     note: 'Officially a weather balloon' },

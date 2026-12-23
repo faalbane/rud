@@ -1,11 +1,11 @@
-"""Every sound effect in the game, synthesised from scratch. SFX[name] = dict(fn, loop, stereo, db) ; bake.py packs them."""
+"""The sound effects, synthesised from scratch. SFX[name] = dict(fn, loop, stereo, db, pack); hazards.py and space.py add theirs, bake.py packs them all."""
 from dsp import *
 
 SFX = {}
 
 
-def sfx(name, db=0.0, loop=False, stereo=False):
-    def reg(fn): SFX[name] = dict(fn=fn, loop=loop, stereo=stereo, db=db); return fn
+def sfx(name, db=0.0, loop=False, stereo=False, pack=None):
+    def reg(fn): SFX[name] = dict(fn=fn, loop=loop, stereo=stereo, db=db, pack=pack); return fn
     return reg
 
 
@@ -314,8 +314,8 @@ def clang(seed):
     x = norm(modes(e, f, 0.16 / (1 + 0.4 * np.arange(7)), 1 / (1 + 0.25 * np.arange(7)))); add(x, x.copy(), r.uniform(0.05, 0.09), 0.35); return np.tanh(x * 1.3 + 0.3 * lp(e, 5000))
 
 
+for _k in range(3): SFX[f'knock{_k + 1}'] = dict(fn=(lambda k=_k: knock(900 + k * 5)), loop=False, stereo=False, db=-3)
 for _k in range(2):
-    SFX[f'knock{_k + 1}'] = dict(fn=(lambda k=_k: knock(900 + k * 5)), loop=False, stereo=False, db=-3)
     SFX[f'clang{_k + 1}'] = dict(fn=(lambda k=_k: clang(920 + k * 9)), loop=False, stereo=False, db=-4)
 
 

@@ -8,15 +8,19 @@ Tone: deadpan corporate/insurance satire. Never cruel, **never any people**: the
 The parking has not."). No visible humans, no casualties, no real brands/companies/people, no flags, nothing resembling a real
 attack or a real skyline. It is slapstick property damage.
 
-## Loop (≈22 s to impact, instant retry)
-1. **ORBIT** (~8 s) corridor run at 900 m/s: weave (WASD) through satellites (hitting one = money) and multiplier rings.
-2. **ENTRY** (~3.4 s): plasma, shake, whiteout → punch through the cloud deck. Hard cut in scenery is hidden by the whiteout.
-3. **APPROACH** (~8 s): dive on the city from the south over the harbour. SPACE burns fuel to go faster (290→520 m/s). Pickups,
-   blimp, drones. Pick a target.
-4. **CRASH**: *Impact Time* slow-mo. **Aftertouch**: WASD still shoves the burning wreck. Damage fills the **Crashbreaker** meter; SPACE
-   detonates remaining fuel, launching the wreck into the air so you can steer it into a second target. Up to 3. *Fuel is speed now or boom later.*
-5. **TOUR**: camera flies the wreckage; Burnout-style labels on leader lines (“Big Rig $268,000”), total counts up.
-6. **INVOICE**: itemised statement of damages, rank title, share clip / post to X / leaderboard / retry (R or tap).
+## Loop (15 to 25 s to impact, instant retry)
+1. **ORBIT** at 900 m/s, 1,900 while burning: weave through satellites. Clip one and it breaks up, comes down over the city and does damage of its own.
+   Every burn and every sideways push costs fuel you could have spent below. A very large ring ship is parked up here. It has a docking port.
+2. **ENTRY** (under 2 s): plasma, shake, whiteout, then through the cloud deck. The change of scenery hides in the whiteout.
+3. **APPROACH**: dive on the city from the south over the harbour. Coasting is Mach 1; a full burn goes past Mach 3. Speed is damage, but it is harder to aim.
+4. **CRASH**: flight ends at the first thing you touch. *Impact Time* slow motion, then **aftertouch** (WASD shoves the burning wreck) and up to three
+   **crashbreakers** paid for with the fuel you kept. Damage compounds: cars ram cars, towers fall on towers, tanks spill and burn, and some districts are
+   much more flammable than their paperwork says. After a few seconds the score is final.
+5. **TOUR**: the camera flies the wreckage past floating price tags while the total counts up.
+6. **INVOICE**: itemised statement of damages (your own ship is on it), rank title, clip, post to X, leaderboard, retry.
+
+**Two leaderboards.** Dollars, and *Total Loss*: a handful of routes end the planet, and those are ranked by how fast it happened. The game says that they exist and
+nothing more. Please keep it that way in the interface, in share texts and here.
 
 Rank titles by total: <$1M "Perfect Safety Record" · <$50M "Minor Anomaly" · <$250M "Hard Landing" · <$750M "Engine-Rich Combustion" ·
 <$2B "Lithobraking Specialist" · <$5B "Rapid Unscheduled Disassembly" · <$12B "Urban Renewal" · <$25B "Uninsurable" · ≥$25B "Act of God (Pending Litigation)".
@@ -41,7 +45,7 @@ Rank titles by total: <$1M "Perfect Safety Record" · <$50M "Minor Anomaly" · <
 
 ## Performance budget (hard)
 60 fps on a 2020 laptop iGPU at `medium`, 30+ fps on a 3-year-old phone at `low`. ≤ 250 draw calls, ≤ 1.5M triangles (low: 400k), zero per-frame allocation in hot
-loops, instancing everywhere, no synchronous shader compile hitches mid-run (warm up at load). Total download ≤ 12 MB, first paint < 2 s on broadband.
+loops, instancing everywhere, no synchronous shader compile hitches mid-run (warm up at load). First visit ≤ 20 MB in all, first paint < 2 s on broadband.
 Initial JS+assets needed for the menu should load first; the rest behind a progress bar.
 
 ## Working on it

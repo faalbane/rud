@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Headless ears: node tools/audio/render.mjs '{"zone":"refinery"}' out.wav ['{"zone":"donut"}' out2.wav ...]
+// {"bot":"nuclear"} plays one of the scripted players of scripts/playtest.ts. What happened when goes into out.json, for loud.py.
 // Flies the real simulation through the real mixer in an OfflineAudioContext and writes 48 kHz float WAVs. '@boomL1' renders one sound, '~engine' a loop, '~.drive' a music stem.
 import { createRequire } from 'node:module';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ const wav = (pcm) => { const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUI
 try {
   await p.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev/audio.html`); await p.waitForFunction('window.__ready === true');
   for (let i = 2; i + 1 < process.argv.length; i += 2) {
-    const what = process.argv[i], out = process.argv[i + 1]; console.log(what, JSON.stringify(await p.evaluate(what[0] === '~' ? `renderLoop(${JSON.stringify(what.slice(1))})` : what[0] === '@' ? `renderOne(${JSON.stringify(what.slice(1))})` : `renderRun(${what})`)));
+    const what = process.argv[i], out = process.argv[i + 1]; const r = await p.evaluate(what[0] === '~' ? `renderLoop(${JSON.stringify(what.slice(1))})` : what[0] === '@' ? `renderOne(${JSON.stringify(what.slice(1))})` : `renderRun(${what})`); console.log(what, JSON.stringify(r)); if (r?.marks) writeFileSync(out.replace(/\.wav$/, '.json'), JSON.stringify(r));
     const parts = []; for (let k = 0; ; k++) { const s = await p.evaluate(`chunk(${k})`); if (!s) break; parts.push(Buffer.from(s, 'base64')); } writeFileSync(out, wav(Buffer.concat(parts)));
   }
 } catch (e) { console.error('FAILED', e.message.slice(0, 900)); bad++; }

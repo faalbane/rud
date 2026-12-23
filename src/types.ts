@@ -9,15 +9,27 @@ export type Quat = [number, number, number, number];
 
 export type StructStyle =
   | 'glass' | 'concrete' | 'brick' | 'deco' | 'brutalist' | 'retail' | 'warehouse' | 'parking'
-  | 'stadium' | 'deck' | 'tank' | 'container' | 'billboard' | 'canopy' | 'house' | 'crane' | 'ship' | 'greenhouse';
+  | 'stadium' | 'deck' | 'tank' | 'container' | 'billboard' | 'canopy' | 'house' | 'crane' | 'ship' | 'greenhouse'
+  /** cooling = hyperboloid tower, a 3x3 ring of cells per level with a hollow middle. dome = reactor containment. silo = one very solid cylinder. */
+  | 'cooling' | 'dome' | 'silo';
+
+/** What things are made of. Decides how they break and what they do to whatever they land on. */
+export type Material = 'steel' | 'glass' | 'concrete' | 'brick' | 'wood' | 'fuel' | 'asphalt' | 'dough';
 
 export type ExplosionKind =
-  | 'impact' | 'crashbreaker' | 'tank' | 'gas' | 'vehicle' | 'transformer' | 'fireworks' | 'satellite' | 'propane';
+  | 'impact' | 'crashbreaker' | 'tank' | 'gas' | 'vehicle' | 'transformer' | 'fireworks' | 'satellite' | 'propane'
+  /** tnt: the factory. reactor: the biggest bang in town. fuel: a pool catching fire (comes with 'ignite', does no damage of its own). lunar: anything on the Moon. core: the alien power core. */
+  | 'tnt' | 'reactor' | 'fuel' | 'lunar' | 'core'
+  /** A piece of satellite arriving. */
+  | 'orbital'
+  /** A small white craft over the harbour, up close. */
+  | 'mint';
 
 /** A destructible structure = a grid of box cells. Cells are what break. */
 export interface StructureDef {
   id: number;
   style: StructStyle;
+  mat: Material;
   /** Billing name shown in labels & on the invoice. */
   name: string;
   /** Optional joke line for the invoice. */
@@ -37,6 +49,8 @@ export interface StructureDef {
   tint: Vec3;           // linear-ish 0..1 base colour of the facade
   seed: number;         // integer
   hero: boolean;        // named landmark: gets a label in the world and priority in the tally tour
+  /** navy: grey patrol ship (style 'ship', bow towards local -X, no flags, no guns to speak of). hangar, watchtower: the desert base. */
+  look?: 'navy' | 'hangar' | 'watchtower';
   cell0: number;        // index of this structure's first cell in the global cell arrays
   cells: number;        // nx*ny*nz
 }
@@ -74,14 +88,53 @@ export interface PropDef { id: number; type: PropType; x: number; y: number; z: 
 export type PickupType = 'x2' | 'x3' | 'x5' | 'half' | 'fuel' | 'cash';
 export interface PickupDef { id: number; stage: 'orbit' | 'approach'; type: PickupType; x: number; y: number; z: number; r: number; label: string; value: number; }
 
-export type SatelliteType = 'comsat' | 'spy' | 'telescope' | 'cubesat' | 'station' | 'dish' | 'roadster' | 'toolbag';
+export type SatelliteType = 'comsat' | 'spy' | 'telescope' | 'cubesat' | 'station' | 'dish' | 'roadster' | 'toolbag'
+  /** A slowly turning ring of modules around a hub, axis along the flight path, docking port facing the player. See SatelliteDef.ring. */
+  | 'ringship';
 /** Orbit-space obstacles; hitting them pays out. Also used for the approach stage airborne targets (blimp, balloon, drone). */
-export interface SatelliteDef { id: number; type: SatelliteType; x: number; y: number; z: number; r: number; spin: Vec3; value: number; label: string; note?: string; }
+export interface SatelliteDef { id: number; type: SatelliteType; x: number; y: number; z: number; r: number; spin: Vec3; value: number; label: string; note?: string; /** Under way: x/y/z is where it is at time 0. Use satelliteAt(def, sim.time, out) from src/sim/orbital.ts. */ vel?: Vec3; /** Only for 'ringship'. */ ring?: RingDef; }
+/**
+ * Ring in the plane z = const through (x, y, z): major radius R, tube radius tube, `modules` modules, `spokes` spokes (half width 1.5 m) at angles k * 2PI / spokes + spin[2] * time
+ * in the XY plane, hub radius hub. The docking port is on the axis, port metres in front of the centre (towards +Z, where the player comes from).
+ * Docked, the ring sits on the nose of the rocket: centre at rocket.pos + quat * (0, 0, -(ROCKET.LENGTH / 2 + port)), axis along the rocket.
+ */
+export interface RingDef { R: number; tube: number; hub: number; port: number; modules: number; spokes: number; }
 export type AirborneType = 'blimp' | 'weatherballoon' | 'drone' | 'banner';
 export interface AirborneDef { id: number; type: AirborneType; x: number; y: number; z: number; r: number; yaw: number; value: number; label: string; note?: string; }
 
+/** ufo: flat disc, about 18 m across. mint: smooth white capsule, about 13 m long, no wings, no windows. */
+export type VisitorType = 'ufo' | 'mint';
+/** Extremely fast flying object. Position: visitorAt(def, sim.time, out) from src/sim/visitors.ts (pure function of time, city space). r = hit radius. */
+export interface VisitorDef { id: number; type: VisitorType; r: number; value: number; label: string; note?: string; /** Closed loop of points; leg = seconds per hop, dash = share of the hop spent moving, phase = offset in hops. */ path: Vec3[]; leg: number; dash: number; phase: number; }
+/** The secret desert base: on a dry lake (flat, y = 0, radius r) inside the dry hills. Hangars and tower are ordinary structures with a `look`; runway and fence are scenery. yaw as everywhere: long side along local Z. */
+export interface BaseDef { x: number; z: number; r: number; label: string; note: string; runway: { x: number; z: number; yaw: number; length: number; width: number }; fence: { x: number; z: number; w: number; d: number }; }
+/** Stands in the wooded hills at (x, y, z), facing yaw, until somebody lands within r. Then ('biped' event) it walks off towards yaw = event.yaw. Never gets hurt. */
+export interface BipedDef { x: number; y: number; z: number; yaw: number; r: number; value: number; label: string; note: string; }
+
 /** Named areas for the radar, target markers and captions. */
-export interface Zone { id: string; name: string; hint: string; x: number; z: number; r: number; heat: number; icon: 'tower' | 'fuel' | 'car' | 'star' | 'boom' | 'port' | 'stadium' | 'donut'; }
+export interface Zone { id: string; name: string; hint: string; x: number; z: number; r: number; heat: number; icon: 'tower' | 'fuel' | 'car' | 'star' | 'boom' | 'port' | 'stadium' | 'donut' | 'tnt' | 'atom' | 'grain'; }
+
+/** Ring-shaped hill you have to hop over. The ground height is lunarHeight() in src/sim/moon.ts. */
+export interface CraterDef { x: number; z: number; r: number; depth: number; rim: number; }
+/** Solid obstacle: an upright cone (boulder, h ~ r) or spire (h >> r). Touching it ends the flight. */
+export interface RockDef { id: number; type: 'boulder' | 'spire'; x: number; z: number; r: number; h: number; }
+export type LunarTargetType =
+  | 'rover' | 'golfballs' | 'deeds' | 'lander' | 'reflector' | 'monolith' | 'condos' | 'garage' | 'dish' | 'tower' | 'mall' | 'saucers' | 'pylon' | 'mothership' | 'core';
+/** Upright cylinder: radius r, height h, standing y above the ground there (lunarHeight). Only the core has its y measured from 0. */
+export interface LunarTargetDef {
+  id: number; type: LunarTargetType; x: number; y: number; z: number; r: number; h: number; yaw: number;
+  value: number; label: string; note?: string; hero: boolean;
+  /** Share of the momentum needed to knock the Moon out of orbit that a direct hit delivers, at walking pace and at full speed. */
+  nudge: [number, number];
+}
+export interface LunarLayout {
+  length: number;
+  /** Sunlit for z > terminatorZ, dark side beyond. */
+  terminatorZ: number;
+  craters: CraterDef[]; rocks: RockDef[]; targets: LunarTargetDef[];
+  /** Index of the power core in targets. */
+  core: number;
+}
 
 export interface CityLayout {
   seed: number;
@@ -92,6 +145,9 @@ export interface CityLayout {
   pickups: PickupDef[];
   satellites: SatelliteDef[];
   airborne: AirborneDef[];
+  visitors: VisitorDef[];
+  base: BaseDef;
+  biped: BipedDef;
   zones: Zone[];
   /** Road underpasses (below the stadium): lane vehicles inside are hidden and cannot be hit. */
   tunnels: { axis: 0 | 2; line: number; lo: number; hi: number }[];
@@ -99,12 +155,18 @@ export interface CityLayout {
   donut: { x: number; y: number; z: number; yaw: number; R: number; r: number; value: number; label: string };
   /** Block usage map for ground texturing: index col + COLS*row. */
   blocks: BlockKind[];
+  lunar: LunarLayout;
 }
 export type BlockKind = 'city' | 'park' | 'stadium' | 'refinery' | 'port' | 'lot' | 'suburb' | 'plaza' | 'substation';
 
 // ───────────────────────────── Simulation ─────────────────────────────
 
-export type Phase = 'orbit' | 'entry' | 'approach' | 'crash' | 'settled';
+/** docking: the mini-game at the ring ship, in orbit space, back to 'orbit' afterwards. lunar: the secret branch out of orbit (flight to and over the Moon). doom: the planet is breaking up (DOOM_SHOW seconds). */
+export type Phase = 'orbit' | 'entry' | 'approach' | 'crash' | 'settled' | 'lunar' | 'doom' | 'docking';
+/** Which space rocket.pos and every event position is in. */
+export type World = 'orbit' | 'city' | 'moon';
+export type DoomCause = 'silo' | 'donut' | 'moon';
+export type FailsafeId = 'warning' | 'power' | 'comms' | 'cooling' | 'paperwork';
 
 /** steer: -7..7 integers. sx>0 = right, sy>0 = nose up. burn = held. boom = edge-triggered crashbreaker. */
 export interface InputFrame { sx: number; sy: number; burn: boolean; boom: boolean; }
@@ -115,7 +177,8 @@ export interface RocketState {
   quat: Quat; prevQuat: Quat;
   yaw: number; pitch: number; roll: number;
   speed: number;                // m/s
-  fuel: number;                 // 0..1
+  mach: number;                 // speed / Mach 1 where there is air (approach and crash in the city), else 0
+  fuel: number;                 // 0..SimView.fuelMax, in normal tanks
   burning: boolean;
   heat: number;                 // 0..1 re-entry plasma
   altKm: number;                // for the telemetry readout (orbit altitude, then real altitude)
@@ -126,7 +189,8 @@ export interface RocketState {
 }
 
 /** Dynamic rigid bodies (vehicles, chunky debris, rocket sections, the donut). */
-export type BodyKind = 'vehicle' | 'chunk' | 'rocket' | 'donut' | 'container';
+/** ring: the ring ship on the loose, one body: ref = satellite id, hx = hy = outer radius, hz = tube radius, axle along local Z. */
+export type BodyKind = 'vehicle' | 'chunk' | 'rocket' | 'donut' | 'container' | 'ring';
 export interface BodyState {
   id: number;                  // unique, never reused
   kind: BodyKind;
@@ -137,6 +201,11 @@ export interface BodyState {
   vel: Vec3;
   asleep: boolean;
   burning: boolean;            // on fire -> FX
+  mat: Material;
+  /** Vehicles: 0 = showroom, 0.5 = written off, up to ~1.3 = cube. Keeps growing with every further hit. */
+  crumple: number;
+  /** Vehicles: height left after something flattened it, 1 = full, 0.35 = pancake. hy already includes it. */
+  squash: number;
   hidden: boolean;             // sank / removed
 }
 
@@ -153,7 +222,7 @@ export interface ClusterState {
 }
 
 export interface LedgerItem {
-  key: string;                 // 's12' structure, 'v88' vehicle, 'p3' prop, 'o1' satellite, 'a1' airborne, 'b:pileup' bonus
+  key: string;                 // 's12' structure, 'm13' lunar target (kind 'structure', pos in lunar space), 'v88' vehicle, 'p3' prop, 'o1' satellite (pos in orbit space), 'r1' its wreckage landing (kind 'satellite', pos in the city), 'a1' airborne, 'u1' visitor (kind 'airborne'), 'b:quake' bonus, 'b:biped' bonus, 'b:pileup' bonus, 'b:ship' the player's own rocket (every crash)
   kind: 'structure' | 'vehicle' | 'prop' | 'satellite' | 'airborne' | 'bonus' | 'donut';
   label: string; note?: string;
   value: number;               // dollars before multiplier
@@ -162,12 +231,28 @@ export interface LedgerItem {
   hero: boolean;
 }
 
+/** Burning piece of a knocked-out satellite (sat = satellite id) on its way down to the city. City space; vel is steady until it lands, then it stays where it hit. */
+export interface OrbitalPiece { id: number; sat: number; pos: Vec3; prev: Vec3; vel: Vec3; r: number; landed: boolean; }
+
+/** Fuel on the ground. */
+export interface FuelPool { id: number; x: number; y: number; z: number; r: number; state: 'wet' | 'burning' | 'out'; /** Step of the last state change. */ since: number; }
+
 export type CellFate = 'dust' | 'chunk' | 'crush';
 
 export type SimEvent =
   | { t: 'phase'; phase: Phase }
   | { t: 'pickup'; id: number; type: PickupType; pos: Vec3; label: string }
   | { t: 'satellite'; id: number; pos: Vec3; vel: Vec3; value: number; label: string }
+  /** Comes with 'satellite': this many pieces will reach the city (0 if the sky is full). */
+  | { t: 'deorbit'; sat: number; pieces: number; pos: Vec3 }
+  /** Piece `id` of satellite `sat` struck something (city space). An 'explosion' of kind 'orbital' comes with it unless it fell in the water; a piece that hit a tower carries on down to the street and only then is `landed`. energy in joules. */
+  | { t: 'orbitalHit'; id: number; sat: number; pos: Vec3; energy: number }
+  /** Visitor `id` was hit in flight; the rocket flies on. 'ufo': the multiplier goes up and a 'quake' follows. 'mint': an 'explosion' of kind 'mint' follows. */
+  | { t: 'visitor'; id: number; type: VisitorType; pos: Vec3; vel: Vec3; value: number; label: string; multiplier: number }
+  /** The ground shakes all over town for `seconds`, starting now and spreading from pos: loose facades and fragile things come down (as 'cell', 'cluster', 'prop' events). strength 0..1. */
+  | { t: 'quake'; pos: Vec3; strength: number; seconds: number }
+  /** Landed next to the large biped at pos. It leaves, annoyed, in direction yaw. */
+  | { t: 'biped'; pos: Vec3; yaw: number }
   | { t: 'airborne'; id: number; pos: Vec3; vel: Vec3; value: number; label: string }
   /** First contact with anything solid. */
   | { t: 'impact'; pos: Vec3; vel: Vec3; energy: number; surface: 'building' | 'ground' | 'water' | 'vehicle' }
@@ -179,16 +264,49 @@ export type SimEvent =
   | { t: 'clusterHit'; id: number; pos: Vec3; vel: Vec3; crushed: number }
   | { t: 'clusterEnd'; id: number; pos: Vec3 }
   | { t: 'explosion'; kind: ExplosionKind; pos: Vec3; radius: number; power: number }
-  | { t: 'vehicle'; id: number; body: number; pos: Vec3; vel: Vec3; impulse: number; first: boolean }
+  | { t: 'vehicle'; id: number; body: number; pos: Vec3; vel: Vec3; impulse: number; first: boolean; crumple: number }
   | { t: 'prop'; id: number; pos: Vec3; vel: Vec3 }
   /** Rigid-body contact worth sparks/sound. */
-  | { t: 'contact'; pos: Vec3; strength: number; mat: 'metal' | 'concrete' | 'glass' }
+  | { t: 'contact'; pos: Vec3; strength: number; mat: 'metal' | 'concrete' | 'glass'; /** Material of the body that felt it, and of what it hit. */ a: Material; b: Material; /** Vehicle into vehicle. */ ram: boolean }
+  /** Falling glass took out the windows of a vehicle (id = vehicle, whether or not it is a body). */
+  | { t: 'shards'; id: number; pos: Vec3 }
+  | { t: 'spill'; id: number; pos: Vec3; radius: number }
+  /** Pool `id` caught fire. */
+  | { t: 'ignite'; id: number; pos: Vec3; radius: number; seconds: number }
+  /** Crossed Mach n, going up. */
+  | { t: 'mach'; n: number; pos: Vec3 }
+  /** Shock wave of something supersonic at low altitude passing over the city. */
+  | { t: 'sonic'; pos: Vec3; radius: number; mach: number }
+  /** The reactor goes in `in` seconds. */
+  | { t: 'meltdown'; in: number; pos: Vec3 }
+  | { t: 'silo'; state: 'dented' | 'launch'; pos: Vec3; failsafes: number }
+  | { t: 'failsafe'; id: FailsafeId; label: string; down: number }
+  /** Docking mini-game: begins | port touched and latched | port rammed (a 'satellite' event for the ring ship follows). */
+  | { t: 'dock'; state: 'start' | 'contact' | 'failed'; pos: Vec3 }
+  /** Left Earth orbit for the Moon, ring ship and all. */
+  | { t: 'tli' }
+  /** Pushed for the Moon long enough, but with nothing to get there with. At most once per run. */
+  | { t: 'tliDenied' }
+  /** A lunar target was destroyed. */
+  | { t: 'lunarHit'; id: number; pos: Vec3; value: number; label: string }
+  /** moonMeter rose to value. */
+  | { t: 'moonNudge'; value: number; add: number }
+  | { t: 'doom'; cause: DoomCause; pos: Vec3 }
   | { t: 'splash'; pos: Vec3; strength: number }
   | { t: 'firework'; pos: Vec3; vel: Vec3; hue: number; fuse: number }
   | { t: 'damage'; key: string; label: string; add: number; value: number; pos: Vec3; first: boolean }
   | { t: 'boomReady' }
   | { t: 'boom'; pos: Vec3; power: number; left: number }
   | { t: 'settled'; total: number };
+
+/** For the docking reticle. Metres, m/s, rad/s; rates are clockwise-positive as seen by the player, like sx. */
+export interface DockView {
+  distance: number;
+  closing: number; /** Contact above this is a collision. */ closingMax: number;
+  rollRate: number; targetRate: number; /** targetRate - rollRate. */ rollError: number; /** Contact with a bigger |rollError| is a collision. */ rollMax: number;
+  offAxis: number;
+  state: 'approach' | 'docked' | 'failed';
+}
 
 export interface SimView {
   readonly layout: CityLayout;
@@ -203,7 +321,7 @@ export interface SimView {
   readonly rocket: RocketState;
   readonly multiplier: number; // 1..8 or 0.5 steps
   readonly damage: number;     // sum of ledger, before multiplier
-  readonly total: number;      // Math.round(damage*multiplier): THE SCORE
+  readonly total: number;      // Math.round(damage*multiplier): THE SCORE. Once doom is set: doomScore(doom.step), see src/sim/score.ts
   readonly ledger: ReadonlyMap<string, LedgerItem>;
   readonly boomMeter: number;  // 0..1
   readonly boomReady: boolean;
@@ -221,13 +339,47 @@ export interface SimView {
   readonly pickupTaken: Uint8Array;
   readonly satelliteHit: Uint8Array;
   readonly airborneHit: Uint8Array;
+  readonly visitorHit: Uint8Array;
+  /** 1 when the quake starts, falling to 0 as it ends. For shaking cameras, lamps and water. */
+  readonly quake: number;
+  /** Step at which the biped had enough, -1 = still standing there. */
+  readonly bipedAt: number;
   readonly stats: RunStats;
+  readonly world: World;
+  /** The planet is lost. step = when it became inevitable; that is what the run is ranked by. */
+  readonly doom: null | { readonly cause: DoomCause; readonly step: number };
+  /** Bitmask of FAILSAFE values (config.ts) knocked out so far. */
+  readonly failsafes: number;
+  /** Seconds until the reactor goes, -1 if it is not going to. */
+  readonly meltdownIn: number;
+  /** Seconds from the silo opening ('silo' event, state 'launch') to phase 'doom'; -1 otherwise. The crash goes on meanwhile. */
+  readonly launchIn: number;
+  /** Only during phase 'docking'. */
+  readonly dock: null | DockView;
+  /** The ring ship is attached to the nose (stays true for the rest of the run; after the impact it is a body of kind 'ring'). */
+  readonly docked: boolean;
+  /** What rocket.fuel can hold: 1, or STACK.FUEL (10) from docking until the impact, when the ring ship leaves with its share. */
+  readonly fuelMax: number;
+  /** 0..1: how long you have been pushing for the Moon; 1 = phase 'lunar'. Stays 0 unless docked. */
+  readonly tli: number;
+  /** 0..1: how much of the momentum needed to knock the Moon out of orbit has been delivered. */
+  readonly moonMeter: number;
+  /** Per lunar target: 1 = destroyed. */
+  readonly lunarHit: Uint8Array;
+  /** Satellite wreckage over the city: filled when 'approach' begins, lands after the rocket has. Never shrinks. */
+  readonly orbital: readonly OrbitalPiece[];
+  /** Fuel spills, oldest first. */
+  readonly pools: readonly FuelPool[];
+  /** Per vehicle: 1 = windows gone. Also set for vehicles that never became a body. */
+  readonly vehicleGlass: Uint8Array;
 }
 
 export interface RunStats {
   topSpeed: number; impactSpeed: number; impactPlace: string;
   vehicles: number; structures: number; collapsed: number; props: number; booms: number; satellites: number;
   biggestChain: number; airtime: number; donutMetres: number;
+  /** Vehicle-into-vehicle collisions, and vehicles that were totalled more than once. */
+  rams: number; totalledTwice: number;
 }
 
 export interface Sim extends SimView {

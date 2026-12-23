@@ -3,6 +3,7 @@ import { CITY, GRAVITY, SIM_DT, WATER_Y } from '../config.ts';
 import type { CellFate, ClusterState, Quat, StructureDef, Vec3 } from '../types.ts';
 import type { RudSim } from './sim.ts';
 import { BUCKET, BX, BX0, BY, BY0, BZ, BZ0, bucket, type StaticCity } from './static.ts';
+import { clamp } from './dmath.ts';
 import { copy3, copy4, len3, qFromAxis, qMat, qRot, qSpin, segDist2 } from './vec.ts';
 
 /** Who broke it: decides between "your fault" and "domino". */
@@ -58,9 +59,9 @@ export class Destruct {
   /** Fills this.hits with alive cells whose centre is within r of the point; returns how many. */
   query(x: number, y: number, z: number, r: number): number {
     const { cx, cy, cz, bucketStart, bucketItems } = this.st, hits = this.hits, r2 = r * r;
-    const i0 = Math.max(0, Math.floor((x - r - BX0) / BUCKET)), i1 = Math.min(BX - 1, Math.floor((x + r - BX0) / BUCKET));
+    const i0 = clamp(Math.floor((x - r - BX0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + r - BX0) / BUCKET), 0, BX - 1);
     const j0 = Math.max(0, Math.floor((y - r - BY0) / BUCKET)), j1 = Math.min(BY - 1, Math.floor((y + r - BY0) / BUCKET));
-    const k0 = Math.max(0, Math.floor((z - r - BZ0) / BUCKET)), k1 = Math.min(BZ - 1, Math.floor((z + r - BZ0) / BUCKET));
+    const k0 = clamp(Math.floor((z - r - BZ0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + r - BZ0) / BUCKET), 0, BZ - 1);
     let n = 0;
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const b = i + BX * (k + BZ * j); if (!this.bucketAlive[b]) continue;
@@ -91,7 +92,7 @@ export class Destruct {
     this.break(c, vx, vy, vz, energy, cause); return true;
   }
   break(c: number, vx: number, vy: number, vz: number, energy: number, cause: Cause): void {
-    if (!this.alive[c]) return;
+    if (!this.alive[c] || this.hp[c] > 1e6) return; // the silo does not break
     const { cx, cy, cz, cs } = this.st, s = cs[c];
     this.remove(c);
     if (cause === 'rocket') this.byRocket[s]++; else if (cause === 'cluster') this.byCluster[s]++;
@@ -160,7 +161,7 @@ export class Destruct {
     }
     let mass = 0, mx = 0, mz = 0, init = 0;
     for (let l = S.ny - 1; l >= 0; l--) { const o = l * 7; lv[o + 3] = mass; lv[o + 4] = mx; lv[o + 5] = mz; lv[o + 6] = init; mass += lv[o]; mx += lv[o + 1]; mz += lv[o + 2]; init += levelInit[f.level0 + l]; }
-    const W = (S.nx * S.sx + S.nz * S.sz) / 2, limit = 3 - 1.3 * Math.min(1, this.stagger[S.id]);
+    const W = (S.nx * S.sx + S.nz * S.sz) / 2, limit = 3 - 1.3 * Math.min(1, this.stagger[S.id]) + 3 * this.sim.fatigue;
     for (let l = 0; l < S.ny - 1; l++) {
       const o = l * 7, sup = lv[o], above = lv[o + 3]; if (!sup || !above) break;
       const dx = lv[o + 4] / above - lv[o + 1] / sup, dz = lv[o + 5] / above - lv[o + 2] / sup, off = Math.sqrt(dx * dx + dz * dz);
@@ -330,9 +331,9 @@ export class Destruct {
   /** Alive cell overlapping a falling cell of radius r. skip = structure to ignore. */
   private touch(x: number, y: number, z: number, r: number, skip: number): number {
     const { cx, cy, cz, cs, bucketStart, bucketItems, info } = this.st, q = r + 6;
-    const i0 = Math.max(0, Math.floor((x - q - BX0) / BUCKET)), i1 = Math.min(BX - 1, Math.floor((x + q - BX0) / BUCKET));
+    const i0 = clamp(Math.floor((x - q - BX0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + q - BX0) / BUCKET), 0, BX - 1);
     const j0 = Math.max(0, Math.floor((y - q - BY0) / BUCKET)), j1 = Math.min(BY - 1, Math.floor((y + q - BY0) / BUCKET));
-    const k0 = Math.max(0, Math.floor((z - q - BZ0) / BUCKET)), k1 = Math.min(BZ - 1, Math.floor((z + q - BZ0) / BUCKET));
+    const k0 = clamp(Math.floor((z - q - BZ0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + q - BZ0) / BUCKET), 0, BZ - 1);
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const b = i + BX * (k + BZ * j); if (!this.bucketAlive[b]) continue;
       for (let a = bucketStart[b], e = bucketStart[b + 1]; a < e; a++) {

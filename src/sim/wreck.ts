@@ -1,7 +1,8 @@
 /** After first contact: the rocket comes apart, ploughs, gets shoved around (aftertouch) and explodes on demand (crashbreaker). */
-import { CITY, GRAVITY, ROCKET, SIM_DT, WATER_Y } from '../config.ts';
+import { CITY, GRAVITY, MACH1, ROCKET, SIM_DT, STACK, WATER_Y } from '../config.ts';
 import type { Quat } from '../types.ts';
 import { clamp, dcos, dsin } from './dmath.ts';
+import { inDryHills, inWoods } from './ground.ts';
 import type { Body } from './physics.ts';
 import type { RudSim, SampledInput } from './sim.ts';
 import { copy3, copy4, len3 } from './vec.ts';
@@ -9,24 +10,29 @@ import { copy3, copy4, len3 } from './vec.ts';
 /** The wreck falls faster than the city so that flings stay snappy (second value: after a crashbreaker). */
 const WRECK_G = 2.6, FLING_G = 4;
 const MAX_BOOMS = 3, BOOM_FUEL = 0.34;
+/** Metres between the shock waves a supersonic wreck drags through town. */
+const SONIC_STEP = 24;
 
 export class Wreck {
   parts: Body[] = []; lead: Body | null = null;
   /** Aftertouch frame: horizontal heading at impact. */
   hx = 0; hz = -1;
-  rest = 0; clock = 0; shockAt = -100; boomAt = -1000; lastStruct = -1; sunk = false;
+  rest = 0; clock = 0; shockAt = -100; boomAt = -1000; lastStruct = -1; sunk = false; private sonicRun = 0;
   constructor(private sim: RudSim) {}
 
   impact(kind: 'building' | 'ground' | 'water' | 'vehicle' | 'hill', x: number, y: number, z: number, cell: number): void {
-    const sim = this.sim, r = sim.rocket, v = r.vel, sp = r.speed, m = (ROCKET.DRY_MASS + ROCKET.FUEL_MASS * r.fuel) / 1000, fuel = r.fuel;
+    const sim = this.sim, r = sim.rocket, v = r.vel, sp = r.speed, stack = sim.docked, m = (ROCKET.DRY_MASS + ROCKET.FUEL_MASS * r.fuel + (stack ? STACK.MASS : 0)) / 1000, fuel = Math.min(1, r.fuel);
     const dx = v[0] / sp, dy = v[1] / sp, dz = v[2] / sp, h = Math.sqrt(dx * dx + dz * dz);
     if (h > 0.05) { this.hx = dx / h; this.hz = dz / h; } else { this.hx = -dsin(r.yaw); this.hz = -dcos(r.yaw); }
     r.wrecked = true; r.live = true; r.burning = false; sim.stats.impactSpeed = sp; sim.stats.impactPlace = this.place(kind, x, z, cell);
     sim.setPhase('crash'); sim.impactStep = sim.step;
     const surface = kind === 'hill' ? 'ground' : kind;
     sim.emit({ t: 'impact', pos: [x, y, z], vel: [v[0], v[1], v[2]], energy: 500 * m * sp * sp, surface });
-    const deck = cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'deck', norm = m * sp * sp / 1e7, flat = kind === 'ground' || kind === 'vehicle' || (deck && dy > -0.7), bite = flat ? Math.min(1.15, 0.45 + 1.2 * -dy) : 1;
+    const deck = cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'deck', e = m * sp * sp / 1e7, n0 = e < 1 ? e : 1 + 1.1 * (Math.sqrt(e) - 1), norm = n0 > 4 ? 4 + (n0 - 4) * 0.3 : n0, flat = kind === 'ground' || kind === 'vehicle' || (deck && dy > -0.7), bite = flat ? Math.min(1.15, 0.45 + 1.2 * -dy) : 1;
+    r.fuel = fuel; sim.fuelMax = 1; sim.shipLost(x, Math.max(2, y), z); sim.sighting(x, z); if (stack) sim.ring.release(sim.ringShip, x, y, z, v[0], v[1], v[2]);
     if (kind === 'water') { sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 3 }); this.sunk = true; r.live = false; r.vel[0] = r.vel[1] = r.vel[2] = 0; return; }
+    if (sp > MACH1 * 1.15 && kind !== 'hill') for (let k = 1; k < 6; k++) sim.boomTrail(x - dx * k * 30, y - dy * k * 30, z - dz * k * 30, sp / MACH1, k * 3); // its own noise catches up with it
+    if (cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'silo') sim.siloHit(x, y, z, sp);
     const px = x + dx * (flat ? 0 : 7), py = Math.max(1.5, y + dy * (flat ? 0 : 7)), pz = z + dz * (flat ? 0 : 7);
     sim.detonate('impact', px, py, pz, (3 + 2.2 * norm) * bite, (34 + 12 * norm) * (0.55 + 0.45 * bite), false);
     if (kind === 'hill') { this.sunk = true; r.live = false; r.vel[0] = r.vel[1] = r.vel[2] = 0; return; }
@@ -55,8 +61,8 @@ export class Wreck {
   }
   private place(kind: string, x: number, z: number, cell: number): string {
     const L = this.sim.layout;
-    if (kind === 'water') return 'the harbour'; if (kind === 'hill') return 'a hill';
-    if (cell >= 0) { const n = L.structures[this.sim.st.cs[cell]].name; return /^(AI|First|Management|Members|.*’s)/.test(n) ? n : `the ${n}`; }
+    if (kind === 'water') return 'the harbour'; if (inDryHills(x, z)) return kind === 'hill' ? 'the dry hills' : cell < 0 ? `the ${L.base.label}` : L.structures[this.sim.st.cs[cell]].name.replace(/^Cloud/, 'the Cloud'); if (kind === 'hill') return inWoods(x, z) ? 'the woods' : 'the outskirts';
+    if (cell >= 0) { const n = L.structures[this.sim.st.cs[cell]].name; return /^(AI|First|Management|Members|The |.*’s)/.test(n) ? n : `the ${n}`; }
     const col = Math.floor((x - CITY.X0) / CITY.PITCH), row = Math.floor((z - CITY.Z0) / CITY.PITCH), b = col >= 0 && row >= 0 && col < CITY.COLS && row < CITY.ROWS ? L.blocks[col + CITY.COLS * row] : null;
     if (Math.abs(z - CITY.FREEWAY_Z) < 16) return 'the freeway'; if (b === 'park') return 'the park'; if (!b) return 'the outskirts';
     let name = '', d = 60 * 60; for (const s of L.structures) { const q = (s.x - x) * (s.x - x) + (s.z - z) * (s.z - z) - (s.hero ? 900 : 0); if (q < d) { d = q; name = s.name; } }
@@ -86,19 +92,22 @@ export class Wreck {
       const d = reach * k / n + 2, x = p[0] + dx * d, y = p[1] + dy * d, z = p[2] + dz * d, c = D.cellAt(x, y, z, 1.6);
       if (c < 0) continue;
       const S = sim.layout.structures[sim.st.cs[c]], f = sim.st.info[S.id];
+      if (S.style === 'silo') { sim.siloHit(x, y, z, sp); sp *= 0.3; break; }
       if (sp < 8 + 9 * S.hp && !fresh) break;
       if (S.id !== this.lastStruct || sim.step - this.shockAt > 40) { this.lastStruct = S.id; this.shock(b, x, y, z, sp, part); }
       D.break(c, dx * sp * 0.4, dy * sp * 0.3 + 4, dz * sp * 0.4, 1 + sp * 0.006, 'rocket');
-      const m = D.query(x, y, z, 10.5), hurt = 0.2 + 0.5 * Math.min(1, sp / 260); // the hole is wider than the rocket
+      const m = D.query(x, y, z, sp > 420 ? 13 : 10.5), hurt = 0.2 + 0.5 * Math.min(1.6, sp / 260); // the hole is wider than the rocket
       for (let q = 0; q < m; q++) { const o = D.hits[q], ex = sim.st.cx[o] - x, ey = sim.st.cy[o] - y, ez = sim.st.cz[o] - z; NEAR[q * 4] = o; NEAR[q * 4 + 1] = ex; NEAR[q * 4 + 2] = ey; NEAR[q * 4 + 3] = ez; if (q >= 31) break; }
       for (let q = 0; q < Math.min(m, 32); q++) { const o = NEAR[q * 4]; if (D.alive[o]) D.hurt(o, hurt * (0.6 + 0.8 * sim.rng.next()), NEAR[q * 4 + 1] * 1.6 + dx * sp * 0.15, NEAR[q * 4 + 2] * 1.6 + 3, NEAR[q * 4 + 3] * 1.6 + dz * sp * 0.15, 1.2, 'rocket'); }
-      if (!fresh) sp *= 1 - Math.min(0.5, f.mass * S.hp / 3300 * 28 / b.mass);
+      if (!fresh) sp *= 1 - Math.min(0.5, f.mass * S.hp / 3300 * 28 / b.mass * (sp > 330 ? 1.9 : 1));
     }
     const e = reach + 3, hit = D.clusterCellNear(p[0], p[1], p[2], p[0] + dx * e, p[1] + dy * e, p[2] + dz * e, 5);
     if (hit && sp > 14) { D.chip(hit.cl, hit.k, dx * sp * 0.4, dy * sp * 0.4 + 3, dz * sp * 0.4); if (!fresh) sp *= 0.94; }
     const t = sim.phys.bowl(p[0], p[1], p[2], p[0] + dx * reach, p[1] + dy * reach, p[2] + dz * reach, v[0], v[1], v[2], part ? 3.4 : 5.2);
     if (t) sp *= Math.max(0.72, 1 - t / b.mass * 0.09);
     if (sp > 16 && (p[1] < 4 || (p[1] < 14.5 && p[1] > 11 && Math.abs(p[2] - CITY.FREEWAY_Z) < 14))) sp -= (14 + 0.42 * sp) * SIM_DT;
+    if (sp > 260) sp -= (sp - 260) * 1.5 * SIM_DT; // nothing this shape stays hypersonic for long
+    if (!part && sp > MACH1) { this.sonicRun += reach; if (this.sonicRun > SONIC_STEP) { this.sonicRun = 0; sim.hazard.sonic(p[0], p[1], p[2], sp / MACH1); } }
     if (sp !== was) sim.phys.setVel(b, dx * sp, dy * sp, dz * sp);
   }
   /** A hard secondary hit: does damage in its own right. */
@@ -110,14 +119,17 @@ export class Wreck {
   }
   /** Spend fuel: blow up, take off, try again somewhere more expensive. */
   private boom(i: SampledInput, b: Body): void {
-    const sim = this.sim, r = sim.rocket, spend = Math.min(BOOM_FUEL, r.fuel), k = spend / BOOM_FUEL, p = b.pos;
-    r.fuel -= spend; if (r.fuel < 0.004) r.fuel = 0;
-    sim.boomsUsed++; sim.stats.booms++; sim.resetMeter(); this.boomAt = sim.step; this.clock = 0; this.rest = 0; this.lastStruct = -1; this.shockAt = sim.step;
-    sim.emit({ t: 'boom', pos: [p[0], p[1], p[2]], power: 0.4 + 0.6 * k, left: r.fuel > 0.03 ? MAX_BOOMS - sim.boomsUsed : 0 });
+    const sim = this.sim, p = b.pos, k = this.spend(p); this.clock = 0; this.rest = 0; this.lastStruct = -1; this.shockAt = sim.step; sim.nearSilo(p[0], p[1], p[2]);
     sim.detonate('crashbreaker', p[0], Math.max(2, p[1]), p[2], 2.4 + 1.9 * k, 26 + 15 * k, false);
     b.rb!.setGravityScale(FLING_G, true); const up = Math.sqrt(2 * GRAVITY * FLING_G * (42 + 36 * k)), side = 58, vx = (-this.hz * i.sx + this.hx * i.sy) / 7 * side, vz = (this.hx * i.sx + this.hz * i.sy) / 7 * side;
     sim.phys.setVel(b, b.vel[0] * 0.25 + vx, up, b.vel[2] * 0.25 + vz); b.kicked = sim.step; b.burning = true;
     b.rb!.setAngvel({ x: sim.rng.range(-5, 5), y: sim.rng.range(-3, 3), z: sim.rng.range(-5, 5) }, true);
+  }
+  /** Pay for one crashbreaker; returns its strength 0..1. */
+  spend(p: readonly number[]): number {
+    const sim = this.sim, r = sim.rocket, spend = Math.min(BOOM_FUEL, r.fuel), k = spend / BOOM_FUEL; r.fuel -= spend; if (r.fuel < 0.004) r.fuel = 0;
+    sim.boomsUsed++; sim.stats.booms++; sim.resetMeter(); this.boomAt = sim.step;
+    sim.emit({ t: 'boom', pos: [p[0], p[1], p[2]], power: 0.4 + 0.6 * k, left: r.fuel > 0.03 ? MAX_BOOMS - sim.boomsUsed : 0 }); return k;
   }
   get canBoom(): boolean { return this.sim.boomsUsed < MAX_BOOMS && this.sim.rocket.fuel > 0.03; }
 
@@ -125,12 +137,12 @@ export class Wreck {
   follow(): void {
     const sim = this.sim, r = sim.rocket, b = this.lead; if (!b) return;
     copy3(r.prev, b.prev); copy3(r.pos, b.pos); copy4(r.prevQuat, b.prevQuat); copy4(r.quat, b.quat); copy3(r.vel, b.vel);
-    r.speed = len3(b.vel[0], b.vel[1], b.vel[2]); r.altKm = Math.max(0, b.pos[1]) / 1000;
+    r.speed = len3(b.vel[0], b.vel[1], b.vel[2]); r.mach = r.speed / MACH1; r.altKm = Math.max(0, b.pos[1]) / 1000;
     if (!r.live) return;
     if (b.wet || b.hidden) { r.live = false; this.sunk = true; return; }
     if (b.pos[1] > 7) sim.stats.airtime += SIM_DT;
     this.rest = r.speed < 2 ? this.rest + SIM_DT : 0;
-    if (this.rest > (this.canBoom && (sim.boomReady || sim.destruct.active > 0) ? 3.5 : 0.6)) r.live = false;
+    if (this.rest > (this.canBoom && (sim.boomReady || (sim.destruct.active > 0 && sim.fatigue < 1)) ? 3 : 0.6)) r.live = false;
   }
 }
 const NEAR = new Float64Array(32 * 4);

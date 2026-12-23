@@ -2,8 +2,8 @@
 
 **Crash a rocket. Get the invoice.** → **[faalbane.github.io/rud](https://faalbane.github.io/rud/)**
 
-You are in orbit. The city below has been evacuated; its insurance has not. Fall through a field of satellites, punch through the
-clouds, pick a target, and cause the most expensive accident in history. Then get billed for it.
+You are in orbit. The city below has been evacuated; its insurance has not. Knock a few satellites down ahead of you, punch through the
+clouds at Mach 3, pick a target, and cause the most expensive accident in history. Then get billed for it.
 
 A love letter to *Burnout 3*'s Crash Mode, in a browser tab. No install, no login, works on phones.
 
@@ -15,6 +15,9 @@ A love letter to *Burnout 3*'s Crash Mode, in a browser tab. No install, no logi
 | Retry | `R` | tap |
 
 **Fuel is speed now or boom later.** Everything else you can learn by crashing.
+
+There are two leaderboards. One counts dollars. The other is called *Total Loss*, is ranked by the clock, and has a handful of ways onto it. We are not
+going to tell you what they are.
 
 ## How it works
 

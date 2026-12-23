@@ -1,13 +1,19 @@
 /** The simulation: phases, scoring, explosions, time. Deterministic given the same inputs, on every JS engine. */
-import { INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
-import type { CityLayout, ExplosionKind, InputFrame, LedgerItem, Phase, PickupDef, RocketState, RunStats, Sim, SimEvent, StructureDef, Vec3 } from '../types.ts';
+import { DOOM_SHOW, FAILSAFE, STACK, INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
+import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, RocketState, RunStats, Sim, SimEvent, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
 import { buildCity } from './city.ts';
-import { clamp, dcos, dsin, TAU } from './dmath.ts';
+import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { Flight } from './flight.ts';
+import { Hazard } from './hazard.ts';
+import { Moon } from './moon.ts';
+import { Orbital } from './orbital.ts';
 import { initPhysics, Physics, physicsReady, type Body } from './physics.ts';
+import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
+import { doomScore, MAX_DOLLARS } from './score.ts';
 import { staticCity, type StaticCity } from './static.ts';
+import { len3 } from './vec.ts';
 import { Wreck } from './wreck.ts';
 
 export { initPhysics, physicsReady };
@@ -36,22 +42,36 @@ interface Blast { x: number; y: number; z: number; power: number; R: number; r: 
 interface Fuse { at: number; kind: ExplosionKind; x: number; y: number; z: number; power: number; R: number; body: Body | null }
 
 const SHOCK_SPEED = 250 * SIM_DT;
-const BONUS = { car: 11_000, domino: 50_000_000, chain: 6_000_000, donut: 1_500_000, debris: 150_000_000 } as const;
+const BONUS = { car: 11_000, domino: 50_000_000, chain: 4_500_000, compound: 3_000_000, donut: 1_500_000, debris: 60_000_000, quake: 240_000_000 } as const;
+/** Seconds the ground keeps moving, and how fast the wave travels, m/s. */
+const QUAKE = 3, QUAKE_SPEED = 1100;
+/** What the thing you are flying costs. */
+const SHIP = 74_000_000;
 /** Share of a cell's price charged when it was not the rocket that broke it but falling masonry. */
 const SCRAP = 0.25;
-/** Orbital hardware is billed at depreciated value, or satellites would be worth more than the whole city. */
-const ORBITAL = 0.15;
+/** No new crashbreakers after this many seconds. */
+const LAST_BOOM = 10;
 /** Real-time pacing of the crash, seconds. */
-const MIN_SHOW = 8, SOFT_CAP = 12.5, HARD_CAP = 16;
+/** Seconds between the silo waking up and the point of no return. */
+const COUNTDOWN = 2;
+const MIN_SHOW = 8, SOFT_CAP = 10.5, HARD_CAP = 16, LAST_CALL = 21;
+/** Seconds between the reactor being upset and the reactor being gone. */
+const MELTDOWN = 3;
+/** What has to be down before the grain silo does anything but dent, and how close a crashbreaker counts as a direct hit. */
+const FAILSAFES_NEEDED = 3, SILO_REACH = 40;
+const FAILSAFE_LABEL: Record<FailsafeId, string> = { warning: 'Early warning offline', power: 'Grid down', comms: 'Hotline: no signal', cooling: 'Cooling: none', paperwork: 'Launch approved by default' };
 
 export class RudSim implements RecordingSim {
   step = 0; time = 0; phase: Phase = 'orbit'; phaseTime = 0; timeScale = 1; multiplier = 1; damage = 0; total = 0;
   boomMeter = 0; boomReady = false; boomsUsed = 0; impactStep = -1; crashSeconds = 0; settledStep = -1;
   readonly ledger = new Map<string, LedgerItem>();
   readonly frames: InputFrame[] = [];
-  readonly rocket: RocketState = { pos: [0, 0, 0], prev: [0, 0, 0], vel: [0, 0, -ORBIT.SPEED], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], yaw: 0, pitch: 0, roll: 0, speed: ORBIT.SPEED, fuel: 1, burning: false, heat: 0, altKm: ORBIT.ALT_START_KM, wrecked: false, live: false };
-  readonly stats: RunStats = { topSpeed: 0, impactSpeed: 0, impactPlace: '', vehicles: 0, structures: 0, collapsed: 0, props: 0, booms: 0, satellites: 0, biggestChain: 0, airtime: 0, donutMetres: 0 };
-  readonly pickupTaken: Uint8Array; readonly satelliteHit: Uint8Array; readonly airborneHit: Uint8Array;
+  readonly rocket: RocketState = { pos: [0, 0, 0], prev: [0, 0, 0], vel: [0, 0, -ORBIT.SPEED], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], yaw: 0, pitch: 0, roll: 0, speed: ORBIT.SPEED, mach: 0, fuel: 1, burning: false, heat: 0, altKm: ORBIT.ALT_START_KM, wrecked: false, live: false };
+  readonly stats: RunStats = { topSpeed: 0, impactSpeed: 0, impactPlace: '', vehicles: 0, structures: 0, collapsed: 0, props: 0, booms: 0, satellites: 0, biggestChain: 0, airtime: 0, donutMetres: 0, rams: 0, totalledTwice: 0 };
+  doom: { cause: DoomCause; step: number } | null = null; failsafes = 0; tli = 0; fuelMax = 1; docked = false; readonly ring: Ring; readonly ringShip: number; moonMeter = 0; readonly lunarHit: Uint8Array;
+  readonly hazard: Hazard; readonly debris: Orbital; private moon: Moon | null = null; private meltAt = -1; private meltPos: Vec3 = [0, 0, 0]; private transformers = 0; private echoes: { at: number; x: number; y: number; z: number; mach: number }[] = [];
+  private silo: StructureDef; private siloAt = -1000; private donutFast = 0; private launchAt = -1; private launchFor: DoomCause = 'silo';
+  readonly pickupTaken: Uint8Array; readonly satelliteHit: Uint8Array; readonly airborneHit: Uint8Array; readonly visitorHit: Uint8Array; bipedAt = -1; private stirred = false; private quakeAt = -1; private loose: { at: number; c: number }[] = [];
   readonly st: StaticCity; readonly rng: Rng; readonly destruct: Destruct; readonly phys: Physics; readonly wreck: Wreck;
   private flight: Flight;
   private events: SimEvent[] = [];
@@ -63,7 +83,8 @@ export class RudSim implements RecordingSim {
 
   constructor(readonly layout: CityLayout) {
     this.st = staticCity(layout); this.rng = new Rng(layout.seed ^ 0x5bd1e995);
-    this.pickupTaken = new Uint8Array(layout.pickups.length); this.satelliteHit = new Uint8Array(layout.satellites.length); this.airborneHit = new Uint8Array(layout.airborne.length); this.armed = new Uint8Array(layout.structures.length);
+    this.pickupTaken = new Uint8Array(layout.pickups.length); this.satelliteHit = new Uint8Array(layout.satellites.length); this.airborneHit = new Uint8Array(layout.airborne.length); this.visitorHit = new Uint8Array(layout.visitors.length); this.armed = new Uint8Array(layout.structures.length); this.lunarHit = new Uint8Array(layout.lunar.targets.length);
+    this.silo = layout.structures.find((s) => s.style === 'silo')!; this.hazard = new Hazard(this); this.debris = new Orbital(this); this.ring = new Ring(this); this.ringShip = layout.satellites.findIndex((s) => s.ring);
     this.destruct = new Destruct(this, this.st); this.phys = new Physics(this, this.st); this.flight = new Flight(this); this.wreck = new Wreck(this);
     const d = layout.donut; for (const s of layout.structures) if (Math.abs(d.x - s.x) < s.nx * s.sx / 2 && Math.abs(d.z - s.z) < s.nz * s.sz / 2) this.donutStruct = s.id;
     this.emit({ t: 'phase', phase: 'orbit' });
@@ -76,7 +97,17 @@ export class RudSim implements RecordingSim {
   get vehicleAwake(): Uint8Array { return this.phys.awake; }
   get vehicleWrecked(): Uint8Array { return this.phys.wrecked; }
   get propGone(): Uint8Array { return this.phys.propGone; }
-  private get over(): boolean { return this.phase === 'settled'; }
+  get vehicleGlass(): Uint8Array { return this.hazard.glass; }
+  get dock(): DockView | null { return this.flight.dock; }
+  get orbital(): readonly OrbitalPiece[] { return this.debris.pieces; }
+  get pools(): readonly FuelPool[] { return this.hazard.pools; }
+  get world(): World { return this.moon ? 'moon' : this.phase === 'orbit' || this.phase === 'entry' ? 'orbit' : 'city'; }
+  get launchIn(): number { return this.launchAt < 0 || this.doom ? -1 : Math.max(0, (this.launchAt - this.step) * SIM_DT); }
+  get meltdownIn(): number { return this.meltAt < 0 ? -1 : Math.max(0, (this.meltAt - this.step) * SIM_DT); }
+  /** 0..1: late in a crash what still stands has decided to stay standing. */
+  get fatigue(): number { return clamp((this.crashSeconds - 8) / 2, 0, 1); }
+  /** The score is final. */
+  get over(): boolean { return this.phase === 'settled' || this.doom !== null; }
 
   emit(e: SimEvent): void { this.events.push(e); }
   drain(): SimEvent[] { const e = this.events; this.events = []; return e; }
@@ -87,21 +118,28 @@ export class RudSim implements RecordingSim {
     const s = this.input; s.boom = false;
     if (this.step % INPUT_EVERY === 0) {
       const last = this.frames.length ? this.frames[this.frames.length - 1].boom : false;
-      s.sx = clamp(Math.round(i.sx) || 0, -7, 7) + 0; s.sy = clamp(Math.round(i.sy) || 0, -7, 7) + 0; s.burn = !!i.burn; s.boom = this.boomLatch && !last; this.boomLatch = false;
-      if (!this.over) this.frames.push({ sx: s.sx, sy: s.sy, burn: s.burn, boom: s.boom });
+      if (this.doom) { s.sx = s.sy = 0; s.burn = false; this.boomLatch = false; } // nobody is steering any more
+      else { s.sx = clamp(Math.round(i.sx) || 0, -7, 7) + 0; s.sy = clamp(Math.round(i.sy) || 0, -7, 7) + 0; s.burn = !!i.burn; s.boom = this.boomLatch && !last; this.boomLatch = false; }
+      if (this.phase !== 'settled') this.frames.push({ sx: s.sx, sy: s.sy, burn: s.burn, boom: s.boom });
     }
     this.step++; this.time = this.step * SIM_DT; this.phaseTime += SIM_DT;
-    if (this.impactStep < 0) this.flight.step(s); else this.crash(s);
+    if (this.phase === 'lunar') this.moon!.fly(s); else if (this.impactStep < 0) { this.flight.step(s); if (this.stirred && this.impactStep < 0) this.town(); } else if (this.moon) this.lunarCrash(s, this.moon); else this.crash(s);
+    if (this.phase === 'doom' && this.phaseTime >= DOOM_SHOW) this.settle();
     this.flush();
+  }
+
+  /** Everything in town that moves without being steered. Runs from the first contact on, or earlier if something else has disturbed the peace. */
+  private town(): void {
+    this.goOff(); this.spreadBlasts(); this.hazard.step(); this.countdown(); this.tremor();
+    this.destruct.step(); this.destruct.review();
+    if (this.phys.donut.asleep) this.donutFast = 0;
+    this.phys.step(); this.fireworks(); this.unzip();
   }
 
   // ───────────── the crash ─────────────
   private crash(i: SampledInput): void {
-    this.wreck.step(i);
-    this.goOff(); this.spreadBlasts();
-    this.destruct.step(); this.destruct.review();
-    this.phys.step(); this.wreck.follow();
-    this.fireworks(); this.unzip();
+    this.wreck.step(i); this.debris.crash(); this.ring.step(i);
+    this.town(); this.wreck.follow();
     if (this.over) return;
     if (!this.boomReady && this.boomMeter >= 1 && this.wreck.canBoom && this.rocket.live) { this.boomReady = true; this.emit({ t: 'boomReady' }); }
     if (!this.rocket.live && this.boomReady) this.boomReady = false;
@@ -110,34 +148,39 @@ export class RudSim implements RecordingSim {
   }
   private pace(): void {
     const t = this.sinceImpact * SIM_DT, w = this.wreck, r = this.rocket, c = this.crashSeconds; let to: number;
-    if (w.sunk) to = 1;
-    else if (t < 0.31) to = 0.12;
+    if (t < 0.31 && !w.sunk) to = 0.12;
+    else if (w.sunk || this.donutFast > 0) to = 1; else if (this.meltAt >= 0 || this.launchAt >= 0) to = 0.8;
     else if (r.live && r.speed > 2.5) {
-      to = 0.36 + 0.5 * clamp((c - 3.6) / 5, 0, 1);
+      to = 0.36 + 0.56 * clamp((c - 3.4) / 4.2, 0, 1);
       if (this.step - w.boomAt > 12 && this.step - w.boomAt < 400 && r.pos[1] > 12) to = r.pos[1] + r.vel[1] * 0.45 > 0 ? 0.9 : 0.42; // hang time is dead time; the drop is not
     } else to = 1;
-    if (c > SOFT_CAP) to = c > SOFT_CAP + 2 ? 1.3 : Math.max(to, 1);
+    if (c > SOFT_CAP) to = Math.max(to, 1 + 0.35 * clamp((c - SOFT_CAP - 1) / 1.5, 0, 1)); // everything has been said, let it land
     if (this.step < this.dipUntil) to = Math.min(to, this.dipTo);
     if (t < SIM_DT * 1.5) this.timeScale = to; else { const real = SIM_DT / this.timeScale; this.timeScale += (to - this.timeScale) * Math.min(1, real * (to < this.timeScale ? 14 : 3.2)); }
     this.crashSeconds += SIM_DT / this.timeScale;
   }
   /** Brief slow motion for the big moments; rationed so it stays special. */
-  private dip(to: number, simSeconds: number): void { if (this.crashSeconds > SOFT_CAP - 2 || this.dips++ > 3) return; if (this.step >= this.dipUntil || to < this.dipTo) this.dipTo = to; this.dipUntil = Math.max(this.dipUntil, this.step + Math.round(simSeconds / SIM_DT)); }
+  dip(to: number, simSeconds: number): void { if (this.crashSeconds > SOFT_CAP || this.dips++ > 3) return; if (this.step >= this.dipUntil || to < this.dipTo) this.dipTo = to; this.dipUntil = Math.max(this.dipUntil, this.step + Math.round(simSeconds / SIM_DT)); }
   private finished(): boolean {
-    const c = this.crashSeconds, busy = this.rocket.live || this.destruct.active > 0 || this.destruct.reviewing || this.blasts.length > 0 || this.pulls.length > 0 || this.fuses.some((f) => !f.body) || this.damage - this.lastBig > Math.max(10_000_000, this.damage * 0.02);
+    const c = this.crashSeconds, late = c > 11, r = this.rocket, lively = late ? this.destruct.clusters.some((q) => !q.done && q.cells.length > 40 && len3(q.vel[0], q.vel[1], q.vel[2]) > 8) : this.destruct.active > 0; // stragglers can finish falling off camera
+    const busy = (r.live && (!late || (this.boomReady && c < 13.5))) || lively || this.destruct.reviewing || this.blasts.length > 0 || this.pulls.length > 0 || this.fuses.some((f) => !f.body) || this.meltAt >= 0 || this.launchAt >= 0 || this.donutFast > 0 || this.debris.airborne || this.ring.rolling || this.damage - this.lastBig > Math.max(10_000_000, this.damage * 0.02);
     if (busy) { this.calm = 0; this.lastBig = this.damage; } else this.calm++;
-    return c > HARD_CAP || (this.wreck.sunk ? c > 5 && this.calm > 30 : c > MIN_SHOW && this.calm > 50) || this.sinceImpact > 60 * 25;
+    const cap = this.launchAt >= 0 ? Infinity : this.meltAt >= 0 || this.donutFast > 0 || this.debris.airborne || (this.rocket.live && this.wreck.lead && this.step - this.wreck.boomAt < 150) ? LAST_CALL : HARD_CAP;
+    return c > cap || (this.wreck.sunk ? c > 5 && this.calm > 30 : c > MIN_SHOW && this.calm > 40) || this.sinceImpact > 60 * 25;
   }
   private settle(): void {
+    if (this.doom) { this.placeLabels(); this.finish(); return; }
     const d = this.destruct; // whatever is still in the air has nowhere to go but down
     for (const cl of d.clusters) if (!cl.done) for (const c of cl.cells) this.billCell(this.layout.structures[cl.struct], d.px[c], d.py[c], d.pz[c], false);
-    if (this.damage === 0) this.bill('b:safety', 'bonus', 'Perfect Safety Record', 0, this.rocket.pos[0], 2, this.rocket.pos[2], false, 'Nobody will ever believe you');
-    this.placeLabels(); this.flush(); this.rocket.live = false; this.boomReady = false; this.phase = 'settled'; this.phaseTime = 0; this.settledStep = this.step;
+    this.placeLabels(); this.flush(); this.finish();
+  }
+  private finish(): void {
+    this.rocket.live = false; this.boomReady = false; this.phase = 'settled'; this.phaseTime = 0; this.settledStep = this.step; this.timeScale = 1;
     this.emit({ t: 'phase', phase: 'settled' }); this.emit({ t: 'settled', total: this.total });
   }
   /** Hang labels where the wreckage ended up, not where it started. */
   private placeLabels(): void {
-    const S = this.layout.structures;
+    if (this.moon) return; const S = this.layout.structures;
     for (const it of this.ledger.values()) {
       if (it.kind === 'vehicle') { const b = this.phys.car[+it.key.slice(1)]; if (b) it.pos = [b.pos[0], Math.max(b.pos[1], -2), b.pos[2]]; }
       else if (it.kind === 'structure') { const s = S[+it.key.slice(1)], n = this.st.info[s.id]; if (this.destruct.count[s.id] < n.cells * 0.3) it.pos = [s.x, Math.max(s.y, 0) + Math.min(14, n.height * 0.5), s.z]; }
@@ -149,7 +192,7 @@ export class RudSim implements RecordingSim {
   /** chained: it was set off by the mayhem (counts towards the chain) rather than by the rocket. */
   detonate(kind: ExplosionKind, x: number, y: number, z: number, power: number, R: number, chained: boolean): void {
     this.emit({ t: 'explosion', kind, pos: [x, y, z], radius: R, power });
-    this.blasts.push({ x, y, z, power, R, r: 0 }); this.boost(0.03);
+    this.blasts.push({ x, y, z, power, R, r: 0 }); this.boost(0.03); this.hazard.spark(x, y, z, R * 0.7);
     if (!chained) { this.chainAt = this.step; return; }
     if (this.over) return;
     this.chain = this.step - this.chainAt < 300 ? this.chain + 1 : 1; this.chainAt = this.step;
@@ -165,6 +208,7 @@ export class RudSim implements RecordingSim {
       this.fuses.splice(k--, 1); budget--; const b = f.body; if (b?.hidden || b?.wet) continue;
       this.detonate(f.kind, b ? b.pos[0] : f.x, b ? b.pos[1] : f.y, b ? b.pos[2] : f.z, f.power, f.R, true);
       if (b) this.phys.push(b, this.rng.range(-3, 3), 9 + 40 / (3 + b.mass), this.rng.range(-3, 3), 4);
+      if (f.kind === 'tnt' && f.R > 60) { this.dip(0.22, 0.35); const r = this.rng; for (let q = 0; q < 10; q++) { const a = r.range(0, TAU), d = r.range(8, 58); this.fuse('tnt', 0.7 + q * 0.26 + r.range(0, 0.3), f.x + dcos(a) * d, r.range(1, 12), f.z + dsin(a) * d, r.range(1.1, 1.8), r.range(13, 20), null); } }
       if (f.kind === 'fireworks' && f.R > 30) { // the stock goes everywhere, sideways included
         this.shows.push({ at: this.step + 10, left: 70, x: f.x, y: f.y + 6, z: f.z }); const r = this.rng;
         for (let q = 0; q < 16; q++) { const a = r.range(0, TAU), d = r.range(24, 125); this.fuse('fireworks', 0.5 + q * 0.24 + r.range(0, 0.3), f.x + dcos(a) * d, r.range(3, 16), f.z + dsin(a) * d, r.range(1.5, 2.3), r.range(18, 26), null); }
@@ -200,10 +244,67 @@ export class RudSim implements RecordingSim {
     this.phys.columnChanged(S, c);
     if (S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
     if (S.id === this.donutStruct) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
+    if (S.mat === 'glass') { const y = this.st.cy[c]; if (y > 9) this.hazard.shower(this.st.cx[c], y, this.st.cz[c], 0, 0); }
+    if (S.hero) this.consequences(S);
     const e = S.explosive; if (!e || this.armed[S.id]) return;
     this.armed[S.id] = 1; const r = this.rng;
+    if (e.kind === 'tank') this.hazard.spill(S.x, 0, S.z, 16, r.range(0.6, 1.6)); else if (e.kind === 'gas' && S.style === 'canopy') this.hazard.spill(S.x, 0, S.z, 12, r.range(0.4, 1.2));
+    if (e.kind === 'transformer' && ++this.transformers >= 4) this.failsafe('power');
     this.fuse(e.kind, e.delay + r.range(0.05, 0.55), S.x, S.y + S.ny * S.sy * 0.5, S.z, e.power, e.radius, null);
   }
+  /** Things that matter to more than the invoice. */
+  private consequences(S: StructureDef): void {
+    const left = this.destruct.count[S.id] / this.st.info[S.id].cells;
+    if (S.style === 'dome') { if (left <= 0.7) this.meltdown(S); }
+    else if (S.style === 'cooling') { if (left <= 0.3) { const d = this.layout.structures.find((q) => q.style === 'dome')!; this.meltdown(d); } }
+    else if (left <= 0.5) { if (S.name === 'Data Center') this.failsafe('comms'); else if (S.name === 'Department of Permits') this.failsafe('paperwork'); }
+  }
+  private meltdown(S: StructureDef): void {
+    if (this.meltAt !== -1) return; this.meltAt = this.step + Math.round(MELTDOWN / SIM_DT); this.meltPos = [S.x, 8, S.z];
+    this.emit({ t: 'meltdown', in: MELTDOWN, pos: [S.x, 8, S.z] });
+  }
+  private countdown(): void {
+    for (let k = 0; k < this.echoes.length; k++) { const e = this.echoes[k]; if (e.at > this.step) continue; this.echoes.splice(k--, 1); this.hazard.sonic(e.x, e.y, e.z, e.mach); }
+    if (this.launchAt >= 0 && this.step >= this.launchAt) { this.triggerDoom(this.launchFor, this.silo.x, 0, this.silo.z); return; }
+    if (this.meltAt < 0 || this.step < this.meltAt) return; this.meltAt = -2; const p = this.meltPos;
+    this.dip(0.16, 0.45); this.detonate('reactor', p[0], p[1], p[2], 8.6, 120, true); this.failsafe('cooling');
+  }
+  /** Queue the shock wave trailing a supersonic arrival. */
+  boomTrail(x: number, y: number, z: number, mach: number, delay: number): void { if (y < 70) this.echoes.push({ at: this.step + delay, x, y, z, mach }); }
+  private failsafe(id: FailsafeId): void {
+    if (this.failsafes & FAILSAFE[id]) return; this.failsafes |= FAILSAFE[id]; this.emit({ t: 'failsafe', id, label: FAILSAFE_LABEL[id], down: this.safeguards });
+  }
+  /** How many failsafes are down. */
+  private get safeguards(): number { let n = 0; for (let m = this.failsafes; m; m &= m - 1) n++; return n; }
+  /** The wreck itself touched the silo. */
+  siloHit(x: number, y: number, z: number, speed: number): void {
+    if (this.over || this.launchAt >= 0 || speed < 22 || this.step - this.siloAt < 25) return; this.siloAt = this.step; const S = this.silo, n = this.safeguards;
+    if (n >= FAILSAFES_NEEDED) { this.launch('silo', S); return; }
+    this.emit({ t: 'silo', state: 'dented', pos: [x, y, z], failsafes: n }); this.bill('s' + S.id, 'structure', 'Grain Silo (dented)', 84_000, S.x, 30, S.z, true, 'Unusually robust grain');
+  }
+  /** A crashbreaker close enough counts as a direct hit. */
+  nearSilo(x: number, y: number, z: number): void { const S = this.silo, dx = x - S.x, dy = Math.max(0, y - 28), dz = z - S.z; if (dx * dx + dy * dy + dz * dz < SILO_REACH * SILO_REACH) this.siloHit(x, y, z, 100); }
+  private launch(cause: DoomCause, S: StructureDef): void {
+    if (this.launchAt >= 0) return; this.launchAt = this.step + Math.round(COUNTDOWN / SIM_DT); this.launchFor = cause; this.emit({ t: 'silo', state: 'launch', pos: [S.x, 28, S.z], failsafes: this.safeguards });
+  }
+  /** The planet is now a matter of time, and time is now the score. */
+  triggerDoom(cause: DoomCause, x: number, y: number, z: number): void {
+    if (this.over) return; this.flush(); this.doom = { cause, step: this.step }; this.total = doomScore(this.step); this.rocket.live = false; this.boomReady = false; this.meltAt = Math.min(this.meltAt, -1);
+    this.emit({ t: 'doom', cause, pos: [x, y, z] }); this.setPhase('doom'); this.timeScale = 1;
+  }
+
+  // ───────────── the Moon ─────────────
+  toTheMoon(): void { this.rocket.fuel = Math.max(0, this.rocket.fuel - STACK.TLI_COST); this.moon = new Moon(this, this.layout.lunar); this.emit({ t: 'tli' }); this.setPhase('lunar'); this.moon.begin(); }
+  private lunarCrash(i: SampledInput, m: Moon): void {
+    m.after(i); if (this.over) return; const t = this.sinceImpact * SIM_DT, r = this.rocket, c = this.crashSeconds;
+    const to = m.coreAt >= 0 ? (t < 0.5 ? 0.12 : 0.8) : t < 0.31 ? 0.12 : r.live && !(this.step - this.wreck.boomAt < 200) ? 0.4 + 0.6 * clamp((c - 2.6) / 2.4, 0, 1) : 1;
+    const real = SIM_DT / this.timeScale; if (t < SIM_DT * 1.5) this.timeScale = to; else this.timeScale += (to - this.timeScale) * Math.min(1, real * (to < this.timeScale ? 14 : 3.2)); this.crashSeconds += SIM_DT / this.timeScale;
+    if (m.coreAt < 0 && (c > HARD_CAP || (c > 6 && m.quiet))) this.settle();
+  }
+  /** Explosions up there have nothing to do with the city. */
+  lunarBang(kind: ExplosionKind, x: number, y: number, z: number, power: number, R: number): void { this.emit({ t: 'explosion', kind, pos: [x, y, z], radius: R, power }); }
+  moonBill(key: string, label: string, value: number, x: number, y: number, z: number, note?: string, hero = false): void { if (key === 'dust') this.bill('b:dust', 'bonus', label, value, x, y + 4, z, false, note); else { this.stats.structures++; this.bill(key, 'structure', label, value, x, y, z, hero, note); } }
+
   /** whole: smashed by the rocket or an explosion. Otherwise it is collateral and billed as scrap. */
   billCell(S: StructureDef, x: number, y: number, z: number, whole: boolean): void {
     const key = 's' + S.id; if (!this.over && !this.ledger.has(key)) this.stats.structures++;
@@ -223,13 +324,18 @@ export class RudSim implements RecordingSim {
   }
   wreckHit(b: Body, dv: number): void { const w = this.wreck, p = b.pos; w.shock(b, p[0], Math.max(1, p[1] - 2), p[2], dv * 1.15, b === w.lead ? 0 : 1); }
   vehicleHurt(b: Body, from: number, to: number, impulse: number): void {
-    const s = b.spec!, p = b.pos; this.emit({ t: 'vehicle', id: b.ref, body: b.id, pos: [p[0], p[1], p[2]], vel: [b.vel[0], b.vel[1], b.vel[2]], impulse, first: from === 0 });
-    this.bill('v' + b.ref, 'vehicle', s.label, Math.round(s.value * to) - Math.round(s.value * from), p[0], p[1], p[2], false);
+    const s = b.spec!, p = b.pos; this.emit({ t: 'vehicle', id: b.ref, body: b.id, pos: [p[0], p[1], p[2]], vel: [b.vel[0], b.vel[1], b.vel[2]], impulse, first: from === 0, crumple: b.crumple });
+    if (from < 1.5 && to >= 1.5 && !this.over) { const n = ++this.stats.totalledTwice; if (n >= 3) this.bonus('b:compound', `Compound Damage (${n} totalled twice)`, BONUS.compound * n, p[0], 6, p[2], 'Depreciation, but faster'); }
+    const label = to < 1.5 ? s.label : `${s.label} (${to < 2 ? 'totalled twice' : to < 2.25 ? 'totalled three times' : 'now a cube'})`;
+    this.bill('v' + b.ref, 'vehicle', label, Math.round(s.value * to) - Math.round(s.value * from), p[0], p[1], p[2], false);
   }
+  vehicleScratched(v: number, s: VehicleSpec, x: number, y: number, z: number): void { this.bill('v' + v, 'vehicle', s.label, Math.round(s.value * 0.14), x, y, z, false); }
+  /** It is on fire and it knows it. */
+  vehicleFuse(b: Body, seconds: number): void { const s = b.spec!; if (s.explosive) this.fuse('vehicle', seconds * 0.6, 0, 0, 0, s.explosive.power, s.explosive.radius, b); else this.fuse('vehicle', seconds, 0, 0, 0, 1.15 + s.mass * 0.02, 11 + s.mass * 0.25, b); }
   vehicleTotalled(b: Body): void {
     const s = b.spec!, r = this.rng, p = b.pos;
-    if (s.explosive && !b.wet) this.fuse('vehicle', r.range(0.15, 0.8), 0, 0, 0, s.explosive.power, s.explosive.radius, b);
-    else if (!b.wet && r.next() < 0.25) { b.burning = true; if (!this.over) this.fuse('vehicle', r.range(0.5, 3.2), 0, 0, 0, 1.15 + s.mass * 0.02, 11 + s.mass * 0.25, b); }
+    if (s.explosive && !b.wet) { if (!b.burning) this.fuse('vehicle', r.range(0.15, 0.8), 0, 0, 0, s.explosive.power, s.explosive.radius, b); if (s.type === 'tanker') this.hazard.spill(p[0], p[1] > 7 ? 10 : 0, p[2], 9, r.range(0.5, 1.4)); }
+    else if (!b.wet && !b.burning && r.next() < 0.22) { b.burning = true; if (!this.over) { this.vehicleFuse(b, r.range(0.5, 3.2)); this.hazard.catch(b, 0); } }
     if (this.over) return;
     const n = ++this.stats.vehicles; this.boost(0.022);
     if (n >= 5) this.bonus('b:pileup', `${n}-Vehicle Pile-Up`, BONUS.car * n * n, p[0], 6, p[2], 'Expect delays');
@@ -239,34 +345,77 @@ export class RudSim implements RecordingSim {
     if (this.over) return; this.stats.props++; this.bill('p' + i, 'prop', p.label, p.value, p.x, p.y + 2, p.z, false);
   }
   donutHit(b: Body): void { const d = this.layout.donut; this.bill('donut', 'donut', d.label, d.value, b.pos[0], b.pos[1], b.pos[2], true, 'Glaze everywhere'); }
-  donutRolled(m: number, b: Body): void {
-    if (this.over) return; const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
+  donutRolled(m: number, speed: number, b: Body): void {
+    if (this.over) return; const S = this.silo, dx = b.pos[0] - S.x, dz = b.pos[2] - S.z; this.donutFast = speed > 14 && b.pos[2] < 440 && b.pos[2] > -460 && Math.abs(b.pos[0]) < 560 ? 1 : 0;
+    if (dx * dx + dz * dz < 21 * 21 && b.pos[1] < 42) { this.launch('donut', S); return; } // it fits perfectly
+    const near = Math.sqrt(dx * dx + dz * dz); if (near < 100 && speed > 8 && b.pos[1] < 60) { const a = 42 * (1 - near / 100) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
+    const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
     if (n > was && n >= 3) this.bonus('b:donut', `Donut Distance: ${n * 10} m`, BONUS.donut * n * 10, b.pos[0], b.pos[1] + 10, b.pos[2], 'Current world record');
   }
-  satelliteDown(i: number): void {
-    const s = this.layout.satellites[i], v = this.rocket.vel, value = Math.round(s.value * ORBITAL); this.satelliteHit[i] = 1; const n = ++this.stats.satellites;
-    this.emit({ t: 'satellite', id: i, pos: [s.x, s.y, s.z], vel: [v[0], v[1], v[2]], value, label: s.label });
-    this.emit({ t: 'explosion', kind: 'satellite', pos: [s.x, s.y, s.z], radius: s.r * 2.2, power: 0.6 + s.r * 0.05 });
-    this.bill('o' + i, 'satellite', s.label, value, s.x, s.y, s.z, false, s.note);
-    if (n >= 4) this.bonus('b:debris', `Orbital Debris Field (${n})`, BONUS.debris * (n - 3), s.x, s.y + 10, s.z, 'No GPS until further notice');
+  satelliteDown(i: number, x: number, y: number, z: number): void {
+    const s = this.layout.satellites[i], v = this.rocket.vel, { pieces, now: value } = this.debris.knock(i); this.satelliteHit[i] = 1; const n = ++this.stats.satellites;
+    this.emit({ t: 'deorbit', sat: i, pieces, pos: [x, y, z] }); this.emit({ t: 'satellite', id: i, pos: [x, y, z], vel: [v[0], v[1], v[2]], value, label: s.label });
+    this.emit({ t: 'explosion', kind: 'satellite', pos: [x, y, z], radius: s.r * 2.2, power: 0.6 + s.r * 0.05 });
+    this.bill('o' + i, 'satellite', s.label, value, x, y, z, s.value > 1e9, s.note);
+    if (s.type === 'spy' && this.layout.satellites.every((q, k) => q.type !== 'spy' || this.satelliteHit[k])) this.failsafe('warning');
+    if (n >= 4) this.bonus('b:debris', `Orbital Debris Field (${n})`, BONUS.debris * (n - 3), x, y + 10, z, 'No GPS until further notice');
   }
+  /** Whatever else happens, this is on the invoice. */
+  shipLost(x: number, y: number, z: number): void {
+    this.bill('b:ship', 'bonus', 'Orbital Rocket (yours)', SHIP, x, y + 6, z, false, 'You had one'); if (!this.docked) return;
+    const s = this.layout.satellites[this.ringShip]; this.satelliteHit[this.ringShip] = 1; this.debrisBill(this.ringShip, `${s.label} (delivered)`, s.value, x, y + 20, z);
+  }
+  /** Wreckage of a satellite reached the ground. */
+  debrisBill(sat: number, label: string, value: number, x: number, y: number, z: number): void { const s = this.layout.satellites[sat]; this.bill('r' + sat, 'satellite', label, value, x, y, z, s.value > 1e9, 'What goes up'); }
   airborneDown(i: number): void {
     const a = this.layout.airborne[i], v = this.rocket.vel; this.airborneHit[i] = 1; this.emit({ t: 'airborne', id: i, pos: [a.x, a.y, a.z], vel: [v[0], v[1], v[2]], value: a.value, label: a.label });
     this.bill('a' + i, 'airborne', a.label, a.value, a.x, a.y, a.z, false, a.note);
+  }
+  visitorDown(i: number, x: number, y: number, z: number): void {
+    const d = this.layout.visitors[i], v = this.rocket.vel; this.visitorHit[i] = 1; this.stirred = true; if (d.type === 'ufo') this.multiplier = Math.min(8, this.multiplier + 2);
+    this.emit({ t: 'visitor', id: i, type: d.type, pos: [x, y, z], vel: [v[0], v[1], v[2]], value: d.value, label: d.label, multiplier: this.multiplier }); this.bill('u' + i, 'airborne', d.label, d.value, x, y, z, true, d.note);
+    if (d.type === 'mint') this.detonate('mint', x, y, z, 9, 125, false); else this.shake(x, z);
+  }
+  /** An earthquake, more or less: whatever is badly built comes loose as the wave passes. */
+  private shake(x: number, z: number): void {
+    const r = this.rng, S = this.layout.structures, D = this.destruct; this.quakeAt = this.step; this.emit({ t: 'quake', pos: [x, 0, z], strength: 1, seconds: QUAKE });
+    const when = (px: number, pz: number) => this.step + 4 + Math.round(Math.sqrt((px - x) * (px - x) + (pz - z) * (pz - z)) / QUAKE_SPEED / SIM_DT + r.range(0, 30));
+    for (const s of S) {
+      if (s.hero || s.explosive || s.look || s.style === 'silo' || s.style === 'deck' || s.style === 'dome' || s.style === 'cooling' || s.style === 'stadium' || D.count[s.id] < s.cells * 0.3) continue; const n = s.nx * s.nz, at = when(s.x, s.z);
+      if (n <= 2 || s.style === 'billboard' || s.style === 'greenhouse') { if (r.next() < 0.55) for (let k = 0; k < n; k++) this.loose.push({ at, c: s.cell0 + k }); continue; }
+      if (s.ny < 3 || r.next() > 0.42) continue;
+      for (let k = r.int(3, 8); k > 0; k--) this.loose.push({ at: at + r.int(0, 40), c: s.cell0 + r.int(n, s.cells - 1) });
+    }
+    for (const p of this.layout.props) if (r.next() < 0.03) this.loose.push({ at: when(p.x, p.z), c: -1 - p.id });
+    this.bonus('b:quake', 'Seismic Event (weather-related)', (this.ledger.get('b:quake')?.value ?? 0) + BONUS.quake, x, 30, z, 'The ground was like that');
+  }
+  private tremor(): void {
+    for (let k = 0; k < this.loose.length; k++) {
+      const q = this.loose[k]; if (q.at > this.step) continue; this.loose[k--] = this.loose[this.loose.length - 1]; this.loose.pop(); const r = this.rng;
+      if (q.c < 0) { this.phys.knock(-1 - q.c, r.range(-3, 3), 3, r.range(-3, 3)); continue; } if (!this.destruct.alive[q.c]) continue;
+      const S = this.layout.structures[this.st.cs[q.c]], dx = this.st.cx[q.c] - S.x, dz = this.st.cz[q.c] - S.z, l = Math.sqrt(dx * dx + dz * dz) + 1; this.destruct.break(q.c, dx / l * 9, 1, dz / l * 9, 1, 'self');
+    }
+  }
+  get quake(): number { const t = this.quakeAt < 0 ? 1 : (this.step - this.quakeAt) * SIM_DT / QUAKE; return t >= 1 ? 0 : (1 - t) * (1 - t); }
+  /** Somebody was standing there. */
+  sighting(x: number, z: number): void {
+    const b = this.layout.biped, dx = b.x - x, dz = b.z - z; if (dx * dx + dz * dz > b.r * b.r) return; this.bipedAt = this.step;
+    this.emit({ t: 'biped', pos: [b.x, b.y, b.z], yaw: datan2(-dx, -dz) }); this.bill('b:biped', 'bonus', b.label, b.value, b.x, b.y + 3, b.z, false, b.note);
   }
   collect(p: PickupDef): void {
     this.pickupTaken[p.id] = 1; const m = this.multiplier;
     if (p.type === 'x2' || p.type === 'x3' || p.type === 'x5') this.multiplier = Math.min(8, m + p.value);
     else if (p.type === 'half') this.multiplier = Math.max(0.5, Math.floor(m) / 2);
-    else if (p.type === 'fuel') this.rocket.fuel = Math.min(1, this.rocket.fuel + p.value);
+    else if (p.type === 'fuel') this.rocket.fuel = Math.min(this.fuelMax, this.rocket.fuel + p.value);
     else this.bill('b:cash', 'bonus', 'Deductible Waived', p.value, p.x, p.y, p.z, false, 'A clerical error in your favour');
-    this.total = Math.round(this.damage * this.multiplier);
+    this.total = this.dollars;
     this.emit({ t: 'pickup', id: p.id, type: p.type, pos: [p.x, p.y, p.z], label: p.label });
   }
 
   // ───────────── accounting ─────────────
+  private get dollars(): number { return Math.min(MAX_DOLLARS, Math.round(this.damage * this.multiplier)); }
   /** The crashbreaker's own blast does not recharge it: you have to hit something else first. */
-  private boost(a: number): void { if (!this.over && this.impactStep >= 0 && this.step - this.wreck.boomAt > 45) this.boomMeter = Math.min(1, this.boomMeter + a); }
+  private boost(a: number): void { if (!this.over && this.impactStep >= 0 && this.step - this.wreck.boomAt > 45 && this.crashSeconds < LAST_BOOM) this.boomMeter = Math.min(1, this.boomMeter + a); }
   resetMeter(): void { this.boomMeter = 0; this.boomReady = false; }
   /** A bonus whose total is recomputed as it grows. */
   private bonus(key: string, label: string, value: number, x: number, y: number, z: number, note?: string): void {
@@ -276,13 +425,13 @@ export class RudSim implements RecordingSim {
     if (this.over) return;
     let it = this.ledger.get(key); const first = !it; if (it && !add) return;
     if (!it) { it = { key, kind, label, note, value: 0, pos: [x, y, z] as Vec3, step: this.step, hero }; this.ledger.set(key, it); }
-    it.value += add; this.damage += add;
+    it.value += add; this.damage += add; if (kind === 'vehicle' || kind === 'satellite') { it.label = label; if (kind === 'satellite') it.pos = [x, y, z]; }
     const k = this.billed.get(it); if (k === undefined) { this.billed.set(it, this.bills.length); this.bills.push({ item: it, add, first }); } else this.bills[k].add += add;
   }
   /** One 'damage' event per item per step. */
   private flush(): void {
     if (!this.bills.length) return;
-    this.total = Math.round(this.damage * this.multiplier);
+    if (!this.doom) this.total = this.dollars;
     for (const b of this.bills) this.emit({ t: 'damage', key: b.item.key, label: b.item.label, add: b.add, value: b.item.value, pos: [b.item.pos[0], b.item.pos[1], b.item.pos[2]], first: b.first });
     this.bills.length = 0; this.billed.clear();
   }
@@ -291,8 +440,8 @@ export class RudSim implements RecordingSim {
   hash(): number {
     let h = 0x811c9dc5; const f = new Float64Array(1), u = new Uint32Array(f.buffer);
     const add = (x: number) => { f[0] = x; h = Math.imul(h ^ u[0], 0x01000193); h = Math.imul(h ^ u[1], 0x01000193); h ^= h >>> 15; };
-    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.rng.state);
-    for (const b of this.phys.bodies) { b.pos.forEach(add); b.quat.forEach(add); }
+    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
+    for (const b of this.phys.bodies) { b.pos.forEach(add); b.quat.forEach(add); add(b.dmg); add(b.squash); }
     for (const c of this.destruct.clusters) { c.pos.forEach(add); add(c.cells.length); }
     return h >>> 0;
   }

@@ -1,0 +1,37 @@
+{
+ "note": "Regression fixtures for the rare endings. After a SIM_VERSION bump: scripts/solve.ts --save.",
+ "runs": [
+  {
+   "cause": "silo",
+   "step": 946,
+   "seconds": 15.77,
+   "code": "AQIGU29sdmVyzviZpuqv4wHXCj3Qt0aO8tJTpEIiYgj0HU1Uqe-LhieFYk_YcjJco1SjB-DlIkyFIl3_H5F58UehC9CQoC6dwwcnX-n9_lrgTiTOdnwfDZ5CSDH80WYV_WebEfzRLlytSl0u54YwmHdQyLTirmWiGgRKIlxqSTfhf0BvTOIjRqjFPQ_WFesQ6wzpWYsciFuSAKJdnqcZGH51smQ"
+  },
+  {
+   "cause": "moon",
+   "step": 1046,
+   "seconds": 17.43,
+   "code": "AQIGU29sdmVy6veZpuqv4wG7Cz93C3DFgjkgQvcUoSY3gRHvgqyBLUdLhu168X7FTjsXB57KZMbZ5_NK0lOmVdyTzMTmcZmuiG44Pj2IFCjD8TQm7wSLeH-8fZy9O4fnqr8j9SI7M5s_oKMHRXqH2kl1BJsDcv66xowCy2KF5uLVy-Y"
+  },
+  {
+   "cause": "donut",
+   "step": 1958,
+   "seconds": 32.63,
+   "code": "AQIGU29sdmVy2vCZpuqv4wHLEif_-_BK6qdNAcrajUNtgEw3pHCJlRTVDdNAN_oVt86LQLLqR8qGvfuS21keWgZ_nrOts5-Idu0dc6REFOrQ-NRubOWqUtCIXYHPTgNrA6_m4Bln4fvIEIbDep9OiPzDQ3TAMZSha5IxwLzMtqSZrGbPuNHoylM"
+  }
+ ],
+ "stack": {
+  "score": 9155781008,
+  "code": "AQIIUGxheXRlc3SQw-iNIsMNP3YbWPsO-005sSdQW2GpyelqYA-4LFRjSu_VMpgieG2fY1a8MrKJL9YK5QZnBoiNRtdVWIUcVzHJdteuAmBnR7EugNA79MJXjo_St5fLdDFr6NWGhGwEw1JYFB1z2sCsm68Lku-BoQoVbALHLIUigzmsTzFIiOwEkXmj57tadf0H68AwxG54BSOu_pbOSvotS8b1T7CCQfyMBUZa3fAfOpoobvwRpY56rZqzZ7QwkcLbYTjQwQU6ZOpu8dFot3GZJb6LitIXxaW-E-g8mTUnUOZOCwSgQ_DhyGgl"
+ },
+ "odd": {
+  "ufo": {
+   "score": 4269349890,
+   "code": "AQIGU29sdmVygrjk8w_3D_kr-__A-gMfAFUOGyoSsBio0T-R2gT1PDwJLcPmyhfZPeCs_XDXL5UBCzmIBRKGXRwAq_UqqqTStwTlNVscRRe9-3oezMZ2Z0LNXrb4itp9Gy9bsI7gYWBzAjw85BsMLTl2P4Yxct_Qy_SyRoxNRGhFPmHmz3Wpmdv6khZS2m4yHsGHS7YYMcYMEQxgjE6cQNovKRGddKfP93_wQbNbUzzG6sCW6G4QpdgYGQ3JUjH7joM"
+  },
+  "mint": {
+   "score": 504871874,
+   "code": "AQIGU29sdmVywvfe8AH9B_kr-__rvBGyUjVFWeQHyyLC3AYQ0KkbfxX7swEjub94uemVNw6pS9yffk8Vq2Y4JCivdkrEOJKCF8dLVumuEPQf2m3N-UGnf3QAUZ2pXw"
+  }
+ }
+}
