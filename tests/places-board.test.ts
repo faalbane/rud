@@ -4,8 +4,11 @@ import { after, test } from 'node:test';
 import { GAME } from '../src/config.ts';
 import { firebaseFeed, runId } from '../src/net/feed.ts';
 import { createLeaderboard, landed } from '../src/net/leaderboard.ts';
+import { PLACES, layoutOf } from '../src/sim/places/index.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
 import type { BoardEntry, Replay } from '../src/types.ts';
+import { insured } from '../src/ui/format.ts';
+import { placeInfo } from '../src/ui/atlas.ts';
 import { startDatabase } from './database.ts';
 
 const mem = new Map<string, string>();
@@ -28,4 +31,11 @@ test('a place shows its own runs: from its list, from the best of all, fresh one
 test('a tape is fetched by its number; the same moves from another start are another run', async () => {
   const code = encodeReplay(run(30, 2, 3e6)), other = encodeReplay(run(30, 2, 3e6, 7)), feed = firebaseFeed(good.url), { id } = await feed.add({ name: 'P30', score: 3e6, code, player: player(30) });
   assert.equal(await createLeaderboard({ feed, sources: [], verify }).code(id), code); assert.equal(await feed.one('0'.repeat(32)), null); assert.notEqual(await runId(code), await runId(other));
+});
+
+test('the opening screen promises what the places hold', () => {
+  for (const p of PLACES.filter((q) => q.n < 240)) {
+    const a = placeInfo(p.n), worth = layoutOf(p.n).worth ?? 0, say = `${p.name}: run node src/boot/bake.mjs --atlas`; assert.ok(a, say);
+    assert.deepEqual([a.id, a.hint, [...a.medals]], [p.id, p.hint, [...p.medals]], say); assert.ok(Math.abs(a.worth / worth - 1) < 0.03, `${say} (${insured(a.worth)}, now ${insured(worth)})`);
+  }
 });
