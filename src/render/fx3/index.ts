@@ -9,6 +9,7 @@ import { realHeight } from '../../fall.ts';
 import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle, StructureDef } from '../../types.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
+import { TIERS } from '../quality.ts';
 import { makeBlasts } from './blasts.ts';
 import { LOOK, WIND } from './cloud.ts';
 import { smoke as view } from '../director/haze.ts';
@@ -241,7 +242,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
     },
     reset: () => sweep(),
     prime(camera: THREE.PerspectiveCamera): void { const p = camera.getWorldDirection(v3).multiplyScalar(60).add(camera.position), { x, y, z } = p; eye.copy(camera.position); st.air = true; blasts.explode(layout, { t: 'explosion', kind: 'transformer', pos: [x, y, z], radius: 20, power: 1 }, -9); blasts.explode(layout, { t: 'explosion', kind: 'tank', pos: [x, y, z], radius: 30, power: 1 }, -9); K.motes.visible = true; for (let i = 0; i < 3; i++) S.simulate(0.05, 0.05, 0, true); S.build(camera, p, 0); K.update(0.05, 0, true, 0.5, new THREE.Vector3(100, 0, 0)); D.update(0.05); W.update(0.05); },
-    setQuality(q: Quality): void { st.quality = q; st.q = TIER[q.tier].q; st.low = q.tier === 'low'; S.limit = TIER[q.tier].layers; },
+    setQuality(q: Quality): void { const T = TIER[q.tier], k = q.particles / TIERS[q.tier].particles; /* below 1: the card is at its end (stage.ts) */ st.quality = q; st.q = T.q * k; st.low = q.tier === 'low'; S.limit = Math.max(3, Math.round(T.layers * k)); },
   };
   return api;
 }
