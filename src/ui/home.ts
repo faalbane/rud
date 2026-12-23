@@ -72,6 +72,8 @@ export function createHome(d: Deps): Home {
   const refresh = (force = false) => { if (!force && Date.now() - asked < 15_000) return; void d.host.board.top(ROWS).then((r) => { rows = r.slice(0, ROWS); asked = Date.now(); known = true; prefs.see('top', r); draw(); }, () => { asked ||= 1; draw(); }); };
   const again = () => { if (!root.classList.contains('away') && !document.hidden) refresh(true); setTimeout(again, AGAIN); }; setTimeout(again, SOON);
 
+  /** No card at work: hardware acceleration is off, or its driver is on the browser's black list. (Our own robots know.) */
+  const slow = !navigator.webdriver && /swiftshader|llvmpipe|softpipe|basic render|software/i.test((window as { __card?: string }).__card ?? '');
   const home: Home = {
     el: root,
     get place() { return place(); }, set place(n) { const r = radios.find((x) => +x.value === n); if (r) { r.checked = true; choose(); } },
@@ -79,7 +81,7 @@ export function createHome(d: Deps): Home {
     refresh,
     going(on) { root.classList.toggle('going', on); if (on) box.open = false; },
     dare(c, link) {
-      if (!c) { line.replaceChildren(...premise, ...(link === 'torn' ? [el('small', {}, 'The link you followed arrived in pieces.')] : [])); return; }
+      if (!c) { line.replaceChildren(...premise, ...(link === 'torn' ? [el('small', {}, 'The link you followed arrived in pieces.')] : slow ? [el('small', {}, 'This browser draws without your graphics card. Switch on hardware acceleration in its settings, or enjoy the slide show.')] : [])); return; }
       const where = isDoom(c.score) ? 0 : peek(c.code)?.place ?? 0, at = inPlace(where); if (c.code !== dared && link === 'fine' && placeInfo(where)) home.place = where; dared = c.code; // LAUNCH leads to where it happened
       line.replaceChildren(`${safeName(c.name)} ${isDoom(c.score) ? 'ended the world in' : 'did'} `, el('b', {}, tally(c.score)), `${at && ` ${at}`}. Beat it.`);
       if (link === 'outdated') { line.append(el('small', {}, 'That was under older laws of physics. It cannot be shown again.')); return; }

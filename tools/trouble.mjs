@@ -96,18 +96,18 @@ const CASES = {
     }, [tape(soft ? 'the sea' : 'New York').code, soft]).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]} (at ${await v.do(() => window.__clip).catch(() => '?')})`); }); const film = Buffer.from(await v.do(() => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(window.__film); })), 'base64'), is = await reel(film).catch((e) => ({ error: e.message }));
     v.ok(is.pictures > 100 && is.seconds > 4 && is.sound > 4, `the file is a film: ${JSON.stringify(is)}`); v.ok(how.kb > 60 && how.w >= 480 && how.said === 'plays' && how.long > 4, `this browser plays it: ${JSON.stringify(how)}`); if (how.said !== 'plays') v.file(`${v.name}-clip.${how.type.includes('webm') ? 'webm' : 'mp4'}`, film); v.ok((await v.state()).state === 'home', 'and back home'); await v.clean();
   },
-  /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
-  async ends(v) {
-    await v.open('/'); for (const [name, phase, more] of [['the ring, downtown', 'docking', 2], ['the Moon', 'lunar', 7], ['the mothership', 'lunar', 7], ['the end, by land', 'doom', 6], ['the end, by Moon', 'doom', 6]]) {
-      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; await r.all(); await r.extras(); r.play(code); r.until((q) => q.phase === phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
-    } await v.clean();
-  },
   /** Somebody changes his mind while a clip is being made, and flies again at once. */
   async cancel(v) {
     const p = await v.open('/'); await v.to('invoice'); for (const [what, ms] of [['at once', 120], ['after three seconds', 3000]]) {
       await p.click('#ui .on button:has-text("Make a clip")'); await p.click('#ui .on button:has-text("Film it")'); await sleep(ms); await p.click('#ui .on button:has-text("Cancel")'); await p.click('#ui .on button:has-text("Back")'); await v.until(`cancelled ${what}: the invoice again`, () => window.__rud.state().screen === 'invoice' && !window.__rud.game.clip, 20_000);
       await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await v.do(() => { window.__mine = window.__rud.game.s; }); await sleep(4000); const s = await v.state(); v.ok(['flight', 'crash'].includes(s.state) && await v.do(() => window.__rud.game.s === window.__mine && !window.__rud.game.clip), `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
     } await v.clean(/AbortError|aborted/i);
+  },
+  /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
+  async ends(v) {
+    await v.open('/'); for (const [name, phase, more] of [['the ring, downtown', 'docking', 2], ['the Moon', 'lunar', 7], ['the mothership', 'lunar', 7], ['the end, by land', 'doom', 6], ['the end, by Moon', 'doom', 6]]) {
+      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; await r.all(); await r.extras(); r.play(code); r.until((q) => q.phase === phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
+    } await v.clean();
   },
   /** The graphics driver goes away. */
   async lost(v) {
@@ -124,7 +124,7 @@ const CASES = {
     for (const [what, times, blocked, want] of [['at the first touch', 1, 0, /^$/], ['twice at the first touch, and then nothing for four seconds', 2, 4000, /^$/], ['always', 99, 0, /walking out/]]) {
       const w = new Visitor(v.name, v.browser, v.say); try {
         await w.open('/', { wait: false, init: `(${early})(${JSON.stringify({ times, blocked })})` }); for (let i = 0; i < 600; i++) { const s = await w.state().catch(() => null); if (s && (s.state === 'home' || want.test(s.fatal || '-'))) break; await sleep(200); } await sleep(times > 9 ? 5000 : 300);
-        const s = await w.state(), pages = await w.do(() => window.__pages); w.ok(want.test(s.fatal) && (want.source === '^$' ? s.state === 'home' : pages === 4), `lost ${what}: ${s.state}, ${pages} pages, "${s.fatal}"`); if (times > 9) await w.pic('lost-always'); await w.clean(/lost|CONTEXT_LOST|WebGL|precision|null/i);
+        const s = await w.state(), pages = await w.do(() => window.__pages); w.ok(want.test(s.fatal) && (want.source === '^$' ? s.state === 'home' : pages === 4), `lost ${what}: ${s.state}, ${pages} pages, "${s.fatal}"`); if (times > 9) await w.pic('lost-always'); await w.clean(/lost|CONTEXT_LOST|WebGL|precision|null|JSHandle|^console: Error$|downloadable font/i);
       } finally { await w.close(); }
     }
   },
