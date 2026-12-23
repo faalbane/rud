@@ -4,6 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>R.U.D. - Rapid Unscheduled Disassembly</title>
+<script>
+/* A bad line. A phone that changes cells loses every download at once, and a browser does not ask twice. So this does, for what the browser fetches itself; src/boot/stubborn.ts does it for the rest.
+   A module that did not arrive stays lost until the page starts over, and that happens only once all its files are here: nobody ends up on "You are offline". The count, and that LAUNCH was pressed, survive in history.state. */
+(function(W,D){var S=(history.state||{}).rud||{n:0},busy=0,have={},home=function(){return D.getElementById('home')},
+later=function(k,f){var t=setTimeout(go,Math.min(3e3,400*Math.pow(2,k)));function go(){clearTimeout(t);removeEventListener('online',go);f()}addEventListener('online',go)},
+say=function(s){var b=D.getElementById('boot');if(b){b.firstChild.textContent=s;b.className='dead'}},
+get=function(u,k){if(have[u])return 0;var c=new AbortController(),t=setTimeout(function(){c.abort()},1e4*Math.pow(2,k));return fetch(u,{signal:c.signal,cache:k?'reload':'default'}).then(function(r){if(!r.ok)throw r.status;return r.arrayBuffer()}).then(function(){clearTimeout(t);have[u]=1})};
+W.__again=function(slow){if(busy)return true;if(S.n>4){say('Part of this page did not arrive.');return false}busy=1;if(slow){[].forEach.call(D.querySelectorAll('#poster img'),function(i){if(!i.naturalWidth)i.style.visibility='hidden'});W.stop()}/* downloads that hang hold on to the line; Safari marks a stopped picture with a question mark */(function round(k){
+if(k>2)say(navigator.onLine===false?'No connection. This goes on by itself once there is one.':'Weak signal. Still trying.');
+Promise.all([].map.call(D.querySelectorAll('script[type=module][src],link[rel=modulepreload]'),function(e){return get(e.src||e.href,k)})).then(function(){var h=home();try{history.replaceState({rud:{n:S.n+1,go:h&&h.classList.contains('going')?+h.elements.to.value:0}},'')}catch(e){}location.reload()},function(){later(k,function(){round(k+1)})})})(0);return true};
+addEventListener('error',function(e){var t=e.target,n=t&&t.tagName,k=t&&t.k||0;
+if(n==='SCRIPT'||n==='LINK'&&t.rel==='modulepreload')W.__again();
+else if(n==='LINK'&&t.rel==='stylesheet')later(k,function(){var l=t.cloneNode();l.k=k+1;l.href=t.href.split('?')[0]+'?'+l.k;t.parentNode.replaceChild(l,t)});
+else if(n==='IMG'&&t.closest('#poster')&&k<12){t.k=k+1;t.style.visibility='hidden';t.onload=function(){t.style.visibility=''};later(k,function(){if(!t.closest('.off'))[].forEach.call(t.parentNode.children,function(x){var a=x.srcset?'srcset':'src';x[a]=x.getAttribute(a).split('?')[0]+'?'+t.k})})}
+},true);/* A slow line still finishes one file after another; when nothing has come for twelve seconds, it is dead */setTimeout(function look(){if(W.__home)return;var l=0;performance.getEntriesByType('resource').forEach(function(e){l=Math.max(l,e.responseEnd)});if(performance.now()-l>12e3)W.__again(1);else setTimeout(look,2e3)},12e3)})(window,document);
+</script>
 <meta name="description" content="Fly a rocket around the real Earth. Crash it where it costs the most. Receive an itemised invoice. Free, in the browser.">
 <meta name="theme-color" content="#071a33">
 <meta name="color-scheme" content="dark">
@@ -106,7 +122,7 @@ background:url(data:image/webp;base64,UklGRswBAABXRUJQVlA4TMABAAAvN4AIEBcnFkwGkL
 @media (min-aspect-ratio:1/1) and (max-height:500px) and (max-width:740px){#home .places{grid-auto-columns:max-content;overflow-x:auto;scrollbar-width:none}}
 @media (pointer:coarse){#home .key{display:none}}
 @media (prefers-reduced-motion:reduce){#home *,#poster img{transition:none!important}}
-/* Only if the first chunk never comes. */
+/* Only if the first chunks do not come (script at the top). */
 #boot{position:fixed;inset:auto 0 0;z-index:50;display:none;padding:16px calc(20px + var(--sar)) calc(18px + var(--sab)) calc(20px + var(--sal));background:#f3eee2;color:#1b1916;font:500 17px/1.4 "Barlow","Helvetica Neue",Arial,sans-serif;text-align:center}#boot.dead{display:block}#boot a{color:inherit}
 .freeze #ui *,.freeze #home *{transition:none!important}
 </style>
@@ -134,7 +150,7 @@ background:url(data:image/webp;base64,UklGRswBAABXRUJQVlA4TMABAAAvN4AIEBcnFkwGkL
 <p class="wait" role="status">Waiting for clearance.</p>
 </form>
 <div id="ui"></div></div>
-<div id="boot" role="alert">Part of this page did not arrive. <a href="">Reload</a> usually fixes it.</div>
+<div id="boot" role="alert"><span></span> <a href="">Reload</a></div>
 <script>
 /* What the opening screen knows before the first module: last visit's medals and board, and that LAUNCH was pressed. src/ui/home.ts takes over from here. */
 (function(){var h=document.getElementById('home'),get=function(k){try{return JSON.parse(localStorage.getItem('rud.'+k))}catch(e){return null}},P=get('places.v3')||{},T=get('seen.top.v3')||[],B=h.querySelector('.board');
@@ -142,7 +158,7 @@ Object.keys(P).forEach(function(n){var l=h.querySelector('input[value="'+n+'"]')
 T.slice(0,5).forEach(function(e,i){if(!e||!(e.score<9e14))return;var li=document.createElement('li');li.innerHTML='<button type="button"><span class="r">'+(i+1)+'</span><span class="n"></span><b></b></button>';li.querySelector('.n').textContent=e.name;li.querySelector('b').textContent='$'+Math.round(e.score).toString().replace(/\B(?=(\d{3})+$)/g,',');B.lastChild.appendChild(li);B.classList.remove('blank')});
 var go=function(){if(window.__home)return;window.__go=+h.elements.to.value;h.classList.add('going');document.getElementById('poster').classList.add('go')};
 h.querySelector('.launch').addEventListener('click',go);addEventListener('keydown',function(e){if(!window.__home&&(e.code==='Space'||e.code==='Enter')&&!e.repeat){e.preventDefault();go()}});
-addEventListener('error',function(e){var t=e.target;if(!window.__home&&t&&(t.tagName==='SCRIPT'||t.tagName==='LINK'&&t.rel==='stylesheet'))document.getElementById('boot').className='dead'},true)})();
+var s=(history.state||{}).rud;if(s&&s.go){h.elements.to.value=s.go;go()}})();
 </script>
 <noscript><style>#home .launch::after{content:"This game is made of JavaScript. Without it, nothing crashes, which rather defeats the point.";position:absolute;left:0;bottom:120%;width:22em;font:500 16px/1.4 sans-serif;color:#fff;text-transform:none}</style></noscript>
 <script type="module" src="/src/main.ts"></script>
