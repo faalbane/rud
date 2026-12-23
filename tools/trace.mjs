@@ -1,14 +1,16 @@
 // Reads a Chrome trace of any size (tools/mac-probe.mjs --trace writes one) and says what the page and the graphics process did while the picture stood still.
 //
-//   node tools/trace.mjs trace.json [--from 0] [--to 45] [--long 60] [--top 14]
+//   node tools/trace.mjs trace.json [--from 0] [--to 45] [--long 60] [--top 14] [--maps dist]
 //
 // Prints, for every second: how busy the page's main thread, the graphics process and the driver's compile threads were; then every task of the graphics
-// process longer than --long milliseconds with what it spent its time on. The trace is read as a stream: a run of a minute is half a gigabyte.
-import { createReadStream } from 'node:fs';
+// process longer than --long milliseconds with what it spent its time on. With the profiler's samples in the trace and the build's source maps
+// (vite build --sourcemap hidden) it names our own functions as well. The trace is read as a stream: a run of a minute is half a gigabyte.
+import { createReadStream, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { from: { type: 'string', default: '0' }, to: { type: 'string', default: '45' }, long: { type: 'string', default: '60' }, top: { type: 'string', default: '14' } } });
-const FROM = +o.from * 1e6, TO = +o.to * 1e6, LONG = +o.long * 1e3, TOP = +o.top, threads = new Map(), processes = new Map(), by = new Map(); let zero = Infinity, seen = 0, first = Infinity;
+const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { from: { type: 'string', default: '0' }, to: { type: 'string', default: '45' }, long: { type: 'string', default: '60' }, top: { type: 'string', default: '14' }, maps: { type: 'string', default: '' } } });
+const FROM = +o.from * 1e6, TO = +o.to * 1e6, LONG = +o.long * 1e3, TOP = +o.top, threads = new Map(), processes = new Map(), by = new Map(), profiles = new Map(); let zero = Infinity, seen = 0, first = Infinity;
 
 /** Every object at depth 2 of {"traceEvents":[{...},{...}]}, one after the other. */
 async function* events(file) {
@@ -30,6 +32,10 @@ for await (const raw of events(positionals[0])) {
   const s = raw.toString('latin1'); seen++;
   if (s.includes('"thread_name"')) { const e = JSON.parse(s); threads.set(`${e.pid}:${e.tid}`, e.args.name); continue; }
   if (s.includes('"process_name"')) { const e = JSON.parse(s); processes.set(e.pid, e.args.name); continue; }
+  if (s.includes('"name":"Profile')) { // the profiler: call tree in pieces, one sample a millisecond
+    const e = JSON.parse(s), d = e.args.data, k = `${e.pid}:${e.id}`, q = profiles.get(k) ?? profiles.set(k, { at: 0, nodes: new Map(), t: [], n: [] }).get(k); if (d.startTime) q.at = d.startTime;
+    for (const n of d.cpuProfile?.nodes ?? []) q.nodes.set(n.id, { f: n.callFrame, up: n.parent }); (d.cpuProfile?.samples ?? []).forEach((n, i) => { q.at += d.timeDeltas[i]; q.t.push(q.at); q.n.push(n); }); continue;
+  }
   const ph = s.match(/"ph":"(.)"/)?.[1]; if (ph !== 'X' && !(ph === 'R' || ph === 'I' || ph === 'n')) continue;
   const e = JSON.parse(s); if (e.name === 'navigationStart' && e.args?.data?.documentLoaderURL?.startsWith?.('http') && e.args.data.isOutermostMainFrame !== false) zero = Math.min(zero, e.ts);
   if (ph !== 'X' || !(e.dur > 200)) continue; first = Math.min(first, e.ts); const k = `${e.pid}:${e.tid}`; (by.get(k) ?? by.set(k, []).get(k)).push([e.ts, e.dur, e.name, e.args && Object.keys(e.args).length ? e.args : null]);
@@ -53,3 +59,30 @@ for (const [title, lane] of [['graphics process', gpu], ['page', main]]) {
   console.log(`   all of it by name: ${own(lane.l, FROM, TO).slice(0, TOP).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}`);
 }
 for (const x of pools) console.log(`\n== ${x.name}: ${own(x.l, FROM, TO).slice(0, 6).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}`);
+
+// ---- our own functions
+const maps = new Map(), B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function map(url) {
+  const file = url.split('/').pop().split('?')[0]; if (maps.has(file)) return maps.get(file); let r = null; const find = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) { const q = find(p); if (q) return q; } else if (e.name === `${file}.map`) return p; } return null; };
+  const p = o.maps && file.endsWith('.js') && existsSync(o.maps) ? find(o.maps) : null;
+  if (p) { const m = JSON.parse(readFileSync(p, 'utf8')); let src = 0, line = 0, col = 0, i = 0; const s = m.mappings, lines = [[]]; const num = () => { let v = 0, k = 0, c; do { c = B64.indexOf(s[i++]); v |= (c & 31) << k; k += 5; } while (c & 32); return v & 1 ? -(v >> 1) : v >> 1; }; let at = 0;
+    while (i < s.length) { if (s[i] === ';') { lines.push([]); at = 0; i++; continue; } if (s[i] === ',') { i++; continue; } at += num(); if (i < s.length && s[i] !== ',' && s[i] !== ';') { src += num(); line += num(); col += num(); if (i < s.length && s[i] !== ',' && s[i] !== ';') num(); lines.at(-1).push(at, src, line, col); } }
+    r = { m, lines, text: new Map() }; }
+  maps.set(file, r); return r;
+}
+/** file:line and the first words of the function there. */
+function where(f) {
+  if (!f.url) return f.functionName || '(anonymous)'; const file = f.url.split('/').pop().split('?')[0], m = map(f.url), l = m?.lines[f.lineNumber]; if (!l?.length) return `${f.functionName || '(anonymous)'} ${file}:${f.lineNumber}:${f.columnNumber}`;
+  let a = 0, b = l.length / 4 - 1; while (a < b) { const c = (a + b + 1) >> 1; if (l[c * 4] <= f.columnNumber) a = c; else b = c - 1; } const [, src, line, col] = l.slice(a * 4, a * 4 + 4), name = m.m.sources[src].replace(/^.*node_modules\//, '~').replace(/^.*?(src\/)/, (a, b) => (m.m.sources[src].includes('node_modules') ? a : b)); let t = m.text.get(src); if (!t) m.text.set(src, (t = (m.m.sourcesContent?.[src] ?? '').split('\n')));
+  return `${name}:${line + 1} ${(t[line] ?? '').slice(Math.max(0, col - 26), col + 46).trim()}`;
+}
+const prof = [...profiles.values()].sort((a, b) => b.t.length - a.t.length)[0];
+if (prof?.t.length) {
+  const t = prof.t.map((x) => x - zero), memo = new Map(), name = (n) => { let s = memo.get(n); if (s === undefined) memo.set(n, (s = where(prof.nodes.get(n).f))); return s; }, idle = /^\((idle|program|root)\)/, own = (s) => /^src\//.test(s);
+  /** Samples between a and b: self time by function, by file, and by the outermost function of ours. */
+  const table = (a, b, n) => { const self = new Map(), file = new Map(), top = new Map(); let sum = 0; for (let i = 0; i + 1 < t.length; i++) { if (t[i] < a || t[i] >= b) continue; const d = Math.min(t[i + 1], b) - t[i]; let id = prof.n[i], s = name(id); if (idle.test(s)) continue; sum += d; self.set(s, (self.get(s) ?? 0) + d); let first = null, last = null; for (let k = id; k; k = prof.nodes.get(k)?.up) { const q = name(k); if (own(q)) { first ??= q; last = q; } } const f = (first ?? s).split(':')[0]; file.set(f, (file.get(f) ?? 0) + d); if (last) top.set(last, (top.get(last) ?? 0) + d); }
+    const show = (m, k) => [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, k).map(([s, d]) => `${String(Math.round(d / 1e3)).padStart(6)} ms  ${s}`).join('\n'); return { sum, self: show(self, n), file: show(file, n), top: show(top, Math.ceil(n * 0.7)) }; };
+  console.log(`\n== our own functions: ${prof.t.length} samples`); const cuts = (process.env.CUTS ?? '').split(',').filter(Boolean).map((x) => +x * 1e6), edges = [FROM, ...cuts, Math.min(TO, t.at(-1))];
+  for (let i = 0; i + 1 < edges.length; i++) { const r = table(edges[i], edges[i + 1], 26); console.log(`\n---- ${(edges[i] / 1e6).toFixed(1)} to ${(edges[i + 1] / 1e6).toFixed(1)} s: ${Math.round(r.sum / 1e3)} ms of JavaScript\nby file\n${r.file}\nby function (itself)\n${r.self}\nstarted by\n${r.top}`); }
+  if (main) { console.log('\n---- the long tasks of the page'); for (const e of outer(main.l).filter((x) => x[1] >= 150e3 && x[0] >= FROM && x[0] <= TO).slice(0, 30)) { const r = table(e[0], e[0] + e[1], 5); console.log(`${(e[0] / 1e6).toFixed(2)} s ${Math.round(e[1] / 1e3)} ms, JavaScript ${Math.round(r.sum / 1e3)}\n${r.self}\n   started by\n${r.top}`); } }
+}
