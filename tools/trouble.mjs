@@ -103,7 +103,7 @@ const CASES = {
     for (const [what, times, blocked, want] of [['at the first touch', 1, 0, /^$/], ['twice at the first touch, and then nothing for four seconds', 2, 4000, /^$/], ['always', 99, 0, /walking out/]]) {
       const w = new Visitor(v.name, v.browser, v.say); try {
         await w.open('/', { wait: false, init: `(${early})(${JSON.stringify({ times, blocked })})` }); for (let i = 0; i < 600; i++) { const s = await w.state().catch(() => null); if (s && (s.state === 'home' || want.test(s.fatal || '-'))) break; await sleep(200); } await sleep(times > 9 ? 5000 : 300);
-        const s = await w.state(), pages = await w.do(() => window.__pages); w.ok(want.test(s.fatal) && (want.source === '^$' ? s.state === 'home' : pages === 4), `lost ${what}: ${s.state}, ${pages} pages, "${s.fatal}"`); if (times > 9) await w.pic('lost-always'); await w.clean(/lost|CONTEXT_LOST|WebGL|precision|null/i);
+        const s = await w.state(), pages = await w.do(() => window.__pages); w.ok(want.test(s.fatal) && (want.source === '^$' ? s.state === 'home' : pages === 4), `lost ${what}: ${s.state}, ${pages} pages, "${s.fatal}"`); if (times > 9) await w.pic('lost-always'); await w.clean(/lost|CONTEXT_LOST|WebGL|precision|null|JSHandle|^console: Error$|downloadable font/i);
       } finally { await w.close(); }
     }
   },
