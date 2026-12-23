@@ -71,14 +71,13 @@ export class Game implements GameHost, ReplayHost {
     E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     const scene = S.home(); this.parked = createSim(LAUNCH);
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
-    if (!this.frozen) void loadFonts().then(() => S.work.add('display', 0.9, this.inked(this.parked, NONE, E.camera, false))).catch((e: unknown) => console.warn('[game] display', e)); // while the pictures of the scene are on their way the card has nothing else to do
     await scene;
 
     this.enter('home'); this.director.reset('menu'); this.input.onAction((a) => this.action(a)); this.listen();
     for (let i = 0; i < 2; i++) { this.frame(1 / 60); await breathe(); } poster.hide(this.frozen ? 0 : 0.7); performance.mark('rud:scene'); if (this.frozen) await this.loadPhysics(); // tests fly on at once
     this.ready = true; this.challenge = this.linked; performance.mark('rud:launch'); (window as unknown as { __ready: boolean }).__ready = true; this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
     if (this.state === 'home') this.route(); this.loop();
-    if (!this.frozen) void S.work.add('sound', 0.8, this.overture());
+    if (!this.frozen) { void loadFonts().then(() => S.work.add('display', 0.7, this.inked(this.parked, NONE, E.camera, false))).catch((e: unknown) => console.warn('[game] display', e)); void S.work.add('sound', 0.8, this.overture()); } // both while somebody reads the menu: before LAUNCH they would only hold it up
     void this.loadPhysics(); void this.background();
   }
   /** Everything nobody has to wait for. */

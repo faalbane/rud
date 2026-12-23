@@ -12,9 +12,9 @@ export class View {
   n = 0; dirty = true; readonly cx = new Float32Array(UNITS); readonly cy = new Float32Array(UNITS); readonly cz = new Float32Array(UNITS); readonly r = new Float32Array(UNITS); /** Beyond this distance a unit is not drawn at all. */ readonly far = new Float32Array(UNITS);
   private lod = new Uint8Array(UNITS); private was = new Uint8Array(UNITS).fill(255); private order = new Uint16Array(UNITS); private dist = new Float32Array(UNITS); private m = new THREE.Matrix4(); readonly planes = new Float32Array(24);
   constructor(private readonly st: Stores) {}
-  private one: Store | null = null; private nSeen = 0; private nAll = 0;
-  /** Instances of this store have changed in place (it holds nothing for the cut program). */
-  stir(s: Store): void { this.one = s; }
+  private stirred: Store[] = []; private nSeen = 0; private nAll = 0;
+  /** Instances of this store have changed in place. */
+  stir(s: Store): void { if (!this.stirred.includes(s)) this.stirred.push(s); }
   begin(): void { this.n = 0; this.was.fill(255); }
   unit(i: number, x: number, y: number, z: number, r: number, far = 1e9): void { this.cx[i] = x; this.cy[i] = y; this.cz[i] = z; this.r[i] = r; this.far[i] = far; if (i >= this.n) { this.was.fill(255, this.n, i); this.r.fill(-1, this.n, i); this.r[i] = r; this.n = i + 1; } }
   /** Left, right, bottom, top, near, far as (normal, distance), pointing inwards. */
@@ -26,7 +26,7 @@ export class View {
       const r = this.r[i]; let l = 0; if (r > 0) { const d = Math.max(0, Math.hypot(this.cx[i] - X, this.cy[i] - Y, this.cz[i] - Z) - r); this.dist[i] = d; if (d < this.far[i]) { const seen = this.sees(this.cx[i], this.cy[i], this.cz[i], r); if (seen) l = d < REACH[2] * t ? 4 : d < REACH[1] * t ? 3 : d < REACH[0] * t ? 2 : 1; else if (d < CAST) l = 16 + (d < 40 ? 3 : 2); } }
       if (l !== this.was[i]) { this.was[i] = l; changed = true; }
     }
-    if (!changed) { for (const s of [this.st.walls, this.st.k8, this.st.k32]) s.flush(); if (this.one) this.one.compose(this.order, this.nSeen, this.nAll, this.lod); this.one = null; return; } this.one = null;
+    if (!changed) { this.st.walls.flush(); this.st.k8.flush(); this.st.k32.flush(); for (const s of this.stirred) s.compose(this.order, this.nSeen, s === this.st.c8 || s === this.st.c32 ? this.nSeen : this.nAll, this.lod); this.stirred.length = 0; return; } this.stirred.length = 0;
     this.dirty = false; let n = 0; const { order, dist, was, lod } = this; for (let i = 0; i < this.n; i++) if (was[i] > 0 && was[i] < 16) order[n++] = i;
     for (let a = 1; a < n; a++) { const v = order[a], d = dist[v]; let b = a - 1; while (b >= 0 && dist[order[b]] > d) { order[b + 1] = order[b]; b--; } order[b + 1] = v; } // near ones first: they hide the rest
     const seen = n; for (let i = 0; i < this.n; i++) if (was[i] >= 16) order[n++] = i; for (let k = 0; k < n; k++) lod[order[k]] = was[order[k]] & 15;

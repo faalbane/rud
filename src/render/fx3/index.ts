@@ -9,7 +9,7 @@ import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
 import { makeBlasts } from './blasts.ts';
 import { LOOK, WIND } from './cloud.ts';
-import { ANGLE, BRICK, LUMP, ROD, SHEET, SLAB, SPLINTER, TUFT } from './debris.ts';
+import { ANGLE, BLINDS, BRICK, CHAIR, CLUMP, DESK, FRAME, LUMP, ROD, SCREEN, SHEET, SHELF, SLAB, SPLINTER, TUFT } from './pieces.ts';
 import { E, makeKit, type Emitter, type Flash, type RGB, rnd, SOIL, SOOT, STEAM, STREET, TAU, TIER } from './kit.ts';
 import { BLAST, LAMPS } from './lamps.ts';
 import { loadSheets } from './sheets.ts';
@@ -32,7 +32,9 @@ export interface Fx3 extends PlaceModule {
 }
 const METALWORK = new Set<StructStyle>(['tank', 'container', 'billboard', 'crane', 'ship', 'canopy']), OFFICE = new Set<StructStyle>(['glass', 'concrete', 'deco', 'brutalist', 'brick', 'retail']);
 /** What each material sheds, and the dust it makes. */
-const RUBBLE: Record<Material, readonly number[]> = { steel: [SHEET, SHEET, ANGLE], glass: [SHEET, SLAB, ANGLE, TUFT], concrete: [SLAB, LUMP, LUMP, ROD, LUMP], brick: [BRICK, BRICK, BRICK, BRICK, LUMP, SPLINTER], wood: [SPLINTER, SPLINTER, SPLINTER, TUFT], fuel: [SHEET, ANGLE], asphalt: [LUMP], dough: [LUMP] };
+/** What stood in the rooms. */
+const ROOM = [CHAIR, SCREEN, DESK, CHAIR, SHELF, BLINDS, FRAME, SCREEN, BLINDS];
+const RUBBLE: Record<Material, readonly number[]> = { steel: [SHEET, SHEET, ANGLE], glass: [SHEET, SLAB, ANGLE, TUFT, FRAME, SLAB], concrete: [SLAB, LUMP, SLAB, LUMP, SLAB, LUMP, ROD], brick: [BRICK, BRICK, BRICK, CLUMP, CLUMP, SLAB, LUMP, SPLINTER], wood: [SPLINTER, SPLINTER, SPLINTER, TUFT], fuel: [SHEET, ANGLE], asphalt: [LUMP], dough: [LUMP] };
 const POWDER: Partial<Record<Material, RGB>> = { concrete: [0.55, 0.51, 0.46], brick: [0.46, 0.30, 0.23], asphalt: [0.26, 0.25, 0.24], dough: [0.66, 0.48, 0.30], wood: [0.42, 0.33, 0.24] };
 const hexTint = (c: number): RGB => { const l = (v: number): number => (v / 255) ** 2.2; return [l((c >> 16) & 255), l((c >> 8) & 255), l(c & 255)]; };
 
@@ -55,7 +57,8 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
       if (mat === 'steel' || mat === 'fuel') { sparks(20, x, y, z, vx * 0.01, 0.4, vz * 0.01, 0.9, 38, 1.1); rubble(6 * big, x, y, z, vx * 0.6, vy * 0.5 + 4, vz * 0.6, 9, 0.4, 1.8, RUBBLE.steel, t); puff(x, y, z, vx * 0.2, 1, vz * 0.2, 2, 5 * big, rnd(2, 3.4), STREET, 0.6); continue; }
       const dust = dustOf(c.s), glass = mat === 'glass';
       if (low) billow(x, z, vx * 0.35 + rnd(-6, 6), vz * 0.35 + rnd(-6, 6), 3.4 * big, rnd(8, 12) * big * Math.sqrt(e), rnd(3.5, 6), dust, 0.92); else { const p = puff(x, y, z, vx * rnd(0.15, 0.45), vy * 0.25 + rnd(-2, 1), vz * rnd(0.15, 0.45), 3 * big, rnd(6.5, 9.5) * big * Math.sqrt(e), rnd(3, 5.4), dust, glass ? 0.75 : 0.92); if (p) p.buoy = -1.6; }
-      rubble((glass ? 6 : mat === 'brick' ? 22 : mat === 'wood' ? 12 : 12) * Math.min(big * 1.3, 2.6) * e, x, y, z, vx * 0.55, vy * 0.4 + 4, vz * 0.55, 9, 0.16, (c.fate === 'crush' ? 0.8 : mat === 'concrete' ? 1.5 : 1.1) * (0.7 + e), RUBBLE[mat], mat === 'wood' ? [0.46, 0.34, 0.22] : mat === 'brick' ? [0.23, 0.115, 0.085] : [0.36 + t[0] * 0.05, 0.34 + t[1] * 0.05, 0.31 + t[2] * 0.05]);
+      rubble((glass ? 6 : mat === 'brick' ? 22 : mat === 'wood' ? 12 : 12) * Math.min(big * 1.3, 2.6) * e, x, y, z, vx * 0.55, vy * 0.4 + 4, vz * 0.55, 9, 0.16, (c.fate === 'crush' ? 0.8 : mat === 'concrete' ? 1.5 : 1.1) * (0.7 + e), RUBBLE[mat], mat === 'wood' ? [0.46, 0.34, 0.22] : mat === 'brick' ? [0.25, 0.12, 0.09] : [0.06 + t[0] * 0.75, 0.06 + t[1] * 0.75, 0.06 + t[2] * 0.75]);
+      if (OFFICE.has(s.style) && y > 3) rubble(1 + big, x, y, z, vx * 0.45, vy * 0.4 + 5, vz * 0.45, 8, 0.6, 1, ROOM, STREET);
       if (glass || OFFICE.has(s.style)) { panes((glass ? 26 : 7) * big, x, y, z, vx * 0.5, vy * 0.4 + 2, vz * 0.5, 7, 0.05, glass ? 1.2 : 0.5); if (glass || Math.random() < 0.4) glitter((glass ? 14 : 5) * big, x, y, z, vx, vy, vz, 26, 3.2, 0.09); }
       if (OFFICE.has(s.style) && y > 8 && Math.random() < 0.5) papers(6 * big, x, y, z, vx * 0.4, 5, vz * 0.4, 9); if (OFFICE.has(s.style) && Math.random() < 0.5) rubble(4, x, y, z, vx * 0.4, 2, vz * 0.4, 7, 0.15, 0.5, [TUFT], [0.62, 0.52, 0.30]);
     }
@@ -184,7 +187,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     onEvents, thickness: (a, b) => S.thickness(a, b),
     update(f: FrameCtx): void {
       const { sim, camera, realDt } = f, dt = Math.min(f.dt, 0.1), moon = sim.world === 'moon'; object.visible = !moon; if (moon) return; eye.copy(camera.position); st.air = isCity(sim); st.time += dt; fires = 0;
-      st.dust = Math.min(14, st.dust + dt * 16); st.rubble = Math.min(420, st.rubble + dt * 420); st.thuds = Math.min(6, st.thuds + dt * 8); st.shake *= Math.exp(-realDt * 4.2); st.flash *= Math.exp(-realDt * 9);
+      st.dust = Math.min(14, st.dust + dt * 16); st.rubble = Math.min(420, st.rubble + dt * 420); st.thuds = Math.min(12, st.thuds + dt * 14); st.shake *= Math.exp(-realDt * 4.2); st.flash *= Math.exp(-realDt * 9);
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].at <= st.time) { const q = queue[i]; queue[i] = queue[queue.length - 1]; queue.pop(); q.fn(); }
       for (const m of emitters) if (m.kind !== E.Off) run(m, dt); follow(f, dt); lamps(dt); ground.refresh(sim);
       for (const w of waves) if (w.strength > 0) { w.age += dt; const u = w.age / w.life; if (u >= 1) { w.strength = 0; continue; } w.radius += w.speed * dt; w.width = 2 + w.radius * 0.05; w.strength = w.peak * (1 - u) * (1 - u); }
