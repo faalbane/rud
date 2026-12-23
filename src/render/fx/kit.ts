@@ -104,7 +104,7 @@ export function makeKit(layout: CityLayout, models: Pick<ModelLibrary, 'debris'>
   const dustRing = (x: number, z: number, r0: number, n: number, v: number, s0: number, s1: number, life: number, tint: RGB, alpha = 0.85) => {
     n = Math.round(n * Math.min(1.2, st.q + 0.15)); const a0 = rnd(0, TAU); s1 = Math.max(s1, Math.min(s1 * 1.7, ((r0 + v * 0.9) / n) * 3.6)); // closed, not a string of cotton balls
     for (let i = 0; i < n; i++) {
-      const a = a0 + ((i + rnd(-0.3, 0.3)) / n) * TAU, c = Math.cos(a), s = Math.sin(a), k = i % 3 ? rnd(0.86, 1.06) : rnd(0.35, 0.8), o = puff(x + c * r0, s0 * 0.4, z + s * r0, c * v * k, rnd(0.5, 4), s * v * k, s0 * rnd(0.8, 1.2), s1 * rnd(0.7, 1.25), life * rnd(0.7, 1.2), tint[0], tint[1], tint[2], alpha, 0, 0.8);
+      const a = a0 + ((i + rnd(-0.3, 0.3)) / n) * TAU, c = Math.cos(a), s = Math.sin(a), k = i % 3 ? rnd(0.86, 1.06) : rnd(0.35, 0.8), o = puff(x + c * r0, s0 * 0.4 + field.land(x + c * r0, z + s * r0), z + s * r0, c * v * k, rnd(0.5, 4), s * v * k, s0 * rnd(0.8, 1.2), s1 * rnd(0.7, 1.25), life * rnd(0.7, 1.2), tint[0], tint[1], tint[2], alpha, 0, 0.8);
       if (o >= 0) { d[o + P.DRAG] = 1.05; d[o + P.FLOORED] = 1; d[o + P.WIND] = 0.4; d[o + P.GROW] = 2; d[o + P.TURB] = 2.5; d[o + P.FADEOUT] = 0.5; d[o + P.ASPECT] = rnd(0.62, 0.95); d[o + P.ROT] = rnd(-0.35, 0.35); d[o + P.SPIN] *= 0.3; }
     }
   };

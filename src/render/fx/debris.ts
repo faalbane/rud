@@ -85,8 +85,8 @@ class Bin {
       if (sail && ground && d[o + 1] > 3) { up.set(0, 1, 0).applyQuaternion(qa); const f = -Math.min(0, d[o + 4]) * 0.05 * sail * dt * (up.y < 0 ? -1 : 1); d[o + 3] += up.x * f; d[o + 5] += up.z * f; } // a tilted sheet slides off sideways
       const ox = d[o], oy = d[o + 1], oz = d[o + 2]; let x = ox + d[o + 3] * dt, y = oy + d[o + 4] * dt, z = oz + d[o + 5] * dt;
       if (ground) {
-        const roof = field.top(x, z), was = field.top(ox, oz), sea = z > 456; let g = sea ? WATER_Y : 0;
-        if (roof > 0) { if (oy >= roof - r) g = roof; else if (was < roof && y < roof) { x = ox; z = oz; d[o + 3] *= -0.3; d[o + 5] *= -0.3; } } // hit a wall: drop back into the street
+        const roof = field.top(x, z), was = field.top(ox, oz), sea = z > 456, hill = field.land(x, z); let g = sea ? WATER_Y : hill;
+        if (roof > hill) { if (oy >= roof - r) g = roof; else if (was < roof && y < roof) { x = ox; z = oz; d[o + 3] *= -0.3; d[o + 5] *= -0.3; } } // hit a wall: drop back into the street
         if (sea && y < WATER_Y - r) { d[o + 14] = 0; left--; continue; }
         const rest = g + r * low;
         if (!sea && y < rest) {

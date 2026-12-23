@@ -7,6 +7,7 @@ import type { TourState } from '../contracts.ts';
 import type { CameraMode, CityLayout, LedgerItem, SimEvent, SimView, StructureDef, Vec3 } from '../types.ts';
 import { APPROACH, ENTRY, LUNAR, MACH1, ORBIT, ROCKET } from '../config.ts';
 import { cellCenter } from '../sim/city.ts';
+import { groundHeight } from '../sim/ground.ts';
 import { lunarHeight } from '../sim/moon.ts';
 import { Clutter, type Film, Haze } from '../clip/film.ts';
 import { SUN_DIR } from './env.ts';
@@ -19,6 +20,9 @@ const { clamp, lerp, smoothstep: smooth, degToRad: rad } = THREE.MathUtils;
 const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const ease = (t: number) => { const x = clamp(t, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
+
+/** The hills out of town; 0 in the city, at sea and on the Moon (which has its own probe). */
+const land = (x: number, z: number): number => (x > 900 || x < -890 ? groundHeight(x, z) : 0);
 
 /** What a camera needs to know about solid things: `roof` = height of whatever stands within m metres of a point (-Infinity: nothing), `ray` = share of a segment that is clear. */
 export interface Probe { roof(sim: SimView, x: number, y: number, z: number, m: number): number; ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number }
@@ -75,7 +79,7 @@ export class CityProbe implements Probe {
       const cx = clamp(lx, -hx + 0.1, hx - 0.1), cz = clamp(lz, -hz + 0.1, hz - 0.1);
       for (let iy = d.ny - 1; iy >= 0; iy--) { const ly = (iy + 0.5) * d.sy; if (d.y + (iy + 1) * d.sy + m < y) break; if (this.alive(sim, d, cx, ly, cz)) { top = Math.max(top, d.y + (iy + 1) * d.sy); break; } }
     }
-    return top;
+    const g = land(x, z); return g > 0 && y < g + m ? Math.max(top, g) : top;
   }
   /** First obstruction on segment a->b as a fraction of its length; 1 = clear. */
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): number {
@@ -94,6 +98,7 @@ export class CityProbe implements Probe {
       for (let t = t0 + dt * 0.1; t < t1; t += dt) if (this.alive(sim, d, px + vx * t, py + vy * t, pz + vz * t)) { best = t; break; }
     }
     for (const c of sim.clusters) if (!c.done && c.cells.length > 6) best = Math.min(best, this.hitsFalling(sim, c, ax, ay, az, bx, by, bz, 1));
+    if (Math.max(Math.abs(ax), Math.abs(bx)) > 890) for (let t = 0, dt = 9 / len; t < best; t += dt) if (ay + (by - ay) * t < land(ax + wx * t, az + wz * t)) { best = t; break; }
     return best;
   }
 }
@@ -315,7 +320,7 @@ export class Director {
     let t = this.probe.ray(sim, n.x, n.y, n.z, e.x, e.y, e.z); if (e.y < 0) t = Math.min(t, n.y / (n.y - e.y)); if (t * T > 0.27) return;
     const hit = n.addScaledVector(v, t * T), yaw = Math.atan2(-v.x, -v.z); let best = -1e9; this.clutter.survey(sim.layout, sim, hit); const back = v.multiplyScalar(-1 / sp).clone(), cam = new THREE.Vector3(), pick = new THREE.Vector3();
     for (const s of [-1, 1]) for (const az of [62, 82, 44, 104]) for (const d of [88, 120, 64]) {
-      const a = yaw + s * rad(az), dd = d * (0.6 + 0.4 * this.tall); cam.set(hit.x + Math.sin(a) * dd, Math.max(5, hit.y * 0.72 + 5), hit.z + Math.cos(a) * dd);
+      const a = yaw + s * rad(az), dd = d * (0.6 + 0.4 * this.tall); cam.set(hit.x + Math.sin(a) * dd, 0, hit.z + Math.cos(a) * dd); cam.y = Math.max(5 + land(cam.x, cam.z), hit.y * 0.72 + 5);
       if (this.probe.roof(sim, cam.x, cam.y, cam.z, 4) > -Infinity) continue;
       if (this.probe.ray(sim, cam.x, cam.y, cam.z, hit.x + back.x * 9, hit.y + back.y * 9 + 1, hit.z + back.z * 9) < 0.97) continue;
       if (this.probe.ray(sim, cam.x, cam.y, cam.z, hit.x + back.x * 55, hit.y + back.y * 55, hit.z + back.z * 55) < 0.99) continue;
@@ -360,7 +365,7 @@ export class Director {
     this.look.copy(this.anchor); this.look.y += 5 + this.r * 0.03; this.roll = damp(this.roll, 0, 3, dt); this.focus.copy(this.anchor).setY(Math.min(60, this.anchor.y)); this.cutAge += dt;
     if (this.tripod) { // the low side angle was picked for this blast: hold it, creeping sideways, for as long as it can see the wreck
       const A = this.anchor, d = this.a.copy(this.p).sub(A), far = d.length(), seen = this.probe.ray(sim, this.p.x, this.p.y, this.p.z, A.x, A.y, A.z); this.blind = seen > 1 - 26 / far ? 0 : this.blind + dt;
-      this.p.addScaledVector(this.c.set(d.z, 0, -d.x).normalize(), -this.side * 5 * dt).addScaledVector(d.setY(0).normalize(), 7 * dt); this.fov = damp(this.fov, clamp(5600 / far, 34, 62) * (1 - 0.17 * this.hush) + this.kick * 10, 3, dt);
+      this.p.addScaledVector(this.c.set(d.z, 0, -d.x).normalize(), -this.side * 5 * dt).addScaledVector(d.setY(0).normalize(), 7 * dt); this.p.y = Math.max(this.p.y, land(this.p.x, this.p.z) + 4); this.fov = damp(this.fov, clamp(5600 / far, 34, 62) * (1 - 0.17 * this.hush) + this.kick * 10, 3, dt);
       const inside = this.probe.roof(sim, this.p.x, this.p.y, this.p.z, 3) > -Infinity; if (this.since < 3.2 && this.blind < 0.3 && far < 230 && !inside) return;
       this.toBoom(); if (this.pickView(sim, radius, true) || inside || far > 420) this.tripod = false; return;
     }
@@ -457,14 +462,14 @@ export class Director {
   /** Share of the picture that something in the foreground would cover: a target can be in plain sight and still have a roof across half the frame. */
   private covered(sim: SimView, p: THREE.Vector3, c: THREE.Vector3): number { // smoke counts as well, by its thickness
     const { x, y, z } = p, d = p.distanceTo(c), h = Math.hypot(c.x - x, c.z - z) || 1, rx = -(c.z - z) / h, rz = (c.x - x) / h; let n = 0;
-    for (const [u, near] of FAN) { const X = lerp(c.x, x, near) + rx * u * d, Z = lerp(c.z, z, near) + rz * u * d, t = this.probe.ray(sim, x, y, z, X, 3, Z); n += t * (1 - near) < 0.55 ? 1 : Math.min(1, this.haze.along(p, this.c.set(X, 12, Z)) * 0.6); }
+    for (const [u, near] of FAN) { const X = lerp(c.x, x, near) + rx * u * d, Z = lerp(c.z, z, near) + rz * u * d, g = land(X, Z), t = this.probe.ray(sim, x, y, z, X, 3 + g, Z); n += t * (1 - near) < 0.55 ? 1 : Math.min(1, this.haze.along(p, this.c.set(X, 12 + g, Z)) * 0.6); }
     return n / FAN.length;
   }
   private finale(sim: SimView, c: THREE.Vector3, reach: number): void {
-    const sun = Math.atan2(-SUN_DIR.x, -SUN_DIR.z); let best = 1e9; this.restR = reach; this.restLook = Math.min(c.y, 40) + 26; this.orbitAz = sun; this.restH = reach * 0.6;
+    const sun = Math.atan2(-SUN_DIR.x, -SUN_DIR.z), g = land(c.x, c.z); let best = 1e9; this.restR = reach; this.restLook = Math.min(c.y, 40) + 26; this.orbitAz = sun; this.restH = reach * 0.6;
     for (const da of [-0.35, 0.3, -0.7, 0.65, -1.05, 1, -1.5, 1.5]) for (const h of [0.27, 0.36, 0.48, 0.62, 0.8]) {
-      const x = c.x + Math.sin(sun + da) * reach, z = c.z + Math.cos(sun + da) * reach, y = 34 + reach * h; if (this.probe.roof(sim, x, y, z, 14) > -Infinity) continue;
-      const s = Math.abs(da) * 0.5 + h * 3 + Math.max(0, 1 - 70 / reach - this.probe.ray(sim, x, y, z, c.x, 28, c.z)) * 2.6 + this.haze.along(this.a.set(x, y, z), this.b.set(c.x, 30, c.z)) * 0.9 + this.covered(sim, this.a, c) * 2; if (s < best) { best = s; this.orbitAz = sun + da; this.restH = y; }
+      const x = c.x + Math.sin(sun + da) * reach, z = c.z + Math.cos(sun + da) * reach, y = 34 + g + reach * h; if (this.probe.roof(sim, x, y, z, 14) > -Infinity) continue;
+      const s = Math.abs(da) * 0.5 + h * 3 + Math.max(0, 1 - 70 / reach - this.probe.ray(sim, x, y, z, c.x, 28 + g, c.z)) * 2.6 + this.haze.along(this.a.set(x, y, z), this.b.set(c.x, 30 + g, c.z)) * 0.9 + this.covered(sim, this.a, c) * 2; if (s < best) { best = s; this.orbitAz = sun + da; this.restH = y; }
     }
   }
 
@@ -514,10 +519,10 @@ export class Director {
   private apply(f: FrameCtx): void {
     const c = this.camera, cine = !!this.film && this.mode === 'cinematic', tele = Math.min(1, this.fov / 50), shake = Math.max(this.trauma, this.tremor, f.sim.quake * 0.6), s = clamp(shake * shake + this.rumble * 0.16, 0, 1.1) * (cine ? this.steady : 1), grounded = this.mode !== 'menu' && f.sim.world !== 'orbit' && f.sim.phase !== 'docking', amp = s * 1.1 * tele * clamp(this.p.distanceTo(this.look) / 90, 0.5, 2.2);
     if (grounded) {
-      this.p.y = Math.max(this.p.y, 2.2);
+      this.p.y = Math.max(this.p.y, 2.2); const g = land(this.p.x, this.p.z); if (g > 0) this.p.y = Math.max(this.p.y, g + 2.6);
       if (!this.tour?.active && !this.film) { const top = this.probe.roof(f.sim, this.p.x, this.p.y, this.p.z, 2.5); if (top > -Infinity) this.p.y = Math.min(top + 4, this.p.y + 60); }
     }
-    c.position.set(this.p.x + this.noise(1, 21) * amp, this.p.y + this.noise(2, 23) * amp, this.p.z + this.noise(3, 20) * amp); if (grounded) c.position.y = Math.max(1.6, c.position.y);
+    c.position.set(this.p.x + this.noise(1, 21) * amp, this.p.y + this.noise(2, 23) * amp, this.p.z + this.noise(3, 20) * amp); if (grounded) c.position.y = Math.max(1.6 + land(c.position.x, c.position.z), c.position.y);
     c.up.set(0, 1, 0); if (this.mode === 'chase' && this.fwd.y < -0.9) c.up.copy(this.up); c.lookAt(this.look);
     const drift = 0.0016 * tele, turn = s * 0.024 * tele; this.q.setFromEuler(this.e.set(this.noise(4, 19) * turn + this.noise(7, 0.9) * drift, this.noise(5, 17) * turn + this.noise(8, 0.7) * drift, this.noise(6, 15) * s * 0.034 + this.roll)); c.quaternion.multiply(this.q);
     const near = grounded && this.mode !== 'chase' ? (cine ? 1.5 : 3.2) : 1; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); } // nothing worth seeing is this close: a post or a flying brick would only be a black bar across the picture

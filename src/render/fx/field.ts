@@ -3,6 +3,7 @@
  *  - a height map of what still stands, and from it the height below which the low dusk sun is blocked;
  *  - a voxel grid around the action holding smoke opacity (self-shadowing) and fire power (glow inside the smoke).
  */
+import { groundHeight } from '../../sim/ground.ts';
 import type { CityLayout, SimView } from '../../types.ts';
 import { SUN_DIR } from '../env.ts';
 
@@ -54,10 +55,12 @@ export class Field {
     }
   }
 
-  /** Top of whatever stands at (x,z); 0 = open ground, water level south of the quay is handled by the caller. */
+  /** The ground itself: hills east and west of town, 0 everywhere else. */
+  land(x: number, z: number): number { return x > 900 || x < -890 ? groundHeight(x, z) : 0; }
+  /** Top of whatever stands at (x,z), or of the hill; 0 = open ground, water level south of the quay is handled by the caller. */
   top(x: number, z: number): number {
     const i = Math.round((x - X0) / CELL), j = Math.round((z - Z0) / CELL);
-    return i < 0 || j < 0 || i >= W || j >= D ? 0 : this.height[i + W * j];
+    return i < 0 || j < 0 || i >= W || j >= D ? this.land(x, z) : this.height[i + W * j];
   }
 
   /** Centre and top of the cloud. */
