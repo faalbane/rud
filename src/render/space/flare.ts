@@ -18,12 +18,12 @@ void main() {
   gl_Position = vec4(s * (aKind.x < 0.5 ? 1.0 : aKind.y) + position.xy * aKind.z * vec2(1.0 / asp, 1.0), 0.0, 1.0);
 }`,
     fragmentShader: /* glsl */ `uniform vec3 uTint; varying vec2 vQ; varying float vI; varying float vK;
-void main() {
+float sq(float x) { return x * x; } void main() {
   float r = length(vQ); if (r > 1.0) discard; vec3 c;
   if (vK < 0.5) { float a = atan(vQ.y, vQ.x) + 0.21;
     float rays = pow(abs(cos(a * 3.0)), 220.0) * 0.9 + pow(abs(cos(a * 7.0 + 0.6)), 90.0) * 0.22 + pow(abs(cos(a * 13.0 + 1.9)), 40.0) * 0.10; float f = (1.0 - r) * (1.0 - r);
-    c = uTint * (rays * f * f * 0.55 / (0.05 + r) * 0.35 + f * f * f * 0.05 + 0.10 * exp(-pow((r - 0.42) / 0.012, 2.0)) * 0.12);
-    c += vec3(0.9, 0.35, 0.2) * exp(-pow((r - 0.435) / 0.012, 2.0)) * 0.008 + vec3(0.2, 0.45, 0.9) * exp(-pow((r - 0.41) / 0.012, 2.0)) * 0.008;
+    c = uTint * (rays * f * f * 0.55 / (0.05 + r) * 0.35 + f * f * f * 0.05 + 0.10 * exp(-sq((r - 0.42) / 0.012)) * 0.12);
+    c += vec3(0.9, 0.35, 0.2) * exp(-sq((r - 0.435) / 0.012)) * 0.008 + vec3(0.2, 0.45, 0.9) * exp(-sq((r - 0.41) / 0.012)) * 0.008;
   } else { float a = atan(vQ.y, vQ.x), hex = r * cos(mod(a + 0.3, 1.0472) - 0.5236) * 1.12; float d = (1.0 - smoothstep(0.90, 0.99, hex)) * (0.45 + 0.55 * smoothstep(0.3, 0.98, hex));
     c = mix(vec3(0.10, 0.30, 0.24), mod(vK, 2.0) > 0.5 ? vec3(0.36, 0.15, 0.06) : vec3(0.08, 0.14, 0.34), 0.7) * d * 0.045; }
   gl_FragColor = vec4(c * vI, 0.0);

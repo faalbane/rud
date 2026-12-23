@@ -13,7 +13,7 @@ import { SUN_DIR } from '../env.ts';
 
 const DEST_KM = 1390;
 const FRAG = /* glsl */ `${ATMO_GLSL}${HASH_GLSL}
-varying vec3 vDir;
+float sq(float x) { return x * x; } varying vec3 vDir;
 uniform sampler2D uLut, uLand, uClouds, uLights, uMetro, uStreets, uTile;
 uniform float uAlt, uTrack, uT, uGain; uniform vec2 uTilt; uniform vec3 uSunO; uniform vec4 uCov; // uCov: aurora, airglow, stars, heat haze
 const float ML = 5120.0;
@@ -81,11 +81,11 @@ void main() {
     // Milky Way, from two crossed samples of the cloud tile
     vec3 mn = normalize(vec3(0.62, 0.55, 0.56)), mx = normalize(cross(mn, vec3(0.0, 1.0, 0.0))); float b = dot(d, mn), l = atan(dot(d, mx), dot(d, cross(mn, mx)));
     float w1 = texture2D(uTile, vec2(l * 0.35, b * 0.8 + 0.2)).r, w2 = texture2D(uTile, vec2(l * 0.9 + 0.3, b * 2.1)).r;
-    float band = exp(-pow((b + (w1 - 0.5) * 0.10) / 0.16, 2.0)), rift = smoothstep(0.42, 0.62, w1 * 0.6 + w2 * 0.4 + 0.22 * exp(-pow((b - 0.02) / 0.035, 2.0)) - 0.02);
+    float band = exp(-sq((b + (w1 - 0.5) * 0.10) / 0.16)), rift = smoothstep(0.42, 0.62, w1 * 0.6 + w2 * 0.4 + 0.22 * exp(-sq((b - 0.02) / 0.035)) - 0.02);
     col += mix(vec3(0.020, 0.024, 0.040), vec3(0.052, 0.040, 0.034), exp(-l * l * 0.8)) * band * (0.15 + w2 * w2 * 1.5) * (1.0 - 0.85 * rift) * 0.8 * uCov.z * limbL * (1.0 - 0.75 * smoothstep(0.5, 1.0, dot(d, uSunO)));
     // airglow: a sharp green line over a faint red veil
-    float ag = exp(-pow((ht - 94.0) / (ht > 94.0 ? 5.0 : 13.0), 2.0)) + 0.14 * exp(-abs(ht - 60.0) / 40.0); float night = 1.0 - 0.8 * smoothstep(0.55, 1.0, ca);
-    col += (vec3(0.036, 0.058, 0.026) * ag + vec3(0.030, 0.010, 0.012) * exp(-pow((ht - 185.0) / 60.0, 2.0)) * 0.5) * uCov.y * night;
+    float ag = exp(-sq((ht - 94.0) / (ht > 94.0 ? 5.0 : 13.0))) + 0.14 * exp(-abs(ht - 60.0) / 40.0); float night = 1.0 - 0.8 * smoothstep(0.55, 1.0, ca);
+    col += (vec3(0.036, 0.058, 0.026) * ag + vec3(0.030, 0.010, 0.012) * exp(-sq((ht - 185.0) / 60.0)) * 0.5) * uCov.y * night;
     // aurora: folded curtains sitting on the limb, to the right of the flight path. Measured in limb-relative angle so it keeps its size as we sink.
     if (uCov.x > 0.001) for (int k = 0; k < 2; k++) {
       float fk = float(k), wob = texture2D(uTile, vec2(az * 0.16 + uT * 0.0016 + fk * 0.31, 0.13 + fk * 0.4)).r, env = smoothstep(0.10, 0.50, az) * (1.0 - smoothstep(0.95, 1.5, az)) * smoothstep(0.36, 0.62, wob);

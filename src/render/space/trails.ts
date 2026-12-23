@@ -16,13 +16,13 @@ void main() {
   vec3 e = normalize(cameraPosition - p), side = cross(T, e); float sl = length(side); side /= max(sl, 1e-3); vec4 v = viewMatrix * vec4(p + side * position.x * w, 1.0); vZ = -v.z; vW = p + side * position.x * w; vM = vec2(position.x * w, d); vK = vec4(kind, r, L, w); vAx = dot(vW, T);
   vLook.w *= smoothstep(6.0, 40.0 + 10.0 * r, vZ) * mix(1.0, 0.35, smoothstep(0.90, 1.0, abs(dot(T, e)))); gl_Position = vZ < 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * v;
 }`;
-const FRAG = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; ${SKY_GLSL} uniform vec3 uSunDir, uSunColor; uniform float uFogDensity, uTime; varying vec4 vK; varying vec4 vLook; varying vec2 vM; varying vec3 vW; varying float vZ; varying float vAx;
+const FRAG = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; ${SKY_GLSL} float sq(float x) { return x * x; } uniform vec3 uSunDir, uSunColor; uniform float uFogDensity, uTime; varying vec4 vK; varying vec4 vLook; varying vec2 vM; varying vec3 vW; varying float vZ; varying float vAx;
 void main() {
   float heat = vLook.x, smoke = vLook.y, seed = vLook.z, f = vLook.w, r = vK.y; vec3 L = vec3(0.0); float a = 0.0;
-  if (vK.x > 1.5) { float q = length(vM); if (q > 1.0) discard; float g = exp(-q * q * 26.0) * 1.5 + pow(1.0 - q, 4.0) * 0.42; vec3 c = smoke > 0.5 ? mix(vec3(0.42, 0.62, 1.0), vec3(1.0), g * 0.5) : mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.86, 0.64), clamp(g * heat, 0.0, 1.0)); L = c * g * heat * vK.y; }
+  if (vK.x > 1.5) { float q = length(vM); if (q > 1.0) discard; float g = exp(-q * q * 26.0) * 1.5 + pow(max(1.0 - q, 0.0), 4.0) * 0.42; vec3 c = smoke > 0.5 ? mix(vec3(0.42, 0.62, 1.0), vec3(1.0), g * 0.5) : mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.86, 0.64), clamp(g * heat, 0.0, 1.0)); L = c * g * heat * vK.y; }
   else if (vK.x > 0.5) { // jet
-    float k = vM.y / vK.z, u = vM.x / vK.w, n = texture(uNoise, vec3(u * 0.35 + seed, vM.y / (r * 9.0) - uTime * 5.0, seed * 3.0)).r - 0.5, core = exp(-pow(vM.x / (r * (0.42 + 0.9 * k)), 2.0)) * exp(-k * 5.0), s = vM.y / (r * 2.9), dia = pow(max(0.0, 1.0 - abs(fract(s) - 0.5) * 2.6 - abs(vM.x) / r), 1.5) * exp(-s * 0.55);
-    float body = exp(-pow(u * (1.6 + n * 1.2), 2.0) * 1.6) * pow(1.0 - k, 1.6) * (0.75 + n); L = (vec3(0.34, 0.50, 1.0) * body * 0.9 + mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.80, 0.62), 0.25) * core * 7.0 + vec3(0.9, 0.95, 1.0) * dia * 9.0) * heat * smoothstep(1.0, 0.8, abs(u)); }
+    float k = vM.y / vK.z, u = vM.x / vK.w, n = texture(uNoise, vec3(u * 0.35 + seed, vM.y / (r * 9.0) - uTime * 5.0, seed * 3.0)).r - 0.5, core = exp(-sq(vM.x / (r * (0.42 + 0.9 * k)))) * exp(-k * 5.0), s = vM.y / (r * 2.9), dia = pow(max(0.0, 1.0 - abs(fract(s) - 0.5) * 2.6 - abs(vM.x) / r), 1.5) * exp(-s * 0.55);
+    float body = exp(-sq(u * (1.6 + n * 1.2)) * 1.6) * pow(max(1.0 - k, 0.0), 1.6) * (0.75 + n); L = (vec3(0.34, 0.50, 1.0) * body * 0.9 + mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.80, 0.62), 0.25) * core * 7.0 + vec3(0.9, 0.95, 1.0) * dia * 9.0) * heat * smoothstep(1.0, 0.8, abs(u)); }
   else {
     float d = vM.y, u = vM.x, o = max(d, 0.0) / vK.z, k = max(max(d, 0.0) / (r * 24.0 * (0.5 + heat)), o * 0.95), w = vK.w; vec3 q = vec3(u / (r * 7.0) + seed * 5.0, vAx / (r * 26.0), seed * 9.0);
     float n = texture(uNoise, q).r - 0.5, n2 = texture(uNoise, q * vec3(3.1, 3.6, 1.0) + 0.3).g - 0.5, fw = r * (0.85 + 0.42 * sqrt(max(d, 0.0) / r));

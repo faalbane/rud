@@ -40,9 +40,9 @@ function makeBeams() {
 void main() { float t = uTime * 0.16 + aAt.z * 2.0; vec3 up = normalize(vec3(sin(t) * 0.42, 1.0, cos(t * 0.83 + aAt.z) * 0.42)), x = normalize(cross(up, vec3(0.0, 0.0, 1.0))), z = cross(x, up); vA = vec3(aAt.x, 12.0, aAt.y); vB = up;
   vec3 p = vA + x * position.x * 34.0 + z * position.z * 34.0 + up * position.y * 900.0; vH = position.y; vW = p; vec4 v = viewMatrix * vec4(p, 1.0); vZ = -v.z; gl_Position = projectionMatrix * v; }`,
     fragmentShader: /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform float uTime; varying vec3 vW; varying float vH; varying vec3 vA; varying vec3 vB; varying float vZ;
-void main() { vec3 rd = normalize(vW - cameraPosition), w = cameraPosition - vA; float b = dot(rd, vB), k = 1.0 - b * b, d = dot(w, rd), e = dot(w, vB), h = clamp((e - b * d) / max(k, 1e-3), 0.0, 900.0), t = max(b * h - d, 0.0); // closest approach of the view ray to the axis
+float sq(float x) { return x * x; } void main() { vec3 rd = normalize(vW - cameraPosition), w = cameraPosition - vA; float b = dot(rd, vB), k = 1.0 - b * b, d = dot(w, rd), e = dot(w, vB), h = clamp((e - b * d) / max(k, 1e-3), 0.0, 900.0), t = max(b * h - d, 0.0); // closest approach of the view ray to the axis
   float off = length(w + rd * t - vB * h), rad = mix(1.6, 34.0, h / 900.0), n = texture(uNoise, vec3((vA + vB * h).xz * 0.004, h * 0.004 - uTime * 0.02)).r;
-  float a = exp(-pow(off / (rad * 0.42), 2.0)) * exp(-h / 330.0) * (0.55 + 0.9 * n) * 0.075 * smoothstep(0.0, 26.0, h) * smoothstep(0.0, 60.0, rudSceneZ() - vZ * t / max(length(vW - cameraPosition), 1.0)); gl_FragColor = vec4(vec3(0.72, 0.82, 1.0) * a, 0.0); }`,
+  float a = exp(-sq(off / (rad * 0.42))) * exp(-h / 330.0) * (0.55 + 0.9 * n) * 0.075 * smoothstep(0.0, 26.0, h) * smoothstep(0.0, 60.0, rudSceneZ() - vZ * t / max(length(vW - cameraPosition), 1.0)); gl_FragColor = vec4(vec3(0.72, 0.82, 1.0) * a, 0.0); }`,
   }), 1);
 }
 

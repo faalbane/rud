@@ -6,7 +6,7 @@ import { fxMaterial, fxMesh, HASH_GLSL, noiseVolume } from './util.ts';
 const VERT = /* glsl */ `uniform vec3 uMin, uMax; varying vec3 vP; varying vec3 vO; varying float vViewZ;
 void main() { vP = mix(uMin, uMax, position + 0.5); vO = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; vec4 v = viewMatrix * modelMatrix * vec4(vP, 1.0); vViewZ = -v.z; gl_Position = projectionMatrix * v; }`;
 const HEAD = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform vec3 uMin, uMax; uniform float uTime; varying vec3 vP; varying vec3 vO; varying float vViewZ; ${HASH_GLSL}
-/** 2x2 ordered offsets (the half-res upsample averages them back together) plus a pinch of moving grain. */
+float sq(float x) { return x * x; } /** 2x2 ordered offsets (the half-res upsample averages them back together) plus a pinch of moving grain. */
 float jitter() { vec2 p = floor(gl_FragCoord.xy), b = mod(p, 2.0); return fract((b.x * 2.0 + b.y * 3.0 - 4.0 * b.x * b.y) * 0.25 + 0.22 * h11(dot(p, vec2(1.0, 113.7)) + fract(uTime) * 571.0)); }
 /** Ray span inside the box, stopped at the opaque scene. */
 bool span(out vec3 ro, out vec3 rd, out float t0, out float t1, out float hull) {
@@ -37,13 +37,13 @@ void main() {
       float j = jets(p.xy, z), wide = 2.1 + z * 0.075 - z * z * 0.0011, q = r / wide + (n * 1.15 + n2 * 0.75) * smoothstep(0.0, 16.0, z) + k * k * k * 0.75;
       float body = 1.0 - smoothstep(0.35, 0.95, q), rim = smoothstep(0.25, 0.75, q); // brightest in the sheath, glassy in the middle, so the diamonds read
       float s = z / (5.6 * uCell) * (1.0 + 0.022 * z / uCell), ph = abs(fract(s) - 0.5) * 2.0, amp = exp(-s * (0.40 - 0.16 * min(uCell - 1.0, 1.0))) * smoothstep(5.6 + 2.0 * (uCell - 1.0), 3.4, s), waist = 1.0 - 0.52 * (1.0 - ph) * amp;
-      float core = exp(-pow(j / (1.5 * waist), 2.0) * 1.7) * exp(-z * 0.10 / uCell), dia = pow(clamp(1.0 - ph * 1.05 - r / 1.7, 0.0, 1.0), 1.35) * amp * smoothstep(0.8, 2.2, z); // rhombic shock cells, sharp near the bells, gone after five
+      float core = exp(-sq(j / (1.5 * waist)) * 1.7) * exp(-z * 0.10 / uCell), dia = pow(clamp(1.0 - ph * 1.05 - r / 1.7, 0.0, 1.0), 1.35) * amp * smoothstep(0.8, 2.2, z); // rhombic shock cells, sharp near the bells, gone after five
       vec3 hot = mix(mix(vec3(1.0, 0.62, 0.26), vec3(1.0, 0.36, 0.08), smoothstep(0.03, 0.30, k)), vec3(0.75, 0.075, 0.015), smoothstep(0.35, 0.95, k + n * 0.5)); hot = mix(hot, vec3(1.0, 0.16, 0.02), smoothstep(0.42, 0.92, q) * 0.75);
       e += (hot * body * (0.16 + 0.60 * rim) * max(0.62 + 2.9 * n + 2.3 * n2, 0.03) * (1.0 + 2.2 * exp(-k * 7.0)) * (1.0 - k * 0.5) + mix(vec3(0.46, 0.68, 1.0), vec3(1.0, 0.70, 0.40), smoothstep(0.05, 0.40, k)) * core * 2.3 + vec3(1.0, 0.90, 0.74) * dia * 12.0 * gem) * (1.0 - uVac); sig += body * 0.045 * (1.0 - uVac);
     }
     if (uVac > 0.02) { // vacuum: the gas just keeps expanding
       float w = 1.9 + z * 0.36 + 0.0016 * z * z, q = r / w, j = jets(p.xy, z * 0.7), thin = pow(1.9 / w, 1.35), st = texture(uNoise, vec3(p.xy / w * 0.42 + 0.2, z * 0.006 - uTime * 1.3)).r, f = 0.25 + 1.6 * smoothstep(0.30, 0.78, st); // rays frozen into the expansion
-      e += (vec3(0.42, 0.58, 1.0) * exp(-q * q * 2.6) * thin * 0.22 * f + vec3(0.42, 0.34, 0.85) * exp(-pow((q - 0.80 - n * 0.10) / 0.13, 2.0)) * thin * 0.16 * f + mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.62, 0.36), smoothstep(4.0, 34.0, z)) * exp(-pow(j / (1.1 + z * 0.045), 2.0)) * exp(-z * 0.10) * 1.5) * (1.0 - smoothstep(0.45, 1.0, k)) * uVac;
+      e += (vec3(0.42, 0.58, 1.0) * exp(-q * q * 2.6) * thin * 0.22 * f + vec3(0.42, 0.34, 0.85) * exp(-sq((q - 0.80 - n * 0.10) / 0.13)) * thin * 0.16 * f + mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.62, 0.36), smoothstep(4.0, 34.0, z)) * exp(-sq(j / (1.1 + z * 0.045))) * exp(-z * 0.10) * 1.5) * (1.0 - smoothstep(0.45, 1.0, k)) * uVac;
     }
     e += vec3(1.0, 0.86, 0.66) * uIgn * exp(-dot(vec3(p.xy, z - 1.5), vec3(p.xy, z - 1.5)) / 6.5) * 6.0;
     e *= smoothstep(5.0, 34.0, t) * (1.0 - smoothstep(0.80, 1.0, r / uMax.x)); L += T * e * dt; T *= exp(-sig * dt); if (T < 0.05) break;
@@ -60,8 +60,8 @@ void main() {
     vec3 p = ro + rd * t; float zn = p.z + 27.5; if (zn < 0.0) continue; p.xy += uSlip * zn * zn * 0.0016; float r = length(p.xy), R = 1.75 * sqrt(zn), s = r / max(R, 0.6);
     vec2 c = p.xy / (0.8 * R + 3.0); // conical coordinates: noise stretched along the flow lines
     float a = texture(uNoise, vec3(c * 0.62, zn * 0.0085 - uTime * 1.9)).r, b = texture(uNoise, vec3(c * 1.9 + 0.4, zn * 0.020 - uTime * 3.4)).g, fil = smoothstep(0.42, 0.78, a * 0.6 + b * 0.4);
-    float w = 0.16 + 0.10 * a, sheet = exp(-pow((s - 0.96 - (a - 0.5) * 0.20) / w, 2.0)) * exp(-zn * mix(0.060, 0.020, ramp)), cap = exp(-pow(length(vec3(p.xy, (p.z + 25.2) * 1.3)) / 3.1, 2.0));
-    float layer = exp(-max(r - 2.35, 0.0) / (1.1 + zn * 0.012)) * exp(-zn * mix(0.075, 0.012, ramp)) * step(p.z, 26.0), tail = smoothstep(40.0, 62.0, zn) * exp(-(zn - 40.0) * 0.017) * exp(-pow((s - 0.52) / 0.30, 2.0)) * fil * fil * 2.6;
+    float w = 0.16 + 0.10 * a, sheet = exp(-sq((s - 0.96 - (a - 0.5) * 0.20) / w)) * exp(-zn * mix(0.060, 0.020, ramp)), cap = exp(-sq(length(vec3(p.xy, (p.z + 25.2) * 1.3)) / 3.1));
+    float layer = exp(-max(r - 2.35, 0.0) / (1.1 + zn * 0.012)) * exp(-zn * mix(0.075, 0.012, ramp)) * step(p.z, 26.0), tail = smoothstep(40.0, 62.0, zn) * exp(-(zn - 40.0) * 0.017) * exp(-sq((s - 0.52) / 0.30)) * fil * fil * 2.6;
     vec3 e = vec3(1.0, 0.86, 0.68) * cap * 9.0 * ramp + vec3(1.0, 0.44, 0.13) * layer * (0.10 + 1.9 * fil * fil) * 1.3 * uHeat + mix(vec3(1.0, 0.22, 0.30), vec3(1.0, 0.34, 0.12), smoothstep(6.0, 60.0, zn) * 0.8) * sheet * (0.02 + 1.7 * fil * fil * fil) * 0.46 * uHeat + mix(vec3(1.0, 0.36, 0.09), vec3(0.75, 0.16, 0.40), a) * tail * ramp * 0.42;
     e *= smoothstep(6.0, 58.0, t); L += T * e * dt; T *= exp(-(cap * 0.10 + layer * 0.018 * fil) * uHeat * dt);
   }

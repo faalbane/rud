@@ -48,7 +48,7 @@ void main() {
   if (dot(cameraPosition - c, F) < 0.0 && age < 0.0) vFade *= 0.35; vFade *= 1.0 - smoothstep(2600.0, 3300.0, dist);
   vec3 w = c + (R * position.x + U * position.y) * s; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); vQ = position.xy * (k > 3.5 ? 1.0 : 1.30 * r); vCol = aCol; vR = r; vK = k;
 }`,
-    fragmentShader: /* glsl */ `uniform sampler2D uGlyph; uniform float uTime; varying vec2 vQ; varying vec4 vCol; varying float vR; varying float vK; varying float vFade; varying float vHit; varying float vDist; varying float vAge;
+    fragmentShader: /* glsl */ `uniform sampler2D uGlyph; float sq(float x) { return x * x; } uniform float uTime; varying vec2 vQ; varying vec4 vCol; varying float vR; varying float vK; varying float vFade; varying float vHit; varying float vDist; varying float vAge;
 /** Hairline that never gets thinner than a pixel; energy is mostly kept so it survives distance. */
 float ln(float d, float w, float px) { float h = max(w, px * 0.9); return exp(-d * d / (h * h)) * pow(w / h, 0.55); }
 void main() {
@@ -61,7 +61,7 @@ void main() {
       float seg = abs(fract((an + th) * 3.0 / 6.28318) - 0.5) * 2.0; l += ln(r - R * 1.075, 0.42, px) * smoothstep(0.52, 0.56, seg) * 0.95; // three heavy rotating arcs
       float tk = abs(fract((an - th * 0.6) * 72.0 / 6.28318) - 0.5) * 6.28318 * r / 72.0, maj = step(abs(fract((an - th * 0.6) * 12.0 / 6.28318 - 0.08333) - 0.5) * 12.0, 1.01); l += (1.0 - smoothstep(0.05 + px, 0.10 + px * 2.0, tk)) * smoothstep(R * 1.105 - px, R * 1.11, r) * smoothstep(R * (1.13 + 0.03 * maj) + px, R * (1.13 + 0.03 * maj), r) * 0.5 / (1.0 + px * 6.0);
       float br = abs(abs(an) - 0.7854), b2 = abs(abs(an) - 2.3562); l += ln(r - R * 1.20, 0.12, px) * smoothstep(0.17, 0.15, min(br, b2)) * 0.9; // corner brackets
-      l += exp(-pow((r - R) / (R * 0.10), 2.0)) * 0.085 + smoothstep(R, R * 0.2, r) * 0.0;
+      l += exp(-sq((r - R) / (R * 0.10))) * 0.085 + smoothstep(R, R * 0.2, r) * 0.0;
     } else { float sw = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 5.0 - vK * 1.3), 3.0); l += ln(r - R * (1.0 - vK * 0.012), 0.10, px) * (0.75 - vK * 0.14) * sw; float seg = fract((an + th) * 24.0 / 6.28318); l *= 0.55 + 0.45 * step(0.35, seg); }
     e = mix(col, vec3(1.0), clamp(l * 0.35, 0.0, 0.7)) * l * (2.6 + 3.5 * vHit); a = 0.0;
   }
