@@ -4,6 +4,7 @@
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
  * share of the time it is hidden behind something and the same for the first 1.2 seconds, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
  * step (metres in one picture beyond what the wreck did), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
+ *   --special: the ring ship, the Moon, visitors, the sea (scripts/playtest.ts) instead of the landmarks of New York and Los Angeles.
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
  *   --tour: runs every crash, then the round of the damage after it.
  *   --sheet out.png [--every 0.5] [--from 0] [--cols 5] [--size 384]: a contact sheet of the run, drawn as shaded boxes (greybox.ts); with --film of its clip. Seconds count from the first picture, --crash: from contact; --at wide (contact, blind, dash, track...): only shots of that name, --after 0.35 s and then --every 1 s, --max so many per run.
@@ -16,9 +17,10 @@ import { Director } from '../src/render/director.ts';
 import { PlaceProbe } from '../src/render/director/probe.ts';
 import { Street } from '../src/render/director/street.ts';
 import type { FrameCtx } from '../src/render/module.ts';
-import { createSim, initPhysics, makeReplay, replayInput } from '../src/sim/sim.ts';
+import { createSim, initPhysics, makeReplay, type RecordingSim, replayInput } from '../src/sim/sim.ts';
 import type { InputFrame, SimEvent, SimView, Start } from '../src/types.ts';
 import { Grey, Sheet } from './greybox.ts';
+import { bots } from './playtest.ts';
 
 const args = process.argv.slice(2), has = (f: string) => args.includes(f), num = (f: string, d: number) => (has(f) ? +args[args.indexOf(f) + 1] : d), filter = args[0] && !args[0].startsWith('--') ? args[0] : '', aspect = has('--tall') ? 0.5 : 16 / 9, D2 = 180 / Math.PI;
 const med = (a: number[], q = 0.5) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : NaN), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v)));
@@ -34,9 +36,10 @@ class Photographer {
 const photo = sheet ? new Photographer() : null;
 /** What the hand does after the hit: forward, nothing, left and right in turns, a beginner's flailing. */
 type Hand = 'up' | 'off' | 'weave' | 'wild';
-export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand }
+export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand; bot?: (s: RecordingSim) => InputFrame }
 /** Dives at a point of the place and uses its crashbreakers. */
 export function pilot(p: Plan): (s: SimView) => InputFrame {
+  if (p.bot) return p.bot as (s: SimView) => InputFrame;
   let r = 1; const rnd = () => ((r = (r * 48271) % 2147483647) / 2147483647), wild = { x: 0, y: 0 };
   return (s) => {
     const R = s.rocket, o: InputFrame = { sx: 0, sy: 0, burn: false, boom: false };
@@ -101,7 +104,7 @@ function tour(plan: Plan): string {
 }
 const cell = (x: number, d = 1, w = 6) => x.toFixed(d).padStart(w), pc = (x: number, w = 5) => `${(x * 100).toFixed(0)}%`.padStart(w);
 if (process.argv[1]?.includes('camera')) {
-  await initPhysics(); const rows: Row[] = [], list = plans().filter((p) => p.name.includes(filter)).slice(0, num('--n', 99));
+  await initPhysics(); const rows: Row[] = [], list = (has('--special') ? Object.entries(bots).filter(([n]) => /ring|moon|ufo|sea|past/.test(n)).map(([name, b]): Plan => { const bot = b.bot(); return { name, start: (bot as { start?: Start }).start ?? { drop: false, place: 2 }, at: [0, 0, 0], burn: false, hand: 'up', bot }; }) : plans()).filter((p) => p.name.includes(filter)).slice(0, num('--n', 99));
   if (has('--tour')) { for (const p of list) console.log(tour(p)); photo?.done(); process.exit(0); }
   if (has('--film')) { for (const p of list) console.log(clip(p, has('--trace'))); photo?.done(); process.exit(0); }
   console.log('run                    hit at  dist   (5..95 %)  share<12%  off  hid  hit wall car high above cuts gap step turn stick  ms worst |  aim seat look   total  cuts');
