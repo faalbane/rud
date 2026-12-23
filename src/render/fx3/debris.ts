@@ -37,7 +37,7 @@ void main() { if (!debris(vW, vL)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); ret
 const FRAG = `
 uniform sampler2D tN; varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat, vSlab;
 void main() {
-  vec3 n = normalize(cross(dFdx(vW), dFdy(vW))), q = abs(cross(dFdx(vL), dFdy(vL))); vec2 uv = q.y > q.x && q.y > q.z ? vL.xz : q.x > q.z ? vL.zy : vL.xy; vec4 g = texture2D(tN, uv * 0.9 + vTint.w * 7.0);
+  vec3 n = cross(dFdx(vW), dFdy(vW)); n = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0); vec3 q = abs(cross(dFdx(vL), dFdy(vL))); vec2 uv = q.y > q.x && q.y > q.z ? vL.xz : q.x > q.z ? vL.zy : vL.xy; vec4 g = texture2D(tN, uv * 0.9 + vTint.w * 7.0);
   Surf s = rudSurf(vTint.rgb, n); s.ao = 0.85;
   if (vMat < 0.5) { vec4 k = texture2D(tN, uv * 3.3 + vTint.w * 3.0); float flat_ = vSlab * step(q.x, q.y) * step(q.z, q.y), coat = flat_ * smoothstep(0.30, 0.42, g.r); vec2 j = abs(fract(uv / vec2(1.3, 0.9) + vTint.w) - 0.5);
     s.albedo *= mix((0.42 + 0.55 * g.r) * (0.62 + 0.75 * k.r), 0.72 + 0.22 * g.a, coat) * (1.0 - 0.62 * flat_ * smoothstep(0.465, 0.49, max(j.x, j.y))); s.rough = 0.95; // a piece of wall keeps its paint and its joints; where it broke it is grey, full of pebbles
