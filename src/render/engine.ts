@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
-import { encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight } from './light/index.ts';
+import { Builder, encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight, type Work } from './light/index.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
@@ -24,7 +24,7 @@ export class Engine {
   readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 30000);
   /** Sun and sky for three's own materials. */
   readonly sun: THREE.DirectionalLight; readonly hemi: THREE.HemisphereLight;
-  readonly chain: PostChain; readonly shadows: Shadows; town!: TownLight; mirrors!: Mirrors;
+  readonly build: Builder; readonly chain: PostChain; readonly shadows: Shadows; town!: TownLight; mirrors!: Mirrors;
   readonly governor = new ResolutionGovernor(17);
   quality: Quality; spec: PipelineSpec;
   /** Draw statistics of the last frame. */
@@ -55,7 +55,7 @@ export class Engine {
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
     const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; for (const l of [sun, hemi]) { l.layers.enable(LAYER_FX); l.layers.enable(LAYER_MIRROR); }
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.shadows = new Shadows(r); this.chain = new PostChain(r); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
+    this.build = new Builder(r); this.build.impatient = this.eager; this.shadows = new Shadows(r, this.build); this.chain = new PostChain(r, this.build); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
     onLight.push(() => { this.relit = true; }); this.applyTier();
   }
 
@@ -112,7 +112,7 @@ export class Engine {
     const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)), fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale));
     drop(this.hdr); drop(this.fx); this.hdr = sceneTarget(iw, ih, spec.msaa); this.fx = fxTarget(fw, fh);
     DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = this.hdr.depthTexture;
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h); { const M = this.chain.mats; this.chain.ask(M.small, M.final, M[this.chain.last], this.mirrors.material); }
     Object.assign(this.stats, { scale, w: iw, h: ih });
   }
 
@@ -169,8 +169,10 @@ export class Engine {
     this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target);
   }
 
-  /** Every program of light and lens, whether this frame needs it or not. */
-  get lenses(): THREE.Material[] { return [this.mirrors.material, ...Object.values(this.chain.mats), this.town.material, this.shadows.plain]; }
+  /** All programs of light and lens: handed to the driver together, which builds them side by side, then drawn once, one at a time. The home screen needs four of them and gets them first (allocate() has asked for them). For the list in src/boot/warm.ts. */
+  *warm(): Work { const all = [...Object.values(this.chain.mats), this.town.material]; this.chain.ask(...all); yield; for (const m of all) yield* this.chain.first(m); }
+  /** The same for the shadows of a module: call it after its load(), before it is seen. Whoever is not ready in time has no shadow for a moment, but nobody waits. */
+  *prime(o: THREE.Object3D): Work { const list: THREE.Mesh[] = []; o.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh && m.castShadow && x.layers.mask & 1) list.push(m); }); yield* this.shadows.prime(list); }
   /** Targets of 4 x 4 pixels in exactly the formats of the real ones: draw something into them and the driver has built its pipeline. */
   get twins(): { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget } { if (this.small?.samples !== this.spec.msaa) { drop(this.small?.hdr); drop(this.small?.fx); this.small = { hdr: sceneTarget(4, 4, this.spec.msaa), fx: fxTarget(4, 4), samples: this.spec.msaa }; } return this.small!; }
 }

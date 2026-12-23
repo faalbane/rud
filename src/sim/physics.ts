@@ -4,7 +4,7 @@ import { GRAVITY, SHIP, SIM_DT, WATER_Y } from '../config.ts';
 import type { BodyKind, BodyState, Dent, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
 import { HURT, VEHICLES } from './catalog.ts';
 import { inTunnel, laneX } from './city.ts';
-import { articulated, bendOf, blow, boxes, CAB, flatten, HITCH, PART, strip, tyres } from './cars.ts';
+import { articulated, bendOf, blow, boxes, CAB, dent, flatten, HITCH, PART, strip, tyres } from './cars.ts';
 import { clamp, dcos, dsin } from './dmath.ts';
 import type { RudSim } from './sim.ts';
 import { TILE, type Grid, type StaticCity } from './static.ts';
@@ -15,19 +15,20 @@ import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 let R: typeof Rapier;
 let ready: Promise<void> | null = null;
-/** Loads the WASM physics engine once. */
+/** Loads the WASM physics engine once; if the line was dead, the next call tries again. */
 export function initPhysics(): Promise<void> {
-  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }));
+  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }).catch((e) => { ready = null; throw e; }));
 }
 export const physicsReady = () => R !== undefined;
-/** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. */
-export function rehearsePhysics(): void {
+/** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. (dive.ts rehearse() does this and more, in slices.) */
+export function rehearsePhysics(): void { for (const g = crates(); !g.next().done; ); }
+export function* crates(): Generator<void, void, void> {
   const w = new R.World({ x: 0, y: -GRAVITY, z: 0 }), D = R.ColliderDesc; w.createCollider(D.heightfield(4, 4, new Float32Array(25), { x: 60, y: 1, z: 60 })); w.createCollider(D.cuboid(2, 3, 2).setTranslation(4, 3, 0));
   for (let i = 0; i < 40; i++) {
     const b = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation((i % 5) * 1.6 - 3, 1 + Math.floor(i / 5) * 1.5, (i % 3) - 1).setLinvel(i % 7, -30, 0).setCcdEnabled(i % 4 === 0));
     w.createCollider(i % 3 ? D.cuboid(0.7, 0.5, 0.9) : i % 2 ? D.cylinder(0.6, 0.5) : D.roundCylinder(0.5, 0.4, 0.1), b);
   }
-  for (let i = 0; i < 30; i++) w.step(); w.free();
+  for (let i = 0; i < 30; i++) { yield; w.step(); } w.free();
 }
 
 // membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them; what floats or drowns ignores the ground.
@@ -51,7 +52,8 @@ export class Body implements BodyState {
   /** Angular velocity now and after the previous step; how much of its weight something is carrying; tyres on the road. */
   wx = 0; wy = 0; wz = 0; ox = 0; oy = 0; oz = 0; load = 1; grip = false;
   /** Moved by traffic.ts, not by the engine, for as long as somebody is driving. */ driver: Driver | null = null;
-  /** The front of an articulated truck, a body of its own that is not in the list; bend = the angle between the two, + = nose to the left, hinge HITCH behind the bumper. */ cab: Body | null = null; bend = 0;
+  /** The front of an articulated truck, a body of its own that is not in the list; bend = the angle between the two, + = nose to the left, hinge HITCH behind the bumper. */ cab: Body | null = null; bend = 0; /** And the other way round: what this is the front of. */ truck: Body | null = null;
+  /** A beam that stands in the street, or sticks in this vehicle. */ planted = false; stuckIn: Body | null = null;
   /** For the invoice: what became of it. */ how = ''; /** Steps the wheels stay locked. */ locked = false;
   constructor(public id: number, public kind: BodyKind, public ref: number, public mass: number, public hx: number, public hy: number, public hz: number, x: number, y: number, z: number, q: Quat) {
     this.pos = [x, y, z]; this.prev = [x, y, z]; this.quat = [q[0], q[1], q[2], q[3]]; this.prevQuat = [q[0], q[1], q[2], q[3]]; this.vel = [0, 0, 0];
@@ -64,7 +66,7 @@ export class Physics {
   bodies: Body[] = [];
   /** vehicle id -> body */
   car: (Body | null)[]; wrecked: Uint8Array; awake: Uint8Array; propGone: Uint8Array;
-  donut: Body | null = null; activeCount = 0; chunks = 0;
+  donut: Body | null = null; activeCount = 0; chunks = 0; private spears = 0;
   private chunkBudget = 0; private contactBudget = 0;
   private columns: (Rapier.Collider | null)[]; private structOn: Uint8Array; private tileOn: Uint8Array; private T: Grid;
   private dirty: number[] = []; private dirtyFlag: Uint8Array;
@@ -110,7 +112,7 @@ export class Physics {
   solid(b: Body): Body {
     if (b.rb || b.hidden || !b.spec) return b; b.driver = null; const s = b.spec, v = b.vel; this.spawn(b, boxes(R, s), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE, b.pos[1] > 6); b.rb!.setAngularDamping(0.25);
     if (articulated(s.type)) {
-      const c = (b.cab = new Body(0, 'vehicle', b.ref, s.mass * 0.32, b.hx, b.hy * 0.86, CAB / 2, b.pos[0], b.pos[1], b.pos[2], b.quat)), z = CAB / 2 - s.l / 2, q = b.quat; c.spec = { ...s, type: 'boxtruck', l: CAB, h: s.h * 0.86, mass: c.mass };
+      const c = (b.cab = new Body(0, 'vehicle', b.ref, s.mass * 0.32, b.hx, b.hy * 0.86, CAB / 2, b.pos[0], b.pos[1], b.pos[2], b.quat)), z = CAB / 2 - s.l / 2, q = b.quat; c.truck = b; c.spec = { ...s, type: 'boxtruck', l: CAB, h: s.h * 0.86, mass: c.mass };
       c.pos[0] += 2 * q[1] * q[3] * z; c.pos[1] -= s.h * 0.07; c.pos[2] += (1 - 2 * q[1] * q[1]) * z; copy3(c.prev, c.pos); this.spawn(c, boxes(R, c.spec), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE);
       const y = -s.h * 0.2, J = this.world.createImpulseJoint(R.JointData.revolute({ x: 0, y, z: HITCH - s.l / 2 }, { x: 0, y: y + s.h * 0.07, z: HITCH - CAB / 2 }, { x: 0, y: 1, z: 0 }), b.rb!, c.rb!, true) as Rapier.RevoluteImpulseJoint; J.setLimits(-1.6, 1.6); J.setContactsEnabled(false);
     }
@@ -123,6 +125,13 @@ export class Physics {
   }
   /** Something the size of a house came down on it. */
   buried(b: Body): void { if (!b.how) b.how = 'flattened'; this.total(b, 60, 'crush'); flatten(b, 0.6); this.push(b, 0, -6, 0, 1); }
+  /** Part of a building came down on it. k = 1 is about as much as a car can take. */
+  pelt(b: Body, k: number): void {
+    const s = b.spec!, r = this.sim.rng, hard = (0.45 + 0.55 * k) * r.range(0.7, 1.2) / (0.8 + s.mass * 0.03), p = b.pos; if (b.hidden) return; if (!b.how) b.how = 'hit by a building';
+    dent(b.dents, { x: r.range(-0.4, 0.4) * s.w, y: b.hy * 0.9, z: r.range(-0.4, 0.4) * s.l, nx: 0, ny: -1, nz: 0, depth: Math.min(0.9, 0.55 * hard) }); flatten(b, 0.22 * hard); this.push(b, 0, -3, 0, 1.2);
+    if (!this.sim.hazard.glass[b.ref]) this.sim.hazard.shatter(b.ref, p[0], p[1] + b.hy, p[2]); this.damage(b, hard, 9 * b.mass, 'crush');
+    if (this.contactBudget > 0) { this.contactBudget--; this.sim.emit({ t: 'contact', pos: [p[0], p[1] + b.hy, p[2]], strength: Math.min(1, 0.5 * hard), mat: 'metal', a: 'steel', b: 'concrete', ram: false }); }
+  }
   chunk(s: StructureDef, c: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, energy: number): boolean {
     if (this.chunkBudget <= 0 || this.chunks >= MAX_CHUNKS || this.activeCount > MAX_ACTIVE - 70) return false;
     this.chunkBudget--; this.chunks++; const r = this.sim.rng, box = s.style === 'container';
@@ -143,8 +152,9 @@ export class Physics {
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
   setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = on ? G_GHOST : G_ROCKET; b.rb.collider(0).setCollisionGroups(b.groups); }
-  wakeDonut(vx: number, vy: number, vz: number): void {
-    const b = this.donut; if (!b || b.hidden) return;
+  /** Whoever hits it first decides where it goes: for a second after the ship did, nobody else has a say. */
+  wakeDonut(vx: number, vy: number, vz: number, hit = false): void {
+    const b = this.donut; if (!b || b.hidden || (!hit && b.rb && this.sim.step - b.kicked < 60)) return;
     if (!b.rb) {
       this.spawn(b, R.ColliderDesc.roundCylinder(b.hz - 0.8, b.hx - 0.8, 0.8).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }).setMass(b.mass).setFriction(1).setRestitution(0.3), 0, 0, 0, 0, 0, 0, G_VEHICLE, true);
       b.rb!.setAngularDamping(0.02); b.rb!.setLinearDamping(0.01);
@@ -153,7 +163,7 @@ export class Physics {
     this.push(b, vx, vy, vz);
   }
   push(b: Body, vx: number, vy: number, vz: number, spin = 0): void {
-    if (!b.rb) return;
+    if (!b.rb) return; if (b.planted) { if (vx * vx + vy * vy + vz * vz < 64) return; b.planted = false; b.rb.setBodyType(R.RigidBodyType.Dynamic, true); }
     b.vel[0] += vx; b.vel[1] += vy; b.vel[2] += vz; b.lx += vx; b.ly += vy; b.lz += vz;
     const t = this.tv; t.x = b.vel[0]; t.y = b.vel[1]; t.z = b.vel[2]; b.rb.setLinvel(t, true); b.asleep = false; b.slow = 0;
     if (spin) { const r = this.sim.rng; this.spin(b, r.range(-spin, spin), r.range(-spin, spin), r.range(-spin, spin)); }
@@ -198,12 +208,12 @@ export class Physics {
     // the more there is going on, the sooner whatever hardly moves is left lying
     const crowd = clamp((this.activeCount - 150) / 120, 0, 1), still = 0.6 + 0.9 * crowd, wait = 24 - 16 * crowd, bodies = this.bodies; let active = 0;
     for (let i = 0, n = bodies.length; i < n; i++) {
-      const b = bodies[i], rb = b.rb; if (!rb) continue;
+      const b = bodies[i], rb = b.rb; if (!rb || b.planted) continue;
       if (rb.isSleeping() && (!b.cab || b.cab.rb!.isSleeping())) { if (!b.asleep) this.settle(b, i); continue; }
       if (b.asleep) { b.asleep = false; b.slow = 0; } active++;
       const dv = this.read(b), v = b.vel, sp = len3(v[0], v[1], v[2]); if (!(b.pos[1] > -200 && Math.abs(b.pos[0]) < 3000 && Math.abs(b.pos[2]) < 3000 && sp < 1500)) { this.retire(b); continue; }
       if (dv > 3.2) this.crashed(b, J[0], J[1], J[2], dv); if (!b.rb) continue;
-      if (b.spec) this.wheels(b); if (b.cab) this.haul(b);
+      if (b.spec) this.wheels(b); else if (b.kind === 'chunk' && b.mat === 'steel' && v[1] < -6) this.nose(b, v, sp); if (b.cab) this.haul(b); if (b.planted) continue;
       if (sp < still && len3(b.wx, b.wy, b.wz) < 1.2) { if (++b.slow > wait) this.rest(b); } else b.slow = b.slow > 1 ? b.slow - 2 : 0;
       if (b.pos[1] < b.hy + 1.6 && this.land.wet(b.pos[0], b.pos[2])) this.sink(b, sp); if (!b.rb) continue;
       if ((i & 1) === (sim.step & 1) || sp > 25) this.mark(b, i, sim.step); this.visit(b);
@@ -229,6 +239,23 @@ export class Physics {
     const c = b.cab!, dv = this.read(c), n = c.dents.length; if (dv > 3.2) { const z = b.hz - c.hz; this.crashed(b, J[0], J[1], J[2], dv, c); if (!b.rb) return; for (let k = 0; k < c.dents.length; k++) { const d = c.dents[k]; if (k >= n) b.dents.length < 4 ? b.dents.push({ ...d, z: d.z - z }) : Object.assign(b.dents[3], d, { z: d.z - z }); } b.lost |= c.lost & (PART.front | PART.bonnet | PART.left | PART.right | 3); }
     c.lost = b.lost & 3; this.wheels(c); this.tq.x = c.quat[0]; this.tq.y = c.quat[1]; this.tq.z = c.quat[2]; this.tq.w = c.quat[3]; b.bend = bendOf(b, this.tq);
   }
+  /** Beams fall like arrows. They do not, but they should. */
+  private nose(b: Body, v: Vec3, sp: number): void {
+    if (b.stuckIn) return; const q = b.quat, w = this.tv; let x = 2 * (q[0] * q[2] + q[3] * q[1]), y = 2 * (q[1] * q[2] - q[3] * q[0]), z = 1 - 2 * (q[0] * q[0] + q[1] * q[1]); if (x * v[0] + y * v[1] + z * v[2] < 0) { x = -x; y = -y; z = -z; }
+    const k = 5 / sp; w.x = (y * v[2] - z * v[1]) * k; w.y = (z * v[0] - x * v[2]) * k; w.z = (x * v[1] - y * v[0]) * k; b.rb!.setAngvel(w, true);
+  }
+  /** One that comes down steeply stays where it goes in. */
+  private plant(b: Body): void {
+    const t = this.tv; t.x = b.pos[0]; t.y = b.pos[1] - Math.min(1.5, b.hz * 0.35); t.z = b.pos[2]; b.rb!.setTranslation(t, false); b.rb!.setBodyType(R.RigidBodyType.Fixed, false); b.pos[1] = t.y; b.planted = true; this.settle(b, this.bodies.indexOf(b));
+  }
+  /** In through the roof, and it is not coming out again. */
+  private impale(car: Body, beam: Body): void {
+    if (this.spears >= 8 || beam.stuckIn || beam.planted || car.cab || !beam.rb || !car.rb) return; this.spears++; beam.stuckIn = car; const s = car.spec!, a = beam.quat, q = car.quat, x = 2 * (a[0] * a[2] + a[3] * a[1]), y = 2 * (a[1] * a[2] - a[3] * a[0]), z = 1 - 2 * (a[0] * a[0] + a[1] * a[1]);
+    const dx = car.pos[0] - beam.pos[0], dy = car.pos[1] - beam.pos[1], dz = car.pos[2] - beam.pos[2], end = x * dx + y * dy + z * dz < 0 ? -1 : 1, tip = end * beam.hz * 0.8, px = beam.pos[0] + x * tip - car.pos[0], py = beam.pos[1] + y * tip - car.pos[1], pz = beam.pos[2] + z * tip - car.pos[2];
+    // where the tip is in the car, and how the beam lies in it: both turned back by the car's own rotation
+    const ux = -q[0], uy = -q[1], uz = -q[2], w = q[3], cx = 2 * (uy * pz - uz * py), cy = 2 * (uz * px - ux * pz), cz = 2 * (ux * py - uy * px), lx = px + w * cx + uy * cz - uz * cy, ly = py + w * cy + uz * cx - ux * cz, lz = pz + w * cz + ux * cy - uy * cx;
+    const J = this.world.createImpulseJoint(R.JointData.fixed({ x: clamp(lx, -s.w * 0.3, s.w * 0.3), y: clamp(ly, -s.h * 0.3, s.h * 0.2), z: clamp(lz, -s.l * 0.4, s.l * 0.4) }, { x: w * a[0] + ux * a[3] + uy * a[2] - uz * a[1], y: w * a[1] - ux * a[2] + uy * a[3] + uz * a[0], z: w * a[2] + ux * a[1] - uy * a[0] + uz * a[3], w: w * a[3] - ux * a[0] - uy * a[1] - uz * a[2] }, { x: 0, y: 0, z: tip }, { x: 0, y: 0, z: 0, w: 1 }), car.rb, beam.rb, true); J.setContactsEnabled(false);
+  }
   private rest(b: Body): void { b.rb!.sleep(); b.cab?.rb!.sleep(); }
   private settle(b: Body, i: number): void { b.asleep = true; copy3(b.prev, b.pos); copy4(b.prevQuat, b.quat); b.vel[0] = b.vel[1] = b.vel[2] = b.lx = b.ly = b.lz = b.wx = b.wy = b.wz = b.ox = b.oy = b.oz = 0; this.mark(b, i, FOREVER); }
   private mark(b: Body, i: number, stamp: number): void { const q = b.quat; this.tiles.occupy(i, b.pos[0], b.pos[1], b.pos[2], 2 * (q[0] * q[2] + q[3] * q[1]), 1 - 2 * (q[0] * q[0] + q[1] * q[1]), Math.max(b.hz, b.kind === 'donut' ? b.hx : 0), stamp); }
@@ -246,7 +273,7 @@ export class Physics {
     const dx = b.pos[0] - x, dz = b.pos[2] - z, q = b.quat, c = 2 * (q[0] * q[2] + q[3] * q[1]), n = 1 - 2 * (q[0] * q[0] + q[1] * q[1]), par = Math.min(1, Math.abs(c * lx + n * lz)), per = Math.sqrt(1 - par * par), gap = 0.25 + (Math.abs(b.vel[0]) + Math.abs(b.vel[2])) * SIM_DT * 1.5;
     return Math.abs(dx * lx + dz * lz) < s.l / 2 + b.hz * par + b.hx * per + gap && Math.abs(dx * lz - dz * lx) < s.w / 2 + b.hx * par + b.hz * per + gap;
   }
-  private retire(b: Body): void { if (b.cab?.rb) this.world.removeRigidBody(b.cab.rb); b.cab = null; if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.driver = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
+  private retire(b: Body): void { const c = b.cab; if (c?.rb) this.world.removeRigidBody(c.rb); if (c) { c.rb = null; c.hidden = true; } b.cab = null; if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.driver = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
   /** Over water there is nothing to stand on. */
   private sink(b: Body, sp: number): void {
     if (!b.afloat) { b.afloat = true; b.groups &= NO_GROUND; for (const o of [b, b.cab]) if (o?.rb) for (let k = o.rb.numColliders() - 1; k >= 0; k--) o.rb.collider(k).setCollisionGroups(b.groups); } if (b.pos[1] > WATER_Y) return;
@@ -255,11 +282,11 @@ export class Physics {
   }
   /** part: the body that felt it, if that is only the front of b. */
   private crashed(b: Body, dx: number, dy: number, dz: number, dv: number, part: Body = b): void {
-    const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body ? o : null, wall = body ? null : (o as Wall | null), om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';
-    let ram = false;
+    const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body && (o.truck ?? o) !== b ? o.truck ?? o : null, wall = o instanceof Body ? null : o, om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';
+    let ram = false; if (!o && b.kind === 'chunk' && b.mat === 'steel' && !b.stuckIn && dv > 9 && b.pos[1] < b.hz + 0.8) { const q = b.quat; if (Math.abs(q[1] * q[2] - q[3] * q[0]) > 0.33) this.plant(b); }
     if (car) {
       let k = HURT[om]; if (body) k *= 1 + Math.min(0.7, body.mass / b.mass * 0.08);
-      const spear = body !== null && body.kind === 'chunk' && om === 'steel' && dv > 6; if (spear) { k *= 1.7; if (!this.wrecked[b.ref]) b.how = 'skewered'; } // a beam goes in one side and out the other
+      const spear = body !== null && body.kind === 'chunk' && om === 'steel' && dv > 6; if (spear) { k *= 1.7; if (!this.wrecked[b.ref]) b.how = 'skewered'; if (dv > 8) this.impale(b, body); } // a beam goes in one side and out the other
       if (wall && p[1] < 6 && this.enter(b, wall, dx, dz, dv)) k *= 0.6;
       if ((om === 'glass' || dv > 7) && !sim.hazard.glass[b.ref]) sim.hazard.shatter(b.ref, p[0], p[1] + b.hy, p[2]);
       blow(part, dx, dy, dz, dv, SOFT[om], sim.rng); this.damage(b, (dv - 2) / 4.5 * k, dv * b.mass, om === 'asphalt' || !body || body.kind !== 'rocket' ? 'crash' : 'wreck');
@@ -345,17 +372,17 @@ export class Physics {
     if (!b.spec) return; if (s > 9) strip(b, this.sim.rng, Math.min(0.7, s * 0.022)); this.damage(b, power * f * 2, s * b.mass, 'blast');
   }
   /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. */
-  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number): number {
+  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number, steered: boolean): number {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, sp = len3(vx, vy, vz) + 0.01, rng = sim.rng; let mass = 0;
     if (Math.min(ay, by) < 48) for (let i = 0; i < V.length; i++) {
       const c = this.car[i], d = V[i], s = this.specs[i]; let x: number, y: number, z: number, a = 0;
       if (c) { if (c.hidden || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
       const q = r + s.w * 0.5 + s.l * 0.22, h = segDist2(x, y, z, ax, ay, az, bx, by, bz); if (h > q * q || (!c && d.mode === 1 && inTunnel(L, d, a))) continue;
-      const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
+      if (steered) sim.onPurpose(i, x, z); const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
       this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; const hard = Math.min(28, sp * 0.3); blow(b, vx / sp * hard, 0, vz / sp * hard, hard, 1, rng); if (sp > 14) this.total(b, sp * s.mass, 'wreck'); else this.damage(b, sp / 14, sp * s.mass, 'wreck');
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
-    const D = this.donut; if (D && !D.hidden && (!D.rb || sim.step - D.kicked > 30) && segDist2(D.pos[0], D.pos[1], D.pos[2], ax, ay, az, bx, by, bz) < (r + 7) * (r + 7)) { const k = (Math.min(48, sp * 0.4) + Math.max(0, sp - 330) * 0.09) / sp; this.wakeDonut(vx * k, 7 + Math.max(0, sp - 330) * 0.03, vz * k); D.kicked = sim.step; }
+    const D = this.donut; if (D && !D.hidden && (!D.rb || sim.step - D.kicked > 30) && segDist2(D.pos[0], D.pos[1], D.pos[2], ax, ay, az, bx, by, bz) < (r + 7) * (r + 7)) { const own = sim.sinceImpact < 20 ? Math.max(sp, sim.stats.impactSpeed) : sp, k = (Math.min(48, own * 0.4) + Math.max(0, own - 330) * 0.09) / sp; this.wakeDonut(vx * k, 7 + Math.max(0, own - 330) * 0.03, vz * k, true); D.kicked = sim.step; }
     return mass;
   }
   /** Any vehicle (driving, parked or tumbling) touching a point? */

@@ -1,0 +1,46 @@
+/**
+ * The buildings: every structure of a place, whole, damaged and falling, and the town beyond the block map. See glsl.ts for how it is drawn: four programs, a dozen draw calls.
+ *   load()      layout -> instances (fill.ts: dress.ts for houses, special.ts for the rest, outer.ts for the town around), sorted by building and size, a slice at a time
+ *   update()    which buildings are in view and which of their parts are worth drawing (view.ts), relief of the walls close by (relief.ts), falling pieces, damage (live.ts)
+ */
+import * as THREE from 'three';
+import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { rudDepth, rudMaterial } from '../light/index.ts';
+import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
+import { fetchAssets } from './assets.ts';
+import { accents } from './dress.ts';
+import { Town } from './fill.ts';
+import { KIT_FRAGMENT, selfShaded, VERTEX, WALL_FRAGMENT } from './glsl.ts';
+import { heroSigns } from './signs.ts';
+import type { Store } from './store.ts';
+
+export { steamVents } from './steam.ts';
+const METAL: Record<string, number> = { galv: 0.75, zinc: 0.6, steel: 0.4, lead: 0.4, copper: 0.3, lampw: 2, beacr: 2 };
+
+export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D): void }): Promise<PlaceModule> {
+  const root = new THREE.Group(), r = c.renderer, town = new Town(c.quality.tier === 'low'), { st } = town; root.name = 'buildings'; root.userData.town = town; // for dev/ and tools/
+  const none = { value: null as THREE.Texture | null }, tex = { tQuad: { ...none }, tFaceA: { ...none }, tFaceB: { ...none }, tMat: { ...none }, tRoom: { ...none }, tSign: { ...none } }, uPal = { value: Array.from({ length: 60 }, () => new THREE.Vector4()) }, uSink = { value: new THREE.Vector2(80, 45) };
+  const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
+  const wall = mat('build-wall', 'WALL', WALL_FRAGMENT), kit = mat('build-kit', 'KIT', KIT_FRAGMENT), cut = mat('build-cut', 'KIT CUT', KIT_FRAGMENT, { side: THREE.DoubleSide }), depth = rudDepth('build-depth', VERTEX, shared, 'void main() { gl_FragColor = vec4(1.0); }');
+  const mesh = (name: string, s: Store, at: number, m: THREE.Material, n: () => number, shade: ((cam: THREE.OrthographicCamera) => number) | null, order: number): void => {
+    const g = s.geometry(at), o = new THREE.Mesh(g, m); o.name = name; o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = order; o.onBeforeRender = () => { g.instanceCount = n(); }; if (shade) { o.castShadow = true; o.customDepthMaterial = depth; o.onBeforeShadow = (_r, _o, _c, cam) => { g.instanceCount = shade(cam as THREE.OrthographicCamera); }; } root.add(o);
+  };
+  /** Small parts only cast shadows into the crisp map around the subject; the wide one and the picture from above get walls and what is big. */
+  const crisp = (cam: THREE.OrthographicCamera): boolean => 1 / cam.projectionMatrix.elements[0] < 130;
+  mesh('walls', st.walls, st.walls.viewAt, wall, () => st.walls.seen, null, -8); mesh('walls-shadow', st.walls, 0, wall, () => 0, () => st.walls.n, -8); mesh('broken', st.walls, st.walls.fixed, wall, () => st.walls.paged, () => st.walls.paged, -8); mesh('relief', town.reliefs, 0, kit, () => town.reliefs.seen, null, -9);
+  /** The outer town needs a crisp shadow only while something happens at the edge of the map. */
+  let edge = false; mesh('outer', st.far, 0, wall, () => st.far.n, (cam) => (edge || !crisp(cam) ? st.far.n : 0), -8);
+  for (const [k, m, order] of [['k8', kit, -7], ['k32', kit, -7], ['c8', cut, -6], ['c32', cut, -6]] as const) { mesh(k, st[k], st[k].viewAt, m, () => st[k].seen, (cam) => (crisp(cam) ? st[k].all : 0), order); mesh(k + '-shadow', st[k], 0, m, () => 0, (cam) => (crisp(cam) ? 0 : st[k].groupN[0]), order); } c.early?.(root);
+
+  const a = await fetchAssets(r, c.quality); tex.tQuad.value = a.quads; tex.tFaceA.value = a.faceA; tex.tFaceB.value = a.faceB; tex.tMat.value = a.mats; tex.tRoom.value = a.rooms; tex.tSign.value = a.signs;
+  for (const [n, [slot, x, y, z]] of Object.entries(a.palette)) uPal.value[slot].set(x, y, z, METAL[n] ?? 0); accents.forEach((v, i) => uPal.value[44 + i].set(v[0], v[1], v[2], 0)); town.arm(a);
+  let q = c.quality; const mid = new THREE.Vector2(), half = new THREE.Vector2();
+  return {
+    object: root,
+    *load(l: PlaceLayout) { root.visible = false; yield* town.load(l, heroSigns); const g = l.grid; half.set((g.cols * g.pitch) / 2, (g.rows * g.pitch) / 2); mid.set(g.x0, g.z0).add(half); half.subScalar(160); root.visible = true; },
+    update(f: FrameCtx) { const p = f.camera.position; edge = Math.abs(p.x - mid.x) > half.x || Math.abs(p.z - mid.y) > half.y; town.live.update(f); town.view.update(f.camera, q); town.relief.update(f.camera, uSink.value, town.live.version); },
+    onEvents(e: readonly SimEvent[], f: FrameCtx) { town.live.events(e, f); },
+    reset() { town.live.reset(); town.view.dirty = true; },
+    setQuality(n: Quality) { q = n; town.view.dirty = true; },
+  };
+}

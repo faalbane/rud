@@ -1,5 +1,6 @@
 /** The one light everything stands in: a set of uniforms shared by reference by every material of the game. setLight() changes the time of day for all of them at once; no shader is ever rebuilt for it. */
 import * as THREE from 'three';
+import { BLAST } from '../fx3/lamps.ts';
 import { PRESETS, type LightName, type LightPreset } from './presets.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), v4 = (x = 0, y = 0, z = 0, w = 0) => new THREE.Vector4(x, y, z, w);
@@ -18,6 +19,7 @@ export const LIGHT = {
   uSH: { value: Array.from({ length: 9 }, () => v()) },
   /** x haze per metre at sea level, y its height scale (m), z 0..1 lamps and windows, w 0..1 wet streets. */
   uAir: { value: v4(0.0002, 500, 0, 0) },
+  uVeil: { value: v4(0, 0, 0, 0) },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */
   tEnv: { value: null as THREE.CubeTexture | THREE.Texture | null }, uEnv: { value: new THREE.Vector2(1, 6) },
   /** The street around the camera's subject as a mirror standing there sees it; uStreet = where that is, w = 0 none .. 1. */
@@ -32,26 +34,31 @@ export const LIGHT = {
   uPlanet: { value: v4() },
   /** The layer of cumulus (sky module): how far inside a cloud a point is, a tile that repeats. A: x 1 / tile (m), zw where it lies; B: x height of the flat bellies, y 1 / thickness of the layer, z metres they have grown, w 0..1 there are any. */
   tCloud: { value: OPEN as THREE.Data3DTexture }, uCloudA: { value: v4(1 / 6144, 0, 0, 0) }, uCloudB: { value: v4(1250, 1 / 600, 0, 0) },
+  /** Explosions and fires, four at a time; the effects write them. */
+  ...BLAST,
   /** Seconds, runs slower in slow motion. */
   uTime: { value: 0 },
 };
 /** The part of it AIR_GLSL reads. */
-export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir };
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uVeil: LIGHT.uVeil };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
 /** The part of the world that has a light volume; the sky module sets it when a place is loaded. */
 export const town = { x: 0, z: 60, half: 960, top: 340, version: 0 };
-export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; }
+export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; openTown(); }
+/** Whatever stood there is gone: all of the sky for everybody, until the light of the new town is known. */
+export function openTown(): void { LIGHT.tVolume.value = OPEN; LIGHT.tTown.value = plain; LIGHT.uVolB.value.set(2, 2, 2); }
 
 const D = Math.PI / 180, mix3 = (a: readonly number[], b: readonly number[], k: number): [number, number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 export const sunVector = (p: LightPreset, out = v()): THREE.Vector3 => out.set(Math.sin(p.az * D) * Math.cos(p.el * D), Math.sin(p.el * D), -Math.cos(p.az * D) * Math.cos(p.el * D));
 
+const LAMPS = [0.10, 0.062, 0.034];
 /** The same sky as rudSky() in glsl.ts, for the CPU. Keep the two in step. */
 export function skyAt(x: number, y: number, z: number, p: LightPreset, sun: THREE.Vector3, out: [number, number, number]): void {
   const h = Math.max(y, 0), hl = Math.hypot(x, z) + 1e-5, sl = Math.hypot(sun.x, sun.z) + 1e-5, s = ((x * sun.x + z * sun.z) / (hl * sl)) * 0.5 + 0.5, s4 = s * s * s * s, k = 1 - Math.exp(-h * (7.5 - 2.5 * s)), t = Math.min(1, Math.max(0, (h - 0.02) / 0.78)), up = t * t * (3 - 2 * t);
-  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5;
-  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow; }
+  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5; const lamps = p.night * Math.exp(-h * 9);
+  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow + LAMPS[i] * lamps; }
 }
 
 /** Directions all over the ball with their share of it and the nine smooth functions, once and for all. */
@@ -95,10 +102,10 @@ export function setLight(p: LightPreset, sun?: THREE.Vector3): void {
 export function setPlanet(dip: number | null): void {
   const P = LIGHT.uPlanet.value, on = dip === null ? 0 : 1; if (P.x === on && (!on || Math.abs(P.y - dip!) < 0.01)) return; P.x = on; P.y = dip ?? 0; project(light.now, LIGHT.uSunDir.value); for (const f of onLight) f(light.now);
 }
-/** Halfway between two times of day; the sun takes the short way round. */
+/** Halfway between two times of day; the sun takes the short way round. Whoever comes from space falls into the air at once: a town under a black sky is the one thing nobody may see. */
 export function mixPreset(a: LightPreset, b: LightPreset, k: number): LightPreset {
-  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180;
-  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, k), horizon: mix3(a.horizon, b.horizon, k), under: mix3(a.under, b.under, k), glow: mix3(a.glow, b.glow, k), ground: mix3(a.ground, b.ground, k), haze: m(a.haze, b.haze), hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
+  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180, air = a.haze === 0 && b.haze > 0 ? 1 - 0.5 * (1 - k) ** 3 : k;
+  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, air), horizon: mix3(a.horizon, b.horizon, air), under: mix3(a.under, b.under, air), glow: mix3(a.glow, b.glow, air), ground: mix3(a.ground, b.ground, k), haze: a.haze + (b.haze - a.haze) * air, hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
 }
 export const preset = (n: LightName): LightPreset => PRESETS[n];
 setLight(PRESETS.dusk);

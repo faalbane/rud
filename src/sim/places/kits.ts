@@ -78,10 +78,10 @@ export function port(b: Builder, k: KitUse, off = 0): void {
   b.kit(k, 'port'); for (let i = 0; i < 8; i++) b.add('container', -27 + (i % 4) * 18, -14 + (i > 3 ? 32 : 0), 1, 4, 2, 6.1, 2.6, 12.2, { name: 'Shipping Containers', note: i === 2 ? 'Your package was in there' : undefined, mask: (_x, iy, iz) => iy < 2 + ((i * 5 + iz * 3) % 3) });
   for (let i = 0; i < 2; i++) b.add('crane', -26 + i * 52, 46, 1, 7, 2, 7, 8, 9, { name: 'Gantry Crane', note: 'Lead time: 4 years', hero: i === 1 });
   b.add('ship', off, 82, 15, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: k.note ?? 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 12 });
-  for (let i = 0; i < 10; i++) b.car('forklift', -30 + (i % 5) * 14, i > 4 ? 38 : 33.5, b.rng.range(0, 6)); b.lot(TRUCKS, 0, -33, 4, 1, 18.4, 9, 0.9, PI / 2); b.zone('port', k.name ?? 'PORT', 'Free shipping', 0, 20, 70, 0.6, 'port');
+  for (let i = 0; i < 10; i++) b.car('forklift', -34 + (i % 5) * 14 + (i > 4 ? 7 : 0), i > 4 ? 39 : 33.4, b.rng.range(0, 6)); b.lot(TRUCKS, 0, -33, 4, 1, 18.4, 9, 0.9, PI / 2); b.lot([['boxtruck', 2], ['forklift', 2], ['van', 1]], 0, 2, 3, 4, 18, 11, 0.9); b.zone('port', k.name ?? 'PORT', 'Free shipping', 0, 20, 70, 0.6, 'port');
 }
 /** Grey ship, bow towards local -X. */
-export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3,
+export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false, more: Opts = {}) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3, ...more,
   mask: (ix, iy, iz) => (iy < 2 ? true : iy === 2 ? ix > nx * 0.3 && ix < nx * 0.8 : iy === 3 ? ix > nx * 0.36 && ix < nx * 0.62 : iz === 0 && ix === Math.floor(nx * 0.5)) });
 function navy(b: Builder, k: KitUse): void {
   b.kit(k); navyShip(b, 0, 0, 0.2, 18, 'The Cost Overrun', 'Delivered nine years late', true); navyShip(b, -130, -100, -0.35, 14, 'The Strongly Worded Letter', 'Crew on shore leave'); navyShip(b, 100, 120, 0.55, 14, 'The Undisclosed Amount', 'Crew also on shore leave'); b.zone('navy', k.name ?? 'THE NAVY', k.note ?? 'On patrol since breakfast', 0, 0, 90, 0.8, 'port');

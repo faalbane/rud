@@ -1,8 +1,9 @@
 import type { RunSummary } from '../contracts.ts';
 import { formatDoom, isDoom } from '../sim/score.ts';
 import { COND, SANS, loadFonts } from './fonts.ts';
-import { SITE, commas, money, moneyShort, onlyTheShip, publicPlace, rankFor, tally, tidyName } from './format.ts';
-import { invoiceModel, paintInvoice, paintStamp, scaleOf } from './invoice.ts';
+import { inPlace, isNowhere, placeInfo } from './atlas.ts';
+import { SITE, commas, money, moneyShort, moneyWords, onlyTheShip, rankFor, tally, tidyName } from './format.ts';
+import { invoiceModel, paintInvoice, paintSeal, scaleOf } from './invoice.ts';
 import { slam, slamWidth } from './slam.ts';
 
 /** Challenge link: the whole run lives in the hash, so it works on any static host and never reaches a server log. */
@@ -10,13 +11,13 @@ export const shareUrl = (code: string): string => `${location.origin}${location.
 /** `#r=<code>` from the current address, if any. */
 export const codeFromUrl = (): string | null => /[#&]r=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1] ?? null;
 
-/** Short, varied, always with the number in it. `n` cycles so a second post of the same run reads differently. */
+/** Short, varied, always with the number and the place in it. `n` cycles so a second post of the same run reads differently. */
 export function shareText(s: RunSummary, n = 0): string {
-  const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), place = publicPlace(s.stats.impactPlace), abroad = place !== s.stats.impactPlace, lines: string[] = [];
+  const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), town = placeInfo(s.place), at = inPlace(s.place), wild = isNowhere(s.place), lines: string[] = [], who = tidyName(s.name) || 'Somebody';
   let h = 0; for (const c of s.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   if (isDoom(s.total)) {
     const t = formatDoom(s.total);
-    if (!s.mine) return `${tidyName(s.name) || 'Somebody'} ended the world in ${t} with one rocket. I would like to see their insurance.`;
+    if (!s.mine) return `${who} ended the world in ${t} with one rocket. I would like to see their insurance.`;
     const ends = [
       `I ended the world in ${t} with one rocket. The invoice just says EVERYTHING. Beat my time.`,
       `There are only a few ways to destroy the entire planet in this game. I found one in ${t}.`,
@@ -24,20 +25,19 @@ export function shareText(s: RunSummary, n = 0): string {
     ];
     return ends[(h + n) % ends.length];
   }
-  if (s.mine && onlyTheShip(s.ledger)) return `I had a rocket and an entire city, and I hit a field. ${$}, all of it mine. Please do worse.`;
-  if (!s.mine) return `${tidyName(s.name) || 'Somebody'} did ${$} of damage with one rocket. I would like to see their insurance.`;
-  lines.push(
-    `I landed a rocket. The invoice is ${$}. Beat it.`,
-    `One rocket. ${$} in damages. My official rank is “${r.title}”. Your turn.`,
-    `My insurer has stopped replying. ${$} in damages, claim DENIED.`,
-    `${$} in damages and the claims department says it was “avoidable”. Beat that.`,
-    `Rapid unscheduled disassembly complete. Total damages: ${$}. Can you do worse?`,
+  if (!s.mine) return `${who} landed a rocket${at && ` ${at}`}. The invoice is ${$}. I would like to see their insurance.`;
+  if (wild || onlyTheShip(s.ledger)) return `I had one rocket and the whole Earth to land on, and I hit ${wild ? `${at.replace(/^[a-z]+ /, '')}` : 'a field'}. ${$}, nearly all of it mine. Please do worse.`;
+  if (!town) lines.push(`I had one rocket and an entire planet to land on, and I missed the planet. ${$}.`, `One rocket. ${$} in damages, some of it outside the policy area. Your turn.`);
+  else lines.push(
+    `I landed a rocket ${at}. The invoice is ${$}. Beat it.`,
+    `${town.name} was insured for ${moneyWords(town.worth)}. ${moneyWords(s.total)} of that was me, with one rocket. Your turn.`,
+    `One rocket, ${town.name}, ${$} in damages. Claim DENIED. Can you do worse?`,
+    `${$} in damages ${at} and the claims department says it was “avoidable”. Beat that.`,
+    `Rapid unscheduled disassembly ${at}: ${$}. My official rank is “${r.title}”. Yours?`,
   );
-  if (scale) lines.push(`I crashed one rocket and did ${$} in damage. That is ${scale}. Beat it.`, `${$} in damages, which is ${scale}. My premium is going up.`);
-  if (abroad) lines.push(`I had one rocket and one city to land on, and I missed the city by quite a lot. ${$}.`);
-  if (v > 20) lines.push(`${commas(v)} vehicles, one rocket, ${$} in damages. Technically a landing.`);
-  if (place && !abroad && place.length < 48) lines.push(`I parked a rocket in ${/^(the|an?) /i.test(place) ? place : `the ${place}`}. That will be ${$}.`);
-  if (s.stats.donutMetres > 60) lines.push(`${$} in damages and I made a giant donut roll ${commas(s.stats.donutMetres)} metres. Beat it.`);
+  if (scale) lines.push(`I landed one rocket ${at || 'badly'} and did ${$} in damage. That is ${scale}. Beat it.`);
+  if (v > 20 && town) lines.push(`${commas(v)} vehicles, one rocket, ${$} in damages ${at}. Technically a landing.`);
+  if (s.medal === 3 && town) lines.push(`Gold ${at}: ${$} in damages with one rocket. There is a leaderboard, and I would not like you to be on it.`);
   return lines[(h + n) % lines.length];
 }
 
@@ -80,11 +80,11 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   c.save(); c.translate(W - pw * k - 58, (H - ph * k) / 2 + 6); c.rotate(0.034); c.scale(k, k);
   c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 40; c.shadowOffsetY = 18; c.fillStyle = '#f3eee2'; c.fillRect(0, 0, pw, ph); c.shadowColor = 'transparent';
   g = c.createLinearGradient(0, 0, pw, ph); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(120,100,70,.16)'); c.fillStyle = g; c.fillRect(0, 0, pw, ph);
-  paintInvoice(c, m, pw); c.translate(pw * 0.44, ph * 0.772); c.rotate(-0.2); paintStamp(c, m.rank.stamp, m.rank.stamp.length > 10 ? 34 : 58 * Math.min(1, 7 / m.rank.stamp.length)); c.restore();
+  paintInvoice(c, m, pw); const town = placeInfo(s.place); if (town && s.medal) { c.save(); c.translate(pw * 0.842, pw * 0.236); c.rotate(0.16); paintSeal(c, { tier: s.medal, place: town.name }, pw * 0.096); c.restore(); } c.restore();
 
   const max = W - pw * k - 58 - 44 - 46, num = tally(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
   const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white');
-  c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : 'DAMAGE CAUSED', 46, y - size * 0.92); c.letterSpacing = '0px';
+  c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : `DAMAGE ${inPlace(s.place) || 'CAUSED'}`.toUpperCase(), 46, y - size * 0.92); c.letterSpacing = '0px';
   if (isDoom(s.total)) { c.font = `600 21px ${COND}`; c.letterSpacing = '3px'; const label = 'IMAGE WITHHELD BY THE ADJUSTER', lw = c.measureText(label).width; c.fillStyle = '#0a0c12'; c.fillRect(40, H * 0.37 - 25, lw + 26, 36); c.fillStyle = '#fff'; c.fillText(label, 54, H * 0.37); c.letterSpacing = '0px'; }
   slam(c, 1, 'R.U.D.', 40, 74, 58, 'white'); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { const line = `That is ${m.scale}.`; c.font = `500 27px ${SANS}`; c.font = `500 ${27 * Math.min(1, (max - 12) / c.measureText(line).width)}px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(line, 46, H - 66); } // not under the paper
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('PNG encoding failed'))), 'image/png'));

@@ -107,8 +107,9 @@ export const GLOBE = {
 export const DIVE = {
   /** Seconds from planet to city. */ ENTRY_TIME: 1.2,
   /** Coasting downhill and uphill; what burning gets you to, and how hard it pushes. */ SPEED: 330, SLOW: 230, BURN_SPEED: 800, THRUST: 70, STACK_SPEED: 900,
-  /** Below this speed the nose sinks. */ STALL: 200,
+  /** Below this speed the nose sinks. */ STALL: 200, /** With an empty tank it can be held DRY_NOSE degrees up at first, DRY_SINK less every second, until it has to point down. */ DRY_NOSE: 30, DRY_SINK: 4, DRY_LEAST: -45,
   /** Seconds of flight before the tank begins to leak, and how long it then lasts. */ PATIENCE: 20, LEAK: 5,
+  /** From this height on the nose can be raised less and less, a degree for every five metres: the game is down there. */ ROOF: 1_450,
   /** Metres outside the map, for how many seconds, before the nose is pulled back at up to TURN_BACK deg/s. */ OUTSIDE: 700, STRAY: 3, TURN_BACK: 20,
   /** The cushion over a street: pulling up below CUSHION m levels out LEVEL m above it. */ CUSHION: 170, LEVEL: 14,
 } as const;
@@ -120,7 +121,7 @@ export const LAUNCH = { drop: false, place: 2 } as const;
 export const CRASH = {
   /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3,
   /** The slow part right after the hit: how slow, from when to when in seconds of the world. */ SLOW: 1 / 6, SLOW_FROM: 0.05, SLOW_TO: 0.4,
-  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. */ STEER_SLOW: 1 / 3, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
+  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. (At a third, somebody who steers got so little of the world that hands off paid better.) */ STEER_SLOW: 0.4, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
   /** The wreck answers less and less beyond LEASH metres from the hit and gets no further than FENCE. */ LEASH: 170, FENCE: 285,
   /** Crashbreakers per crash; each one takes twice as many wrecks as the one before. */ BOOMS: 3,
   /** 800 m/s in the new dive do what 1,100 m/s did in version 2. */ ENERGY: 1.89,

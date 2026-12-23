@@ -2,7 +2,7 @@
 import { PI } from '../dmath.ts';
 import type { Vec3 } from '../../types.ts';
 import { type Builder, COMMUTER, type Place, type Recipe, setback } from './builder.ts';
-import { hangar, jet, navyShip, port, sphere, tank } from './kits.ts';
+import { fuse, hangar, jet, navyShip, port, sphere, tank } from './kits.ts';
 
 const STUCCO: Vec3[] = [[0.74, 0.7, 0.62], [0.7, 0.62, 0.5], [0.78, 0.75, 0.7], [0.66, 0.5, 0.38]];
 const legend: Record<string, Recipe> = {
@@ -22,8 +22,10 @@ function dress(b: Builder): void {
   b.lot(COMMUTER, 72, 9, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 73, 0, 9, 1, 3, 8, 0.95, 0, deck); b.lot(COMMUTER, 66, -12, 12, 1, 3, 8, 0.95, 0, deck);
   b.zone('flattop', 'THE FLAT ONE', 'Aircraft in rows. Domino, anyone', 0, 0, 110, 1, 'star');
   // the navy, at anchor, at length
-  b.at(0, 0); navyShip(b, -262, -66, 0.16, 18, 'The Cost Overrun', 'Delivered nine years late', true); navyShip(b, -424, 10, -0.5, 14, 'The Strongly Worded Letter', 'Crew on shore leave'); navyShip(b, 40, 176, -0.72, 14, 'The Undisclosed Amount', 'Crew also on shore leave');
-  b.add('ship', -250, -118, 13, 1, 2, 6.5, 6, 4.5, { name: 'The Quiet Part', note: 'Said out loud', y: -3, yaw: -0.1, tint: [0.09, 0.1, 0.11], worth: 2, mask: (ix, _y, iz) => iz === 0 || (ix > 0 && ix < 12) }); b.zone('navy', 'THE NAVY', 'On shore leave', -262, -66, 90, 0.5, 'port');
+  const magazine = (power: number) => ({ explosive: { kind: 'tnt' as const, power, radius: power * 13 + 14, delay: 0.35 } }); b.at(0, 0);
+  const fleet = [navyShip(b, 40, 176, -0.72, 14, 'The Undisclosed Amount', 'Crew also on shore leave', false, magazine(3)), navyShip(b, -262, -66, 0.16, 18, 'The Cost Overrun', 'Delivered nine years late', true, magazine(4)), navyShip(b, -424, 10, -0.5, 14, 'The Strongly Worded Letter', 'Crew on shore leave', false, magazine(3))];
+  fuse(fleet, 1.3, true); // one loses its temper, the others answer
+  b.add('ship', -250, -118, 13, 1, 2, 6.5, 6, 4.5, { name: 'The Quiet Part', note: 'Said out loud', y: -3, yaw: -0.1, tint: [0.09, 0.1, 0.11], worth: 2, mask: (ix, _y, iz) => iz === 0 || (ix > 0 && ix < 12) }); b.zone('navy', 'THE NAVY', 'Short temper, long budget', -262, -66, 90, 0.5, 'port');
   // naval station: piers, ships side by side, fuel where everybody can see it
   b.claim(11, 7, 'port'); for (const [dx, dz] of [[-22, -24], [-22, 0], [-22, 24], [3, -24], [3, 24]] as const) tank(b, dx, dz, 19, 13, 2.8, { name: 'Naval Fuel Tank', note: 'Smoking lamp: out' }); sphere(b, 4, 0, 13, 2.6); b.bldg('warehouse', 27, 0, 14, 62, 11, { name: 'Procurement Office', note: 'One hammer: $640' }); for (let i = 0; i < 4; i++) b.car('tanker', -10, -30 + i * 20, 0);
   b.zone('fuelpier', 'FUEL PIER', 'Smoking lamp is lit', 0, 0, 60, 0.95, 'boom');
@@ -68,6 +70,6 @@ export const SAN_DIEGO: Place = {
     roads: [{ kind: 'elevated', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 18, lanes: 4, name: 'The Big Blue Bridge' }, { kind: 'bridge', axis: 0, line: -240, lo: -336, hi: 48, y: 0, width: 20, lanes: 4, name: 'Harbor Drive' }, { kind: 'runway', axis: 0, line: -318, lo: -330, hi: 30, y: 0, width: 26, lanes: 0, name: 'Runway 27' }, { kind: 'runway', axis: 2, line: -350, lo: 80, hi: 380, y: 0, width: 26, lanes: 0, name: 'Runway 18' }],
   },
   x0: -624, z0: -336, palms: true, flow: { 0: [1, 2, 6, 9], 2: 'all' }, queues: [[0, 3, 7, 10, 0.85], [0, 4, 7, 9, 0.85], [0, 7, 11, 12, 0.85], [2, 8, 3, 4, 0.85], [2, 12, 6, 8, 0.8], [2, 11, 6, 8, 0.7]],
-  signs: { course: 246, cash: [[-30, 27, 0], [144, 9, 0]], x2: [-250, 14, -96], x4: [364, 6, 380], heartbreaker: [364, 6, 350], crashbreaker: [96, 9, 144] },
+  signs: { course: 246, cash: [[-30, 23, 0], [144, 8, 48]], x2: [144, 8, 80], x4: [-103, 6, 0], heartbreaker: [-103, 6, 30], crashbreaker: [192, 8, 48] },
   dress,
 };

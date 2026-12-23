@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { audit } from '../scripts/audit.ts';
+import { audit, chains } from '../scripts/audit.ts';
 import { fingerprint } from '../scripts/fingerprint.ts';
 import { laneX } from '../src/sim/city.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
@@ -27,15 +27,18 @@ for (const p of [...PLACES, ...NOWHERES]) {
 }
 
 test('a place is built in small slices, in less than 40 ms', () => {
-  for (const p of PLACES) { // the best of five: other work on the machine is not our fault
-    let total = Infinity, longest = 0;
-    for (let k = 0; k < 5; k++) { let sum = 0, most = 0; const g = buildLayout(p.n, true); for (;;) { const t = performance.now(), r = g.next(), d = performance.now() - t; most = Math.max(most, d); sum += d; if (r.done) break; } if (sum < total) { total = sum; longest = most; } }
-    assert.ok(total < 40, `${p.name}: ${total.toFixed(0)} ms`); assert.ok(longest < 12, `${p.name}: one slice took ${longest.toFixed(1)} ms`);
+  for (const p of PLACES) { // slice by slice the best of six runs: what else this machine is doing is not our fault
+    const best: number[] = []; for (let k = 0; k < 6; k++) { const g = buildLayout(p.n, true); for (let i = 0; ; i++) { const t = performance.now(), r = g.next(), d = performance.now() - t; best[i] = Math.min(best[i] ?? Infinity, d); if (r.done) break; } }
+    const total = best.reduce((a, b) => a + b, 0), longest = Math.max(...best); assert.ok(total < 40, `${p.name}: ${total.toFixed(0)} ms`); assert.ok(longest < 6, `${p.name}: slice ${best.indexOf(longest)} of ${best.length} took ${longest.toFixed(1)} ms`);
   }
 });
 
 test('eight signs, always the same eight', () => {
   for (const p of [...PLACES, ...NOWHERES]) { const L = layoutOf(p.n); assert.deepEqual(L.pickups.map((q) => q.type), ['fuel', 'cash', 'cash', 'cash', 'x2', 'x4', 'heartbreaker', 'crashbreaker']); assert.equal(L.pickups.filter((q) => q.stage === 'approach').length, 2); }
+});
+
+test('at least three things in every town go on by themselves once somebody has started them', () => {
+  for (const p of PLACES) assert.ok(chains(layoutOf(p.n)).filter((c) => c.links > 2).length >= 3, p.name);
 });
 
 test('nowhere in particular: sea, plain, desert, ice', () => {

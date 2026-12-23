@@ -12,6 +12,8 @@ const legend: Record<string, Recipe> = {
   T: { kind: 'city', plan: 'quad', mix: [['brick', 5, 'mansard'], ['concrete', 2], ['glass', 1]], floors: [6, 9], cover: 0.92, tints: PLASTER, parked: 0.36 },
   h: { kind: 'suburb', plan: 'houses', mix: [['house', 1]], floors: [1, 2], cover: 0.62, tints: PLASTER, parked: 0.12 },
 };
+/** All eight wear the same colour: whoever sees the circle from above knows that they belong together. */
+const ORANGE: Vec3 = [0.74, 0.27, 0.07];
 /** The ring, clockwise from Point 1: block, what they call it, and what they say. */
 const POINTS: readonly (readonly [number, number, string, string | undefined])[] = [
   [4, 10, 'Experiment Hall 1', 'Found what it was looking for'], [8, 9, 'Point 8: Beauty', 'Now slightly less'], [10, 6, 'Point 7: Beam Cleaning', 'Missed a spot'], [9, 3, 'Point 6: The Beam Dump', 'Finally used as intended'],
@@ -22,10 +24,10 @@ function dress(b: Builder): void {
   const ring: StructureDef[] = [];
   for (const [i, [c, r, name, note]] of POINTS.entries()) {
     const main = i % 4 === 0; b.claim(c, r, 'lot');
-    ring.push(main ? b.bldg('warehouse', -2, -8, 58, 34, 24, { name, note, look: 'collider', yaw: 0, hero: true, tint: [0.62, 0.62, 0.6], worth: 9, explosive: { kind: 'transformer', power: i ? 5.4 : 4.6, radius: i ? 78 : 64, delay: 0.25 } }, 8.4)
-      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: [0.56, 0.58, 0.6], worth: 6, explosive: { kind: 'transformer', power: 3.6, radius: 50, delay: 0.25 } }, 8.4));
-    sphere(b, 33, -24, 12, 2.4, { name: 'Liquid Helium', note: i === 2 ? 'Everybody sounds funny now' : undefined, tint: [0.8, 0.82, 0.84] }); sphere(b, 33, -8, 12, 2.4, { name: 'Liquid Helium', tint: [0.8, 0.82, 0.84] });
-    b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 24 : 21, 15, main ? 2 : 3, 4.3, 10.5, 0.95); if (!main) b.car('tanker', 22, -14, 0);
+    ring.push(main ? b.bldg('warehouse', -4, -8, 59, 42, 34, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3.4, explosive: { kind: 'transformer', power: 4, radius: 50, delay: 0.25 } }, 8.4)
+      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3, explosive: { kind: 'transformer', power: 2.2, radius: 30, delay: 0.25 } }, 8.4));
+    sphere(b, 33, -24, 12, main ? 2.2 : 1.5, { name: 'Liquid Helium', note: i === 2 ? 'Everybody sounds funny now' : undefined, tint: [0.8, 0.82, 0.84] }); if (main) sphere(b, 33, -8, 12, 2.2, { name: 'Liquid Helium', tint: [0.8, 0.82, 0.84] });
+    b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 27 : 21, 15, main ? 1 : 3, 4.3, 10.5, main ? 0.95 : 0.7);
     b.zone(i ? `p${i}` : 'hall1', name.toUpperCase().replace(/^POINT \d: /, ''), i ? 'One of eight' : 'One of eight. They are connected', 0, 0, i ? 48 : 70, i ? 0.6 : 1, i ? 'atom' : 'star');
   }
   // somebody planted a tree every eighteen metres above the tunnel. From up here it is a perfect circle
@@ -55,14 +57,14 @@ export const CERN: Place = {
   def: {
     id: 'cern', n: 5, name: 'CERN', hint: 'They were looking for a small collision.', lat: 46.2357, lon: 6.0553, turn: 0, squeeze: 9, seed: 1954, light: 'winter',
     blocks: [
-      '.....hh.......',
-      '..#..h#hh.....',
-      '.....hh.......',
-      'hh.......#h...',
-      '#h............',
-      'hh............',
-      '...hh.....#...',
-      '...hh......h..',
+      '..............',
+      '..#..h#.......',
+      '....hhh...h...',
+      '..h......#....',
+      '#hh...........',
+      '.hh...........',
+      '..........#...',
+      '...........h..',
       '.#.........h..',
       '...LL...#.....',
       '...L##L.......',
@@ -72,7 +74,7 @@ export const CERN: Place = {
       '....hM##TTTTM.',
       '......MMTTTTT.',
     ],
-    legend, prices: 1.25, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [100e6, 400e6, 1200e6], kits: [],
+    legend, prices: 1, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [100e6, 400e6, 1200e6], kits: [],
     roads: [
       { kind: 'bridge', axis: 2, line: -240, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route du Boson' }, { kind: 'bridge', axis: 0, line: -912, lo: -240, hi: 240, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' }, { kind: 'bridge', axis: 0, line: -816, lo: 144, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' },
       { kind: 'bridge', axis: 2, line: 528, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' }, { kind: 'bridge', axis: 0, line: -48, lo: -240, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de Meyrin' }, { kind: 'bridge', axis: 0, line: -336, lo: -240, hi: -144, y: 0, width: 14, lanes: 4, name: 'Chemin Vert' }, { kind: 'bridge', axis: 0, line: -240, lo: 528, hi: 624, y: 0, width: 14, lanes: 4, name: 'Chemin du Lac' }, { kind: 'bridge', axis: 0, line: 144, lo: 528, hi: 816, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' },
@@ -80,6 +82,6 @@ export const CERN: Place = {
     ],
   },
   x0: -432, z0: -1008, flow: { 0: [1, 2, 10, 12, 14], 2: [2, 5, 7, 10] }, queues: [[0, 11, 3, 6, 0.85], [2, 4, 10, 11, 0.85], [2, 6, 12, 14, 0.7], [0, 13, 6, 8, 0.75]],
-  signs: { course: 75, cash: [[96, 34, 0], [-60, 9, 48]], x2: [48, 9, 70], x4: [18, 8, 78], heartbreaker: [-18, 8, 78], crashbreaker: [0, 9, 48] },
+  signs: { course: 75, cash: [[88, 34, 0], [-48, 8, 64]], x2: [48, 8, 48], x4: [137, 5, 170], heartbreaker: [144, 6, 150], crashbreaker: [-48, 8, -40] },
   dress,
 };
