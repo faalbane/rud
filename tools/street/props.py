@@ -9,7 +9,7 @@ from leaves import CELL
 from trees import foliage, thin_out, set_lod, bushy
 
 GALV = M('#a7adb0', .46, .7, 'metal'); STEEL = M('#8d9396', .40, .8, 'metal'); ALU = M('#c3c7c9', .36, .8, 'metal'); CHROME = M('#dadcde', .18, 1.); RUBBER = M('#1a1b1c', .88); BLACK = M('#141517', .5); WHITE = M('#e2e1da', .48); DARK = M('#23282b', .5, .1, 'worn', wear=.35)
-CONC = M('#9d9991', .88, 0, 'conc'); WOOD = M('#b98a58', .62, 0, 'wood'); WOODD = M('#8d6440', .68, 0, 'wood'); POLE = M('#7c6a57', .85, 0, 'wood'); SOIL = M('#3a2c20', .96, 0, 'conc'); GLASS = M('#8fa7a6', .06, 0, 'leaf', GLASS_); LAMPW = M('#f3ecdc', .3, 0, kind=LAMP); PT = lambda c, r=.42, w=.4, k=PLAIN: M(c, r, 0, 'worn', k, w); PL = lambda c, r=.5: M(c, r)
+CONC = M('#9d9991', .88, 0, 'conc'); WOOD = M('#a98a66', .66, 0, 'wood'); WOODD = M('#80654a', .70, 0, 'wood'); POLE = M('#6f655a', .88, 0, 'wood'); SOIL = M('#3a2c20', .96, 0, 'conc'); GLASS = M('#8fa7a6', .06, 0, 'leaf', GLASS_); LAMPW = M('#f3ecdc', .3, 0, kind=LAMP); PT = lambda c, r=.42, w=.4, k=PLAIN: M(c, r, 0, 'worn', k, w); PL = lambda c, r=.5: M(c, r)
 def page(name, rough=.42): r = RECT[name]; return M('#ffffff', rough, 0, 'pageA' if r[0] == 0 else 'pageB'), r[1:]
 def pic(w, h, name, x=0, y=0, z=0, ry=0, rx=0, rough=.42, two=False):
     m, r = page(name, rough); p = decal(w, h, m, r, two); return [q.rot('x', rx).rot('y', ry).at(x, y, z) for q in (p if two else [p])]

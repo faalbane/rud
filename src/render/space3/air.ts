@@ -47,6 +47,22 @@ void main() {
   pc_fragColor = vec4(L, dot(exp(-view), vec3(0.3, 0.45, 0.25)));
 }`;
 
+/** The same sum in numbers, for one direction: light scattered into the way from km high along the angle el (above the horizontal), az away from the sun, whose height has the sine sun. */
+export function scattered(km: number, sun: number, az: number, el: number, out: THREE.Vector3): THREE.Vector3 {
+  const ER = 6371, BR = [4.8e-3, 12.2e-3, 28e-3], BO = [0.3e-3, 0.6e-3, 0.051e-3], BM = 6e-3, HR = 9.5, HM = 1.6, TOP = 100, ro = ER + km, b = ro * Math.sin(el), dt = b * b - (km - TOP) * (2 * ER + km + TOP), dg = b * b - km * (2 * ER + km); out.set(0, 0, 0); if (dt <= 0) return out;
+  const t0 = Math.max(0, -b - Math.sqrt(dt)); let t1 = -b + Math.sqrt(dt); if (b < 0 && dg > 0) t1 = -b - Math.sqrt(dg); if (t1 <= t0) return out;
+  const chap = (H: number, h: number, c: number): number => { const X = ER / H, a = h / H, s = Math.sqrt(X + a); if (c >= 0) return s / (s * c + 1) * Math.exp(-a); const x0 = Math.sqrt(Math.max(1 - c * c, 0)) * (X + a); return 2 * Math.sqrt(x0) * Math.exp(Math.min(X - x0, 40)) - s / (1 - c * s) * Math.exp(-a); };
+  const N = 16, ds = (t1 - t0) / N, cs = Math.sqrt(Math.max(0, 1 - sun * sun)), dx = Math.cos(el), dy = Math.sin(el), mu = dx * cs * Math.cos(az) + dy * sun, g = 0.76, pr = 0.0597 * (1 + mu * mu), pm = 0.0796 * 1.5 * (1 - g * g) / (2 + g * g) * (1 + mu * mu) / Math.pow(1 + g * g - 2 * g * mu, 1.5), view = [0, 0, 0], L = [0, 0, 0], two = [1.05, 1.12, 1.25];
+  for (let i = 0; i < N; i++) {
+    const t = t0 + (i + 0.5) * ds, x = dx * t, y = ro + dy * t, r = Math.hypot(x, y), h = Math.max(r - ER, 0), c = (x * cs * Math.cos(az) + y * sun) / r, dr = Math.exp(-h / HR), dm = Math.exp(-h / HM), day = Math.min(1, Math.max(0, (c + 0.2) / 0.45)), far = 1 - Math.exp(-view[1] * 1.5), q = (ER + h) / (ER + 25), s2 = q * q * (1 - c * c), oz = h > 25 && c >= 0 ? 0 : s2 < 1 ? (c < 0 && h > 25 ? 2 : 1) / Math.sqrt(1 - s2 + 2e-3) : 0;
+    for (let k = 0; k < 3; k++) {
+      const ext = BR[k] * dr + BM * 1.1 * dm + BO[k] * Math.max(0, 1 - Math.abs(h - 25) / 15), seen = Math.exp(-view[k] - ext * ds * 0.5), sunny = Math.exp(-(BR[k] * HR * chap(HR, h, c) + BM * 1.1 * HM * chap(HM, h, c) + BO[k] * 15 * oz)), twice = ([0.004, 0.007, 0.010][k] * (1 - far) + [0.10, 0.115, 0.13][k] * far) * day * day * (3 - 2 * day) * seen * Math.sqrt(sunny) * two[k];
+      view[k] += ext * ds; L[k] += ds * ((BR[k] * dr * pr + BM * dm * pm) * seen * sunny + (BR[k] * dr + BM * dm) * twice);
+    }
+  }
+  return out.set(L[0], L[1], L[2]);
+}
+
 export const triangle = (): THREE.BufferGeometry => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); return g; };
 export class Air {
   readonly target = new THREE.WebGLRenderTarget(192, 192, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });

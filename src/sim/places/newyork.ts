@@ -31,7 +31,7 @@ function dress(b: Builder): void {
   // very thin, very high, very empty
   for (const [c, r, dx, ny, name] of [[3, 2, -18, 39, 'Billionaire Pencil No. 1'], [4, 2, 14, 41, 'Billionaire Pencil No. 2']] as const) { b.claim(c, r).add('glass', dx, -20, 2, ny, 2, 8, 7.4, 8, { name, note: 'Units sold: 60. Units lived in: 0', hero: true, worth: 4.2, tint: [0.3, 0.34, 0.38] }); b.bldg('deco', -dx * 0.9, -14, 28, 30, 74, { tint: STONE[c % 4] }); b.bldg('concrete', 0, 22, 66, 20, 44, {}); }
   // on the river: a slab and a low hall for people who write statements
-  b.claim(6, 3, 'plaza').add('glass', -8, 4, 2, 20, 7, 9, 7.4, 8, { name: 'Headquarters of Strongly Worded Statements', note: 'Deeply concerned', hero: true, worth: 2.2, tint: [0.2, 0.32, 0.32] }); b.bldg('concrete', 18, 10, 18, 36, 12, { name: 'Hall of Resolutions', note: 'Adopted, 193 to 1' });
+  b.claim(6, 3, 'plaza').add('glass', -8, 4, 2, 17, 7, 9, 7.4, 8, { name: 'Headquarters of Strongly Worded Statements', note: 'Deeply concerned', hero: true, worth: 2.2, tint: [0.2, 0.32, 0.32] }); b.bldg('concrete', 18, 10, 18, 36, 12, { name: 'Hall of Resolutions', note: 'Adopted, 193 to 1' });
   b.lot([['limo', 2], ['suv', 1]], 20, -23, 5, 2, 3.6, 10.5, 1); b.zone('statements', 'STRONGLY WORDED STATEMENTS', '18,000 unpaid parking tickets', 0, 0, 50, 0.6, 'tower');
   b.claim(2, 4).bldg('warehouse', 0, 0, 66, 62, 26, { name: 'Basketball Arena', note: 'Season tickets: partially refunded', hero: true, tint: [0.5, 0.46, 0.4], worth: 3 }, 9);
   // no windows, no sign, no comment
@@ -72,7 +72,7 @@ export const NEW_YORK: Place = {
     kits: [{ kit: 'substation', col: 7, row: 7 }, { kit: 'stadium', col: 9, row: 2, name: 'Baseball Stadium', note: 'Rained out' }, { kit: 'port', col: 8, row: 11, turn: 3 }],
     roads: [{ kind: 'bridge', axis: 0, line: 336, lo: 292, hi: 572, y: 26, width: 24, lanes: 6, name: 'The Hanging Bridge' }, { kind: 'bridge', axis: 0, line: 528, lo: 100, hi: 384, y: 24, width: 22, lanes: 6, name: 'The Other Bridge' }],
   },
-  x0: -432, z0: -432, flow: { 0: [2, 6, 11], 2: 'all' }, queues: [[0, 4, 2, 5, 0.84], [0, 4, 9, 10, 0.5], [0, 5, 2, 6, 0.84], [0, 3, 2, 4, 0.55], [0, 8, 4, 6, 0.75], [0, 10, 4, 5, 0.8]],
+  x0: -432, z0: -432, flow: { 0: [2, 6, 11], 2: 'all' }, queues: [[0, 4, 2, 5, 0.84], [0, 4, 9, 10, 0.5], [0, 5, 2, 6, 0.84], [0, 3, 2, 4, 0.55], [0, 8, 4, 6, 0.75], [0, 10, 4, 5, 0.8], [2, 4, 3, 5, 0.85]],
   signs: { course: 245, cash: [[-96, 8, 48], [-48, 8, -64]], x2: [-144, 8, 48], x4: [-48, 8, 112], heartbreaker: [-48, 8, 82], crashbreaker: [96, 8, 48] },
   dress,
 };

@@ -5,7 +5,7 @@ import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LIGHT } from '../light/index.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
 import { spaceLayout } from '../../sim/places/space.ts';
-import { Air } from './air.ts';
+import { Air, scattered } from './air.ts';
 import { makeEarth } from './earth.ts';
 import { Eye } from './eye.ts';
 import { DEG, dot, EARTH, smooth } from './geo.ts';
@@ -51,10 +51,18 @@ export class Space implements PlaceModule {
     // the place ahead: thinner clouds, close-ups
     const lock = s.globe?.lock, n = s.globe ? lock?.place ?? 0 : s.place, spot = spotOf(n || maps.close[0].of); if (lock && lock.place !== this.old) { this.old = lock.place; this.want(lock.place); }
     if (spot) { const b = spot.basis.u; u.uAim.value.set(b[0], b[1], b[2], 0.75); }
+    this.veil(f, up);
     this.axes(maps.close[0].of || maps.close[1].of || maps.close[2].of, u.uQ.value, u.uAxes.value, u.uLat.value); this.axes(maps.close[3].of, u.uQo.value, u.uAxesO.value, u.uLatO.value);
     if (eye.home.on && s.step === 0) maps.home(); const [w, m, near, old] = maps.close; u.uGrain.value = old.map.z ? EARTH / 1000 / (Math.abs(old.map.z) * (old.of === STRAIT ? 1024 : 2048)) : 1; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
     if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
+  /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. */
+  private veil(f: FrameCtx, sun: number): void {
+    const u = this.earth.u, share = 1 - u.uCity.value, V = LIGHT.uVeil.value; if (f.sim.globe || share < 0.002) { V.set(0, 0, 0, 0); return; }
+    const c = f.camera.matrixWorld.elements, l = Math.hypot(c[12], c[13], c[14]) || 1, cv = Math.max(0.05, c[13] / l), at = this.light.out.sun, az = Math.acos(Math.min(1, Math.max(-1, -(c[12] * at.x + c[14] * at.z) / Math.max(1e-3, Math.hypot(c[12], c[14]) * Math.hypot(at.x, at.z)))));
+    const S = scattered(this.eye.km, sun, az, -Math.asin(cv), this.v).multiply(u.uSunE.value).multiplyScalar(share); V.set(S.x, S.y, S.z, share * (1 - Math.exp(-0.122 / (cv + 0.025 * Math.exp(-11 * cv)) * u.uEye.value.z)));
+  }
+  private v = new THREE.Vector3();
   /** The eye and the axes of the world as seen from the middle of a place's close-ups. */
   private axes(n: number, q: THREE.Vector3, axes: THREE.Matrix3, lat: THREE.Vector2): void {
     const s = spotOf(n); if (!s) { q.set(9, 9, 9); return; } const { e, n: N, u: Up } = s.basis, E = this.eye.seen, high = this.eye.e, d = dot, U = E.up;

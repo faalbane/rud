@@ -48,7 +48,7 @@ export const TOKYO: Place = {
       'LLLLp#pT#L~L',
       'LLLTpppTLL~L',
       'LLT#TTT#S~~L',
-      'SSSTTSSS~~~,',
+      'LSSTSSSS~~~,',
       'SSST#TSp~A~L',
       'SSSTTSL~~A~,',
       'LSSLLL~~~~ww',

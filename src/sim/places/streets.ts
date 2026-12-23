@@ -65,6 +65,12 @@ export function queue(b: Builder, axis: 0 | 2, line: number, from: number, full:
     while (q < 76) { const type = b.rng.weighted(b.traffic), L = VEHICLES[type].l; if (q + L > 78) break; if (b.rng.chance(full) && b.vehicles.length < FLEET) { const p = dir > 0 ? from + P - q - L / 2 : from + q + L / 2, x = axis === 0 ? p : line + lane, z = axis === 0 ? line + lane : p; if (!b.taken(x, z, 4) && !under(b, axis, line, p) && (!b.wet(x, z) || b.def.roads.some((r) => byHand(r, axis, line, from)))) push(b, { type, mode: 0, axis, dir, speed: 0, lo: 0, hi: 1, onDeck: false }, p, line + lane, 0); } q += L + b.rng.range(1.2, 3.4); }
   }
 }
+/** Two queues have met on a crossing and nobody has given way: something long across the middle, somebody in every mouth. */
+export function gridlock(b: Builder, x: number, z: number): void {
+  b.at(0, 0); if (b.vehicles.some((v) => v.mode === 0 && Math.abs(v.x - x) < 9 && Math.abs(v.z - z) < 9)) return;
+  b.car(b.rng.weighted([['tanker', 3], ['bus', 3], ['boxtruck', 1.5], ['garbage', 1]] as const), x, z, b.rng.range(0.6, 0.95) + (b.rng.chance(0.5) ? PI / 2 : 0));
+  for (const [dx, dz] of [[13, 0], [-13, 0], [0, 13], [0, -13]] as const) for (const k of [-1, 1]) if (b.rng.chance(0.8)) b.car(b.rng.weighted([['taxi', 3], ['sedan', 4], ['suv', 2], ['hatch', 2], ['sports', 0.5]] as const), x + dx + (dx ? 0 : k * 3.9), z + dz + (dx ? k * 3.9 : 0), (dx ? PI / 2 : 0) + (b.rng.chance(0.5) ? PI : 0) + b.rng.range(-0.16, 0.16));
+}
 /** An elevated road with a jam that crawls at walking pace: `n` lanes, half of them each way. */
 export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.traffic, gaps: readonly [number, number] = [2.5, 9]): void {
   for (let i = 0; i < r.lanes; i++) {

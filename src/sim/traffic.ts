@@ -58,7 +58,7 @@ export class Traffic {
     const far = (i: number, r: number) => { const d = V[i]; if (phys.awake[i] || d.y > 1 || sim.vehicleGlass[i]) return false; const a = d.mode ? laneX(d, sim.time) : 0, dx = (d.mode && d.axis === 0 ? a : d.x) - x, dz = (d.mode && d.axis === 2 ? a : d.z) - z; return dx * dx + dz * dz > r * r && !(d.mode && inTunnel(L, d, a)); };
     const take = (ok: (t: VehicleType) => boolean, r: number): number => { let k = rng.int(0, V.length - 1); for (let n = 0; n < V.length; n++, k = k + 1 < V.length ? k + 1 : 0) if (ok(V[k].type) && V[k].type !== 'forklift' && far(k, r)) return k; return -1; };
     for (let k = 0; k < CRASH.WAVES.length; k++) {
-      const w = ways[k % ways.length], want = w.open + 46 + k * 46, D = Math.min(want, w.room + 40), n = rng.int(6, 12), first = take((t) => t === LEADERS[(k + rng.int(0, 1)) % LEADERS.length], 200), leader = first >= 0 ? first : take((t) => LEADERS.includes(t), 160); if (leader < 0) continue;
+      const w = ways[k % ways.length], want = w.open + 24 + k * 56, D = Math.min(want, w.room + 40), n = rng.int(6, 12), first = take((t) => t === LEADERS[(k + rng.int(0, 1)) % LEADERS.length], 200), leader = first >= 0 ? first : take((t) => LEADERS.includes(t), 160); if (leader < 0) continue;
       const all: Body[] = []; let at = D; const place = (i: number, back: number, lane2: number): Body | null => {
         const p = w.goal - w.dir * back, c = w.line + lane(w.axis, w.dir, L.def.traffic.left, lane2), px = w.axis === 0 ? p : c, pz = w.axis === 0 ? c : p; if (sim.land.wet(px, pz)) return null; const l = this.specs[i].l;
         for (const o of busy) if (Math.abs(o.pos[0] - px) < 4 + (w.axis === 0 ? l / 2 + o.hz : 0) && Math.abs(o.pos[2] - pz) < 4 + (w.axis === 2 ? l / 2 + o.hz : 0) && Math.abs(w.axis === 0 ? o.pos[2] - pz : o.pos[0] - px) < 2.4) return null;
@@ -74,7 +74,7 @@ export class Traffic {
   private conduct(): void {
     const sim = this.sim, c = sim.crashSeconds, rate = clamp(sim.timeScale * 0.6 + 0.25, 0.3, 1);
     for (const w of this.waves) {
-      const p = w.axis === 0 ? w.lead.pos[0] : w.lead.pos[2], gap = Math.max(0, (w.goal - p) * w.dir), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), 9, 27), eta = Math.max(0.2, gap / v / rate);
+      const p = w.axis === 0 ? w.lead.pos[0] : w.lead.pos[2], gap = Math.max(0, (w.goal - p) * w.dir), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), 9, 29), eta = Math.max(0.2, gap / v / rate);
       for (const b of w.all) if (b.driver && !b.driver.braking && b.driver.wave >= 0) b.driver.v += clamp(v - b.driver.v, -6 * SIM_DT, 14 * SIM_DT);
       if (!w.told && (c > w.at - CRASH.WAVE_NOTICE || eta < CRASH.WAVE_NOTICE)) { w.told = true; const q = w.lead.pos, n = w.all.length; sim.emit({ t: 'wave', lead: w.lead.ref, n, pos: [q[0], q[1], q[2]], eta, label: `${w.lead.spec!.label} + ${n - 1}` }); }
     }
