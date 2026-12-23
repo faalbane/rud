@@ -16,6 +16,8 @@ export interface FrameCtx {
   phase: Phase;
   /** Damaged-area focus point the director is looking at (for LOD/shadow centring). */
   focus: THREE.Vector3;
+  /** A flight, not a film: seconds of the way to the Moon (voyage.ts) while it lasts, otherwise -1. */
+  voyage?: number;
 }
 
 /** A visual module. Must be cheap when idle, must never allocate per frame in hot paths, must support reset() for instant retry. */

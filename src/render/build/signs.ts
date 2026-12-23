@@ -1,4 +1,4 @@
-/** Shop signs, advertising and the names of the landmarks: drawn once with a canvas, five layers of 1024 x 512. All names are invented. */
+/** Shop signs, advertising and the names of the landmarks: drawn once with a canvas, five layers of 1024 x 512, a quarter of that on phones. All names are invented. */
 import * as THREE from 'three';
 
 const W = 1024, H = 512, LAYERS = 5;
@@ -27,19 +27,25 @@ const ADVERTS: ((g: Ctx, w: number, h: number) => void)[] = [
   (g, w, h) => { g.fillStyle = '#0b6e4f'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f1bb'; fit(g, 'PICKLEBALL', w - 40, 96, FACE); g.fillText('PICKLEBALL', w / 2, h * 0.36); fit(g, 'It is happening whether you like it or not', w - 40, 32, ROUND, 600); g.fillText('It is happening whether you like it or not', w / 2, h * 0.74); },
   (g, w, h) => { g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, w, h); g.fillStyle = '#c1121f'; fit(g, 'BLORB', w * 0.6, 120, ROUND); g.fillText('BLORB', w * 0.5, h * 0.42); g.fillStyle = '#222'; fit(g, 'You will know when you need it', w - 100, 32, SERIF, 500); g.fillText('You will know when you need it', w / 2, h * 0.8); },
 ];
-let sheet: { c: HTMLCanvasElement; g: Ctx } | null = null, data: Uint8Array<ArrayBuffer>, tex: THREE.DataArrayTexture;
-/** Canvas rows run down, texture rows up. */
-function keep(layer: number): void { const px = sheet!.g.getImageData(0, 0, W, H).data, base = layer * W * H * 4; for (let y = 0; y < H; y++) data.set(px.subarray(y * W * 4, (y + 1) * W * 4), base + (H - 1 - y) * W * 4); tex.addLayerUpdate(layer); }
+let sheet: { g: Ctx; r: THREE.WebGLRenderer; w: number; h: number } | null = null, tex: THREE.DataArrayTexture;
+interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: WebGLTexture): void; unbindTexture(): void; pixelStorei(k: number, v: number | boolean): void }
+/** What the canvas shows goes to a layer on the card, by hand and turned over (canvas rows run down, texture rows up): three.js would want ten megabytes of all five layers to stay in the page for the sake of the one that changes. */
+function keep(layer: number, last = false): void {
+  const { g, r, w, h } = sheet!, px = new Uint32Array(g.getImageData(0, 0, w, h).data.buffer), row = new Uint32Array(w); for (let y = 0; y < h >> 1; y++) { const a = y * w, b = (h - 1 - y) * w; row.set(px.subarray(a, a + w)); px.copyWithin(a, b, b + w); px.set(row, b); }
+  const gl = r.getContext() as WebGL2RenderingContext, S = r.state as unknown as GlState, T = gl.TEXTURE_2D_ARRAY, t = (r.properties as unknown as { get(o: object): { __webglTexture: WebGLTexture } }).get(tex).__webglTexture;
+  S.activeTexture(gl.TEXTURE0); S.bindTexture(T, t); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(T, 0, 0, 0, layer, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px.buffer)); if (last) gl.generateMipmap(T); S.unbindTexture();
+}
 /** A layer per frame: fonts and measuring take their time. */
-export async function signs(r: THREE.WebGLRenderer, breath: () => Promise<void>): Promise<THREE.DataArrayTexture> {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true })!; g.textAlign = 'center'; g.textBaseline = 'middle'; sheet = { c, g }; data = new Uint8Array(W * H * 4 * LAYERS); tex = new THREE.DataArrayTexture(data, W, H, LAYERS); tex.name = 'build signs'; tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+export async function signs(r: THREE.WebGLRenderer, breath: () => Promise<void>, small = 1): Promise<THREE.DataArrayTexture> {
+  const w = W / small, h = H / small, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; g.scale(1 / small, 1 / small); g.textAlign = 'center'; g.textBaseline = 'middle'; tex = new THREE.DataArrayTexture(null, w, h, LAYERS); tex.name = 'build signs'; tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+  tex.source.dataReady = false; tex.needsUpdate = true; r.initTexture(tex); sheet = { g, r, w, h }; // only the room for it
   for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let i = 0; i < 16; i++) shop(g, l * 16 + i, (i & 1) * 512, (7 - (i >> 1)) * 64); keep(l); await breath(); }
   for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let a = 0; a < 4; a++) { g.save(); g.beginPath(); g.rect((a & 1) * 512, (1 - (a >> 1)) * 256, 512, 256); g.clip(); g.translate((a & 1) * 512, (1 - (a >> 1)) * 256); ADVERTS[l * 4 + a](g, 512, 256); g.restore(); } keep(ADS_LAYER + l); await breath(); }
-  g.clearRect(0, 0, W, H); keep(4); tex.needsUpdate = true; r.initTexture(tex); return tex;
+  g.clearRect(0, 0, W, H); keep(4, true); return tex;
 }
 /** The names on the landmarks of this place, up to sixteen, dark letters or light ones on a clear ground. */
 export function heroSigns(names: readonly string[]): void {
   if (!sheet) return; const { g } = sheet; g.clearRect(0, 0, W, H);
   names.slice(0, 16).forEach((t, i) => { const x = (i & 1) * 512, y = (7 - (i >> 1)) * 64; g.fillStyle = '#ffffff'; fit(g, t.toUpperCase(), 496, 54, FACE); g.lineWidth = 3; g.strokeStyle = 'rgba(20,22,26,0.9)'; g.strokeText(t.toUpperCase(), x + 256, y + 34); g.fillText(t.toUpperCase(), x + 256, y + 34); });
-  keep(4); tex.needsUpdate = true;
+  keep(4, true);
 }

@@ -13,8 +13,9 @@ export interface TourState {
 /** Something on or above the globe with a sign on it, as seen on screen right now. */
 export interface PinView {
   kind: 'place' | 'ring' | 'moon'; /** PlaceDef.n for a place. */ place: number;
-  /** CSS pixels. Off screen or behind the horizon: the point on the rim (inset 5 %) in whose direction it lies. */ x: number; y: number; visible: boolean;
-  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number;
+  /** CSS pixels. Ahead but behind the horizon: the point of the horizon above it (`limb`). Out of the picture: a point on its rim, at the side the shorter turn goes to, the lower the further behind. */ x: number; y: number; visible: boolean; limb: boolean;
+  /** Which way an arrow there points, radians on the screen: 0 = right, a quarter turn = down. */ dir: number;
+  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number; /** Real kilometres, along the ground or through space. */ km: number;
 }
 export interface HudFrame {
   sim: SimView; events: readonly SimEvent[];
@@ -24,10 +25,13 @@ export interface HudFrame {
   tour: TourState | null;
   touch: boolean;                   // draw touch controls instead of key hints
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
+  /** In a video: the place it is going to come down in, for its title. */ where?: number;
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
   /** On the start line: time stands still until somebody touches a control, and the display says so. */
   ready?: boolean;
+  /** A flight, not a film: seconds of the way to the Moon (src/render/voyage.ts) while it lasts, otherwise -1. */
+  voyage?: number;
   playerName: string;
   /** Empty unless phase is 'orbit'. */
   pins: readonly PinView[];
@@ -93,6 +97,8 @@ export interface AudioFrame {
   /** Listener. */
   cam: { x: number; y: number; z: number; fx: number; fy: number; fz: number };
   realDt: number; timeScale: number; tour: TourState | null;
+  /** As in HudFrame: 0 at the end of the burn, VOYAGE.LENGTH (src/render/voyage.ts) over the Moon; the simulation stands still meanwhile. */
+  voyage?: number;
 }
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */

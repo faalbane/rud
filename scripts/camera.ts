@@ -10,6 +10,7 @@
  *   --trace: the path in words, every flick and every step. --fine 16.4: every single picture of 0.6 s from there, with and without the shaking.
  *   --fps 30: as on a slow machine, and as the photo studio does it (two steps of the simulation between two pictures).
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
+ *   --codes a,b,...: recorded runs (what stands behind #r= in a link) instead.
  *   --tour: runs every crash, then the round of the damage after it.
  *   --sheet out.png [--every 0.5] [--from 0] [--cols 5] [--size 384]: a contact sheet of the run, drawn as shaded boxes (greybox.ts); with --film of its clip. Seconds count from the first picture, --crash: from contact; --at wide (contact, blind, dash, track...): only shots of that name, --after 0.35 s and then --every 1 s, --max so many per run.
  * Before it: how far from the middle of the picture the point is that the ship flies at (90 %, 1 = the edge), and the largest step of the camera as seen from the ship, metres and degrees, the change of worlds included.
@@ -27,6 +28,7 @@ import { PRESETS } from '../src/render/light/presets.ts';
 import { LIGHT, sunVector } from '../src/render/light/state.ts';
 import type { FrameCtx } from '../src/render/module.ts';
 import { plan as plant } from '../src/render/street/plan.ts';
+import { decodeReplay } from '../src/sim/replay.ts';
 import { createSim, initPhysics, makeReplay, type RecordingSim, replayInput } from '../src/sim/sim.ts';
 import type { InputFrame, PlaceLayout, SimEvent, SimView, Start } from '../src/types.ts';
 import { Grey, Sheet } from './greybox.ts';
@@ -46,7 +48,7 @@ class Photographer {
 const photo = sheet ? new Photographer() : null;
 /** What the hand does after the hit: forward, nothing, left and right in turns, a beginner's flailing. */
 type Hand = 'up' | 'off' | 'weave' | 'wild';
-export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand; bot?: (s: RecordingSim) => InputFrame }
+export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand; bot?: (s: RecordingSim) => InputFrame; /** A run that has been flown already. */ frames?: InputFrame[] }
 /** Dives at a point of the place and uses its crashbreakers. */
 /** The hand of __rud.dropIn(place) in src/hooks.ts, so that everything the photo studio takes can be looked into here. */
 const studio = (s: SimView): InputFrame => {
@@ -65,6 +67,7 @@ export function pilot(p: Plan): (s: SimView) => InputFrame {
 }
 /** The landmarks and the ordinary streets of every place there is, in turns coasting and burning, with every kind of hand. */
 export function plans(): Plan[] {
+  if (has('--codes')) return args[args.indexOf('--codes') + 1].split(',').map((code, i): Plan => { const r = decodeReplay(code), at = [0, 0] as number[]; return { name: `code ${i}`, start: r.start, at: [at[0], 0, at[1]], burn: false, hand: 'off', frames: r.frames as InputFrame[], bot: (s) => replayInput(r.frames, s.step) }; });
   if (has('--studio')) return [1, 2, 3, 4, 5, 6, 7].map((place): Plan => ({ name: `studio ${place}`, start: { drop: true, place }, at: [0, 0, 0], burn: false, hand: 'up', bot: studio }));
   const out: Plan[] = [], hands: Hand[] = ['up', 'weave', 'wild', 'off', 'up', 'wild']; for (const place of has('--places') ? args[args.indexOf('--places') + 1].split(',').map(Number) : [2, 1]) {
     const s = createSim({ drop: true, place }); while (s.phase === 'orbit') s.tick({ sx: 0, sy: 0, burn: false, boom: false }); const L = s.layout, big = L.structures.filter((d) => d.name && d.ny * d.sy > 20).sort((a, b) => b.nx * b.ny * b.nz * b.sx * b.sy * b.sz - a.nx * a.ny * a.nz * a.sx * a.sy * a.sz), G = L.grid; s.free(); const seen = new Set<string>(); let n = 0;

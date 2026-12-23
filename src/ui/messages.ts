@@ -40,9 +40,9 @@ export class Messages {
       case 'orbitalHit': this.say('DELIVERED', 'That one is from earlier.', { style: 'white', rank: 2, k: 0.8 }); break;
       case 'biped': this.say('BLURRY PHOTOGRAPH', 'It has asked not to be named.', { rank: 3, k: 0.8, hold: 2.2 }); break;
       case 'quake': this.tremor(4.6 + e.strength * 3.6, sim.sinceImpact < 0 ? 'Unrelated, officially.' : 'Self-inflicted.'); break;
-      case 'tli': this.say('LEAVING EARTH', 'This is not on the flight plan.', { style: 'white', rank: 5, k: 0.9 }); break;
+      case 'tli': if (f.voyage === undefined) this.say('LEAVING EARTH', 'This is not on the flight plan.', { style: 'white', rank: 5, k: 0.9 }); break;
       case 'tliDenied': if (!this.denied) { this.denied = true; this.say('TEN TANKS NEEDED', 'The Endurable has ten.', { style: 'red', rank: 4, hold: 2.6, k: 0.9 }); } break;
-      case 'dock': if (e.state === 'contact') this.say('TEN TANKS', 'The paperwork calls this borrowing.', { rank: 5, hold: 2.4 }); else if (e.state === 'failed') this.say('PORT DENTED', 'They will want that back in one piece.', { style: 'red', rank: 4 }); break;
+      case 'dock': if (e.state === 'failed') this.say('PORT DENTED', 'They will want that back in one piece.', { style: 'red', rank: 4 }); break;
       case 'lunarHit': this.say('+' + money(e.value), 'That was protected.', { rank: e.value > 5e8 ? 3 : 2, value: e.value, key: 'm' }); break;
       case 'moonNudge': if (now - this.nudged > 1.4) { this.nudged = now; this.say(e.value >= 0.985 ? 'IT GAVE WAY' : 'THE MOON MOVED', e.value >= 0.985 ? 'That was holding the Moon up.' : e.value > 0.65 ? 'One firm push short of a very bad day.' : 'Tides unaffected. For now.', { style: 'white', rank: 4, k: 0.8 }); } break;
       case 'silo': if (e.state === 'dented') this.say('DENTED', e.failsafes ? 'It beeped. Grain should not beep.' : 'Unusually robust grain.', { style: 'white', rank: 4, k: 0.9 }); break;
@@ -59,17 +59,18 @@ export class Messages {
   /** The ground moved. Once per movement, whoever reports it first. */
   private tremor(size: number, line: string): void { if (this.now - this.shook < 3) return; this.shook = this.now; this.say(`MAGNITUDE ${size.toFixed(1)}`, line, { style: 'red', rank: 3, hold: 2 }); }
 
-  /** Draws it and speaks for its area. small: something is breaking, keep to the edge. low: base line of what was picked up. left: beside the ship instead of over it. */
-  draw(c: Ctx, st: Stage, now: number, y0: number, a: number, small: boolean, low: number, left: boolean): void {
-    this.now = now; if (a > 0.01) this.taken(c, st, now, low, a); let m = this.cur; if (m && now - m.at > m.hold + 0.25) { m = this.cur = this.next; this.next = null; if (m) m.at = now; } if (!m || a <= 0.01) return; const { W, q, dpr } = st, age = now - m.at, inn = easeOut(age / 0.14), out = smooth((age - m.hold) / 0.22), max = left && !st.tall ? W * 0.41 - st.ml : W - st.ml - st.mr, z = Math.min((small ? (st.tall ? 6.4 : 5.8) : st.tall ? 8.4 : 8.6) * q * m.k, max / slamWidth(m.big)), shake = age < 0.2 && !CALM ? (0.2 - age) * z * 0.3 : 0, x = left ? st.ml : W / 2, align = left ? 'left' as const : 'center' as const;
-    c.save(); c.globalAlpha *= a * Math.min(1, age * 14) * (1 - out); c.save(); c.translate(x + Math.sin(now * 90) * shake, y0 + z * 0.74 + Math.cos(now * 77) * shake); const s = lerp(small ? 1.5 : left ? 1.3 : 1.9, 1, inn); c.scale(s, s); slam(c, dpr, m.big, 0, 0, z, m.style, { align }); c.restore(); let h = z;
-    if (m.line) { const t = Math.max(15, (small ? 2.3 : 2.7) * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, max).forEach((l, i) => { text(c, l, x, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align, a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
-    c.restore(); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(left ? 0 : W / 2 - w / 2, y0 - 4, left ? st.ml + w : w, h + 10);
+  /** Draws it and speaks for its area. small: something is breaking, keep to the edge. low: base line of what was picked up. side: beside the ship instead of over it, to its left in a dive, to its right round the globe (the left belongs to the place there), where what was picked up stands as well. */
+  draw(c: Ctx, st: Stage, now: number, y0: number, a: number, small: boolean, low: number, side: 'left' | 'right' | null): void {
+    this.now = now; let m = this.cur; if (m && now - m.at > m.hold + 0.25) { m = this.cur = this.next; this.next = null; if (m) m.at = now; } const right = side === 'right', { W, q, dpr } = st, x0 = right ? (st.tall ? W / 2 + 3 * q : W * 0.6) : st.ml; if (a > 0.01) this.taken(c, st, now, right ? y0 + (m ? 13.5 : 4) * q : low, a, right ? x0 : null); if (!m || a <= 0.01) return;
+    const age = now - m.at, inn = easeOut(age / 0.14), out = smooth((age - m.hold) / 0.22), max = right ? W - st.mr - x0 : side && !st.tall ? W * 0.41 - st.ml : W - st.ml - st.mr, z = Math.min((small ? (st.tall ? 6.4 : 5.8) : right ? 7.6 : st.tall ? 8.4 : 8.6) * q * m.k, max / slamWidth(m.big)), shake = age < 0.2 && !CALM ? (0.2 - age) * z * 0.3 : 0, x = side ? x0 : W / 2, align = side ? 'left' as const : 'center' as const;
+    c.save(); c.globalAlpha *= a * Math.min(1, age * 14) * (1 - out); c.save(); c.translate(x + Math.sin(now * 90) * shake, y0 + z * 0.74 + Math.cos(now * 77) * shake); const s = lerp(small ? 1.5 : side ? 1.3 : 1.9, 1, inn); c.scale(s, s); slam(c, dpr, m.big, 0, 0, z, m.style, { align }); c.restore(); let h = z;
+    if (m.line) { const t = Math.max(right && st.tall ? 14 : 15, (small || right ? 2.3 : 2.7) * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, right ? Math.min(max, 46 * q) : max).forEach((l, i) => { text(c, l, x, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align, a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
+    c.restore(); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(side ? x0 - 4 : W / 2 - w / 2, y0 - 4, side === 'left' ? st.ml + w : w, h + 10);
   }
-  /** Rises out of the lower edge, where the thing went. */
-  private taken(c: Ctx, st: Stage, now: number, y: number, a: number): void {
-    const m = this.got; if (!m) return; const age = now - m.at, { W, q, dpr } = st, z = Math.min((st.tall ? 5.6 : 5.2) * q, (W - st.ml - st.mr) / slamWidth(m.big)); if (age > m.hold + 0.2) { this.got = null; return; }
-    c.save(); c.globalAlpha *= a * Math.min(1, age * 12) * (1 - smooth((age - m.hold) / 0.2)); slam(c, dpr, m.big, W / 2, y + (1 - easeOut(age / 0.16)) * z * 0.7, z, m.style, { align: 'center' }); c.restore();
+  /** Rises out of the lower edge, where the thing went; round the globe beside the flight line. */
+  private taken(c: Ctx, st: Stage, now: number, y: number, a: number, x: number | null): void {
+    const m = this.got; if (!m) return; const age = now - m.at, { W, q, dpr } = st, z = Math.min((st.tall ? 5.6 : 5.2) * q, (x === null ? W - st.ml - st.mr : W - st.mr - x) / slamWidth(m.big)); if (age > m.hold + 0.2) { this.got = null; return; }
+    c.save(); c.globalAlpha *= a * Math.min(1, age * 12) * (1 - smooth((age - m.hold) / 0.2)); slam(c, dpr, m.big, x ?? W / 2, y + (1 - easeOut(age / 0.16)) * z * 0.7, z, m.style, { align: x === null ? 'center' : 'left' }); c.restore();
   }
   get busy(): boolean { return !!this.cur && this.now - this.cur.at < this.cur.hold; }
 }

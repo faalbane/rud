@@ -131,6 +131,8 @@ void main() {
 
 const poseTex = () => { const t = new THREE.DataTexture(new Float32Array(MAX_SLABS * 3 * 2 * 4), MAX_SLABS * 3, 2, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
 
+/** The Moon as a picture: the root of its brightness, how it slopes to the right, how it slopes up, side by side. space3 shows it on the way there. */
+export const moonMap = (aniso = 8): THREE.Texture => loadMap(moonUrl, { wrap: false, aniso });
 export class Globe {
   readonly mesh: THREE.Mesh; readonly at = new THREE.Vector4(0, 0, 0, 1); readonly spin = new THREE.Matrix3();
   /** rgba32f rows: [offset, heat] [quaternion] [pivot, seed] per slab. */
@@ -141,7 +143,7 @@ export class Globe {
     const defines: Record<string, number> = {}; if (moon) defines.MOON = 1; if (q.tier === 'low') defines.LOW = 1;
     const m = new THREE.ShaderMaterial({
       uniforms: { ...u, uPose: { value: Globe.pose }, uRow: { value: row }, uAt: { value: this.at }, uSpin: { value: this.spin }, uCracks: { value: loadMap(cracksUrl, { aniso: an }) }, uTile: { value: loadMap(cloudTileUrl, { aniso: an }) },
-        uMap: { value: moon ? loadMap(moonUrl, { wrap: false, aniso: an }) : loadMap(earthUrl, { r8: false, wrap: false, aniso: an }) }, uClouds: { value: moon ? null : loadMap(cloudsUrl, { wrap: false, aniso: an }) }, uLights: { value: moon ? null : loadMap(lightsUrl, { wrap: false, aniso: an }) } },
+        uMap: { value: moon ? moonMap(an) : loadMap(earthUrl, { r8: false, wrap: false, aniso: an }) }, uClouds: { value: moon ? null : loadMap(cloudsUrl, { wrap: false, aniso: an }) }, uLights: { value: moon ? null : loadMap(lightsUrl, { wrap: false, aniso: an }) } },
       vertexShader: VERT, fragmentShader: FRAG, defines, toneMapped: false,
     });
     this.mesh = new THREE.Mesh(shell.geometry, m); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.name = moon ? 'moon' : 'earth';

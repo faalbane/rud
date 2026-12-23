@@ -16,9 +16,18 @@ export interface InvoiceModel {
   scale: string;
 }
 
+/** Who writes the remarks: remarks.ts, which comes with the game. The opening screen, where this file lives, has nothing to remark on. */
+export const adjuster = {
+  remark: (it: Pick<LedgerItem, 'key' | 'label' | 'note'>, _h: number): string | undefined => it.note,
+  /** A line that costs nothing. */
+  house: (_h: number): readonly [label: string, note?: string] | null => null,
+  fine: (_h: number): string => 'Payment due: immediately.',
+};
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
-/** The real-world comparison for a run; stable for its code, so invoice, image and post agree. */
-export const scaleOf = (s: { total: number; code: string }): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× '));
+/** What everything on the bill is drawn from: the run, not its code, because that changes with the name on it. The picture for a post has to say what the paper said. */
+export const seedOf = (s: Pick<RunSummary, 'total' | 'damage' | 'place' | 'stats'>): number => hash([s.total, s.damage, s.place, s.stats.impactSpeed, s.stats.vehicles, s.stats.props].join('|'));
+/** The real-world comparison for a run. */
+export const scaleOf = (s: Pick<RunSummary, 'total' | 'damage' | 'place' | 'stats'>): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, seedOf(s) >>> 4).replace(/(\d)x /, '$1× '));
 /** The figure at the bottom of the bill. */
 const grand = (total: number): string => (isDoom(total) ? 'EVERYTHING' : money(total));
 const subtotal = (m: InvoiceModel): string => (isDoom(m.total) ? 'Academic' : money(m.subtotal));
@@ -29,23 +38,33 @@ const HARMLESS = new Set(['b:ship', 'b:pileup', 'b:compound', 'b:cash']), NOTES 
 const secret = (it: LedgerItem, doom: boolean): boolean => (doom ? it.kind !== 'vehicle' && it.kind !== 'prop' && !HARMLESS.has(it.key) : /^m\d|^b:dust/.test(it.key));
 const marker = (label: string): string => { const i = label.indexOf(' ('); return i < 0 ? redact(label) : redact(label.slice(0, i)) + (/\d|impact|moon|deliver|returned/i.test(label.slice(i)) ? '' : label.slice(i)); };
 
+/** What the signs say where the rocket came down: miles in the States, kilometres elsewhere. */
+const LIMIT: Record<number, string> = { 1: '35', 2: '25', 3: '25', 4: '70', 5: '50 km', 6: '30 km', 7: '40 km' };
+function speedOf(v: number, place: number, doom: boolean): string {
+  const z = doom ? '' : LIMIT[place]; if (!z) return `${commas(v)} m/s (${commas(v * 2.23694)} mph)`;
+  return z.endsWith('km') ? `${commas(v * 3.6)} km/h in a ${z.slice(0, 2)} zone` : `${commas(v * 2.23694)} mph in a ${z} zone`;
+}
+
 /** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
 export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): InvoiceModel {
-  const groups = new Map<string, InvoiceRow & { silly: number }>(), doom = isDoom(s.total); let sealed = 0;
+  type Row = InvoiceRow & { /** How much its remark is worth: the paper has no room for all of them. */ grade: number };
+  const groups = new Map<string, Row>(), doom = isDoom(s.total), h = seedOf(s); let sealed = 0;
   for (const was of s.ledger) {
-    const it = secret(was, doom) ? { ...was, label: marker(was.label), note: was.value > 5e7 ? NOTES[sealed++ % NOTES.length] : undefined } : was;
-    const m = /^(.*?) ?×(\d+)$/.exec(it.label), g = groups.get(it.label);
-    if (g) { g.qty++; g.value += it.value; g.note ??= it.note; continue; }
-    groups.set(it.label, { label: it.label, note: it.note, qty: 1, value: it.value, silly: m ? 0 : (it.label.includes('(') ? 2 : 0) + (it.note ? 1.5 : 0) + (it.value < 1000 ? 1.5 : 0) });
+    const it = secret(was, doom) ? { ...was, label: marker(was.label), note: was.value > 5e7 ? NOTES[sealed++ % NOTES.length] : undefined } : { ...was, label: was.key === 'b:compound' ? was.label.replace('totalled twice', 'wrecks') : was.label, note: adjuster.remark(was, h) };
+    const g = groups.get(it.label); if (g) { g.qty++; g.value += it.value; g.note ??= it.note; continue; }
+    groups.set(it.label, { label: it.label, note: it.note, qty: 1, value: it.value, grade: HARMLESS.has(was.key) || was.key === 'b:chain' ? 2 : was.note ? 3 : 1 });
   }
-  const all = [...groups.values()].sort((a, b) => b.value - a.value), h = hash(s.code || String(s.total));
-  const jokes = Math.min(Math.floor(maxRows / (doom ? 2 : 3)), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), tail = all.slice(maxRows - jokes);
-  const silly = tail.filter((r) => r.silly >= 2 && r.value < 5e6).map((r) => ({ r, k: r.silly + (hash(r.label + h) % 100) / 60 })).sort((a, b) => b.k - a.k).slice(0, jokes).map((x) => x.r).sort((a, b) => b.value - a.value);
-  const rows = [...top, ...silly], left = all.filter((r) => !rows.includes(r));
+  const all = [...groups.values()].sort((a, b) => b.value - a.value), jokes = Math.min(Math.floor(maxRows / (doom ? 2 : 3)), Math.max(0, all.length - maxRows + 2)), top = all.slice(0, maxRows - jokes), small = all.slice(maxRows - jokes).filter((r) => r.value < 5e6);
+  /** Some of them, others for every run: rather one with a remark than one without. */
+  const some = (from: Row[], n: number) => from.map((r) => ({ r, k: (hash(r.label + h) % 100) + (r.note ? 45 : 0) })).sort((a, b) => b.k - a.k).slice(0, n).map((x) => x.r);
+  const kerb = small.filter((r) => r.value < 5000 * r.qty && r.label.includes('(')), odd = small.filter((r) => !kerb.includes(r) && (r.note || r.label.includes('('))), free = !doom && jokes && h % 5 < 3 ? adjuster.house(h) : null, last: Row[] = free ? [{ label: free[0], note: free[1], qty: 1, value: 0, grade: 4 }] : some(kerb, doom ? jokes : Math.min(1, jokes));
+  const silly = [...some(odd, jokes - last.length), ...last]; for (const r of silly) r.grade = 4;
+  const rows = [...top, ...silly].sort((a, b) => b.value - a.value), left = all.filter((r) => !rows.includes(r)); // as many remarks as the paper has room for, the ones everybody has seen go first
+  const noted = rows.filter((r) => r.note).sort((a, b) => b.grade - a.grade || b.value - a.value); for (const r of noted.slice(Math.ceil(maxRows * 0.6))) r.note = undefined;
   const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed, at = cap(publicPlace(s.stats.impactPlace || 'Unknown')), town = placeInfo(s.place)?.name;
   return {
     claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
-    holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : at, town: doom || !town || at.includes(town) || at.length + town.length > 30 ? '' : `, ${town}`, speed: `${commas(v)} m/s (${commas(v * 2.23694)} mph)`,
+    holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : at, town: doom || !town || at.includes(town) || at.length + town.length > 30 ? '' : `, ${town}`, speed: speedOf(v, s.place, doom),
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
   };
@@ -57,7 +76,6 @@ const bars = (h: number): number[] => { const out: number[] = []; let x = h || 1
 const FACTS = (m: InvoiceModel): [string, string, string?][] => [
   ['Policyholder', m.holder], ['Vehicle', 'Orbital rocket (1), used'], ['Cause of loss', 'Rapid Unscheduled Disassembly'], ['Point of impact', m.place, m.town], ['Impact speed', m.speed],
 ];
-const FINE = 'Payment due: immediately. We accept cash, card, or a replacement city. The good driver discount has been reviewed and found hilarious.';
 
 /** Long stamps are set in two lines, split near the middle. */
 const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; const mid = s.length / 2, at = [...s.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]; return [s.slice(0, at), s.slice(at + 1)]; };
@@ -97,7 +115,7 @@ export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLEle
       inked(stampSheet(n, n.length > 10 ? 52 : 100 * Math.min(1, 7 / n.length)), `stamp${n.length > 10 ? ' long' : ''}`, `Stamped: ${n}`)),
     el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),
     m.scale ? el('p', { class: 'inv-scale' }, `That is ${m.scale}.`) : '',
-    el('p', { class: 'inv-fine' }, FINE),
+    el('p', { class: 'inv-fine' }, adjuster.fine(m.hash)),
   );
   new ResizeObserver(() => paintSheet(sheet, paper.offsetWidth, paper.offsetHeight)).observe(paper); return paper;
 }

@@ -21,10 +21,10 @@ const SEASIDE = ['losangeles', 'sandiego', 'sea'], CITY = ['losangeles', 'newyor
 const styleOf = (l: PlaceLayout) => (l.def.id === 'tokyo' ? 2 : l.def.id === 'paris' || l.def.id === 'cern' ? 1 : 0);
 
 export async function createLand(c: StageCtx): Promise<PlaceModule> {
-  const maps = await loadMaps(c.renderer, c.quality), hurt = new Hurt(maps.tNoise), site = new Site(); await turn();
+  const maps = await loadMaps(c.renderer, c.quality), small = c.quality.tier === 'low', hurt = new Hurt(maps.tNoise, small), site = new Site(small); await turn();
   const land = new Uint8Array(N * N * 4), cover = new Uint8Array(N * N * 4), field = (d: Uint8Array) => { const t = new THREE.DataTexture(d, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tLand = field(land), tCover = field(cover);
   const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, 0, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, u = { tMat: { value: maps.tMat }, tNoise: { value: maps.tNoise }, uLay: { value: maps.uLay }, uLo: { value: maps.uLo }, uHi: { value: maps.uHi }, uAvg: { value: maps.uAvg }, ...GROW, uTimes: { value: new THREE.Vector3(2, 4, 8) }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
-  const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; await turn();
+  const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; hurt.onDig = (x, z, r) => tiles.dig(x, z, r); await turn();
   const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave: { value: maps.tWave }, tNoise: { value: maps.tNoise }, uNow: LIGHT.uTime, uRim: terrain.uRim, ...GROW }), object = new THREE.Group(); object.name = 'land';
   terrain.land.renderOrder = 6; terrain.walls.renderOrder = 5; terrain.runways.renderOrder = 7; tiles.meshes.forEach((m, i) => { m.renderOrder = 2 + i; }); object.add(...tiles.meshes, terrain.walls, terrain.land, terrain.runways, water.mesh, hurt.keep);
   const planes = Array.from({ length: 6 }, () => new THREE.Vector4()), eye = new THREE.Vector3(), M = new THREE.Matrix4(), wake = new THREE.Vector2(1e9, 0); let zoom = 1, time = 0;
@@ -48,7 +48,7 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
       if (f.sim.world !== undefined && f.sim.world !== 'city') return; hurt.events(ev, f.sim);
       for (const e of ev) if (e.t === 'splash') water.splash(e.pos[0], e.pos[2], time, 0.35 + e.strength * 0.5); else if (e.t === 'impact' && e.surface === 'water') water.splash(e.pos[0], e.pos[2], time, 1.6); else if (e.t === 'orbitalHit' && shoreAt(f.sim.layout.land, e.pos[0], e.pos[2]) < 0) water.splash(e.pos[0], e.pos[2], time, 1.3);
     },
-    reset() { hurt.reset(); water.reset(); },
+    reset() { hurt.reset(); tiles.reset(); water.reset(); },
     setQuality(_: Quality) { /* the pictures are cut to size when the module is made; everything else is the same at every level */ },
   };
 }

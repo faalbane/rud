@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import type { PinView } from '../contracts.ts';
 import type { QualityTier, SimEvent, SimView, World } from '../types.ts';
 import { layoutOf } from '../sim/places/index.ts';
+import { sure } from '../boot/net.ts';
 import { Backlog, Warmer, type Work } from '../boot/warm.ts';
 import type { Director } from './director.ts';
 import { Engine } from './engine.ts';
@@ -22,6 +23,7 @@ import type { Distortion } from './post.ts';
 import { MAX_WAVES } from './post.ts';
 import type { DoomModule } from './doom/index.ts';
 import type { MoonModule } from './moon/index.ts';
+import { smooth01 } from './voyage.ts';
 
 export type Slot = 'space' | 'ship' | 'fx' | 'sky' | 'land' | 'buildings' | 'cars' | 'streetside';
 /** What a module may have beyond PlaceModule. Looked up by name; nobody has to offer any of it. */
@@ -29,6 +31,7 @@ export interface StageModule extends PlaceModule {
   /** Overrides when it is seen (and updated). */
   shows?(f: FrameCtx): boolean;
   /** space: signs for the HUD, CSS pixels; light on the globe; "this place is probably next". */
+  /** space: a picture of the Moon that bears being looked at from close by. */ sharp?: THREE.Texture | null;
   pins?(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[]; globeLight?(f: FrameCtx): { preset: LightPreset; sun: THREE.Vector3 } | null; want?(place: number): void; /** The close-ups of the Earth around this place are in the picture. */ there?(place: number): Promise<void>;
   /** fx: what blasts do to the lens. ship: the hot air behind it. */
   readonly flash?: number; readonly shake?: number; readonly distortions?: readonly Distortion[]; readonly shimmer?: Distortion;
@@ -46,10 +49,10 @@ const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number,
 const HIDDEN = 0.5, LENS = 1, DUSK = 9, EXTRA = 20;
 /** Materials that nobody misses in the first picture: the fire of engines that are off, satellites on their way here, signs of pickups. */
 const LATER = /^(ship air|hardware|glow)$/;
-/** Docking happens in orbit, whatever the simulation calls it. */
-const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world);
-/** One dropped file must not cost the Moon. */
-const again = <T>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get));
+/** On the way to the Moon, which the simulation skips. */
+const under = (f: FrameCtx): boolean => f.voyage !== undefined && f.voyage >= 0;
+/** Docking happens in orbit, whatever the simulation calls it; so does the way to the Moon. */
+const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world), worldIn = (f: FrameCtx): World => (under(f) ? 'orbit' : worldOf(f.sim));
 
 export class Stage {
   readonly engine: Engine; readonly work: Backlog; readonly warm: Warmer;
@@ -84,7 +87,7 @@ export class Stage {
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; p.lost = false; if (!p.made) p.here = new Promise((ok) => { p.come = ok; }); return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
-      const m: StageModule = await (await again(FILES[file]))[name](c);
+      const m: StageModule = await (await sure(`render${file.slice(1)}`, FILES[file]))[name](c);
       p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); p.come(); performance.mark(`rud:made ${slot}`); await this.fill(p); performance.mark(`rud:full ${slot}`);
     })().catch((e: unknown) => { p.come(); if (!p.m) { p.made = null; p.lost = true; } console.warn(`[stage] ${slot}`, e); throw e; }));
   }
@@ -124,9 +127,9 @@ export class Stage {
   extras(): Promise<void> { return (this.more ??= this.work.add('moon and doom', EXTRA, this.extra()).catch((e: unknown) => { console.warn('[stage] extras', e); this.stranded = true; this.more = null; })); }
   private *extra(): Work {
     const E = this.engine, L = layoutOf(1), got: { M?: typeof import('./moon/index.ts'); D?: typeof import('./doom/index.ts') } = {};
-    yield Promise.all([again(() => import('./moon/index.ts')).then((m) => { got.M = m; }), again(() => import('./doom/index.ts')).then((m) => { got.D = m; })]);
+    yield Promise.all([sure('render/moon/index.ts', () => import('./moon/index.ts')).then((m) => { got.M = m; }), sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => { got.D = m; })]);
     if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield moon.preload(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
-    if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield doom.preload(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; }
+    if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield doom.preload(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; const s = this.parts.space.m; if (s) s.sharp = doom.moon; }
   }
   /** The run got to the Moon, or to the end of the world, before the scenery did. */
   missing(s: SimView): boolean { const m = !this.stranded && ((s.world === 'moon' && !this.moon) || (!!s.doom && !this.doom)); if (m) void this.extras(); return m; }
@@ -137,20 +140,21 @@ export class Stage {
     const E = this.engine, P = E.post, { sim } = f, D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
     if (end) dir.film = null; else dir.update(f, events);
     this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
-    if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
+    if (end) this.lastDays(D!, f); else if (f.voyage !== undefined) { if (under(f)) P.fade = 0; else if (sim.world === 'moon') P.fade = this.moon ? Math.max(P.fade, sim.phase === 'lunar' ? 1 - smooth01(sim.phaseTime / 0.5) : 0) : 1; }
+    else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0); // a film has no time for three days
     for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
     P.fade = Math.max(P.fade, this.curtain); E.hold = this.work.busy; E.render(f);
   }
   /** One world at a time: the globe, a city, the Moon, or what is left of the planet. The others cost nothing, not even an update. */
   update(f: FrameCtx, events: readonly SimEvent[]): void {
-    const w = worldOf(f.sim), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.looking = w === 'city'; this.lighten(f, w);
+    const w = worldIn(f), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.looking = w === 'city'; this.lighten(f, w);
     for (const p of Object.values(this.parts)) { const m = p.m; if (!m) continue; const on = p.built && !gone && (m.shows?.(f) ?? this.shows(p, f, w)); m.object.visible = on; if (on) this.turn(m, f, events); }
     if (D) { D.object.visible = over; if (over) this.turn(D, f, events); }
     if (this.moon) { const on = w === 'moon' && !gone; this.moon.object.visible = on; if (on) this.turn(this.moon, f, events); }
   }
   private turn(m: { onEvents?(e: readonly SimEvent[], f: FrameCtx): void; update(f: FrameCtx): void }, f: FrameCtx, events: readonly SimEvent[]): void { if (events.length) m.onEvents?.(events, f); m.update(f); }
   /** A place opens with its sky: a town under black space would be the only thing worse than none. */
-  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' : w === 'city' && p.place === f.sim.place && (p.slot === 'sky' || !this.parts.sky.m || this.parts.sky.place === p.place); }
+  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' && !under(f) : w === 'city' && p.place === f.sim.place && (p.slot === 'sky' || !this.parts.sky.m || this.parts.sky.place === p.place); }
 
   /** The hour goes with the place: the globe has its own light, which becomes that of the place while the ship falls through the air. The Moon brings its own sun. */
   private lighten(f: FrameCtx, w: World): void {

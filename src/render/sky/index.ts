@@ -47,10 +47,11 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
   for (int i = 0; i < 80; i++) {
     if (t > t1 || T < 0.015) break; vec3 p = o + d * t; float m = rudCloudIn(p), least = 5.0 + t * 0.0045; if (m < -4.0) { t += max(-m * 0.8, least); continue; }
     float h = clamp((p.y - uCloudB.x) * uCloudB.y, 0.0, 1.0), near = smoothstep(9000.0, 2500.0, t), f = mix(0.55, textureLod(tFine, p / 330.0, 0.0).r, 0.35 + 0.65 * near); if (near > 0.0) f = mix(f, textureLod(tFine, p / 97.0 + 0.37, 0.0).r, 0.34 * near);
-    float den = smoothstep(0.0, 26.0, m - (1.0 - f) * mix(30.0, 92.0, min(h * 3.0, 1.0)) + 6.0);
+    // what the billows leave of a thin part is a veil, not a crumb: density grows slowly from the skin inwards
+    float in_ = m - (1.0 - f) * mix(26.0, 78.0, min(h * 3.0, 1.0)) + 10.0, den = smoothstep(0.0, 74.0, in_); den *= 0.25 + 0.75 * den;
     if (den > 0.0) {
-      float k = 1.0 - exp(-den * 0.055 * least), sh = textureLod(tLit, vec3(p.xz * uCloudA.x + uCloudA.zw, h), 0.0).r * 0.030 + den * 0.5; vec3 e = exp(-sh * vec3(1.0, 0.32, 0.085));
-      vec3 c = sun * (dot(e, ph) * 5.0) + up * mix(0.34, 1.0, h) * 0.30 + low * (1.0 - h) * 0.55; L += T * k * c; far += T * k * t; w += T * k; T *= 1.0 - k; }
+      float k = 1.0 - exp(-den * 0.075 * least), sh = textureLod(tLit, vec3(p.xz * uCloudA.x + uCloudA.zw, h), 0.0).r * 0.026 + den * 0.45; vec3 e = exp(-sh * vec3(1.0, 0.30, 0.10));
+      vec3 c = sun * (dot(e, ph) * 3.1) * (0.60 + 0.80 * smoothstep(0.30, 0.78, f)) + up * mix(0.42, 0.85, h) * (0.55 + 0.65 * f) * 0.32 + low * (1.0 - h) * 0.20; L += T * k * c; far += T * k * t; w += T * k; T *= 1.0 - k; }
     t += least; }
   if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.35), 1.0) * al * smoothstep(14500.0, 9000.0, far);
 }
@@ -76,7 +77,7 @@ function* sunlit(shape: Uint8Array, sun: THREE.Vector3, grow: number, out: Uint1
 
 export async function createSky(): Promise<PlaceModule> {
   const volume = (n: number, f: number, data: Uint8Array | Uint16Array): THREE.Data3DTexture => { const t = new THREE.Data3DTexture(data, n, n, f); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-  const { shape, small, cirrus } = await pictures(), tile = volume(128, 32, shape), fine = volume(32, 32, small); fine.wrapR = THREE.RepeatWrapping;
+  const { shape: all, small, cirrus } = await pictures(), shape = all.slice(), tile = volume(128, 32, shape), fine = volume(32, 32, small); fine.wrapR = THREE.RepeatWrapping;
   const high = new THREE.DataTexture(cirrus, 512, 512, THREE.RedFormat); high.wrapS = high.wrapT = THREE.RepeatWrapping; high.minFilter = THREE.LinearMipmapLinearFilter; high.magFilter = THREE.LinearFilter; high.generateMipmaps = true; high.needsUpdate = true;
   const shade = new Uint16Array(128 * 128 * FLOORS), lit = volume(128, FLOORS, shade); lit.type = THREE.HalfFloatType;
   const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3());
@@ -88,6 +89,12 @@ export async function createSky(): Promise<PlaceModule> {
   const dome = part(0, 0, -1000), veil = part(1, LAYER_FX, -1000); dome.material.userData.encoded = true; fxBlending(veil.material);
   const object = new THREE.Group(); object.name = 'sky'; object.add(dome, veil); LIGHT.tCloud.value = tile; const B = LIGHT.uCloudB.value, A = LIGHT.uCloudA.value;
 
+  /** Fewer clouds are not smaller clouds: whole ones stay, others go. Leaves this share of the sky's area as it is and takes the rest away with a slope of one in three. */
+  const pick = function* (share: number): Generator<void, void, void> {
+    const N = 128, w = new Float32Array(N * N), count = new Uint32Array(256), t = (Math.PI * 2) / N; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i * t, z = j * t, v = 0.5 + 0.17 * (Math.cos(x + 1.3 + 0.8 * Math.sin(z)) + Math.cos(z + 2.1 + 0.9 * Math.sin(x)) + 0.9 * Math.cos(2 * x - z + 0.4) + 0.7 * Math.cos(x + 2 * z + 4)); w[j * N + i] = v; count[Math.min(255, Math.max(0, Math.floor(v * 256)))]++; }
+    let edge = 256, sum = 0; while (edge > 0 && sum < share * N * N) sum += count[--edge]; const cut_ = new Uint8Array(N * N); for (let i = 0; i < cut_.length; i++) cut_[i] = Math.min(255, Math.max(0, (edge / 256 - w[i]) * 900)); yield;
+    for (let k = 0; k < 32; k++) { for (let i = 0, o = k * N * N; i < N * N; i++) shape[o + i] = Math.max(0, all[o + i] - cut_[i]); if (k % 8 === 7) yield; } tile.needsUpdate = true;
+  };
   /** Lays the tile so that the sun stands free over the town, and so does the way there from where the ship is. */
   const arrange = (l: PlaceLayout, x0: number, y0: number, z0: number): void => {
     const p = PRESETS[l.def.light], sun = sunVector(p), grow = B.z, inside = (x: number, z: number, y: number): number => { const i = ((Math.floor(x / TILE * 128) % 128) + 128) % 128, j = ((Math.floor(z / TILE * 128) % 128) + 128) % 128, k = Math.min(31, Math.max(0, Math.floor((y - BASE) / TALL * 32))); return (shape[(k * 128 + j) * 128 + i] / 255 - 0.5) * 320 + grow; };
@@ -104,7 +111,7 @@ export async function createSky(): Promise<PlaceModule> {
 
   return {
     object,
-    *load(l: PlaceLayout) { setTown(l.bounds); B.set(BASE, 1 / TALL, (PRESETS[l.def.light].clouds - 0.4) * 150, 1); yield; arrange(l, 0, BASE + 250, 1300); yield* sunlit(shape, sunVector(PRESETS[l.def.light]), B.z, shade); lit.needsUpdate = true; },
+    *load(l: PlaceLayout) { setTown(l.bounds); B.set(BASE, 1 / TALL, 0, 1); yield* pick(Math.min(1, PRESETS[l.def.light].clouds * 1.5)); arrange(l, 0, BASE + 250, 1300); yield* sunlit(shape, sunVector(PRESETS[l.def.light]), B.z, shade); lit.needsUpdate = true; },
     onEvents(events: readonly SimEvent[], f: FrameCtx) { if (events.some((e) => e.t === 'arrive')) { const p = f.sim.rocket.pos; arrange(f.sim.layout, p[0], p[1], p[2]); for (const g of onLight) g(light.now); } },
     update(f: FrameCtx) {
       const on = f.sim.world === 'city'; object.visible = on; if (!on) return;

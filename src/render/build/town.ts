@@ -2,7 +2,7 @@
 import type { PlaceLayout, StructureDef, Vec3 } from '../../types.ts';
 import type { Assets } from './assets.ts';
 import { KIND, MERGED, WALL_MODE } from './glsl.ts';
-import { Store } from './store.ts';
+import { Store, W } from './store.ts';
 import { baysFor, dice, type Look, lookOf, storeysFor } from './styles.ts';
 
 /** Tangent and normal of the six faces in the building's axes: +x -x +y -y +z -z. Walls run left to right as seen from outside. */
@@ -45,6 +45,16 @@ export class Pen {
     const wx = s.x + x * cos + z * sin, wz = s.z - x * sin + z * cos, wy = s.y + y, a0 = (cell | ((e.flags ?? 0) << 17)) >>> 0, a2 = (this.row | (seed << 16)) >>> 0, a3 = (e.tint ?? this.tint) >>> 0, lo = e.meshlet ?? 0, hi = e.meshlet === undefined ? m.count : lo + 1;
     for (let k = lo; k < hi; k++) { const a1 = ((m.first + k * m.cls) | ((e.mode ?? 0) << 16) | ((e.extra ?? 0) << 24)) >>> 0; if (this.live) { const n = st.more(this.unit, a0, a1, a2, a3, wx, wy, wz, sx, sy, sz, qx, qy, qz, qw); if (this.log && n >= 0) this.log.push({ st, n }); } else st.add(this.unit, e.group ?? 0, a0, a1, a2, a3, wx, wy, wz, sx, sy, sz, qx, qy, qz, qw); }
   }
+  /** 32 quads whose places are written by somebody else, in this building's axes. Live only. */
+  quads(first: number, cell: number, mode: number, tint: number): void { const { s } = this.b; this.st.k32.more(this.unit, cell >>> 0, (first | (mode << 16)) >>> 0, this.row, tint >>> 0, s.x, s.y, s.z, 1, 1, 1, 0, Math.sin(s.yaw / 2), 0, Math.cos(s.yaw / 2)); }
+  /** Instance i of a store once more, somewhere else in this building and turned. Live only. */
+  again(st: Store, i: number, cell: number, x: number, y: number, z: number, q: readonly [number, number, number, number], mode: number, extra: number): void {
+    const { s, cos, sin } = this.b, o = i * W, S = Math.sin(s.yaw / 2), C = Math.cos(s.yaw / 2), [a, b, c, d] = q, { u, f } = st, n = st.more(this.unit, cell >>> 0, ((u[o + 1] & 0xffff) | (mode << 16) | (extra << 24)) >>> 0, u[o + 2], u[o + 3], s.x + x * cos + z * sin, s.y + y, s.z - x * sin + z * cos, f[o + 7], f[o + 8], f[o + 9], C * a + S * c, C * b + S * d, C * c - S * a, C * d - S * b); if (this.log && n >= 0) this.log.push({ st, n });
+  }
+  /** One cell of the facade, torn off: its lower left corner and turn in this building's axes. Live only. */
+  sheet(f: number, u: number, v: number, cell: number, x: number, y: number, z: number, q: readonly [number, number, number, number]): void {
+    const { s, cos, sin } = this.b, S = Math.sin(s.yaw / 2), C = Math.cos(s.yaw / 2), [a, b, c, d] = q, st = this.st.walls, n = st.more(this.unit, cell >>> 0, (255 | (f << 8) | ((WALL_MODE + KIND.facade) << 16)) >>> 0, this.row, (u | (v << 8) | (1 << 16) | (1 << 24)) >>> 0, s.x + x * cos + z * sin, s.y + y, s.z - x * sin + z * cos, f < 2 ? s.sz : s.sx, s.sy, 1, C * a + S * c, C * b + S * d, C * c - S * a, C * d - S * b); if (this.log && n >= 0) this.log.push({ st, n });
+  }
   /** Rectangle of wall, nu x nv cells of face f, lower left cell (u, v) counted along the face as seen from outside. */
   wall(kind: number, f: number, cell: number, plane: number, u: number, v: number, nu: number, nv: number, flags = 0, only = 255, group = 0): void {
     const { s, cos, sin } = this.b, F = FACES[f]; let x: number, y: number, z: number, w: number, h: number, qx = 0, qy = 0, qz = 0, qw = 1; const HX = s.nx * s.sx / 2, HZ = s.nz * s.sz / 2;
@@ -66,6 +76,9 @@ export function gridOf(s: StructureDef, f: number): Grid {
 }
 /** How far the face of a layer is from the middle, in cells (up: from the base). */
 export const planeOf = (s: StructureDef, f: number, layer: number): number => f < 2 ? s.nx / 2 - layer : f > 3 ? s.nz / 2 - layer : f === 2 ? s.ny - layer : layer;
+
+/** Layer, column and row of a cell on face f. */
+export const cellOn = (s: StructureDef, f: number, x: number, y: number, z: number): [number, number, number] => { switch (f) { case 0: return [s.nx - 1 - x, s.nz - 1 - z, y]; case 1: return [x, z, y]; case 4: return [s.nz - 1 - z, x, y]; case 5: return [z, s.nx - 1 - x, y]; case 2: return [s.ny - 1 - y, x, s.nz - 1 - z]; default: return [y, x, z]; } };
 
 const used = new Uint8Array(64 * 64);
 /** Every outer face of the grid as few rectangles. hit(f, layer, u, v, nu, nv, cell) */

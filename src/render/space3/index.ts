@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import type { PinView } from '../../contracts.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LIGHT } from '../light/index.ts';
-import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import type { PlaceLayout, Quality, SimEvent, Vec3 } from '../../types.ts';
 import { spaceLayout } from '../../sim/places/space.ts';
 import { Air, scattered } from './air.ts';
-import { makeEarth } from './earth.ts';
+import { DISC, makeEarth } from './earth.ts';
 import { Eye } from './eye.ts';
 import { DEG, dot, EARTH, smooth } from './geo.ts';
 import { Glow } from './glow.ts';
@@ -17,6 +17,7 @@ import { pins } from './pins.ts';
 import { spotOf, STRAIT } from './places.ts';
 import { GlobeLight } from './sky.ts';
 import { makeStars } from './stars.ts';
+import { earthAt, moonAt, Trip } from '../voyage.ts';
 
 const DIR = `${import.meta.env.BASE_URL}assets/space3/`;
 
@@ -44,29 +45,37 @@ export class Space implements PlaceModule {
   onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
-    const { eye, earth, maps } = this, u = earth.u, s = f.sim, away = s.world === 'moon'; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
-    eye.update(f); this.light.update(f, eye); maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
+    if (trip) this.travel(f, t); else { this.since = Infinity; eye.update(f); this.light.update(f, eye); } maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
-    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; u.uMoon.value.copy(this.moon[0]); u.uMoonX.value.copy(this.moon[1]); u.uMoonY.value.copy(this.moon[2]); if (A !== eye) for (const v of [u.uSun, u.uMoon, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); // sun and Moon stay where they are while the ball slides
+    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();
-    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = s.globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = s.globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; const show = s.globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
+    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; const show = globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
     const H = LIGHT.uSH.value as THREE.Vector3[]; u.uSkyUp.value.copy(H[0]).add(H[1]).sub(H[6]).sub(H[8]).max(ZERO);
-    this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - u.uCity.value);
+    this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); if (!trip) this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - u.uCity.value);
     // the place ahead: thinner clouds, close-ups
     const lock = s.globe?.lock, n = s.globe ? lock?.place ?? 0 : s.place, spot = spotOf(n || maps.close[0].of); if (lock && lock.place !== this.old) { this.old = lock.place; this.want(lock.place); }
     if (spot) { const b = spot.basis.u; u.uAim.value.set(b[0], b[1], b[2], 0.75); }
     this.veil(f, up);
     this.axes(maps.close[0].of || maps.close[1].of || maps.close[2].of, u.uQ.value, u.uAxes.value, u.uLat.value); this.axes(maps.close[3].of, u.uQo.value, u.uAxesO.value, u.uLatO.value);
     if (eye.home.on && s.step === 0) maps.home(); const [w, m, near, old] = maps.close; u.uGrain.value = old.of === STRAIT ? 2.4 : 0.8; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
-    if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.place, s.layout.def.squeeze, o.turn, o.lat, o.lon); }
+    if (!globe) { const o = s.origin ?? s.layout.def; this.ground(s.place, s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
   /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. */
   private veil(f: FrameCtx, sun: number): void {
-    const u = this.earth.u, share = 1 - u.uCity.value, V = LIGHT.uVeil.value; if (f.sim.globe || share < 0.002) { V.set(0, 0, 0, 0); return; }
+    const u = this.earth.u, share = 1 - u.uCity.value, V = LIGHT.uVeil.value; if (f.sim.globe || (f.voyage ?? -1) >= 0 || share < 0.002) { V.set(0, 0, 0, 0); return; }
     const c = f.camera.matrixWorld.elements, l = Math.hypot(c[12], c[13], c[14]) || 1, cv = Math.max(0.05, c[13] / l), at = this.light.out.sun, az = Math.acos(Math.min(1, Math.max(-1, -(c[12] * at.x + c[14] * at.z) / Math.max(1e-3, Math.hypot(c[12], c[14]) * Math.hypot(at.x, at.z)))));
     const clear = 0.58 + 0.42 * smooth(1.5, 9, 1 / cv); /* as in earth.ts */ const S = scattered(this.eye.km, sun, az, -Math.asin(cv), this.v).multiply(u.uSunE.value).multiplyScalar(share * clear); V.set(S.x, S.y, S.z, share * (1 - Math.exp(-0.122 / (cv + 0.025 * Math.exp(-11 * cv)) * u.uEye.value.z * clear)));
   }
   private v = new THREE.Vector3();
+  /** The way to the Moon (voyage.ts). The sharp picture of it comes with the end of the world (doom), which needs it too; whoever is faster sees the small one. */
+  sharp: THREE.Texture | null = null; private trip = new Trip(); private since = Infinity; private from: Vec3 = [0, 1, 0]; private x = new THREE.Vector3(); private y = new THREE.Vector3();
+  private travel(f: FrameCtx, t: number): void {
+    const { eye, trip } = this, u = this.earth.u; if (t < this.since) this.from = [...eye.up]; this.since = t; const d = trip.set(f.sim.rocket.quat, t); eye.leave(d.f, d.w, d.r, this.from, 0.30 * t, earthAt(t)); this.light.hold(d.sun, eye); this.glow.mesh.visible = false;
+    const B = eye.toBall; this.luna(this.v.copy(d.f).applyMatrix3(B), this.x.copy(d.r).applyMatrix3(B).negate(), this.y.copy(d.w).applyMatrix3(B), moonAt(t)); if (this.sharp?.image) { u.tMoon.value = this.sharp; u.uDisc.value.set(0.5, 362); }
+  }
+  /** Direction of the Moon, left and up on its disc, and its distance in its radii. */
+  private luna(m: THREE.Vector3, x: THREE.Vector3 | null, y: THREE.Vector3 | null, far: number): void { const u = this.earth.u; u.uMoon.value.set(m.x, m.y, m.z, far); if (x) u.uMoonX.value.copy(x); if (y) u.uMoonY.value.copy(y); if (far > 60 && u.tMoon.value !== this.disc) { u.tMoon.value = this.disc; u.uDisc.value.set(...DISC); } }
   /** The eye and the axes of the world as seen from the middle of a place's close-ups. */
   private axes(n: number, q: THREE.Vector3, axes: THREE.Matrix3, lat: THREE.Vector2): void {
     const s = spotOf(n); if (!s) { q.set(9, 9, 9); return; } const { e, n: N, u: Up } = s.basis, E = this.eye.seen, high = this.eye.e, d = dot, U = E.up;
