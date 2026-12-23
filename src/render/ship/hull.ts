@@ -47,7 +47,7 @@ void main() {
   Surf s = rudSurf(vC.rgb * vC.rgb * mix(vec3(1.0), skin, t), n); s.rough = mix(mix(vS.x, mask.r, t), 0.85, t * (1.0 - vC.g * vC.g)); // white paint is stored as white: what is darker is soot, towards the torn edge
   s.metal = mix(vS.y, mask.g, t); s.ao = vC.a * mix(1.0, mask.b, t);
   float lead = smoothstep(-6.0, -11.8, z), burnt = uChar * clamp(lead * 1.1 + 0.55 * smoothstep(0.0, -6.0, z) * (0.4 + mask.r), 0.0, 1.0); s.albedo *= mix(vec3(1.0), vec3(0.20, 0.17, 0.15), burnt * 0.8); s.rough = mix(s.rough, 0.8, burnt * 0.6);
-  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * pow(max(vS.w, 0.0), 14.0) * (0.25 + skin.g + 0.8 * mask.r); // the nose in the air stream; the last hand's breadth of a torn edge, or the inside of the bells
+  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * pow(max(vS.w, 0.0), 14.0) * (0.25 + skin.g + 0.8 * mask.r) * (uShift == 0.0 ? mix(0.46, 1.30, smoothstep(12.0, 10.7, z)) : 1.0); // the nose in the air stream; the last hand's breadth of a torn edge, or the inside of the bells: white at the bottom, red at the rim
   s.emit = vec3(1.0, 0.19, 0.03) * (hot * hot * 5.0 + torn * 3.0) + vec3(1.0, 0.62, 0.28) * (pow(hot, 5.0) * 12.0 + pow(min(torn, 1.6), 4.0) * 1.8);
   gl_FragColor = vec4(rudShade(s, vW) + s.albedo * vec3(1.35, 0.72, 0.32) * uFlame * smoothstep(7.0, 10.5, z), 1.0); }`;
 
