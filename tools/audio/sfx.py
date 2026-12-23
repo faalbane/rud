@@ -109,13 +109,6 @@ def donut():
 
 
 # ───────────────────────────── flight ─────────────────────────────
-@sfx('ignite')
-def ignite():
-    n = secs(1.15); x = 1.1 * sub(n, 150, 42, 0.05, 0.16) + 0.5 * crack(n, 101, 0.004) + 0.9 * boom(n, 102, 3200, 260, 0.1, 0.22, 1.6)
-    k = secs(0.2); add(x, modes(rng(103).standard_normal(k) * exp_env(k, 0.002), [310, 733, 1190, 1874, 2950], 0.05), 0.012, 0.5)
-    w = noise(n, 104) * seg(n, [(0, 0), (0.09, 1), (0.35, 0.35), (1.1, 0)]); return x + 0.32 * svf(w, expseg(n, [(0, 300), (0.12, 3600), (1.1, 500)]), 1.1, 'bp')
-
-
 @sfx('cutoff', db=-3)
 def cutoff():
     n = secs(0.95); x = noise(n, 111, curve((40, -4), (120, 0), (700, -10), (6000, -26))); y = svf(x, expseg(n, [(0, 4500), (0.3, 420), (0.95, 90)]), 1.0) * exp_env(n, 0.2)
@@ -242,23 +235,6 @@ def charge():
     add(x, bell(k, 1174.7, 0.09, 0.8, 2.0), 0.862, 0.4); return np.tanh(x * 1.2)
 
 
-@sfx('breaker', stereo=True, db=2)
-def breaker():
-    """Crashbreaker: a suck of air, then all the remaining fuel at once."""
-    n = secs(2.9); at = 0.075; k = secs(at); pre = noise(k, 1051) * np.linspace(0, 1, k) ** 2.5
-    core = np.zeros(n); add(core, crack(n, 1052, 0.014, 8), 0); add(core, 1.1 * boom(n, 1053, 8000, 150, 0.36, 0.55, 6, 0.5) + 0.8 * sub(n, 130, 34, 0.24, 0.55, 3), 0.018)
-    ring = np.sin(TAU * np.cumsum(expseg(n, [(0, 1900), (0.5, 160), (2.9, 60)])) / SR) * exp_env(n, 0.13); out = []
-    for c in range(2):
-        flame = svf(noise(n, 1055 + c), expseg(n, [(0, 5000), (0.4, 1500), (2.9, 160)]), 0.8) * expseg(n, [(0, 0.3), (0.1, 1), (0.6, 0.45), (2.9, 0.003)]) * np.clip(1 + 0.5 * noise(n, 1057 + c, curve((3, 0), (14, 0), (28, -20))), 0.1, 3)
-        x = np.tanh(core + 0.42 * flame + 0.3 * ring); y = np.zeros(n); add(y, svf(pre, 2600, 0.9) * 0.7, 0); add(y, x, at); out.append(y)
-    return fade(np.array(out), 0, 0.3)
-
-
-@sfx('pulse')
-def pulse():
-    n = secs(0.6); a = sub(n, 88, 50, 0.05, 0.075, 2.6); b = np.zeros(n); add(b, a, 0.19, 0.62); return fade(a + b, 0.004, 0.05)
-
-
 @sfx('return', stereo=True, db=-1)
 def ret():
     """Time coming back."""
@@ -267,29 +243,6 @@ def ret():
 
 
 # ───────────────────────────── the bill ─────────────────────────────
-@sfx('tick', db=-6)
-def tick():
-    n = secs(0.045); r = rng(1101); return norm(modes(r.standard_normal(n) * exp_env(n, 0.0005), [2350, 3900, 6400], [0.006, 0.004, 0.002])) + 0.35 * np.sin(TAU * 1174.7 * tline(n)) * exp_env(n, 0.008)
-
-
-@sfx('cash')
-def cash():
-    n = secs(1.15); r = rng(1111); x = np.zeros(n); k = secs(0.16)
-    add(x, norm(modes(r.standard_normal(k) * exp_env(k, 0.002), [420, 980, 1720, 2600], 0.018)), 0, 0.7); add(x, norm(modes(r.standard_normal(k) * exp_env(k, 0.003), [300, 760, 1900, 3100], 0.022)), 0.075, 0.8)
-    for f, g, tau in [(2093, 1, 0.3), (2637, 0.7, 0.26), (4212, 0.5, 0.16), (5588, 0.35, 0.1), (7030, 0.2, 0.06)]: k = secs(1.0); add(x, np.sin(TAU * f * tline(k)) * exp_env(k, tau), 0.13, 0.42 * g)
-    x += 0.25 * norm(grains(n, 1112, 70, shard, False, lambda s: (s > 0.18) * np.exp(-max(0, s - 0.18) / 0.12))); return np.tanh(x * 1.1)
-
-
-@sfx('slam', stereo=True, db=1)
-def slam():
-    """The multiplier landing on the total. D minor, naturally."""
-    n = secs(2.3); r = rng(1121); core = 0.9 * crack(n, 1122, 0.01, 6) + 0.65 * sub(n, 150, 36.7, 0.09, 0.42, 2.6) + 0.95 * boom(n, 1123, 6500, 240, 0.16, 0.24, 4); out = []
-    for c in range(2):
-        chord = sum(osc(np.full(n, f * (1 + (c - 0.5) * 0.006 * s)), 'saw', 0.17 * i) for i, (f, s) in enumerate([(73.4, 1), (110, -1), (146.8, 1), (220, -1), (293.7, 1), (349.2, -1), (440, 1)]))
-        out.append(np.tanh(core + 0.34 * svf(chord, expseg(n, [(0, 5200), (0.25, 1900), (2.3, 140)]), 0.9) * expseg(n, [(0, 1), (0.4, 0.6), (2.3, 0.006)])))
-    return fade(np.array(out), 0, 0.2)
-
-
 @sfx('womp', db=-2)
 def womp():
     """Half multiplier. A trombone has opinions."""
@@ -298,29 +251,6 @@ def womp():
         n = secs(d); t = tline(n); fr = f * (1 - 0.035 * np.exp(-t / 0.03)) * (1 + 0.013 * np.sin(TAU * 5.6 * t) * np.clip(t / 0.25 - 0.5, 0, 1)) * (1 - 0.06 * np.clip((t - 0.35) / 0.43, 0, 1) if d > 0.5 else 1); e = seg(n, [(0, 0), (0.035, 1), (d * 0.7, 0.75), (d, 0)])
         wah = 380 + 1250 * np.sin(np.pi * np.clip(t / d, 0, 1)) ** 0.8; add(x, np.tanh(svf(osc(fr, 'saw') * 1.3, wah, 2.6) * e * 1.3), at)
     return x
-
-
-@sfx('stamp')
-def stamp():
-    n = secs(0.5); r = rng(1131); e = r.standard_normal(n) * exp_env(n, 0.003); return np.tanh(0.6 * sub(n, 150, 78, 0.025, 0.05, 2.4) + 1.1 * norm(modes(e, [190, 330, 540, 910, 1500], [0.03, 0.025, 0.018, 0.012, 0.008])) + 0.6 * bp(e, 1200, 6000) + 0.12 * np.roll(bp(r.standard_normal(n) * exp_env(n, 0.03), 2000, 7000), secs(0.1)))
-
-
-@sfx('printer', db=-5)
-def printer():
-    """Thermal receipt printer: stepper chatter per line, then the tear."""
-    n = secs(1.95); r = rng(1141); x = np.zeros(n); t = 0.02
-    while t < 1.42:
-        d = r.uniform(0.045, 0.1); k = secs(d); f = r.choice([1310, 1470, 1610]); s = np.sign(np.sin(TAU * f / 6 * tline(k))) * 0.5 + np.sin(TAU * f * tline(k)); add(x, fade(svf(s + 0.5 * r.standard_normal(k), 2900, 1.6, 'bp'), 0.003, 0.006), t, r.uniform(0.7, 1)); t += d + r.uniform(0.012, 0.03)
-    k = secs(0.32); tear = hp(r.standard_normal(k), 1700) * np.clip(noise(k, 1142, curve((20, 0), (150, 0), (300, -20))), 0, 3) * seg(k, [(0, 0.1), (0.2, 1), (0.32, 0)]); add(x, tear, 1.56, 0.55); return x
-
-
-@sfx('hover', db=-12)
-def hover(): n = secs(0.05); return fade(np.sin(TAU * 1760 * tline(n)) * exp_env(n, 0.008), 0.001, 0.01)
-
-
-@sfx('click', db=-5)
-def click():
-    n = secs(0.12); r = rng(1161); return norm(modes(r.standard_normal(n) * exp_env(n, 0.0008), [880, 1970, 3650], [0.011, 0.007, 0.004])) + 0.5 * sub(n, 190, 90, 0.012, 0.02)
 
 
 @sfx('record', stereo=True, db=-2)

@@ -10,15 +10,20 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT = 
 WAV = os.environ.get('RUD_WAV', '/tmp/rud-audio')
 GAP, MARK, WRAP = 0.09, 0.02, 0.12  # silence between sprites, position of the sync click, loop overlap on each side
 LEAD = 0.25                         # first sound starts here
-BRIGHT = set('glass glass1 glass2 glass3 rattle pickup smash1 smash2 whistle1 whistle2 crackle zap1 zap2 tick cash printer hover click clang1 clang2 stamp lock'.split())
-# Dark sounds do not need treble: half the sample rate, half the bytes.
-PACKS = {'big': ['-q:a', '8', '-ar', '32000'], 'fx': ['-q:a', '8', '-ar', '32000'], 'low': ['-q:a', '8', '-ar', '24000'], 'pads': ['-abr', '1', '-b:a', '36k', '-ar', '24000']}
-STEREO = ('big', 'pads')
-home = lambda k, d: d.get('pack') or ('big' if d['stereo'] else 'fx' if k in BRIGHT else 'low')
+# One file per moment, so that nothing is fetched or unpacked before it can be needed: the way there, the crash, and what most runs never meet.
+GO = set('engine entry wind rattle tear scream city cabin ignite cutoff dud fuel gasp lock pickup dry valve1 valve2 valve3 smash1 smash2 click hover radio1 radio2 radio3'.split())
+LIFT = set('launch arrive mach punch riser'.split())
+RARE = set('donut roll icecream siren chime quake huff bong hatch moonhit alien1 alien2 tone ding womp jet hum dough offline whistle1 whistle2 bang1 bang2 whoosh1 whoosh2 whoosh3 gull1 gull2 foghorn church cowbells crossing train surf'.split())
+PADS = set('reactor clamps docked core worldhit worldend'.split())
+FX = set('glass glass1 glass2 glass3 crackle zap1 zap2 clang1 clang2 clang3 rain1 rain2 cash printer stamp'.split())
+# Dark sounds do not need treble: less sample rate, fewer bytes, less memory. The second number is the rate they are unpacked at.
+PACKS = {'go': (['-q:a', '8', '-ar', '32000'], 32000), 'lift': (['-q:a', '8', '-ar', '32000'], 32000), 'low': (['-q:a', '8', '-ar', '24000'], 24000), 'fx': (['-q:a', '8', '-ar', '32000'], 32000), 'big': (['-q:a', '8', '-ar', '32000'], 32000), 'rare': (['-q:a', '8', '-ar', '24000'], 24000), 'pads': (['-q:a', '8', '-ar', '24000'], 24000)}
+STEREO = ('lift', 'big', 'pads')
+home = lambda k, d: next((p for p, names in (('go', GO), ('lift', LIFT), ('rare', RARE), ('pads', PADS), ('fx', FX)) if k in names), None) or d.get('pack') or ('big' if d['stereo'] else 'low')
 
 
 def table():
-    import sfx, hazards, space, cues, crash
+    import sfx, hazards, space, cues, crash, trip, town
     return sfx.SFX
 
 
@@ -75,19 +80,22 @@ def main():
         with ProcessPoolExecutor(3) as ex:
             for k, x in ex.map(one, todo): wavfile.write(f'{WAV}/sfx/{k}.wav', SR, x.T.astype(np.float32))
         done = {k: wavfile.read(f'{WAV}/sfx/{k}.wav')[1].T.astype(float) for k in SFX}
-        for file, q in PACKS.items(): x, m = pack([(k, done[k]) for k in SFX if home(k, SFX[k]) == file], file in STEREO); encode(file, x, q); joins(file, m); man[file] = m
+        for file, (q, _) in PACKS.items(): x, m = pack([(k, done[k]) for k in SFX if home(k, SFX[k]) == file], file in STEREO); encode(file, x, q); joins(file, m); man[file] = m
     if 'music' in a:
         import music
-        stems, meta = music.render(); w = secs(WRAP)
-        for k, x in stems.items(): encode(k, np.concatenate([click(secs(LEAD), 2), fade(x[:, -w:], 0.01, 0), x, x[:, :w]], axis=1), meta['q'][k])
-        man['music'] = {'start': LEAD + WRAP, 'length': meta['length'], 'bar': meta['bar'], 'drops': meta['drops']}
+        stems, meta = music.render(); w, n = secs(WRAP), round(8 * meta['bar'] * SR); o, c = secs(0.06), secs(0.035); up = np.linspace(0, 1, c)  # four pieces of eight bars, each a loop of its own: one of them per run is enough, and a quarter of the memory
+        for k, x in stems.items():
+            for i, bar in enumerate(meta['drops']):
+                at = round(bar * meta['bar'] * SR); y = np.take(x, np.arange(at - w, at + n + w), axis=1, mode='wrap'); lead = y[:, w - o:w].copy(); e = w + n; y[:, e - o:e - o + c] = y[:, e - o:e - o + c] * (1 - up) + lead[:, :c] * up; y[:, e - o + c:e] = lead[:, c:]; y[:, e:] = y[:, w:2 * w]
+                encode(f'{k}{i + 1}', np.concatenate([click(secs(LEAD), 2), fade(y, 0.01, 0)], axis=1), meta['q'][k])
+        man['music'] = {'start': LEAD + WRAP, 'length': round(n / SR, 6)}
     if 'hold' in a:
         import hold
         x, meta = hold.render(); w = secs(WRAP); encode('hold', np.concatenate([click(secs(LEAD), 1), fade(x[None, -w:], 0.01, 0), x[None], x[None, :w]], axis=1), ['-b:a', '32k', '-ar', '24000']); man['hold'] = {'start': LEAD + WRAP, 'length': meta['length']}
     if 'rush' in a:
         import rush
         x, meta = rush.render(); encode('rush', np.concatenate([click(secs(LEAD), 2), x], axis=1), ['-b:a', '46k', '-abr', '1', '-ar', '32000']); man['rush'] = {'start': LEAD, 'length': meta['length'], 'end': meta['end']}
-    json.dump(man, open(MAN, 'w'), separators=(',', ':')); print(f'{time.time() - t0:.0f}s, total', sum(os.path.getsize(f'{OUT}/{f}') for f in os.listdir(OUT)) // 1024, 'KB')
+    man['rate'] = {**{k: r for k, (_, r) in PACKS.items()}, 'pulse': 24000, 'drive': 32000, 'hold': 24000, 'rush': 32000}; man = {k: man[k] for k in (*PACKS, 'music', 'hold', 'rush', 'rate') if k in man}; json.dump(man, open(MAN, 'w'), separators=(',', ':')); print(f'{time.time() - t0:.0f}s, total', sum(os.path.getsize(f'{OUT}/{f}') for f in os.listdir(OUT)) // 1024, 'KB')
 
 
 if __name__ == '__main__': main()

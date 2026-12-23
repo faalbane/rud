@@ -1,6 +1,4 @@
 /** Everything about files that can go wrong on the way here. */
-import { isMobile } from '../render/quality.ts';
-import type { QualityTier } from '../types.ts';
 import { patience, stubborn } from './stubborn.ts';
 
 /**
@@ -26,11 +24,3 @@ const CODE = (globalThis as unknown as { __code?: Record<string, string[]> }).__
 export async function sure<T>(name: string, get: () => Promise<T>): Promise<T> {
   await Promise.all((CODE[name] ?? []).map(async (f) => { const r = await fetch(f); await r.arrayBuffer(); })).catch(() => {}); return get().catch(() => patience(1).then(get));
 }
-
-/** Ask for a file before anybody needs it. The later request for the same URL finds it already here. */
-export function preload(url: string, as: 'image' | 'fetch', priority: 'high' | 'low' | 'auto' = 'auto'): void {
-  const l = document.createElement('link'); l.rel = 'preload'; l.as = as; if (new URL(url, location.href).origin !== location.origin) l.crossOrigin = 'anonymous'; l.fetchPriority = priority; l.href = url; document.head.append(l);
-}
-
-/** Fire and smoke, in the size this tier uses. Same rule as preload() in src/render/fx/index.ts. */
-export const atlasUrls = (tier: QualityTier): string[] => ['a', 'b', 'm', 'o', 'e'].map((k) => `${import.meta.env.BASE_URL}assets/fx/${k}${tier === 'low' || isMobile() ? '-s' : ''}.webp`);

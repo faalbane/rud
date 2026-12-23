@@ -25,7 +25,7 @@ class Ducker {
 
 const CEILING = 0.88;
 /** Undoes the limiter's built-in make-up (0.6 of its reduction at full scale) and sets how loud the whole game is. */
-const MAKEUP = 0.72;
+const MAKEUP = 0.6;
 /** Everything that sounds at once, loops and music included. */
 const VOICES = 46;
 /** Transparent up to -4 dB, then bends towards the ceiling and never crosses it. Input domain is +-2. */
@@ -98,7 +98,7 @@ export class Voices {
   playing(tag: string): number { let n = 0; for (const v of this.list) if (v.tag === tag) n++; return n; }
 
   play(s: Sample, now: number, o: PlayOpts = {}, tag = ''): Voice | null {
-    const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero', big = false } = o; if (gain < 0.004) return null;
+    const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero', big = false } = o; if (gain < 0.004 || !s.buffer) return null;
     if (this.list.length && this.list.length >= Math.min(this.max, VOICES - this.mix.looping)) { let w = this.list[0]; for (const v of this.list) if (v.prio < w.prio || (v.prio === w.prio && v.end < w.end)) w = v; if (w.prio > prio) return null; this.kill(w, now); }
     const { ctx } = this.mix, at = now + delay, src = ctx.createBufferSource(), amp = ctx.createGain(), r = rate * (world ? this.rate : 1), g = gain * s.gain, dur = s.dur - offset; let tail: AudioNode = amp;
     src.buffer = s.buffer; src.playbackRate.value = r; src.connect(amp);
@@ -124,12 +124,12 @@ export class Loop {
   constructor(private mix: Mixer, private s: Sample, private o: LoopOpts = {}) {}
   get on(): boolean { return this.n !== null; }
   set(now: number, gain: number, rate = 1, cut = 20000, pan = 0): void {
-    if (gain < 0.003) { if (this.n) { this.n.amp.to(0, now); if (now - this.idle > 0.6) this.stop(now); } return; }
+    if (gain < 0.003 || !this.s.buffer) { if (this.n) { this.n.amp.to(0, now); if (now - this.idle > 0.6) this.stop(now); } return; }
     this.idle = now; const n = (this.n ??= this.start(now, rate, cut)); n.amp.to(gain * this.s.gain, now); n.cut.to(cut, now); n.pan?.to(pan, now);
     if (Math.abs(rate - this.r) > 0.01) { this.r = rate; for (const s of n.src) s.playbackRate.setTargetAtTime(rate, now, 0.05); }
   }
   private start(now: number, rate: number, cut: number): NonNullable<Loop['n']> {
-    const { ctx } = this.mix, { s, o } = this, amp = ctx.createGain(), f = ctx.createBiquadFilter(), wide = o.wide && s.buffer.numberOfChannels === 1; amp.gain.setValueAtTime(0, now); f.type = 'lowpass'; f.Q.value = 0.3; f.frequency.setValueAtTime(cut, now); this.r = rate;
+    const { ctx } = this.mix, { s, o } = this, amp = ctx.createGain(), f = ctx.createBiquadFilter(), wide = o.wide && s.buffer!.numberOfChannels === 1; amp.gain.setValueAtTime(0, now); f.type = 'lowpass'; f.Q.value = 0.3; f.frequency.setValueAtTime(cut, now); this.r = rate;
     let pan: Knob | null = null; const to = o.to ?? this.mix.beds; if (wide) f.connect(amp).connect(to); else { const p = ctx.createStereoPanner(); f.connect(amp).connect(p).connect(to); pan = new Knob(p.pan, 0.06); }
     const src = (wide ? [-0.75, 0.75] : [0]).map((side, i) => {
       const b = ctx.createBufferSource(); b.buffer = s.buffer; b.loop = true; b.loopStart = s.start; b.loopEnd = s.start + s.dur; b.playbackRate.value = rate;
