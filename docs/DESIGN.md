@@ -1,55 +1,68 @@
 # R.U.D. — Rapid Unscheduled Disassembly
 
-**Pitch:** Burnout 3's Crash Mode, but the car is an orbital rocket. Fall from orbit, dodge/hit satellites, punch through
-the clouds, aim at a city at dusk, and cause the most expensive accident in history. The camera then tours the wreckage with
-floating price tags, and you are handed an itemised **invoice**. Browser game, no login, made to be clipped and posted on X.
+**Pitch:** Burnout 3's Crash Mode, but the car is an orbital rocket and the junction is the real Earth. Fly free around the globe, dive on a real place, cause the
+most expensive accident in history, steer the burning wreck into more of it, and get an itemised **invoice**. Browser game, no login, made to be clipped and posted.
 
-Tone: deadpan corporate/insurance satire. Never cruel, **never any people**: the city is evacuated ("The city has been evacuated.
-The parking has not."). No visible humans, no casualties, no real brands/companies/people, no flags, nothing resembling a real
-attack or a real skyline. It is slapstick property damage.
+Tone: deadpan corporate/insurance satire. Never cruel, **never any people**: the city is evacuated ("The city has been evacuated. The parking has not."). No visible
+humans, no casualties, no real brands, companies or people, no flags. Places are real (name, coastline, light), what stands in them is generic look-alike architecture
+with invented names. No memorials, no aircraft into towers, no places of recent mass death or war. It is slapstick property damage.
 
-## Loop (15 to 25 s to impact, instant retry)
-1. **ORBIT** at 900 m/s, 1,900 while burning: weave through satellites. Clip one and it breaks up, comes down over the city and does damage of its own.
-   Every burn and every sideways push costs fuel you could have spent below. A very large ring ship is parked up here. It has a docking port.
-2. **ENTRY** (under 2 s): plasma, shake, whiteout, then through the cloud deck. The change of scenery hides in the whiteout.
-3. **APPROACH**: dive on the city from the south over the harbour. Coasting is Mach 1; a full burn goes past Mach 3. Speed is damage, but it is harder to aim.
-4. **CRASH**: flight ends at the first thing you touch. *Impact Time* slow motion, then **aftertouch** (WASD shoves the burning wreck) and up to three
-   **crashbreakers** paid for with the fuel you kept. Damage compounds: cars ram cars, towers fall on towers, tanks spill and burn, and some districts are
-   much more flammable than their paperwork says. After a few seconds the score is final.
-5. **TOUR**: the camera flies the wreckage past floating price tags while the total counts up.
-6. **INVOICE**: itemised statement of damages (your own ship is on it), rank title, clip, post to X, leaderboard, retry.
+## One run
+1. **Home** is already the first scene of the flight: the ship over a sunlit Atlantic. LAUNCH lifts the title away; there is no loading between the two.
+2. **Free flight.** No rails, no corridor, nobody is forced down. A D turn, W S raise and lower the nose, space burns; the ship goes where the nose points. **Fuel is the
+   only limit**: coasting is free and keeps its height, burning is not. Real places carry a beam of light and introduce themselves when the nose points at them. There are
+   satellites to ram, fuel, multipliers, a very large ring ship with a docking port and ten tanks, and the Moon. When the tank runs dry the ship falls, slowly at first,
+   and still steers all the way down.
+3. **Entry**, 1.2 s: planet to city in one zoom, steering all the time. No white screen, no cut. Within 8 degrees of a place you come down there, elsewhere in the sea, on
+   a plain, in a desert or on ice, which is worth almost nothing and says so.
+4. **Dive** from about 1,400 m. The target stands in the middle and grows until the hit. Speed is damage. Pull out and you can race down an avenue.
+5. **Crash**, 15 s on the clock: impact time in slow motion, then **aftertouch** at full strength for as long as it lasts. Holding the stick slows the world to a third.
+   Every vehicle and building wrecked counts towards the **crashbreaker**. Eight pickups that never move, most of them only within reach of the wreck; three waves of
+   traffic that brake too late. Two thirds of what hits something should come from things hitting things.
+6. **Tour** past the damage with floating price tags while the total counts up, then the **invoice** with the goal that was missed by how much. Retry works from the first
+   contact on and is in the picture within 0.2 s, at the top of the same dive.
 
-**Two leaderboards.** Dollars, and *Total Loss*: a handful of routes end the planet, and those are ranked by how fast it happened. The game says that they exist and
-nothing more. Please keep it that way in the interface, in share texts and here.
+**Two leaderboards.** Dollars (overall and per place), and *Total Loss*: a handful of routes end the planet, and those are ranked by how fast it happened. The game says
+that they exist and nothing more. Please keep it that way in the interface, in share texts and here.
 
 Rank titles by total: <$1M "Perfect Safety Record" · <$50M "Minor Anomaly" · <$250M "Hard Landing" · <$750M "Engine-Rich Combustion" ·
 <$2B "Lithobraking Specialist" · <$5B "Rapid Unscheduled Disassembly" · <$12B "Urban Renewal" · <$25B "Uninsurable" · ≥$25B "Act of God (Pending Litigation)".
 
 ## Art direction
-- **Dusk.** Low sun ahead-left, deep blue zenith, orange horizon, cool shadows. Lit windows, headlights, wet asphalt. Explosions are the brightest thing
-  in frame. Target look: a modern console game captured in photo mode. Physically plausible scale, dense detail, no flat untextured boxes, no cartoon look, no default-three.js look.
-- Shared sky/fog/sun live in `src/render/env.ts`. Import it before making materials. Linear HDR everywhere; **do not tone-map in modules** (post does it).
-  Reference radiances: sunlit white wall ≈ 1.5–3, sky horizon ≈ 1, lit windows 1.5–5, headlights 8+, fire core 15–60, engine flame core 20–40.
-- **UI**: two voices. (a) *Telemetry*: thin white Barlow Light numerals, small units, hairlines – calm mission-control. (b) *Damage*: Barlow Condensed
-  Black Italic, gold→orange vertical gradient with dark outline, slammed onto the screen – pure Burnout. Invoice: IBM Plex Mono on off-white paper.
-  Text must be legible on a phone. No emoji in UI. No rounded-glassmorphism-card look.
+- **Daylight, and close.** Every place has its own hour (`src/render/light/presets.ts`). Readable in a tenth of a second: what is a car, what is a street, where is the
+  target. Average brightness 35 to 50 %, no more than a quarter of the picture dark. Sharp: nothing is blurred except by the lens in replays.
+- The ship is 24 m long and 1.4 m in radius. Chase camera 30 to 38 m behind it, crash camera 10 to 35 m from the wreck, 1.5 to 12 m above the street.
+- Real materials at one centimetre per pixel, contact shadows under everything, one warm sun against blue sky light, bounce from sunlit walls. Physically plausible albedo;
+  light is never faked with emission.
+- **UI**: two voices. (a) *Telemetry*: thin white Barlow Light numerals, small units, hairlines. (b) *Damage*: Barlow Condensed Black Italic, gold to orange, slammed onto
+  the screen. Invoice: IBM Plex Mono on off-white paper. Legible on a phone in the sun. No emoji, no glass cards, nothing over the middle third during the dive.
 
 ## Architecture
-- `src/sim/**` pure deterministic TypeScript: no DOM, no three.js, no Date/Math.random, and **no Math.sin/cos/tan/exp/pow/atan2/hypot/log** (use `dmath.ts`). Runs identically in browser, worker and Node.
-- `src/render/**` consumes `SimView` + `SimEvent[]` (see `src/types.ts`, `src/render/module.ts`). Never mutates the sim.
-- `src/ui`, `src/audio`, `src/clip`, `src/net` likewise. `src/game.ts` wires it all.
-- City data: `src/sim/city.ts` (`buildCity()`, `cellCenter()`, `laneX()`, `inTunnel()`); prices/labels/dimensions: `src/sim/catalog.ts`; constants: `src/config.ts`.
-- Coordinates: metres, +Y up, +X east, +Z south. Vehicles' and rocket's nose = local −Z. yaw rotates about +Y. Approach travels towards −Z (north).
-- Land: y=0 for z < 456 (SHORE_Z), |x|<900. Harbour south of that at y=−3. City grid x∈[−480,480], z∈[−384,384], pitch 96 m, roads 20 m wide centred on grid lines.
-- Phase spaces: during `orbit`/`entry` rocket.pos is in orbit space (x, y, −s); from `approach` on it is in city space.
+- `src/sim/**` pure deterministic TypeScript: no DOM, no three.js, no Date/Math.random, and **no Math.sin/cos/tan/exp/pow/atan2/hypot/log** (use `dmath.ts`). Runs
+  identically in browser, worker and Node. A replay is the inputs; everybody re-simulates.
+- **The globe** (`orbit.ts`, `globe.ts`): a ball of 10,000 game metres. On it `rocket.pos` is in the *level frame* (+Y away from the Earth, y = height, x and z add up); the
+  state is a unit vector up, one ahead, a height and a pitch. `arrive` changes units, not place: the same dive goes on in city space, bearing and angles unchanged. `SimView.scale`
+  (real metres per game metre) falls from 637 to about 8 while the picture zooms in.
+- **Places** (`src/sim/places/`): a `PlaceDef` (coordinates, turn, block map, kits) becomes a `PlaceLayout`, pure and cached. Coast, hills and cover are cut from real data and
+  frozen in the repository. A released place never changes (hash in `tests/places.json`); new ones may be added without a new season.
+- `src/render/**` consumes `SimView` + `SimEvent[]` and never writes back. `stage.ts` owns the modules: city modules are made **once**, for the biggest place there is
+  (`LIMITS`), and `load(layout)` only writes numbers, in slices of 2 ms, while you fly there.
+- **One light** (`src/render/light/`): sun, sky, haze, shadow, the sky's share in the streets and reflections are shared uniforms; `rudMaterial()` + `rudShade()` make a complete
+  surface. `setLight(preset)` changes the hour for everything at once.
+- `src/ui`, `src/audio`, `src/clip`, `src/net` likewise consume the view. `src/game.ts` is the state machine. Interfaces: `src/types.ts`, `src/contracts.ts`, `src/render/module.ts`.
+- Coordinates: metres, +Y up, +X east, −Z north of the local map (turned by `PlaceDef.turn`). Noses point to local −Z, yaw rotates about +Y.
 
-## Performance budget (hard)
-60 fps on a 2020 laptop iGPU at `medium`, 30+ fps on a 3-year-old phone at `low`. ≤ 250 draw calls, ≤ 1.5M triangles (low: 400k), zero per-frame allocation in hot
-loops, instancing everywhere, no synchronous shader compile hitches mid-run (warm up at load). First visit ≤ 20 MB in all, first paint < 2 s on broadband.
-Initial JS+assets needed for the menu should load first; the rest behind a progress bar.
+## Performance
+- **Programs are dear, pixels are cheap.** Measured on Apple chips: building a surface shader takes 0.3 s in the driver's threads, its first draw stops the picture for 50 to
+  100 ms, once per target format and blend mode; a full-screen pass of the finished surface costs a millisecond. Hence few, short programs (about 35 in all, 12 for the first
+  scene), and no patched `MeshStandardMaterial`. `tools/lab` measures it.
+- Goals on a plain MacBook: something beautiful in 0.5 s, menu in 1 s, LAUNCH in 2 s, retry in 0.2 s, no frame above 50 ms in flight, 60 fps at 1.75 to 3.4 million pixels.
+  At most 1.5 million triangles, 200 draw calls, 450 MB on the card, 1.5 MB transferred before LAUNCH. **No loading screens, disguised or not.**
+- `tools/mac-probe.mjs` plays the build on real Macs in GitHub Actions (`mac.yml`).
 
 ## Working on it
-- Dev pages in `dev/` show one module at a time and set `window.__ready = true` when loaded. `node tools/shot.mjs /dev/<page>.html shots/<name>.png --eval "..."`
-  takes a headless screenshot; it works without a GPU, slowly. In the full game, `window.__rud` can fly by itself, step frame by frame and draw contact sheets.
-- Contracts between modules: `src/types.ts`, `src/contracts.ts`, `src/render/module.ts`, `src/render/passes.ts`, `src/render/env.ts`.
-- Assets are made by scripts in `tools/` (Python with Blender's `bpy`, numpy, numba, scipy, pillow; ffmpeg). Only own work or CC0/MIT/OFL material goes in.
+- `dev/place.html` shows a place with all modules at any hour from any camera; other pages in `dev/` show one thing at a time. `node tools/shot.mjs /dev/<page>.html
+  shots/<name>.png --eval "..."` takes a headless screenshot, slowly, without a graphics card.
+- Assets are made by scripts in `tools/` (Python with Blender's `bpy`, numpy, numba, scipy, pillow; ffmpeg). Own work or CC0/MIT/OFL material only, with one exception: pictures
+  and heights of the Earth, which are NASA, NOAA, USGS (free with credit), Natural Earth (public domain) and ESA WorldCover / Copernicus Sentinel-2 (CC BY 4.0, credit
+  required, see README).
