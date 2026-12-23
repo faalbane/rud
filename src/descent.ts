@@ -20,7 +20,7 @@ export const WAY = {
   /** The lines that a burn draws through space thin out. */ lines: [560 * KM, 250 * KM],
   /** Where the air is thick enough it becomes lines itself, */ streaks: [33 * KM, 8.4 * KM],
   /** and here shreds of cloud fly at the lens. */ shreds: [12.5 * KM, 7.7 * KM],
-  /** The name of the town comes, and what gold costs there. */ town: [66 * KM, 36 * KM],
+  /** The name of the town comes, and what gold costs there: once its clouds are where they belong (LOOK.cumulus). */ town: [46 * KM, 25 * KM],
   /** Coins hang in the sky. */ coins: [30 * KM, 14 * KM],
   /** Prices stand over whatever is worth hitting. */ prices: [17 * KM, 10 * KM],
   /** Where the nose will hit. */ mark: [13.5 * KM, 9 * KM],

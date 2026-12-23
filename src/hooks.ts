@@ -31,7 +31,7 @@ export function expose(g: Game): void {
     }
     if (s.phase !== 'approach' && s.phase !== 'entry') return { sx: 0, sy: 0, burn: false, boom: false };
     const z = Array.isArray(zone) ? { x: zone[0], z: zone[1] } : (s.layout.zones.find((k) => k.id === zone) ?? s.layout.zones[0] ?? { x: 0, z: 0 }), dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2];
-    return { sx: q7(-wrap(Math.atan2(-dx, -dz) - R.yaw) * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60), burn: o.burn ?? s.phaseTime > 1.5, boom: false };
+    return { sx: q7(-wrap(Math.atan2(-dx, -dz) - R.yaw) * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60), burn: o.burn ?? (s.phase === 'approach' && s.phaseTime > 1.5), boom: false };
   };
 
   Object.assign(window, { __rud: {
