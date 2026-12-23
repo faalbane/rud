@@ -25,7 +25,7 @@ import { Film } from './clip/film.ts';
 import { Director } from './render/director.ts';
 import { VOYAGE } from './render/voyage.ts';
 import type { FrameCtx } from './render/module.ts';
-import { isWebKit, lowerTier } from './render/quality.ts';
+import { isWebKit, lowerTier, tierAsked } from './render/quality.ts';
 import { Stage } from './render/stage.ts';
 import { expose } from './hooks.ts';
 
@@ -72,7 +72,7 @@ export class Game implements GameHost, ReplayHost {
   // ── Start ────────────────────────────────────────────────────────────────────────────────────
   /** The still of the first scene is up and the buttons work when this begins. First that scene comes alive, then LAUNCH works, then the rest of the world is built behind it. */
   async load(tier: QualityTier): Promise<void> {
-    performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
+    performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = tierAsked(); this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     const scene = S.home(); this.parked = createSim(LAUNCH);

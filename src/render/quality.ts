@@ -31,6 +31,8 @@ export const PIPELINE: Record<QualityTier, PipelineSpec> = {
   ultra:  { megapixels: 8.3,  output: 8.3, msaa: 4, fxScale: 1,   shadowNear: 1, shadowFar: 2, mirror: 256, town: 1024 },
 };
 
+/** ?q=high in the address. Anything that is not a tier counts as nothing. */
+export const tierAsked = (): QualityTier | undefined => { const q = new URLSearchParams(location.search).get('q'); return TIER_ORDER.find((t) => t === q); };
 export const lowerTier = (t: QualityTier): QualityTier => TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(t) - 1)];
 
 export const isMobile = (): boolean =>

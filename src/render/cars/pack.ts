@@ -58,6 +58,6 @@ export async function loadPack(url: string): Promise<Pack> {
   // the soft shadow on the ground, then the light of the headlamps: corners only, the shader puts them where they belong
   for (const mat of [SHADE, BEAM]) for (const [x, z] of mat === SHADE ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] : [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { oU.set([x * 16384, z * 16384], vo * 2); oF.set([mat, PART.BODY, 255, 0], vo * 4); vo++; }
   const c0 = io; oI.set([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7].map((i) => vo - 8 + i), io); io += 12;
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('aPos', new THREE.BufferAttribute(oP, 4, true)); geo.setAttribute('aNor', new THREE.BufferAttribute(oN, 2, true)); geo.setAttribute('aUv', new THREE.BufferAttribute(oU, 2, true)); geo.setAttribute('aInfo', new THREE.BufferAttribute(oF, 4)); geo.setIndex(new THREE.BufferAttribute(oI, 1));
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('aPos', new THREE.BufferAttribute(oP, 4, true)); geo.setAttribute('aNor', new THREE.BufferAttribute(oN, 2, true)); geo.setAttribute('aUv', new THREE.BufferAttribute(oU, 2, true)); geo.setAttribute('aInfo', new THREE.BufferAttribute(oF, 4, true)); /* as fractions: Direct3D 11 cannot read whole numbers as floats, and Chrome would compile everything a second time at the first car */ geo.setIndex(new THREE.BufferAttribute(oI, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return { geometry: once(geo), types, mats, span, triangles: ni / 3, card: [c0, 6], beam: [c0, 12] };
 }
