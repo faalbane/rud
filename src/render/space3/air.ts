@@ -63,7 +63,7 @@ export function scattered(km: number, sun: number, az: number, el: number, out: 
   return out.set(L[0], L[1], L[2]);
 }
 
-export const triangle = (): THREE.BufferGeometry => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); return g; };
+export const triangle = (z = 0): THREE.BufferGeometry => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, z, 3, -1, z, -1, 3, z]), 3)); return g; };
 export class Air {
   readonly target = new THREE.WebGLRenderTarget(192, 192, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   private mat = new THREE.ShaderMaterial({ name: 'air', uniforms: { uAlt: { value: 400 }, uSunEl: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG });

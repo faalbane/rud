@@ -30,7 +30,7 @@ export class Space implements PlaceModule {
     this.object.add(this.earth.mesh, this.earth.over, this.stars.mesh, this.hardware.object, this.glow.mesh, this.air.mesh); const [m, x, y] = this.moon; m.fromArray(this.layout.moon).normalize(); x.crossVectors(new THREE.Vector3(0, 1, 0), m).normalize(); y.crossVectors(m, x);
   }
   /** What the first picture can do without. */
-  rest(): void { this.maps.home(); void this.maps.rest(); void this.hardware.load().catch((e: unknown) => console.warn('[space] models', e)); new THREE.ImageLoader().load(`${DIR}moon.webp`, (i) => { this.disc.image = i; this.disc.needsUpdate = true; }); }
+  rest(): void { this.maps.home(); void this.maps.rest(); void this.hardware.load(`${DIR}hardware.bin`).catch((e: unknown) => console.warn('[space] models', e)); new THREE.ImageLoader().load(`${DIR}moon.webp`, (i) => { this.disc.image = i; this.disc.needsUpdate = true; }); }
   *load(l: PlaceLayout): Generator<void, void, void> { this.want(l.def.n); yield; }
   shows(f: FrameCtx): boolean { return f.phase !== 'lunar' && f.phase !== 'doom'; }
   want(place: number): void { this.maps.want(place); }
@@ -77,4 +77,5 @@ export class Space implements PlaceModule {
   }
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
+export { headStartMaps } from './head.ts';
 export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); s.rest(); return s; }
