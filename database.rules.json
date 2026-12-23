@@ -1,0 +1,37 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "runs": {
+      "$season": {
+        ".read": true,
+        ".indexOn": [
+          "s",
+          "t"
+        ],
+        "$id": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "$season.matches(/^v[0-9]+$/) && $id.length === 32 && $id.matches(/^[0-9a-f]+$/) && newData.hasChildren(['n', 's', 't', 'c', 'p'])",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16 && newData.val().matches(/^[A-Za-z0-9_ .-]+$/)"
+          },
+          "s": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 1000000000000000"
+          },
+          "t": {
+            ".validate": "newData.val() === now"
+          },
+          "c": {
+            ".validate": "newData.isString() && newData.val().length >= 12 && newData.val().length <= 6000 && newData.val().matches(/^[A-Za-z0-9_-]+$/)"
+          },
+          "p": {
+            ".validate": "newData.isString() && newData.val().length === 24 && newData.val().matches(/^[0-9a-f]+$/)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}
