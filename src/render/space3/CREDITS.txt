@@ -1,0 +1,7 @@
+Where the pictures of the Earth come from (public/assets/space3). Packed by tools/earth/; colours adjusted, maps cut, stacked and compressed again.
+
+day, night lights, clouds   NASA Earth Observatory: Blue Marble Next Generation (July 2004), Blue Marble: Clouds, Black Marble 2016. Free to use, credit required.
+relief, depth of the sea    USGS GMTED2010 and NOAA ETOPO1, through the Terrain Tiles project. US government data, credit required.
+shorelines                  Made with Natural Earth. Public domain.
+w/ (close-ups), ground      © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0, credit required, colours adjusted.
+billow, moon                Own work (src/render/space/bake).
