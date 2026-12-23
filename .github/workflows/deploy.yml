@@ -20,6 +20,7 @@ jobs:
           mkdir -p dist/board
           for f in head board tapes; do curl -sSf --retry 3 -o "dist/board/$f.json" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data/$f.json" || rm -f "dist/board/$f.json"; done
           ls -la dist/board
+      - run: node scripts/keep.mjs dist
       - name: Publish to gh-pages
         env: { TOKEN: "${{ github.token }}" }
         run: |
