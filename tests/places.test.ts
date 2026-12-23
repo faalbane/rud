@@ -27,10 +27,11 @@ for (const p of PLACES) {
 }
 
 test('a place is built in small slices, in less than 40 ms', () => {
-  for (const p of PLACES) { layoutOf(p.n); }
-  assert.ok(PLACES.length > 0); let longest = 0, total = 0; const g = buildLayout(PLACES[0].n, true);
-  for (;;) { const t = performance.now(), r = g.next(), d = performance.now() - t; longest = Math.max(longest, d); total += d; if (r.done) break; }
-  assert.ok(total < 40 * 3, `${total.toFixed(0)} ms`); assert.ok(longest < 12, `one slice took ${longest.toFixed(1)} ms`);
+  for (const p of PLACES) { // the best of five: other work on the machine is not our fault
+    let total = Infinity, longest = 0;
+    for (let k = 0; k < 5; k++) { let sum = 0, most = 0; const g = buildLayout(p.n, true); for (;;) { const t = performance.now(), r = g.next(), d = performance.now() - t; most = Math.max(most, d); sum += d; if (r.done) break; } if (sum < total) { total = sum; longest = most; } }
+    assert.ok(total < 40, `${p.name}: ${total.toFixed(0)} ms`); assert.ok(longest < 12, `${p.name}: one slice took ${longest.toFixed(1)} ms`);
+  }
 });
 
 test('eight signs, always the same eight', () => {

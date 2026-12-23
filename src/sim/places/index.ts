@@ -9,13 +9,17 @@ import type { Place } from './builder.ts';
 import { generate } from './generate.ts';
 import { unpack } from './land.ts';
 import { LOS_ANGELES } from './losangeles.ts';
+import { NEVADA } from './nevada.ts';
 import { NEW_YORK } from './newyork.ts';
+import { SAN_DIEGO } from './sandiego.ts';
 import losangeles from './fields/losangeles.ts';
+import nevada from './fields/nevada.ts';
 import newyork from './fields/newyork.ts';
+import sandiego from './fields/sandiego.ts';
 
 export { hasStreet, streetsOf, type Street } from './streets.ts';
 
-const ALL: readonly { readonly place: Place; readonly field: string }[] = [{ place: LOS_ANGELES, field: losangeles }, { place: NEW_YORK, field: newyork }], entry = (n: number) => ALL.find((a) => a.place.def.n === n) ?? ALL[0];
+const ALL: readonly { readonly place: Place; readonly field: string }[] = [{ place: LOS_ANGELES, field: losangeles }, { place: NEW_YORK, field: newyork }, { place: SAN_DIEGO, field: sandiego }, { place: NEVADA, field: nevada }], entry = (n: number) => ALL.find((a) => a.place.def.n === n) ?? ALL[0];
 export const PLACES: readonly PlaceDef[] = ALL.map((a) => a.place.def);
 export const placeOf = (n: number): PlaceDef => entry(n).place.def;
 
