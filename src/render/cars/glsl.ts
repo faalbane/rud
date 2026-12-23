@@ -103,7 +103,7 @@ void main() {
   vUv = aUv; if (kind == K_SKIN && A.b < 0.95 && A.r > 0.99) { float k = floor(seed * 3.999); vUv = k > 2.5 ? vec2(0.002, 0.127) : aUv + vec2(0.0, k * 0.125); } // three firms, or none
   if (kind == K_STRIPE) { float k = floor(seed * 31.99); vUv = (aUv + vec2(mod(k, 8.0), floor(k / 8.0))) * vec2(0.125, 0.03125); } // one of 32 number plates
   bool own = kind == K_SEAM || (A.r > 0.99 && (kind == K_PAINTED || kind == K_SKIN)); // the colour this one was ordered in, or a fixed one: white, school bus, cream
-  vA = vec4(own ? paint : A.rgb, A.w); vB = vec4(beam ? 1.0 : own && kind == K_PAINTED && fract(seed * 11.7) > 0.35 ? 0.45 : B.x, B.y, B.z, seed); // two of three are metallic vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
+  vA = vec4(own ? paint : A.rgb, A.w); vB = vec4(beam ? 1.0 : own && kind == K_PAINTED && fract(seed * 11.7) > 0.35 ? 0.45 : B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0); // two of three are metallic
   if (mat == 63) { vUv = o.xz; vA = vec4(tA.yx * 0.5, 0.0, 0.0); }
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
