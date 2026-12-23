@@ -83,9 +83,9 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   paintInvoice(c, m, pw); const town = placeInfo(s.place); if (town && s.medal) { c.save(); c.translate(pw * 0.842, pw * 0.236); c.rotate(0.16); paintSeal(c, { tier: s.medal, place: town.name }, pw * 0.096); c.restore(); } c.restore();
 
   const max = W - pw * k - 58 - 44 - 46, num = tally(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
-  const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white');
+  const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true, exact: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white', { exact: true });
   c.font = `600 24px ${COND}`; c.letterSpacing = '4px'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(isDoom(s.total) ? 'PLANET DESTROYED IN' : `DAMAGE ${inPlace(s.place) || 'CAUSED'}`.toUpperCase(), 46, y - size * 0.92); c.letterSpacing = '0px';
   if (isDoom(s.total)) { c.font = `600 21px ${COND}`; c.letterSpacing = '3px'; const label = 'IMAGE WITHHELD BY THE ADJUSTER', lw = c.measureText(label).width; c.fillStyle = '#0a0c12'; c.fillRect(40, H * 0.37 - 25, lw + 26, 36); c.fillStyle = '#fff'; c.fillText(label, 54, H * 0.37); c.letterSpacing = '0px'; }
-  slam(c, 1, 'R.U.D.', 40, 74, 58, 'white'); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { const line = `That is ${m.scale}.`; c.font = `500 27px ${SANS}`; c.font = `500 ${27 * Math.min(1, (max - 12) / c.measureText(line).width)}px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(line, 46, H - 66); } // not under the paper
+  slam(c, 1, 'R.U.D.', 40, 74, 58, 'white', { exact: true }); c.font = `500 23px ${SANS}`; c.fillStyle = 'rgba(255,255,255,.95)'; c.fillText(`Beat it: ${SITE}`, 46, H - 30); if (m.scale) { const line = `That is ${m.scale}.`; c.font = `500 27px ${SANS}`; c.font = `500 ${27 * Math.min(1, (max - 12) / c.measureText(line).width)}px ${SANS}`; c.fillStyle = '#ffd766'; c.fillText(line, 46, H - 66); } // not under the paper
   return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('PNG encoding failed'))), 'image/png'));
 }

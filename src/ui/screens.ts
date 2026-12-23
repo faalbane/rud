@@ -22,7 +22,7 @@ import { el } from './dom.ts';
 import { MEDALS, NAME_MAX, ago, commas, gapText, goalShare, isRude, money, moneyWords, nextGoal, publicPlace, safeName, tally, tidyName } from './format.ts';
 import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
-import { pad } from './input.ts';
+import { keyOf, pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
 import { invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
@@ -222,22 +222,22 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // While a full screen is up the keyboard belongs to it: capture phase, so Input never sees these keys.
   addEventListener('keydown', (e) => {
-    const go2 = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter'; if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (current === 'replay' && (go2 || e.code === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat || performance.now() - shownAt < 350) return; sfx('click'); if (go2) takeOver(); else quitFilm(); return; }
+    const k = keyOf(e), go2 = k === 'Space' || k === 'Enter' || k === 'NumpadEnter'; if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (current === 'replay' && (go2 || k === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat || performance.now() - shownAt < 350) return; sfx('click'); if (go2) takeOver(); else quitFilm(); return; }
     if (current === 'run' || current === 'replay' || current === 'none' || current === 'boot') return;
     const a = document.activeElement, t = e.target instanceof Element ? e.target : a && a !== document.body ? a : null; e.stopImmediatePropagation(); // gamepad presses arrive without a target
     const typing = t instanceof HTMLInputElement && t.type === 'text', idle = !t || t === document.body || t instanceof HTMLInputElement || t.classList.contains('launch');
-    if (ARROWS[e.code] && !(typing && ARROWS[e.code][0]) && !(t instanceof HTMLVideoElement)) { e.preventDefault(); if (current === 'menu' && idle && ARROWS[e.code][0]) stroll(ARROWS[e.code][0]); else roam(...ARROWS[e.code]); return; }
-    if (typing) { if (e.code === 'Escape') (t as HTMLElement).blur(); return; }
+    if (ARROWS[k] && !(typing && ARROWS[k][0]) && !(t instanceof HTMLVideoElement)) { e.preventDefault(); if (current === 'menu' && idle && ARROWS[k][0]) stroll(ARROWS[k][0]); else roam(...ARROWS[k]); return; }
+    if (typing) { if (k === 'Escape') (t as HTMLElement).blur(); return; }
     const onControl = !!t?.closest('button,a,video,summary') && (ui.contains(t) || home.el.contains(t));
     if (go2 && !onControl) e.preventDefault(); if (e.repeat) { if (go2) e.preventDefault(); return; }
     // Someone hammering SPACE through the last seconds of the crash must still get to see the invoice.
     if (current === 'invoice' && go2 && performance.now() - shownAt < 450) { e.preventDefault(); return; }
     if (go2 && onControl && !e.isTrusted) { (t as HTMLElement).click(); return; }
-    if (e.code === 'Escape') { if (current === 'invoice') host.menu(); else if (current !== 'menu') leave(); return; }
-    if (e.code === 'KeyM') { host.setMuted(!host.muted()); home.sync(); toast(host.muted() ? 'Sound off' : 'Sound on'); return; }
-    if (current === 'menu') { if (go2 && !onControl) { sfx('click'); launch(); } else if (e.code === 'KeyL') go('board'); }
-    else if (current === 'invoice') { if (e.code === 'KeyR' || (go2 && !onControl)) { sfx('click'); again(); } else if (e.code === 'KeyV') { sfx('click'); rewatch(); } }
+    if (k === 'Escape') { if (current === 'invoice') host.menu(); else if (current !== 'menu') leave(); return; }
+    if (k === 'KeyM') { host.setMuted(!host.muted()); home.sync(); toast(host.muted() ? 'Sound off' : 'Sound on'); return; }
+    if (current === 'menu') { if (go2 && !onControl) { sfx('click'); launch(); } else if (k === 'KeyL') go('board'); }
+    else if (current === 'invoice') { if (k === 'KeyR' || (go2 && !onControl)) { sfx('click'); again(); } else if (k === 'KeyV') { sfx('click'); rewatch(); } }
   }, true);
 
   const api: GameScreens = {
