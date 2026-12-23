@@ -46,8 +46,8 @@ void main() {
   if (vHot.x < 8.5) { // torn (whole things carry a 9, give or take what interpolation makes of it): burnt edges, a glow that dies in a second
     float s = smoothstep(0.40, 0.68, grain.r + 0.25 * min(vHot.y, 1.0)); al = mix(al, vec3(0.018, 0.016, 0.015), s * 0.85); rough = mix(rough, 0.9, s); emit *= 0.15; float k = s * min(vHot.y, 1.4) * exp(-vHot.x * 1.6); emit += vec3(1.0, 0.24, 0.04) * k * 7.0 + vec3(1.0, 0.6, 0.25) * k * k * 14.0 * exp(-vHot.x * 3.0);
   }
-  vec3 l = uSunDir, h = normalize(v + l), F0 = mix(vec3(0.04), al, metal), r = reflect(-v, n); float nl = max(dot(n, l), 0.0), nv = max(dot(n, v), 0.04), nh = max(dot(n, h), 0.0), a = max(rough * rough, 0.012), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, fr = pow(1.0 - nv, 5.0) * (1.0 - rough * 0.7), direct = mix(1.0, smoothstep(0.15, 0.7, ao), 0.65);
-  vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * fr, spec = (F0 + (1.0 - F0) * pow(1.0 - max(dot(h, v), 0.0), 5.0)) * min(a2 / (3.14159 * d * d) * 0.25 / max(mix(nl * nv, 0.5 * (nl + nv), a), 0.02), 60.0);
+  vec3 l = uSunDir, h = normalize(v + l), F0 = mix(vec3(0.04), al, metal), r = reflect(-v, n); float nl = max(dot(n, l), 0.0), nv = clamp(dot(n, v), 0.04, 1.0), nh = max(dot(n, h), 0.0), a = max(rough * rough, 0.012), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, fr = pow(1.0 - nv, 5.0) * (1.0 - rough * 0.7), direct = mix(1.0, smoothstep(0.15, 0.7, ao), 0.65);
+  vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * fr, spec = (F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0)) * min(a2 / (3.14159 * d * d) * 0.25 / max(mix(nl * nv, 0.5 * (nl + nv), a), 0.02), 60.0);
   gl_FragColor = vec4(al * (1.0 - metal) * 0.31831 * (uSunColor * nl * direct + sh(n) * ao) + spec * uSunColor * nl * direct + around(r, rough) * F * ao + emit, 1.0); if (uPlace.y > 0.5) gl_FragColor.rgb = rudFog(gl_FragColor.rgb, vW, cameraPosition, 1.0);
 }`;
 
@@ -86,13 +86,13 @@ export class Hardware {
 
   /** Everything where it is right now. daylight = sun on the ground below, 0..1. */
   update(f: FrameCtx, eye: Eye, daylight: number): void {
-    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, U = this.shared; U.uPlace.value.set(Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
+    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, moon = sim.world === 'moon', U = this.shared; U.uPlace.value.set(moon ? 0.02 : Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); if (moon) U.uEarth.value.set(0.30, 0.29, 0.27); else U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
     for (const t of this.things) {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
-      const loose = ring && !on && !sim.docked ? torn(sim) : null;
-      if (show || loose || (ring && sim.docked)) {
+      const loose = ring && !on ? torn(sim) : null, nose = !!ring && sim.docked && !sim.rocket.wrecked; // `docked` stays true for the rest of the run, also when the ring has long gone its own way
+      if (show || loose || nose) {
         if (loose) { this.q.fromArray(loose.prevQuat).slerp(this.q2.fromArray(loose.quat), f.alpha); this.v.fromArray(loose.prev).lerp(this.one.fromArray(loose.pos), f.alpha); show = true; }
-        else if (ring && sim.docked) { const r = sim.rocket; this.q.fromArray(r.prevQuat).slerp(this.q2.fromArray(r.quat), f.alpha); this.v.set(0, 0, -(SHIP.LENGTH / 2 + ring.port)).applyQuaternion(this.q); this.v.x += r.prev[0] + (r.pos[0] - r.prev[0]) * f.alpha; this.v.y += r.prev[1] + (r.pos[1] - r.prev[1]) * f.alpha; this.v.z += r.prev[2] + (r.pos[2] - r.prev[2]) * f.alpha; show = true; }
+        else if (nose) { const r = sim.rocket; this.q.fromArray(r.prevQuat).slerp(this.q2.fromArray(r.quat), f.alpha); this.v.set(0, 0, -(SHIP.LENGTH / 2 + ring!.port)).applyQuaternion(this.q); this.v.x += r.prev[0] + (r.pos[0] - r.prev[0]) * f.alpha; this.v.y += r.prev[1] + (r.pos[1] - r.prev[1]) * f.alpha; this.v.z += r.prev[2] + (r.pos[2] - r.prev[2]) * f.alpha; show = true; }
         else {
           const g = ring ? (sim.globe as { ring?: { at: Vec3; quat: number[] } | null }).ring : null; if (g) { t.ball[0] = g.at[0]; t.ball[1] = g.at[1]; t.ball[2] = g.at[2]; this.q.fromArray(g.quat); } else { satelliteAt(t.def, T, t.ball); this.q.setFromAxisAngle(t.axis, T * t.spin).multiply(t.start); }
           eye.level(t.ball, this.v); this.q.premultiply(this.q2.copy(eye.turn).invert()); show = this.v.distanceToSquared(c) < FAR * FAR && eye.above(t.ball);
