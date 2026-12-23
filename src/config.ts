@@ -1,7 +1,7 @@
 /** Single source of truth for shared constants. World units are metres, +Y up, +X east, +Z south. */
 export const GAME = {
   /** Bump whenever ANY sim behaviour, city layout or catalogue value changes: old replays stop matching. */
-  SIM_VERSION: 2,
+  SIM_VERSION: 3,
   TITLE: 'R.U.D.',
   SUBTITLE: 'Rapid Unscheduled Disassembly',
   GITHUB_USER: 'faalbane',
@@ -92,5 +92,13 @@ export const GLOBE = {
 export const LIMITS = { BLOCKS: 256, STRUCTURES: 300, CELLS: 17_000, VEHICLES: 1_500, PROPS: 1_500, HEIGHT: 340 } as const;
 /** An ordinary launch: Start in types.ts. */
 export const LAUNCH = { drop: false, place: 2 } as const;
-/** The crash, in seconds of the player. */
-export const CRASH = { /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3 } as const;
+/** The crash. Seconds are the player's, not those of the slowed-down world. */
+export const CRASH = {
+  /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3,
+  /** The slow part right after the hit: how slow, from when to when in seconds of the world. */ SLOW: 1 / 6, SLOW_FROM: 0.05, SLOW_TO: 0.4,
+  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. */ STEER_SLOW: 1 / 3, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
+  /** The wreck answers less and less beyond LEASH metres from the hit and gets no further than FENCE. */ LEASH: 170, FENCE: 285,
+  /** Crashbreakers per crash; each one takes twice as many wrecks as the one before. */ BOOMS: 3,
+  /** 800 m/s in the new dive do what 1,100 m/s did in version 2. */ ENERGY: 1.89,
+  /** When traffic arrives, and how early it is announced. */ WAVES: [2, 6, 10], WAVE_NOTICE: 1.6,
+} as const;
