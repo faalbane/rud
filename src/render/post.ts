@@ -2,8 +2,10 @@
  * From the encoded scene to the canvas. What stands close together shades each other (half size), wet ground mirrors the picture itself, small copies
  * of the picture give glow and exposure; then one pass puts scene, effects, glow, exposure and film curve together, and one scales the result to the display.
  *   ao, ssr          with the light library: they know what the sun does at a place, so a sunlit wall is not dirtied and a puddle does not mirror twice
- *   small            everything that is only blurring or averaging, one program: AO blur, bloom down and up, exposure
+ *   small            everything that is only blurring or averaging, one program: AO blur, the small copy, the glow made of its mip levels, exposure
  *   final, present   every frame;  lens  replays only (focus, shutter)
+ * Every change of the target costs a tiled card (Apple, phones) about as much as a million pixels: that is why the glow is one pass over the mip levels of one copy, and why small cards
+ * have their canvas exactly as large as the picture and get it straight from `final` (DIRECT), with the sharpening in the same pass; the browser scales it to the display for nothing.
  */
 import * as THREE from 'three';
 import type { Quality } from '../types.ts';
@@ -119,6 +121,10 @@ void main() { // rgb: what the mirror shows there. a: how bright the picture alr
 
 /** One program for everything that is only a handful of reads and an average. */
 const SMALL_FRAG = HEAD + /* glsl */ `uniform highp sampler2D tA; uniform sampler2D tB; uniform vec2 uNearFar; uniform int uMode; uniform vec2 uStep; uniform vec4 uK;
+/** One mip level of tA through a cubic B-spline, in four reads (after Sigg and Hadwiger 2005). */
+vec4 soft(float l) {
+  vec2 s = vec2(textureSize(tA, int(l))), x = vUv * s - 0.5, i = floor(x), f = x - i, g = 1.0 - f, w0 = g * g * g / 6.0, w1 = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), w3 = f * f * f / 6.0, a = w0 + w1, b = 1.0 - a, p = (i - 0.5 + w1 / a) / s, q = (i + 1.5 + w3 / b) / s;
+  return (textureLod(tA, p, l) * a.x + textureLod(tA, vec2(q.x, p.y), l) * b.x) * a.y + (textureLod(tA, vec2(p.x, q.y), l) * a.x + textureLod(tA, q, l) * b.x) * b.y; }
 vec3 lit(vec2 uv) { vec4 f = sane(textureLod(tB, uv, 0.0)); return rudDecode(textureLod(tA, uv, 0.0).rgb) * (1.0 - min(f.a, 1.0)) + f.rgb; }
 void main() {
   if (uMode == 0) { // blur along uStep, but not across the edge of a thing: tB.g is the distance
@@ -127,24 +133,29 @@ void main() {
   if (uMode == 1) { // first copy: rgb = only what is brighter than a sunlit white wall, a = logarithm of the brightness, for the exposure; more than white counts as white, or the street would go dark around every fireball
     vec3 s = vec3(0.0); float ws = 0.0, l = 0.0; for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) { vec3 c = lit(vUv + (vec2(x, y) - 1.0) * uStep); float a = luma(c), w = 1.0 / (1.0 + a), m = max(c.r, max(c.g, c.b)); l += log2(clamp(a, 0.004, 1.5)); s += c * (smoothstep(uK.x, uK.x * 3.0, m) * w); ws += w; }
     oColor = vec4(min(s / ws, 60.0), l / 9.0); return; }
-  if (uMode == 2) { oColor = (textureLod(tA, vUv + uStep * vec2(-1.0, -1.0), 0.0) + textureLod(tA, vUv + uStep * vec2(1.0, -1.0), 0.0) + textureLod(tA, vUv + uStep * vec2(-1.0, 1.0), 0.0) + textureLod(tA, vUv + uStep, 0.0)) * 0.125 + textureLod(tA, vUv, 0.0) * 0.5; return; }
-  if (uMode == 3) { // next larger copy plus the blurred smaller one
-    vec2 t = uStep; vec4 c = textureLod(tA, vUv, 0.0) * 4.0 + (textureLod(tA, vUv + vec2(t.x, 0.0), 0.0) + textureLod(tA, vUv - vec2(t.x, 0.0), 0.0) + textureLod(tA, vUv + vec2(0.0, t.y), 0.0) + textureLod(tA, vUv - vec2(0.0, t.y), 0.0)) * 2.0 + textureLod(tA, vUv + t, 0.0) + textureLod(tA, vUv - t, 0.0) + textureLod(tA, vUv + vec2(t.x, -t.y), 0.0) + textureLod(tA, vUv + vec2(-t.x, t.y), 0.0);
-    c /= 16.0; oColor = vec4(mix(textureLod(tB, vUv, 0.0).rgb, c.rgb, uK.x), c.a); return; } // alpha: only the largest, for the eye that adapts to a part of the picture
+  if (uMode == 2) { // the glow: all sizes of the copy at once, each magnified without corners. alpha: only the largest, for the eye that adapts to a part of the picture
+    const float glow[LEVELS] = float[LEVELS](GLOW); vec4 c = vec4(0.0); for (int i = 0; i < LEVELS; i++) { vec4 t = soft(float(i)); c += vec4(t.rgb, i < LEVELS - 2 ? 0.0 : t.a * 0.5) * vec4(vec3(glow[i]), 1.0); }
+    oColor = c; return; }
   if (uMode == 5) { oColor = vec4(1.0, uNearFar.x * uNearFar.y / (uNearFar.y - textureLod(tA, vUv, 0.0).r * (uNearFar.y - uNearFar.x)), 0.0, 1.0); return; } // nothing but the distance
   // exposure: mean of the logarithms, the middle counts more, moving slowly; with uK.y the eye rests at the value that changes nothing (-1.9, see FINAL_VERT)
-  float s = 0.0, ws = 0.0; for (int y = 0; y < 5; y++) for (int x = 0; x < 8; x++) { vec2 uv = (vec2(x, y) + 0.5) / vec2(8.0, 5.0), q = uv - 0.5; float w = exp(-dot(q, q) * 3.0); s += textureLod(tA, uv, 0.0).a * w; ws += w; }
+  float s = 0.0, ws = 0.0; for (int y = 0; y < 5; y++) for (int x = 0; x < 8; x++) { vec2 uv = (vec2(x, y) + 0.5) / vec2(8.0, 5.0), q = uv - 0.5; float w = exp(-dot(q, q) * 3.0); s += textureLod(tA, uv, float(LEVELS - 2)).a * w; ws += w; }
   oColor = vec4(mix(sane(textureLod(tB, vec2(0.5), 0.0)).r, mix(s / ws, -1.9, uK.y), uK.x));
 }`;
 
 const FINAL_VERT = /* glsl */ `precision highp float; in vec3 position; out vec2 vUv; flat out vec2 vEv; uniform highp sampler2D tExposure; uniform vec4 uExpose;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); float mean = textureLod(tExposure, vec2(0.5), 0.0).r; vEv = vec2(exp2(clamp((-1.9 - mean) * 0.6, -0.5, 2.0) * uExpose.y) * uExpose.x, mean); }`;
 const FINAL_FRAG = HEAD.replace('in vec2 vUv;', 'in vec2 vUv; flat in vec2 vEv;') + DEPTH + /* glsl */ `
-uniform sampler2D tScene, tFx, tAo, tSsr, tBloom; uniform vec2 uSize, uHalf; uniform float uFlash, uWhite, uFade, uFocus, uGlow, uLocal; uniform vec4 uWave[${MAX_WAVES}]; uniform vec2 uWaveK[${MAX_WAVES}];
+uniform sampler2D tScene, tFx, tAo, tSsr, tBloom; uniform vec2 uSize, uHalf; uniform float uFlash, uWhite, uFade, uFocus, uGlow, uLocal, uSharp, uBars; uniform vec4 uWave[${MAX_WAVES}]; uniform vec2 uWaveK[${MAX_WAVES}];
 #ifdef FXAA
 vec3 scene(vec2 uv) { // Lottes' console FXAA; the buffer is encoded the way the eye sees, which is what it wants
   vec2 e = 1.0 / uSize; vec3 m = textureLod(tScene, uv, 0.0).rgb, a = textureLod(tScene, uv + vec2(-0.5, -0.5) * e, 0.0).rgb, b = textureLod(tScene, uv + vec2(0.5, -0.5) * e, 0.0).rgb, c = textureLod(tScene, uv + vec2(-0.5, 0.5) * e, 0.0).rgb, d = textureLod(tScene, uv + vec2(0.5, 0.5) * e, 0.0).rgb;
-  float la = luma(a), lb = luma(b), lc = luma(c), ld = luma(d), lm = luma(m), mn = min(lm, min(min(la, lb), min(lc, ld))), mx = max(lm, max(max(la, lb), max(lc, ld))); if (mx - mn < max(0.03, mx * 0.09)) return rudDecode(m);
+  float la = luma(a), lb = luma(b), lc = luma(c), ld = luma(d), lm = luma(m), mn = min(lm, min(min(la, lb), min(lc, ld))), mx = max(lm, max(max(la, lb), max(lc, ld)));
+#ifdef DIRECT
+  vec3 sharp = max(m + (m - (a + b + c + d) * 0.25) * uSharp, 0.0); // the sharpening of the last lens, with what has been read already
+#else
+  vec3 sharp = m;
+#endif
+  if (mx - mn < max(0.03, mx * 0.09)) return rudDecode(sharp);
   vec2 dir = vec2(-((la + lb) - (lc + ld)), (la + lc) - (lb + ld)); float k = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((la + lb + lc + ld) * 0.03, 0.008)); dir = clamp(dir * k, -6.0, 6.0) * e;
   vec3 s1 = 0.5 * (textureLod(tScene, uv - dir / 6.0, 0.0).rgb + textureLod(tScene, uv + dir / 6.0, 0.0).rgb), s2 = s1 * 0.5 + 0.25 * (textureLod(tScene, uv - dir * 0.5, 0.0).rgb + textureLod(tScene, uv + dir * 0.5, 0.0).rgb); float l2 = luma(s2); return rudDecode(l2 < mn || l2 > mx ? s1 : s2); }
 #else
@@ -156,6 +167,9 @@ void main() {
   vec2 uv = vUv; float asp = uSize.x / uSize.y;
   for (int i = 0; i < ${MAX_WAVES}; i++) { vec4 w = uWave[i]; if (w.w <= 0.0) continue; vec2 d = (uv - w.xy) * vec2(asp, 1.0); float l = length(d) + 1e-5, x = (l - w.z) / uWaveK[i].x; if (abs(x) < 1.0) { float k = 1.0 - x * x; uv -= d / l / vec2(asp, 1.0) * k * k * w.w; } }
   vec3 c = scene(uv);
+#ifdef DIRECT
+  vec4 fx = sane(textureLod(tFx, uv, 0.0)); float l0 = luma(c);
+#else
   // Half-size pictures: blended where the four neighbours lie on one surface, the nearest in depth where they do not.
   float z = sceneZ(uv); vec2 q = uv * uHalf - 0.5, f = fract(q), t = 1.0 / uHalf, b = (floor(q) + 0.5) * t; vec4 zs;
 #ifdef AO
@@ -180,6 +194,7 @@ void main() {
 #else
   vec4 fx = sane(UP(tFx));
 #endif
+#endif
   c = max(sane(vec4(c, 0.0)).rgb * (1.0 - clamp(fx.a, 0.0, 1.0)) + fx.rgb, 0.0);
   // An eye looks into the shade and sees what is there, a lens does not: parts of the picture that are darker than the whole get up to half a stop more. own keeps the sky beside a roof from joining in, so nothing has a halo.
   vec4 wide = textureLod(tBloom, uv, 0.0); float own = log2(luma(c) + 0.002), gain = exp2(clamp((vEv.y - own - clamp(wide.a - own, -1.2, 1.2)) * 0.20, -0.2, 0.7) * uLocal);
@@ -189,7 +204,11 @@ void main() {
   // Rich, not loud: what is dull gets more colour, what is loud already stays as it is, deep shadows and highlights keep what they have.
   float l = luma(c), loud = 1.0 - min(c.r, min(c.g, c.b)) / max(max(c.r, max(c.g, c.b)), 1e-3); c = max(mix(vec3(l), c, 1.0 + 0.5 * (1.0 - loud) * (1.0 - abs(2.0 * sqrt(min(l, 1.0)) - 1.0)) - 0.35 * uFocus * (1.0 - smoothstep(0.2, 0.6, l))), 0.0);
   c = mix(c, vec3(1.0, 0.985, 0.96), smoothstep(0.72, 1.0, uWhite)) * (1.0 - uFade);
-  oColor = vec4(mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
+  c = mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+#ifdef DIRECT
+  float bar = uBars * max(0.0, 0.5 - 0.5 * asp / 2.2) * step(1.2, asp); c = (c + (ign(gl_FragCoord.xy) - 0.5) / 255.0) * smoothstep(bar - 0.5 / uSize.y, bar + 0.5 / uSize.y, min(vUv.y, 1.0 - vUv.y) + 1e-4);
+#endif
+  oColor = vec4(c, 1.0);
 }`;
 
 /** Replays: shallow focus for close-ups (near things may bleed over far ones, not the other way round) and an open shutter. Works on the finished picture; bright spots are given back some of what the film curve took from them. */
@@ -257,33 +276,36 @@ void main() {
   oColor = vec4(c, 1.0);
 }`;
 
-const MIPS = 5;
+/** Shares of the mip levels in the glow. The copy of a small card is half as large and starts with what is the second level elsewhere. */
+const GLOW = [0.45, 0.113, 0.173, 0.094, 0.1015, 0.0685], SMALL_GLOW = [GLOW[0] + GLOW[1], ...GLOW.slice(2)];
+/** The eye follows the light over a second: it need not look at every picture. */
+const LOOK = 4;
 type Uniforms = Record<string, THREE.IUniform>;
 const tex = () => ({ value: null as THREE.Texture | null }), vec = () => ({ value: new THREE.Vector2() }), num = (value = 0) => ({ value });
 
 export class PostChain {
   readonly state: PostState = defaultPostState(); readonly mats: Record<string, THREE.RawShaderMaterial> = {};
-  private readonly quad: THREE.Mesh; private readonly cam = new THREE.Camera(); private half: THREE.WebGLRenderTarget[] = []; private down: THREE.WebGLRenderTarget[] = []; private up: THREE.WebGLRenderTarget[] = [];
+  private readonly quad: THREE.Mesh; private readonly cam = new THREE.Camera(); private half: THREE.WebGLRenderTarget[] = []; /** A small copy of the picture with all its mip levels, and the glow made of them. */ private copy: THREE.WebGLRenderTarget | null = null; private glow: THREE.WebGLRenderTarget | null = null; private rest = 0; private since = 0;
   /** The finished picture, as many pixels as were shaded; the second one only exists in replays. */
-  private pic!: THREE.WebGLRenderTarget; private pic2: THREE.WebGLRenderTarget | null = null; private readonly expose: THREE.WebGLRenderTarget[]; private readonly shared: Uniforms;
+  private pic: THREE.WebGLRenderTarget | null = null; private pic2: THREE.WebGLRenderTarget | null = null; private readonly expose: THREE.WebGLRenderTarget[]; private readonly shared: Uniforms;
   private readonly prevVP = new THREE.Matrix4(); private readonly vp = new THREE.Matrix4(); private readonly v4 = new THREE.Vector4(); private quality!: Quality; private spec!: PipelineSpec; private w = 0; private h = 0; private outW = 0; private outH = 0; private flip = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly build: Builder) {
     this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false;
     this.expose = [0, 1].map(() => this.rt(1, 1)); this.shared = { tDepth: tex(), uNearFar: vec(), uProj: { value: new THREE.Vector4() }, uCamWorld: { value: new THREE.Matrix4() } };
   }
-  private rt(w: number, h: number): THREE.WebGLRenderTarget { return new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }); }
+  private rt(w: number, h: number, mips = false): THREE.WebGLRenderTarget { return new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: mips ? THREE.LinearMipmapNearestFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: mips }); }
   private rt10(w: number, h: number): THREE.WebGLRenderTarget { const t = this.rt(w, h); t.texture.type = 'UNSIGNED_INT_2_10_10_10_REV' as unknown as THREE.TextureDataType; t.texture.internalFormat = 'RGB10_A2'; return t; }
   private mat(name: string, frag: string, uniforms: Uniforms, defines: Record<string, string | number> = {}, vert = VERT): void {
     this.mats[name]?.dispose(); this.mats[name] = new THREE.RawShaderMaterial({ name: 'post:' + name, glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms: { ...this.shared, ...uniforms }, defines, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false });
   }
 
   configure(q: Quality, spec: PipelineSpec): void {
-    this.quality = q; this.spec = spec; for (const k of Object.keys(this.mats)) { this.mats[k].dispose(); delete this.mats[k]; }
-    this.mat('small', SMALL_FRAG, { tA: tex(), tB: tex(), uMode: num(), uStep: vec(), uK: { value: new THREE.Vector4() } });
-    this.mat('final', FINAL_FRAG, { tScene: tex(), tFx: tex(), tAo: tex(), tSsr: tex(), tBloom: tex(), tExposure: tex(), uSize: vec(), uHalf: vec(), uExpose: { value: new THREE.Vector4() }, uFlash: num(), uWhite: num(), uFade: num(), uFocus: num(), uGlow: num(), uLocal: num(1), uWave: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWaveK: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector2(1, 0)) } },
-      { ...(spec.msaa ? {} : { FXAA: 1 }), ...(q.ssao ? { AO: 1 } : {}), ...(q.ssr ? { SSR: 1 } : {}), ...(spec.fxScale >= 1 ? { FX_FULL: 1 } : {}) }, FINAL_VERT);
-    for (const [name, up] of [['enlarge', q.tier === 'low' ? 1 : 2], ['exact', 0]] as const) this.mat(name, PRESENT_FRAG, { tPic: tex(), uSize: vec(), uOut: vec(), uSharp: num(), uBars: num() }, { UPSCALE: up });
+    this.quality = q; this.spec = spec; const glow = spec.direct ? SMALL_GLOW : GLOW; for (const k of Object.keys(this.mats)) { this.mats[k].dispose(); delete this.mats[k]; }
+    this.mat('small', SMALL_FRAG, { tA: tex(), tB: tex(), uMode: num(), uStep: vec(), uK: { value: new THREE.Vector4() } }, { LEVELS: glow.length, GLOW: glow.map((x) => x.toFixed(4)).join(', ') });
+    this.mat('final', FINAL_FRAG, { tScene: tex(), tFx: tex(), tAo: tex(), tSsr: tex(), tBloom: tex(), tExposure: tex(), uSize: vec(), uHalf: vec(), uExpose: { value: new THREE.Vector4() }, uFlash: num(), uWhite: num(), uFade: num(), uFocus: num(), uGlow: num(), uLocal: num(1), uSharp: num(), uBars: num(), uWave: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWaveK: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector2(1, 0)) } },
+      { ...(spec.msaa ? {} : { FXAA: 1 }), ...(q.ssao ? { AO: 1 } : {}), ...(q.ssr ? { SSR: 1 } : {}), ...(spec.fxScale >= 1 ? { FX_FULL: 1 } : {}), ...(spec.direct ? { DIRECT: 1 } : {}) }, FINAL_VERT);
+    if (!spec.direct) for (const [name, up] of [['enlarge', 2], ['exact', 0]] as const) this.mat(name, PRESENT_FRAG, { tPic: tex(), uSize: vec(), uOut: vec(), uSharp: num(), uBars: num() }, { UPSCALE: up });
     if (q.ssao) this.mat('ao', AO_FRAG, { ...LIGHT, uSize: vec(), uRadius: num(2.6) });
     if (q.ssr) this.mat('ssr', SSR_FRAG, { ...LIGHT, tScene: tex(), tFx: tex(), uView: { value: new THREE.Matrix4() }, uWet: num(1) });
     if (q.motionBlur) this.mat('lens', LENS_FRAG, { tPic: tex(), uTexel: vec(), uLens: { value: new THREE.Vector4() }, uPrevVP: { value: this.prevVP } });
@@ -291,25 +313,26 @@ export class PostChain {
   }
 
   resize(w: number, h: number, outW: number, outH: number): void {
-    this.w = w; this.h = h; this.outW = outW; this.outH = outH; for (const t of [this.pic, this.pic2, ...this.half, ...this.down, ...this.up]) t?.dispose();
-    this.pic = this.rt10(w, h); this.pic2 = null; this.half = Array.from({ length: this.quality.ssr ? 4 : this.quality.ssao ? 2 : 0 }, () => this.rt(w / 2, h / 2));
-    // The small copies hang off a fixed 540-line base, so that look and cost do not depend on the resolution.
-    const k = Math.min(1, 540 / Math.min(h, w)) * 0.5; this.down = []; this.up = []; for (let i = 0; i < MIPS; i++) { const s = k / 2 ** i; this.down.push(this.rt(w * s, h * s)); if (i < MIPS - 1) this.up.push(this.rt(w * s, h * s)); }
+    this.w = w; this.h = h; this.outW = outW; this.outH = outH; const { spec, quality: q } = this; for (const t of [this.pic, this.pic2, this.copy, this.glow, ...this.half]) t?.dispose();
+    this.pic = spec.direct ? null : this.rt10(w, h); this.pic2 = null; this.half = Array.from({ length: q.ssr ? 4 : q.ssao ? 2 : 0 }, () => this.rt(w / 2, h / 2));
+    // The small copy hangs off a fixed 540-line base, so that look and cost do not depend on the resolution. In sixteens: its first four levels halve without a remainder.
+    const k = Math.min(1, 540 / Math.min(h, w)) * (spec.direct ? 0.25 : 0.5) / 16, cw = Math.max(1, Math.round(w * k)) * 16, ch = Math.max(1, Math.round(h * k)) * 16; this.copy = this.rt(cw, ch, true); this.glow = this.rt(cw, ch);
     this.state.cut = true;
   }
 
   /** Hand full-screen programs to the driver. */
   ask(...ms: THREE.Material[]): void { for (const m of ms) { this.quad.material = m; this.build.ask(this.quad); } }
   /** The last lens for the size there is now. */
-  get last(): 'exact' | 'enlarge' { return this.w === this.outW && this.h === this.outH ? 'exact' : 'enlarge'; }
+  get last(): 'final' | 'exact' | 'enlarge' { return this.spec.direct ? 'final' : this.w === this.outW && this.h === this.outH ? 'exact' : 'enlarge'; }
   /** One full-screen program, once, into a few pixels of the format it draws into later; the last lens into one pixel of the canvas. */
   *first(m: THREE.Material): Work {
     const { quad, renderer: r, mats: M } = this; quad.material = m; if (!this.build.virgin(quad)) return; while (!this.build.ready(quad)) { yield pause(8); quad.material = m; } yield 'program';
-    quad.material = m; this.build.fresh(quad); const was = r.getRenderTarget(); if (m === M.enlarge || m === M.exact) { r.setRenderTarget(null); r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.render(quad, this.cam); r.setScissorTest(false); } else { const t = (this.tiny ??= [this.rt(4, 4), this.rt10(4, 4)])[m === M.final || m === M.lens ? 1 : 0]; r.setRenderTarget(t); r.render(quad, this.cam); } r.setRenderTarget(was);
+    quad.material = m; this.build.fresh(quad); const was = r.getRenderTarget(); if (m === M[this.last] || m === M.enlarge) { r.setRenderTarget(null); r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.render(quad, this.cam); r.setScissorTest(false); } else { const t = (this.tiny ??= [this.rt(4, 4), this.rt10(4, 4)])[m === M.final || m === M.lens ? 1 : 0]; r.setRenderTarget(t); r.render(quad, this.cam); } r.setRenderTarget(was);
   }
   private tiny: THREE.WebGLRenderTarget[] | null = null;
 
-  private pass(name: string, target: THREE.WebGLRenderTarget | null): void { this.quad.material = this.mats[name]; this.build.fresh(this.quad); this.renderer.setRenderTarget(target); this.renderer.render(this.quad, this.cam); }
+  /** Cleared first although everything is painted over: a tiled card would fetch the old picture back from memory otherwise. */
+  private pass(name: string, target: THREE.WebGLRenderTarget | null): void { this.quad.material = this.mats[name]; this.build.fresh(this.quad); const r = this.renderer; r.setRenderTarget(target); r.clear(true, false, false); r.render(this.quad, this.cam); }
   private small(mode: number, a: THREE.Texture, b: THREE.Texture | null, x: number, y: number, to: THREE.WebGLRenderTarget, k = 0, l = 0): void { const m = this.mats.small, u = m.uniforms; u.uMode.value = mode; u.tA.value = a; u.tB.value = b; u.uStep.value.set(x, y); u.uK.value.set(k, l, 0, 0); m.uniformsNeedUpdate = true; this.pass('small', to); }
 
   /** `dt` is unscaled seconds; `target` null = canvas. */
@@ -326,18 +349,17 @@ export class PostChain {
       const wet = st.wet * (air ? 1 : 0); F.tSsr.value = BLACK;
       if (wet > 0) { const u = M.ssr.uniforms; u.tScene.value = hdr.texture; u.tFx.value = fx.texture; u.uView.value.copy(camera.matrixWorldInverse); u.uWet.value = wet; this.pass('ssr', h2); this.small(0, h2.texture, h0.texture, 1.3 / hw, 0, h3); this.small(0, h3.texture, h0.texture, 0, 2.2 / hh, h2); F.tSsr.value = h2.texture; }
     }
-    const D = this.down, U = this.up; this.small(1, hdr.texture, fx.texture, 0.36 / D[0].width, 0.36 / D[0].height, D[0], 3.2);
-    for (let i = 1; i < MIPS; i++) this.small(2, D[i - 1].texture, null, 1 / D[i - 1].width, 1 / D[i - 1].height, D[i]);
+    const C = this.copy!, G = this.glow!; this.small(1, hdr.texture, fx.texture, 0.36 / C.width, 0.36 / C.height, C, 3.2); this.small(2, C.texture, null, 0, 0, G);
     // In space, and until the air of the whole Earth has cleared from the town, the eye rests: it would take the black sky for a dark street, and the town would come out white.
-    { const a = this.expose[this.flip], b = this.expose[1 - this.flip], rest = st.space > 0 || LIGHT.uVeil.value.w > 0 ? 1 : 0; this.small(4, D[MIPS - 1].texture, a.texture, 0, 0, b, st.cut ? 1 : 1 - Math.exp(-dt / 1.2), rest); this.flip = 1 - this.flip; F.tExposure.value = b.texture; }
-    let src = D[MIPS - 1]; for (let i = MIPS - 2; i >= 0; i--) { this.small(3, src.texture, D[i].texture, 1 / src.width, 1 / src.height, U[i], 0.55 + i * 0.04); src = U[i]; }
-    F.tScene.value = hdr.texture; F.tFx.value = fx.texture; F.tBloom.value = src.texture; F.uSize.value.set(this.w, this.h); F.uHalf.value.set(hw, hh); F.uGlow.value = 0.16; F.uLocal.value = 1 - st.space; F.uExpose.value.set(0.92 * st.exposure * light.now.exposure, 1 - st.space, 0, 0);
+    this.since += dt; if (st.cut || --this.rest <= 0) { const a = this.expose[this.flip], b = this.expose[1 - this.flip], still = st.space > 0 || LIGHT.uVeil.value.w > 0 ? 1 : 0; this.small(4, C.texture, a.texture, 0, 0, b, st.cut ? 1 : 1 - Math.exp(-this.since / 1.2), still); this.flip = 1 - this.flip; F.tExposure.value = b.texture; this.rest = LOOK; this.since = 0; }
+    F.tScene.value = hdr.texture; F.tFx.value = fx.texture; F.tBloom.value = G.texture; F.uSize.value.set(this.w, this.h); F.uHalf.value.set(hw, hh); F.uGlow.value = 0.16; F.uLocal.value = 1 - st.space; F.uExpose.value.set(0.92 * st.exposure * light.now.exposure, 1 - st.space, 0, 0);
     F.uFlash.value = st.flash; F.uWhite.value = st.whiteout; F.uFade.value = st.fade; F.uFocus.value = st.focus;
     for (let i = 0; i < MAX_WAVES; i++) {
       const w = st.waves[i], o = F.uWave.value[i] as THREE.Vector4; if (!w || w.strength <= 0) { o.w = 0; continue; }
       this.v4.set(w.x, w.y, w.z, 1).applyMatrix4(this.vp); if (this.v4.w < 1) { o.w = 0; continue; }
       const k = 0.5 / (ty * this.v4.w); o.set(this.v4.x / this.v4.w * 0.5 + 0.5, this.v4.y / this.v4.w * 0.5 + 0.5, w.radius * k, Math.min(0.09, w.strength * w.width * k * 0.6)); (F.uWaveK.value[i] as THREE.Vector2).x = Math.max(0.01, w.width * k);
     }
+    if (!this.pic) { F.uSharp.value = 0.9; F.uBars.value = st.bars; this.pass('final', target); this.renderer.setRenderTarget(null); this.prevVP.copy(this.vp); st.cut = false; return; }
     this.pass('final', this.pic); let pic = this.pic;
     const blur = st.aperture * 0.0125 * Math.min(this.h, this.w * 0.75), smear = dt > 0 && !st.cut ? st.shutter * Math.min(1, 1 / 48 / dt) : 0;
     if (M.lens && (blur > 0.6 || smear > 0)) { const u = M.lens.uniforms; this.pic2 ??= this.rt10(this.w, this.h); u.tPic.value = pic.texture; u.uTexel.value.set(1 / this.w, 1 / this.h); u.uLens.value.set(st.focusAt, blur, smear, st.sharpWithin); this.pass('lens', this.pic2); pic = this.pic2; }
