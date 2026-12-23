@@ -20,6 +20,7 @@ import { Gauges } from './gauges.ts';
 import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
 import { pad } from './input.ts';
 import { Messages } from './messages.ts';
+import './remarks.ts';
 import { Signs } from './signs.ts';
 import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';

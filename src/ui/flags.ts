@@ -1,6 +1,7 @@
 /** Price tags on leader lines: Burnout's best idea, applied to real estate. No two ever overlap, and none hangs off the edge of the screen. */
 import type { LedgerItem, SimView, Vec3 } from '../types.ts';
 import { money } from './format.ts';
+import { adjuster } from './invoice.ts';
 import { TAU, clamp, easeOut, lerp, text, type Ctx, type Rect, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -44,7 +45,7 @@ export class Flags {
   }
   tour(now: number, it: LedgerItem): void {
     const key = 't' + it.key; if (this.owner.has(key)) return;
-    this.add(key, now, { name: it.label, note: it.note ?? '', value: it.value, pos: [...it.pos], life: 5.5, hero: true, tour: true });
+    this.add(key, now, { name: it.label, note: adjuster.remark(it, 0) ?? '', value: it.value, pos: [...it.pos], life: 5.5, hero: true, tour: true });
     for (const o of this.list) if (!o.tour) o.touched = Math.min(o.touched, now - o.life);
   }
 
