@@ -1,13 +1,13 @@
 /** Rigid bodies (Rapier) and everything on wheels: traffic, wake-ups, crash damage, the donut, street furniture. */
 import type * as Rapier from '@dimforge/rapier3d-deterministic-compat';
-import { CITY, GRAVITY, SIM_DT, WATER_Y } from '../config.ts';
+import { GRAVITY, SHIP, SIM_DT, WATER_Y } from '../config.ts';
 import type { BodyKind, BodyState, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
 import { HURT, VEHICLES } from './catalog.ts';
 import { inTunnel, laneX } from './city.ts';
 import { dcos, dsin } from './dmath.ts';
 import type { RudSim } from './sim.ts';
-import { DRY, groundHeight } from './ground.ts';
-import { TILE, TX, TX0, TZ, TZ0, type StaticCity } from './static.ts';
+import { gridOver, TILE, type Grid, type StaticCity } from './static.ts';
+import type { Terrain } from './terrain.ts';
 import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 let R: typeof Rapier;
@@ -29,8 +29,8 @@ export function rehearsePhysics(): void {
 
 // membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them.
 const G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_BUILDING = 0x0010ffff;
-/** 4 m ground tiles: who is standing where. Two storeys: street and freeway deck. */
-const Q = 4, QX = 330, QZ = 260, QX0 = -660, QZ0 = -500, QN = QX * QZ;
+/** 4 m ground tiles: who is standing where (0 = nobody, RUBBLE, else index in bodies + 1). Two storeys: street and elevated deck. */
+const Q = 4, RUBBLE = -1;
 const FOREVER = 1e9;
 const MAX_ACTIVE = 320, MAX_CHUNKS = 260, CHUNKS_PER_TICK = 14;
 
@@ -48,36 +48,33 @@ export class Body implements BodyState {
 }
 
 export class Physics {
-  world: Rapier.World;
+  /** Only where there is ground to stand on: up in space nobody needs the physics engine, and it may still be loading. */
+  world!: Rapier.World;
   bodies: Body[] = [];
   /** vehicle id -> body */
   car: (Body | null)[]; wrecked: Uint8Array; awake: Uint8Array; propGone: Uint8Array;
-  donut: Body; activeCount = 0; chunks = 0;
+  donut: Body | null = null; activeCount = 0; chunks = 0;
   private chunkBudget = 0; private contactBudget = 0;
-  private columns: (Rapier.Collider | null)[]; private structOn: Uint8Array; private tileOn = new Uint8Array(TX * TZ);
+  private columns: (Rapier.Collider | null)[]; private structOn: Uint8Array; private tileOn: Uint8Array; private T: Grid;
   private dirty: number[] = []; private dirtyFlag: Uint8Array;
-  private who = new Int32Array(QN * 2).fill(-1); private when = new Int32Array(QN * 2); private crush = new Int32Array(QN); 
+  private G: Grid; private QN: number; private who: Int32Array; private when: Int32Array; private crush: Int32Array;
   private specs: VehicleSpec[]; private tv = { x: 0, y: 0, z: 0 }; private tq = { x: 0, y: 0, z: 0, w: 1 };
   private propTile: Int32Array;
   /** Collider -> what it belongs to: a body, or a building of some material. */
   private owner = new Map<number, Body | Material>(); private other: Body | Material = 'asphalt';
 
-  constructor(private sim: RudSim, private st: StaticCity) {
-    if (!R) throw new Error('await initPhysics() before createSim()');
-    const L = st.layout, w = (this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 }));
-    w.timestep = SIM_DT; w.numSolverIterations = 2;
+  constructor(private sim: RudSim, private st: StaticCity, private land: Terrain) {
+    const L = st.layout, G = (this.G = gridOver(L, Q, 24)); this.T = st.tileGrid; this.tileOn = new Uint8Array(st.tileGrid.n); this.QN = G.n; this.who = new Int32Array(G.n * 2); this.when = new Int32Array(G.n * 2); this.crush = new Int32Array(G.n);
     this.car = new Array<Body | null>(L.vehicles.length).fill(null); this.wrecked = new Uint8Array(L.vehicles.length); this.awake = new Uint8Array(L.vehicles.length);
     this.propGone = new Uint8Array(L.props.length); this.specs = L.vehicles.map((v) => VEHICLES[v.type]);
     this.columns = new Array<Rapier.Collider | null>(st.columns).fill(null); this.structOn = new Uint8Array(L.structures.length); this.dirtyFlag = new Uint8Array(st.columns);
     this.propTile = Int32Array.from(L.props, (p) => this.tileAt(p.x, p.z));
-    const z0 = -2600; w.createCollider(R.ColliderDesc.cuboid(2600, 20, (CITY.SHORE_Z - z0) / 2).setTranslation(0, -20, (CITY.SHORE_Z + z0) / 2).setFriction(0.75).setCollisionGroups(G_STATIC));
-    // the dry hills are the only ones anything can roll into: whatever hits the others stays where it is
-    const n = 30, D = 2 * DRY.r / DRY.squash, h = new Float32Array((n + 1) * (n + 1)); for (let c = 0; c <= n; c++) for (let q = 0; q <= n; q++) h[c * (n + 1) + q] = groundHeight(DRY.x + (c / n - 0.5) * D, DRY.z + (q / n - 0.5) * D) - 0.4;
-    w.createCollider(R.ColliderDesc.heightfield(n, n, h, { x: D, y: 1, z: D }).setTranslation(DRY.x, 0, DRY.z).setFriction(0.9).setCollisionGroups(G_STATIC));
-    const d = L.donut; this.donut = new Body(1, 'donut', 0, 42, d.R + d.r, d.R + d.r, d.r, d.x, d.y, d.z, [0, dsin(d.yaw / 2), 0, dcos(d.yaw / 2)]);
+    if (!L.structures.length) return; if (!R) throw new Error('await initPhysics() before anybody arrives anywhere');
+    const w = (this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 })), d = L.donut; w.timestep = SIM_DT; w.numSolverIterations = 2; land.lay(R, w, G_STATIC);
+    if (!d) return; this.donut = new Body(1, 'donut', 0, 42, d.R + d.r, d.R + d.r, d.r, d.x, d.y, d.z, [0, dsin(d.yaw / 2), 0, dcos(d.yaw / 2)]);
     this.donut.asleep = true; this.donut.mat = 'dough'; this.bodies.push(this.donut);
   }
-  free(): void { this.world.free(); }
+  free(): void { this.world?.free(); }
 
   // ───────────── bodies ─────────────
   private spawn(b: Body, desc: Rapier.ColliderDesc, vx: number, vy: number, vz: number, ax: number, ay: number, az: number, groups: number, friction: number, bounce: number, ccd = false): void {
@@ -117,14 +114,14 @@ export class Physics {
     return true;
   }
   rocketPart(i: number, mass: number, hz: number, x: number, y: number, z: number, q: Quat, vx: number, vy: number, vz: number, ax: number, ay: number, az: number): Body {
-    const b = this.add(new Body(this.nextId++, 'rocket', i, mass, 2.3, 2.3, hz, x, y, z, q)); b.burning = true;
-    this.spawn(b, R.ColliderDesc.cylinder(hz, 2.3).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), vx, vy, vz, ax, ay, az, G_ROCKET, 0.6, 0.22, true);
+    const b = this.add(new Body(this.nextId++, 'rocket', i, mass, SHIP.RADIUS, SHIP.RADIUS, hz, x, y, z, q)); b.burning = true;
+    this.spawn(b, R.ColliderDesc.cylinder(hz, SHIP.RADIUS).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), vx, vy, vz, ax, ay, az, G_ROCKET, 0.6, 0.22, true);
     b.rb!.setAngularDamping(1.1); return b;
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
   setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb) return; b.ghost = on; b.rb.collider(0).setCollisionGroups(on ? G_GHOST : G_ROCKET); }
   wakeDonut(vx: number, vy: number, vz: number): void {
-    const b = this.donut; if (b.hidden) return;
+    const b = this.donut; if (!b || b.hidden) return;
     if (!b.rb) {
       this.spawn(b, R.ColliderDesc.roundCylinder(b.hz - 0.8, b.hx - 0.8, 0.8).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), 0, 0, 0, 0, 0, 0, G_VEHICLE, 1, 0.3, true);
       b.rb!.setAngularDamping(0.02); b.rb!.setLinearDamping(0.01);
@@ -138,14 +135,16 @@ export class Physics {
     const t = this.tv; t.x = b.vel[0]; t.y = b.vel[1]; t.z = b.vel[2]; b.rb.setLinvel(t, true); b.asleep = false; b.slow = 0;
     if (spin) { const r = this.sim.rng; b.rb.angvel(t); t.x += r.range(-spin, spin); t.y += r.range(-spin, spin); t.z += r.range(-spin, spin); b.rb.setAngvel(t, true); }
   }
+  /** Turn it, without anybody mistaking that for a collision. */
+  spin(b: Body, x: number, y: number, z: number): void { if (!b.rb) return; const t = this.tv; b.rb.angvel(t); t.x += x; t.y += y; t.z += z; b.rb.setAngvel(t, true); }
   setVel(b: Body, vx: number, vy: number, vz: number): void { this.push(b, vx - b.vel[0], vy - b.vel[1], vz - b.vel[2]); }
 
   // ───────────── static world ─────────────
   /** Switch on the colliders of every structure around a body when it enters a new map tile. */
   private visit(b: Body): void {
-    const tx = Math.floor((b.pos[0] - TX0) / TILE), tz = Math.floor((b.pos[2] - TZ0) / TILE);
-    if (tx < 0 || tz < 0 || tx >= TX || tz >= TZ) return;
-    const t = tx + TX * tz; if (t === b.tile) return; b.tile = t;
+    const T = this.T, tx = Math.floor((b.pos[0] - T.x0) / TILE), tz = Math.floor((b.pos[2] - T.z0) / TILE);
+    if (tx < 0 || tz < 0 || tx >= T.nx || tz >= T.nz) return;
+    const t = tx + T.nx * tz; if (t === b.tile) return; b.tile = t;
     if (this.tileOn[t]) return; this.tileOn[t] = 1;
     for (const s of this.st.tiles[t]) if (!this.structOn[s]) { this.structOn[s] = 1; const S = this.st.layout.structures[s], c0 = this.st.info[s].col0; for (let k = 0; k < S.nx * S.nz; k++) this.setColumn(S, c0 + k); }
   }
@@ -168,16 +167,16 @@ export class Physics {
 
   // ───────────── who is where ─────────────
   private tileAt(x: number, z: number): number {
-    const i = Math.floor((x - QX0) / Q), k = Math.floor((z - QZ0) / Q);
-    return i < 0 || k < 0 || i >= QX || k >= QZ ? -1 : i + QX * k;
+    const G = this.G, i = Math.floor((x - G.x0) / Q), k = Math.floor((z - G.z0) / Q);
+    return i < 0 || k < 0 || i >= G.nx || k >= G.nz ? -1 : i + G.nx * k;
   }
   crushTile(x: number, z: number): void { for (let a = -3; a <= 3; a += 3) for (let b = -3; b <= 3; b += 3) { const t = this.tileAt(x + a, z + b); if (t >= 0) this.crush[t] = this.sim.step; } }
   /** Rubble that traffic runs into for the rest of the run. */
-  blockTile(x: number, z: number): void { const t = this.tileAt(x, z); if (t >= 0) { this.who[t] = 0; this.when[t] = FOREVER; } }
+  blockTile(x: number, z: number): void { const t = this.tileAt(x, z); if (t >= 0) { this.who[t] = RUBBLE; this.when[t] = FOREVER; } }
   private occupy(b: Body, i: number): void {
-    const r = Math.max(b.hx, b.hz) * 0.8, up = b.pos[1] > 6.5 ? QN : 0, stamp = b.asleep ? FOREVER : this.sim.step;
+    const r = Math.max(b.hx, b.hz) * 0.8, up = b.pos[1] > 6.5 ? this.QN : 0, stamp = b.asleep ? FOREVER : this.sim.step;
     if (b.pos[1] > 20) return;
-    for (let x = b.pos[0] - r; ; x += Q) { const xe = Math.min(x, b.pos[0] + r); for (let z = b.pos[2] - r; ; z += Q) { const ze = Math.min(z, b.pos[2] + r); const t = this.tileAt(xe, ze); if (t >= 0) { this.who[up + t] = i; this.when[up + t] = stamp; } if (ze !== z) break; } if (xe !== x) break; }
+    for (let x = b.pos[0] - r; ; x += Q) { const xe = Math.min(x, b.pos[0] + r); for (let z = b.pos[2] - r; ; z += Q) { const ze = Math.min(z, b.pos[2] + r); const t = this.tileAt(xe, ze); if (t >= 0) { this.who[up + t] = i + 1; this.when[up + t] = stamp; } if (ze !== z) break; } if (xe !== x) break; }
   }
 
   // ───────────── per tick ─────────────
@@ -199,13 +198,13 @@ export class Physics {
       if (!(b.pos[1] > -200 && Math.abs(b.pos[0]) < 3000 && sp < 1500)) { this.retire(b); continue; }
       if (dv > 3.2) this.crashed(b, dx, dy, dz, dv);
       if (sp < 0.6) { if (++b.slow > 24) { rb.sleep(); } } else b.slow = b.slow > 1 ? b.slow - 2 : 0;
-      if (b.pos[2] > CITY.SHORE_Z - 1 && b.pos[1] < WATER_Y) this.sink(b, sp);
+      if (b.pos[1] < WATER_Y && this.land.wet(b.pos[0], b.pos[2] + 1)) this.sink(b, sp);
       if ((i & 1) === (sim.step & 1) || sp > 25) this.occupy(b, i);
       this.visit(b);
       if (b.kind === 'vehicle' && b.pos[1] < 7 && (b.squash > 0.4 || !this.wrecked[b.ref])) { const t = this.tileAt(b.pos[0], b.pos[2]); if (t >= 0 && this.crush[t] >= sim.step - 1 && this.crush[t] > 0) { this.total(b, 60); this.flatten(b, 0.6); this.push(b, 0, -6, 0, 1); } }
     }
     this.activeCount = active;
-    if (this.donut.rb) this.rollDonut();
+    if (this.donut?.rb) this.rollDonut(this.donut);
     if (sim.phase === 'crash') { this.traffic(); this.furniture(); }
   }
   private retire(b: Body): void { if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
@@ -267,7 +266,7 @@ export class Physics {
     for (let i = 0; i < V.length; i++) {
       if (this.awake[i]) continue; const d = V[i];
       if (d.mode === 0 && (i & 1) !== half) continue;
-      const a = d.mode ? laneX(d, t) : 0, x = d.mode && d.axis === 0 ? a : d.x, z = d.mode && d.axis === 2 ? a : d.z, s = this.specs[i], up = d.y > 5 ? QN : 0;
+      const a = d.mode ? laneX(d, t) : 0, x = d.mode && d.axis === 0 ? a : d.x, z = d.mode && d.axis === 2 ? a : d.z, s = this.specs[i], up = d.y > 5 ? this.QN : 0;
       const k0 = this.tileAt(x, z); if (k0 < 0) continue;
       if (!up && this.crush[k0] >= step - 1 && this.crush[k0] > 0 && !(d.mode === 1 && inTunnel(L, d, a))) { this.total(this.wake(i, sim.rng.range(-3, 3), 0, sim.rng.range(-3, 3), 0, 0, 0), 80); continue; }
       const long = d.mode ? d.axis === 0 : false, lx = d.mode ? (long ? d.dir : 0) : -dsin(d.yaw), lz = d.mode ? (long ? 0 : d.dir) : -dcos(d.yaw), reach = s.l / 2 + (d.mode ? 0.9 : -0.6);
@@ -279,8 +278,8 @@ export class Physics {
   }
   private near(tile: number, x: number, z: number, lx: number, lz: number, s: VehicleSpec, step: number): boolean {
     if (this.when[tile] < step - 1 || this.when[tile] === 0) return false;
-    const w = this.who[tile]; if (w <= 0) return w === 0;
-    const b = this.bodies[w]; if (b.hidden) return false;
+    const w = this.who[tile]; if (w <= 0) return w === RUBBLE;
+    const b = this.bodies[w - 1]; if (b === this.donut) return true; if (b.hidden) return false; // nobody argues with the donut
     const dx = b.pos[0] - x, dz = b.pos[2] - z, al = Math.abs(dx * lx + dz * lz), la = Math.abs(dx * lz - dz * lx), r = (b.hx + b.hz) * 0.5;
     return al < s.l / 2 + r + 0.7 && la < s.w / 2 + r * 0.8;
   }
@@ -289,7 +288,7 @@ export class Physics {
     for (let i = step & 3; i < P.length; i += 4) {
       if (this.propGone[i]) continue; const t = this.propTile[i]; if (t < 0) continue;
       if (this.crush[t] >= step - 4 && this.crush[t] > 0) { this.knock(i, 0, 1, 0); continue; }
-      if (this.when[t] < step - 4 || this.when[t] === FOREVER) continue; const w = this.who[t]; if (w < 0) continue; const b = this.bodies[w]; if (!b) continue;
+      if (this.when[t] < step - 4 || this.when[t] === FOREVER) continue; const w = this.who[t]; if (w <= 0) continue; const b = this.bodies[w - 1];
       const dx = P[i].x - b.pos[0], dz = P[i].z - b.pos[2], r = b.hx + b.hz * 0.6 + 0.4;
       if (dx * dx + dz * dz < r * r && len3(b.vel[0], 0, b.vel[2]) > 2) this.knock(i, b.vel[0] * 0.8, 3 + Math.abs(b.vel[1]) * 0.3, b.vel[2] * 0.8);
     }
@@ -307,12 +306,12 @@ export class Physics {
       const dy = d.y + 1 - y, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q < r0 || q >= r1 || (d.mode === 1 && inTunnel(L, d, a))) continue;
       const f = 1 - q / RR, b = this.wake(i, 0, 0, 0, 0, 0, 0); this.fling(b, dx, dy, dz, q, f, power, rng.next());
     }
-    for (let i = 1, n = this.bodies.length; i < n; i++) {
-      const b = this.bodies[i]; if (!b.rb || b.kind === 'rocket') continue;
+    for (let i = 0, n = this.bodies.length; i < n; i++) {
+      const b = this.bodies[i]; if (!b.rb || b.kind === 'rocket' || b === this.donut) continue;
       const dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (q < r0 || q >= r1 || b.kicked === sim.step) continue; this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
     }
-    { const b = this.donut, dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q >= r0 && q < r1) { const k = Math.min(34, 13 * power * (1 - q / RR) + 6) / (q + 0.1); this.wakeDonut(dx * k, Math.min(16, 4 + power * 3), dz * k); } }
+    if (this.donut) { const b = this.donut, dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q >= r0 && q < r1) { const k = Math.min(34, 13 * power * (1 - q / RR) + 6) / (q + 0.1); this.wakeDonut(dx * k, Math.min(16, 4 + power * 3), dz * k); } }
     const P = L.props; for (let i = 0; i < P.length; i++) {
       if (this.propGone[i]) continue; const p = P[i], dx = p.x - x, dz = p.z - z; if (dx > outer || dx < -outer || dz > outer || dz < -outer) continue;
       const dy = p.y + 1 - y, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q < r0 || q >= r1 || q > RR * 0.85) continue;
@@ -335,7 +334,7 @@ export class Physics {
       this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; if (sp > 14) this.total(b, sp * s.mass); else this.damage(b, sp / 14, sp * s.mass);
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
-    const D = this.donut; if (!D.hidden && (!D.rb || sim.step - D.kicked > 30) && segDist2(D.pos[0], D.pos[1], D.pos[2], ax, ay, az, bx, by, bz) < (r + 7) * (r + 7)) { const k = (Math.min(48, sp * 0.4) + Math.max(0, sp - 330) * 0.09) / sp; this.wakeDonut(vx * k, 7 + Math.max(0, sp - 330) * 0.03, vz * k); D.kicked = sim.step; }
+    const D = this.donut; if (D && !D.hidden && (!D.rb || sim.step - D.kicked > 30) && segDist2(D.pos[0], D.pos[1], D.pos[2], ax, ay, az, bx, by, bz) < (r + 7) * (r + 7)) { const k = (Math.min(48, sp * 0.4) + Math.max(0, sp - 330) * 0.09) / sp; this.wakeDonut(vx * k, 7 + Math.max(0, sp - 330) * 0.03, vz * k); D.kicked = sim.step; }
     return mass;
   }
   /** Any vehicle (driving, parked or tumbling) touching a point? */
@@ -352,7 +351,7 @@ export class Physics {
     if (S.style === 'deck') {
       const V = this.st.layout.vehicles, t = this.sim.time;
       for (let i = 0; i < V.length; i++) { const d = V[i]; if (!d.onDeck || d.mode !== 2 || this.awake[i]) continue; if (Math.abs(d.z - z) < f.hz + 1 && Math.abs(laneX(d, t) - x) < f.hx + this.specs[i].l * 0.4) this.wake(i, 0, 0, 0, 0, 0, 0); }
-      for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) { const t2 = this.tileAt(x + a, z + b); if (t2 >= 0) { this.who[QN + t2] = 0; this.when[QN + t2] = FOREVER; } }
+      for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) { const t2 = this.tileAt(x + a, z + b); if (t2 >= 0) { this.who[this.QN + t2] = RUBBLE; this.when[this.QN + t2] = FOREVER; } }
     } else { const l = this.st.roofCars.get(c); if (l) for (const v of l) this.wake(v, 0, 0, 0, 0, 0, 0); }
   }
   /** Above a certain speed a thirty-tonne pastry does not stop for buildings. */
@@ -364,8 +363,8 @@ export class Physics {
     if (k < 1) { if (sp > 34) this.sim.emit({ t: 'slam', pos: [x, y, z], vel: [b.vel[0], b.vel[1], b.vel[2]], strength: Math.min(1, sp / 110) }); this.setVel(b, b.vel[0] * k, b.vel[1], b.vel[2] * k); }
   }
   /** Keep the donut upright and pointing where it is going: a good donut wants to roll. */
-  private rollDonut(): void {
-    const b = this.donut, v = b.vel, q = b.quat, sp = Math.sqrt(v[0] * v[0] + v[2] * v[2]);
+  private rollDonut(b: Body): void {
+    const v = b.vel, q = b.quat, sp = Math.sqrt(v[0] * v[0] + v[2] * v[2]);
     if (!b.rb || b.asleep) return;
     if (sp > 1) this.sim.donutRolled(sp * SIM_DT, sp, b);
     if (sp < 3 || !b.rb) return;
