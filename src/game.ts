@@ -4,11 +4,12 @@ import { GAME, GLOBE, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
 import { buildLayout, nowhereAt, placeOf } from './sim/places/index.ts';
-import { rehearse } from './sim/dive.ts';
+import { dive, rehearse } from './sim/dive.ts';
 import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
+import { loadFonts } from './ui/fonts.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
@@ -68,13 +69,16 @@ export class Game implements GameHost, ReplayHost {
     performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
-    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound', 0.4, this.overture());
-    this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus }; await scene;
+    const scene = S.home(); this.parked = createSim(LAUNCH);
+    this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
+    if (!this.frozen) void loadFonts().then(() => S.work.add('display', 0.9, this.inked(this.parked, NONE, E.camera, false))).catch((e: unknown) => console.warn('[game] display', e)); // while the pictures of the scene are on their way the card has nothing else to do
+    await scene;
 
     this.enter('home'); this.director.reset('menu'); this.input.onAction((a) => this.action(a)); this.listen();
     for (let i = 0; i < 2; i++) { this.frame(1 / 60); await breathe(); } poster.hide(this.frozen ? 0 : 0.7); performance.mark('rud:scene'); if (this.frozen) await this.loadPhysics(); // tests fly on at once
     this.ready = true; this.challenge = this.linked; performance.mark('rud:launch'); (window as unknown as { __ready: boolean }).__ready = true; this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
     if (this.state === 'home') this.route(); this.loop();
+    if (!this.frozen) void S.work.add('sound', 0.8, this.overture());
     void this.loadPhysics(); void this.background();
   }
   /** Everything nobody has to wait for. */
@@ -85,7 +89,25 @@ export class Game implements GameHost, ReplayHost {
     if (this.frozen) return; await S.extras(); const { canExportClip } = await import('./clip/export.ts'); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
-  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, rehearse(Math.max(1, this.wanted)) as Work).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
+  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
+  /** A small crash nobody sees: code compiled, display drawn. */
+  private *rehearsal(place: number): Work {
+    yield* rehearse(place) as Work; const s = dive({ place, at: [0, 30, 0], yaw: 0.6, pitch: -0.65, fuel: 1 }), seen: SimEvent[] = [], eye = new THREE.PerspectiveCamera(60, this.w / this.h, 1, 4000);
+    try { for (let i = 0; i < 12; i++) { yield; s.tick({ sx: 0, sy: 0, burn: false, boom: false }); seen.push(...s.drain()); } eye.position.set(60, 90, 220); eye.lookAt(0, 20, 0); eye.updateMatrixWorld(); yield* this.inked(s, seen, eye, true); } finally { s.free(); }
+  }
+  /**
+   * What a 2D canvas draws for the first time (text, outline, shadow, gradient) has the browser build pipelines for it, up to half a second each on a Mac, and the whole picture stands still meanwhile.
+   * So the display is drawn once where nobody looks, a piece of the screen at a time; copying it into one point of the real one puts it through.
+   */
+  private *inked(sim: SimView, events: readonly SimEvent[], camera: THREE.PerspectiveCamera, replay: boolean): Work {
+    const c = document.createElement('canvas'), ink = c.getContext('2d')!, hud = createHud(), { w, h } = this, k = (c.width = this.sheet.width) / w; c.height = this.sheet.height; ink.setTransform(k, 0, 0, k, 0, 0);
+    for (let i = 0; i < 8; i++) {
+      yield 'program'; if (RULES[this.state].hud && (!replay || this.state !== 'flight')) return; // the real one is up already
+      ink.save(); ink.beginPath(); ink.rect(i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); ink.clip();
+      hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events: i ? NONE : events, camera, mode: 'chase', w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset });
+      ink.restore(); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true;
+    }
+  }
   /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {
     if (place < 1 || place === this.wanted) return; this.wanted = place; const me = this;
@@ -268,7 +290,7 @@ export class Game implements GameHost, ReplayHost {
   sign(code: string, name: string): string { const r = parse(code); return r ? encodeReplay({ ...r, name }) : code; }
   /** Browsers want a key or a tap before they make a sound. */
   private unlockAudio(): void { if (!touched()) return; const ctx = sound.unlock(); if (ctx) this.tune(ctx); }
-  /** To open the sound card can take a third of a second and more, and nobody wants to wait for it between the key and the rocket: done early, while the page waits for its pictures anyway. It sleeps until somebody touches something. */
+  /** To open the sound card can take a third of a second and more, and nobody wants to wait for it between the key and the rocket: done as soon as LAUNCH works. It sleeps until somebody touches something. */
   private *overture(): Work { if (sound.ctx) return; yield; try { sound.ctx = new AudioContext({ latencyHint: 'interactive' }); } catch { return; } performance.mark('rud:sound'); }
   private tune(ctx: AudioContext): void { if (this.audio) return; const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine }; }
 
