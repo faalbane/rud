@@ -13,7 +13,7 @@ import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
 import { Loose } from './loose.ts';
 import { loadPack, type CarType } from './pack.ts';
-import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables } from './tables.ts';
+import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
 import { Wrecks } from './wrecks.ts';
 
 const N = LIMITS.VEHICLES, NEAR = 15, MID = 62, TRIANGLES = 230_000;
@@ -54,7 +54,7 @@ class Cars implements PlaceModule {
       d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = v.yaw; d[o + 4] = v.lo; d[o + 5] = v.hi; d[o + 6] = v.dir * v.speed; d[o + 7] = (v.axis === 0 ? 0 : 1) + v.mode * 2; d[o + 8] = k; d[o + 9] = this.seeds[i]; d[o + 10] = v.color; d[o + 11] = 0; d[o + 12] = 0;
       this.at[i * 3] = v.x; this.at[i * 3 + 1] = v.y + 0.8; this.at[i * 3 + 2] = v.z; if (i % 400 === 399) yield;
     }
-    this.t.car.clearUpdateRanges(); this.t.car.needsUpdate = true; yield;
+    whole(this.t.car); yield;
   }
 
   onEvents(events: readonly SimEvent[], f: FrameCtx): void {
@@ -75,7 +75,7 @@ class Cars implements PlaceModule {
   }
   /** Alarm lights of parked cars; the table is only sent when one of them switches. */
   private flash(now: number): void {
-    const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (d[o] !== v) { d[o] = v; const line = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4; if (!this.t.car.updateRanges.some((r) => r.start === line)) this.t.car.addUpdateRange(line, PER_LINE * CAR_W * 4); this.t.car.needsUpdate = true; } }
+    const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (d[o] !== v) { d[o] = v; line(this.t.car, (i / PER_LINE) | 0, PER_LINE * CAR_W * 4); } }
   }
   /** Which vehicles are in the picture, and how closely one can see them. */
   private look(cam: THREE.PerspectiveCamera): void {

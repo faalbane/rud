@@ -33,7 +33,7 @@ vec3 crush(vec3 o) {
 }
 /** crush() plus what hangs on hinges: bonnet, boot, doors, bumpers. */
 vec3 bend(vec3 o, int part) {
-  vec3 p = crush(o); if (part < 4 || part == 10) return p;
+  vec3 p = crush(o); if (part < 4 || part == 10 || part > 20) return p;
   if (part == 4 && bP.x > 0.0) { vec3 h = crush(vec3(0.0, tC.x, tB.w)); float len = tB.w + tA.x * 0.5, mid = tB.w - len * 0.46, over = max(0.0, mid - o.z); vec2 d = vec2(p.z - h.z, p.y - h.y); // folds in the middle and rises
     if (over > 0.0) { vec3 m = crush(vec3(0.0, tC.x, mid)); vec2 q = rot2(vec2(p.z - m.z, p.y - m.y), bP.x * 1.35); d = q + vec2(m.z - h.z, m.y - h.y); } d = rot2(d, -bP.x); p.zy = h.zy + d; }
   else if (part == 5 && bP.y > 0.0) { vec3 h = crush(vec3(0.0, tA.w + 0.12, tA.x * 0.5 - 0.62)); p.zy = h.zy + rot2(p.zy - h.zy, bP.y); }
@@ -52,7 +52,7 @@ void main() {
   if (slot >= 0) { b0 = bodyAt(slot, 0); b1 = bodyAt(slot, 1); bS = bodyAt(slot, 2); bF = bodyAt(slot, 3); bP = bodyAt(slot, 4); bQ = bodyAt(slot, 5); bR = bodyAt(slot, 6); gHurt = bS.x > 0.01 || bS.y < 0.995; if (gHurt) for (int i = 0; i < 4; i++) { gD[i] = bodyAt(slot, 8 + i); gN[i] = bodyAt(slot, 12 + i); } }
   vec4 A = uMatA[mat & 63], B = uMatB[mat & 63]; int kind = int(B.z); vec3 o = aPos.xyz * uSpan, n = vec3(aNor, 1.0 - abs(aNor.x) - abs(aNor.y)), p = o; if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); n = normalize(n);
   // ── what happened to this part ──
-  bool shade = mat == 63, wheel = part < 4; int lost = int(bF.x); bool gone = !shade && loose < 0 && part < 10 && ((lost >> part) & 1) == 1; if (loose < 0 && (part == 11 || part == 12) && bS.x > 0.30 + 0.4 * fract(seed * 7.0 + float(part) * 0.37)) gone = true; if (loose < 0 && part == 13 && (lost & 1024) != 0) gone = true;
+  bool shade = mat == 63, wheel = part < 4 || part == 25; int lost = int(bF.x); bool gone = !shade && loose < 0 && part < 10 && ((lost >> part) & 1) == 1; if (loose < 0 && part > 10 && part < 14 && ((lost >> (part == 13 ? 10 : part)) & 1) == 1) gone = true;
   if (kind == K_BAG && bS.x < 0.22) gone = true; float burnt = bS.z, along = 0.0; gHit = 0.0;
   if (wheel && loose < 0) { // stays round: goes with its hub, steers, leans when the axle is bent
     vec4 h = texelFetch(tType, ivec2(4 + wi, type), 0); vec3 d = o - h.xyz; float spin = b0.w, lean = 0.0, steer = h.w > 0.5 ? bF.z : 0.0; vec3 hub = h.xyz;
@@ -81,11 +81,12 @@ void main() {
   #ifndef DEPTH
   // ── what it is made of ──
   uint rgb = uint(c2.z); vec3 paint = vec3(float((rgb >> 16) & 255u), float((rgb >> 8) & 255u), float(rgb & 255u)) / 255.0; paint *= paint * (paint * 0.305306011 + 0.682171111) + 0.012522878;
-  vA = vec4(kind == K_PAINTED ? paint : A.rgb, A.w); vB = vec4(B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
+  vUv = aUv; if (kind == K_SKIN && A.b < 0.95 && A.r > 0.99) { float k = floor(seed * 3.999); vUv = k > 2.5 ? vec2(0.002, 0.127) : aUv + vec2(0.0, k * 0.125); } // three firms, or none
+  vA = vec4(kind == K_PAINTED || (kind == K_SKIN && A.r > 0.99) ? paint : A.rgb, A.w); vB = vec4(B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
   if (slot >= 0) { brake = bR.x; blink = bR.y; on *= bR.z; } else { if (mode == 2) brake = sin(t * (0.25 + 0.3 * seed) + seed * 60.0) > -0.35 ? 1.0 : 0.0; if (mode == 0) on = 0.0; if (mode == 1 && fract(seed * 17.0) < 0.05) blink = right == (fract(seed * 31.0) < 0.5) && fract(t * 1.4 + seed) < 0.5 ? 1.0 : 0.0; if (c3.x > 0.5) blink = max(blink, c3.x > 1.5 ? 1.0 : 0.0); }
-  vL = vec4(brake, blink, on, slot >= 0 ? bR.w : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, aInfo.z / 255.0, gHit, along); vUv = aUv * (shade ? 1.0 : 1.0);
+  vL = vec4(brake, blink, on, slot >= 0 ? bR.w : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, aInfo.z / 255.0, gHit, along);
   #endif
 }`;
 
@@ -101,7 +102,8 @@ void main() {
   else if (kind == K_PAINTED) { s.albedo *= 1.0 + (texture2D(tGrit, uv * 9.0).g - 0.5) * 0.5 * near * smoothstep(0.02, 0.2, dot(vA.rgb, vec3(0.33))); }
   else if (kind == K_TYRE) { float r = vUv.y, tread = step(0.40, r) * step(r, 0.66); s.albedo *= 0.8 + 0.5 * grit.r; s.albedo *= 1.0 - tread * 0.7 * step(0.5, fract(vUv.x * 64.0 + abs(r - 0.53) * 9.0)) * near; }
   else if (kind == K_MESH) { vec2 q = vO.xy * vec2(46.0, 80.0); q.x += step(1.0, mod(q.y, 2.0)) * 0.5; vec2 f = abs(fract(q) - 0.5); float hole = smoothstep(0.42, 0.34, max(f.x, f.y)); s.albedo = mix(vec3(0.03), vec3(0.002), hole * near); s.rough = 0.4; s.ao *= mix(1.0, 0.3, hole * near); }
-  else if (kind == K_SKIN) s.albedo = texture2D(tSkin, vUv).rgb;
+  else if (kind == K_STRIPE) { float k = floor(seed * 31.99); s.albedo = texture2D(tSkin, (vUv + vec2(mod(k, 8.0), floor(k / 8.0))) * vec2(0.125, 0.03125)).rgb; }
+  else if (kind == K_SKIN) { vec4 q = texture2D(tSkin, vUv); s.albedo = mix(vA.rgb, q.rgb, q.a); }
   float lamp = 1.0 - vL.w; // a broken lamp stays dark
   if (kind == K_HEADL) s.emit += vec3(9.0, 8.6, 7.6) * vL.z * lamp; else if (kind == K_TAILL) { vec2 f = fract(vO.xy * 60.0); s.albedo *= 0.75 + 0.5 * f.x * near; s.emit += vec3(1.6, 0.05, 0.02) * (vL.x * 1.2 + vL.z * 0.35) * lamp; } else if (kind == K_TURN) s.emit += vec3(2.4, 0.85, 0.05) * vL.y * lamp;
   // road dirt from below, dust from above
