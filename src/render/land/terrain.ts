@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import type { PlaceLayout } from '../../types.ts';
 import { once } from '../../boot/once.ts';
+import { Stretch } from '../stretch.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
 import { KERB, lowDecks, Plots, wildY } from './height.ts';
@@ -53,7 +54,7 @@ void main() {
 }`;
 export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>): THREE.ShaderMaterial => rudMaterial({ name: 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: layerDefines(), rest });
 
-const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000;
+const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one. */ BLOCK = 12;
 /** Buffers that the card has once and gets written again for every place. The page's own lists, nine megabytes, come with begin() and go when they have been passed on. */
 class Buffers {
   readonly geo = new THREE.BufferGeometry(); pos!: Float32Array; nor!: Float32Array; what!: Float32Array; idx!: Uint32Array; v = 0; i = 0;
@@ -74,12 +75,12 @@ class Buffers {
 }
 
 export class Terrain {
-  readonly land: THREE.Mesh; readonly walls: THREE.Mesh; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
+  readonly land: Stretch; readonly walls: THREE.Mesh; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 1520, 0) }; readonly uRoad = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }; readonly uRoads = { value: 0 };
   /** This place has water. */ wet = false;
   private readonly L = new Buffers(MAXV, MAXI); private readonly W = new Buffers(WALLV, WALLI); private readonly R = new Buffers(600, 3000);
   constructor(uniforms: Record<string, THREE.IUniform>) {
     const m = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }), over = terrainMaterial({ ...uniforms, uRim: this.uRim, uRoad: this.uRoad, uRoads: this.uRoads }, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-    this.land = new THREE.Mesh(this.L.geo, m); this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
+    this.land = new Stretch(this.L.geo, m); this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
   }
   *load(l: PlaceLayout): Generator<void> {
     const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.begin(); W.begin(); R.begin();
@@ -95,16 +96,21 @@ export class Terrain {
     }
     const point = (x: number, z: number, h: number) => { const e = 9; return L.put(x, h, z, y(x - e, z) - y(x + e, z), 2 * e, y(x, z - e) - y(x, z + e)); };
     const corner = (i: number, j: number) => { const k = i + (ni + 1) * j; if (node[k] < 0) node[k] = point(X(i), Z(j), y(X(i), Z(j))); return node[k]; }, coarse = (i: number, j: number) => i >= 0 && j >= 0 && i < ni && j < nj && sort[i + ni * j] === 1, N = 4;
-    for (let j = 0; j < nj; j++) {
-      for (let i = 0; i < ni; i++) {
-        const k = sort[i + ni * j]; if (!k) continue;
-        if (k === 1) { if (L.i + 6 > MAXI) break; const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); if (Math.abs(L.pos[a * 3 + 1] - L.pos[d * 3 + 1]) < Math.abs(L.pos[b * 3 + 1] - L.pos[c * 3 + 1])) { L.tri(a, c, d); L.tri(a, d, b); } else { L.tri(a, c, b); L.tri(b, c, d); } continue; }
-        if (L.v + 25 > MAXV || L.i + 96 > MAXI) break;
+    const cell = (i: number, j: number): void => {
+        const k = sort[i + ni * j]; if (!k) return;
+        if (k === 1) { if (L.i + 6 > MAXI) return; const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); if (Math.abs(L.pos[a * 3 + 1] - L.pos[d * 3 + 1]) < Math.abs(L.pos[b * 3 + 1] - L.pos[c * 3 + 1])) { L.tri(a, c, d); L.tri(a, d, b); } else { L.tri(a, c, b); L.tri(b, c, d); } return; }
+        if (L.v + 25 > MAXV || L.i + 96 > MAXI) return;
         const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1), first = L.v, y00 = y(x0, z0), y10 = y(x1, z0), y01 = y(x0, z1), y11 = y(x1, z1), w = coarse(i - 1, j), e = coarse(i + 1, j), n = coarse(i, j - 1), s = coarse(i, j + 1); // along a coarse neighbour the fine edge must be as straight as his
         for (let q = 0; q <= N; q++) for (let p = 0; p <= N; p++) { const u = p / N, v = q / N, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * v; let h = y(x, z); if (p === 0 && w) h = y00 + (y01 - y00) * v; else if (p === N && e) h = y10 + (y11 - y10) * v; else if (q === 0 && n) h = y00 + (y10 - y00) * u; else if (q === N && s) h = y01 + (y11 - y01) * u; point(x, z, h); }
         for (let q = 0; q < N; q++) for (let p = 0; p < N; p++) { const a = first + p + q * (N + 1); L.tri(a, a + N + 1, a + N + 2); L.tri(a, a + N + 2, a + 1); }
+    };
+    this.land.begin();
+    for (let J = 0; J < nj; J += BLOCK) {
+      for (let I = 0; I < ni; I += BLOCK) {
+        const from = L.i, i1 = Math.min(ni, I + BLOCK), j1 = Math.min(nj, J + BLOCK); for (let j = J; j < j1; j++) for (let i = I; i < i1; i++) cell(i, j); if (L.i === from) continue;
+        let lo = 1e9, hi = -1e9; for (let k = from; k < L.i; k++) { const h = L.pos[L.idx[k] * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } const w = X(i1) - X(I), d = Z(j1) - Z(J); this.land.block(from, L.i - from, X(I) + w / 2, (lo + hi) / 2, Z(J) + d / 2, Math.sqrt(w * w + d * d + (hi - lo) * (hi - lo)) / 2);
       }
-      if (j % 6 === 5) yield;
+      yield;
     }
     yield; yield* this.quays(l); this.runway(l); P.on.forEach((r, i) => this.uRoad.value[i].set(r.axis === 0 ? 0 : 1, r.line, r.from, r.dir)); this.uRoads.value = P.on.length;
     this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();

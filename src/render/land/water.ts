@@ -65,15 +65,21 @@ export class Water {
   constructor(uniforms: Record<string, THREE.IUniform>) {
     const pos: number[] = [0, 0, 0], idx: number[] = [], R = (k: number) => 0.9 * (Math.exp((k / HOOPS) * Math.log(5200 / 0.9 + 1)) - 1) + k * 0.25;
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
-    for (let i = 0; i < SPOKES; i++) { idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }
+    for (let n = 0; n < SPOKES * 2; n++) { const i = n % SPOKES; idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
+    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water'; this.mesh.onBeforeRender = (_r, _s, c) => this.sector(c as THREE.PerspectiveCamera);
   }
   place(id: string, half: number, style: number): void {
     const [r, g, b, x, y, z] = BODY[id] ?? BODY.sea; this.u.uDeep.value.set(r, g, b); this.u.uMurk.value.set(x, y, z);
     this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset();
   }
   update(eye: THREE.Vector3): void { this.u.uEye.value.set(eye.x, eye.z); }
+  /** Only the spokes in view: the net lies around the camera, and its lens is a cone. Every camera that stands elsewhere (mirrors) gets all of them. The buffer goes round twice, so one stretch is enough. */
+  private sector(c: THREE.PerspectiveCamera): void {
+    const m = c.matrixWorld.elements, e = this.u.uEye.value, all = SPOKES * 3 * (2 * HOOPS - 1), g = this.mesh.geometry; g.setDrawRange(0, all); if (Math.abs(m[12] - e.x) + Math.abs(m[14] - e.y) > 0.01) return;
+    const x = -m[8], z = -m[10], flat = Math.sqrt(x * x + z * z), wide = Math.tan((c.fov * Math.PI) / 360) * Math.sqrt(1 + c.aspect * c.aspect), k = wide / Math.sqrt(1 + wide * wide) / Math.max(flat, 1e-3); if (k > 0.98) return; // steeply up or down: all round
+    const half = Math.asin(k) + (3 * Math.PI) / SPOKES, a = Math.atan2(z, x) - half, s = SPOKES / (2 * Math.PI), i0 = Math.floor((a < 0 ? a + 2 * Math.PI : a) * s) % SPOKES, n = Math.min(SPOKES, Math.ceil(2 * half * s) + 1); g.setDrawRange((i0 * all) / SPOKES, (n * all) / SPOKES);
+  }
   /** Something fell in. k 0..1.6. */
   splash(x: number, z: number, time: number, k: number): void { this.rings[this.next++ % RINGS].set(x, z, time, Math.min(k, 1.6)); this.u.uRings.value = Math.min(RINGS, this.next); }
   reset(): void { this.next = 0; this.u.uRings.value = 0; }
