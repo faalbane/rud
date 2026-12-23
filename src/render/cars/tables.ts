@@ -19,7 +19,7 @@ export class Tables {
   private readonly dirty = new Uint8Array(Math.ceil(ROWS / PER_LINE)); private any = false;
   constructor(types: CarType[], mats: Mat[]) {
     this.type = float(16, types.length); const d = this.type.image.data as Float32Array;
-    types.forEach((t, i) => { const o = i * 64, k = t.info; d.set([t.L, t.W, t.H, k.belt, k.ax[0], k.ax[k.ax.length - 1], k.R, k.hood[0], k.hood[1], k.doorz[0], k.rdoorz, t.wheels.length], o); t.wheels.forEach((w, j) => d.set(w, o + 16 + j * 4)); });
+    types.forEach((t, i) => { const o = i * 64, k = t.info; d.set([t.L, t.W, t.H, k.belt, k.ax[0], k.ax[k.ax.length - 1], k.R, k.hood[0], k.hood[1], k.doorz[0], k.rdoorz, t.wheels.length, ...k.line], o); t.wheels.forEach((w, j) => d.set(w, o + 16 + j * 4)); });
     this.matA = Array.from({ length: 64 }, (_, i) => new THREE.Vector4(...(mats[i]?.[1] ?? [0, 0, 0]), mats[i]?.[2] ?? 1)); this.matB = Array.from({ length: 64 }, (_, i) => new THREE.Vector4(mats[i]?.[3] ?? 0, mats[i]?.[4] ?? 0, mats[i]?.[5] ?? 0, 0));
   }
   /** Numbers of a hit vehicle; tell touch() when they changed. */
