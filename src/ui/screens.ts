@@ -25,7 +25,7 @@ import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { keyOf, pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
-import { invoiceModel, invoicePaper } from './invoice.ts';
+import { invoiceModel, invoicePaper, rebill } from './invoice.ts';
 import { asPng, boxed, canShareFiles, copyPicture, copyText, download, fileStem, paintShare, postToX, sendable, shareFile, shareText, shareUrl } from './share.ts';
 
 /** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
@@ -110,7 +110,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const moneyShortWord = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1).replace(/\.0$/, '')} B` : `$${Math.round(n / 1e6)} M`);
   const buildInvoice = (s: RunSummary) => {
     nameBox = null; const place = placeInfo(s.place), lost = isNowhere(s.place), doom = isDoom(s.total);
-    const phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 620 ? 3 : innerHeight < 760 ? 4 : innerHeight < 900 ? 6 : 8) : innerHeight <= 480 ? 4 : innerHeight < 700 ? 6 : innerHeight < 760 ? 7 : innerHeight < 860 ? 8 : 9), r = m.rank, who = safeName(s.name);
+    const phone = innerWidth < innerHeight; let rows = phone ? (innerHeight < 760 ? 5 : 8) : innerHeight <= 480 ? 4 : innerHeight < 700 ? 6 : innerHeight < 760 ? 7 : innerHeight < 860 ? 8 : 9; const m = invoiceModel(s, rows), r = m.rank, who = safeName(s.name);
     const rival = s.mine && challenge && challenge.code !== s.code && !outdated(challenge.code) ? challenge : null, gap = rival ? s.total - rival.score : 0, here = s.bestHere ?? 0, record = s.mine && !doom && !!place && s.total > here, gold = s.mine && (rival ? gap > 0 : record || s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, ...(place && !doom ? [el('b', {}, place.name), ' '] : []), !s.mine ? (ours(s) ? 'Your crash, once more' : `Filed by ${who}`) : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`)
       : lost ? 'You missed. All of it.' : record ? (here ? `Your best here, up from ${moneyShort(here)}` : 'Your first claim here') : here > s.total ? `Your best here is ${moneyShort(here)}` : s.isBest ? 'Your best so far' : 'Claim assessed');
@@ -122,9 +122,16 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       el('div', { class: 'links' }, btn('txt', () => void copyLink(), 'Copy the link'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', () => host.menu(), 'Home')),
       form);
     if (s.total > 0) host.board.rank(s.total).then((n) => { if (!(n > 0 && n <= LISTED)) return; stand.hidden = false; stand.replaceChildren(el('b', {}, `#${commas(n)}`), doom ? ' of all time' : ' worldwide'); if (form && !form.querySelector('button:disabled')) form.querySelector('label')!.textContent = doom ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
-    invoice.replaceChildren(el('div', { class: 'inv-wrap' }, el('div', { class: 'inv-slot' }, invoicePaper(m, s.mine ? { tier: s.medal, place: place?.name ?? '' } : null)), side), el('div', { class: 'inv-shade' })); invoice.scrollTop = 0;
-    invoice.classList.remove('printing'); void invoice.offsetWidth; invoice.classList.add('printing'); sfx('print'); clearTimeout(stampTimer); stampTimer = window.setTimeout(() => { if (current === 'invoice') sfx(record || s.isBest ? 'record' : 'stamp'); }, 720);
+    const paper = invoicePaper(m, s.mine ? { tier: s.medal, place: place?.name ?? '' } : null), slot = el('div', { class: 'inv-slot' }, paper); invoice.replaceChildren(el('div', { class: 'inv-wrap' }, slot, side), el('div', { class: 'inv-shade' })); invoice.scrollTop = 0; invoice.classList.remove('printing');
+    if (phone) { const big = side.querySelector('.big')!, over = () => slot.getBoundingClientRect().bottom > big.getBoundingClientRect().top - 8; if (over()) paper.classList.add('brief'); while (rows > 3 && over()) rebill(paper, invoiceModel(s, --rows)); } // the whole bill in one look: the small print goes first, then row by row
+    void invoice.offsetWidth; invoice.classList.add('printing'); tuck(); sfx('print'); clearTimeout(stampTimer); stampTimer = window.setTimeout(() => { if (current === 'invoice') sfx(record || s.isBest ? 'record' : 'stamp'); }, 720);
   };
+  /** On phones the buttons lie over the end of the page: what stands below the paper is seen whole, or only after scrolling. */
+  const tuck = () => {
+    const r = invoice.querySelector<HTMLElement>('.rank'), b = invoice.querySelector('.acts .big'); if (!r || !b) return; r.style.removeProperty('margin-top'); if (innerWidth >= innerHeight) return;
+    const a = r.getBoundingClientRect(), y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top - 10; if (y < end && y + a.height > end) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + end + 26 - y)}px`, 'important');
+  };
+  addEventListener('resize', tuck);
   const submitForm = (s: RunSummary) => {
     const input = el('input', { id: 'rud-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'nickname', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'YOUR NAME', enterkeyhint: 'send' }), label = el('label', { for: 'rud-name' }, 'Put it on the public leaderboard'), msg = el('p', { class: 'msg', role: 'status' }), send = el('button', { type: 'submit', class: 'slab' }, 'File it');
     nameBox = input; input.value = tidyName(host.name()); const say = (t: string, c = '') => { msg.textContent = t; msg.className = `msg ${c}`; };
