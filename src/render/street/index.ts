@@ -1,0 +1,64 @@
+/** Streetside: everything that stands around. Trees, lamps, signals, signs, what the evacuation left behind, the woods outside town, and the things that hang over it. See notes in shader.ts for how it is drawn. */
+import * as THREE from 'three';
+import { SIM_DT } from '../../config.ts';
+import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { KERB } from '../land/height.ts';
+import { LIGHT } from '../light/index.ts';
+import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
+import { loadStore } from './data.ts';
+import { Draw } from './draw.ts';
+import { BODIES, JETS, Loose, STUMPS, SWARMS, Walls } from './loose.ts';
+import { ODD, Odd } from './odd.ts';
+import { type Field, type Plan, plan, ROWS } from './plan.ts';
+import { DYN, materials } from './shader.ts';
+
+const FALLEN = BODIES + STUMPS + SWARMS + JETS, REACH = 3.2, CELL = 8;
+
+export async function createStreetside({ renderer, quality }: StageCtx): Promise<PlaceModule> {
+  const store = await loadStore(renderer), texture = (d: Float32Array<ArrayBuffer>, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(d, 1024, h, THREE.RGBAFormat, THREE.FloatType); t.internalFormat = 'RGBA32F'; t.needsUpdate = true; return t; };
+  const still = new Float32Array(ROWS * 4096), moving = new Float32Array(1024 * 2 * 4), tObj = texture(still, ROWS), tDyn = texture(moving, 2), v4 = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
+  if (FALLEN + ODD > 512 || DYN + 512 > 65536) throw new Error('street: too many moving things');
+  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
+  const draw = new Draw(store, renderer, materials(U), { lod, eye, pixel }), walls = new Walls(); let place: PlaceLayout | null = null, P: Plan | null = null, field: Field | null = null;
+  const loose = new Loose(store, moving, draw.movers, 0, walls, () => (place ? KERB : 0)), odd = new Odd(store, moving, draw.movers, FALLEN);
+  // ── what is standing near a point: extras by squares of 8 m
+  let grid = new Map<number, number[]>(); const key = (x: number, z: number): number => Math.round(x / CELL) * 8192 + Math.round(z / CELL), hidden: number[] = []; let dirty = true, wave = 0, turn = 0;
+  const gone = (i: number): void => { draw.hide(i, true); hidden.push(i); };
+  /** Something is hit: what it was disappears, what is left of it flies. */
+  const fell = (i: number, vx: number, vy: number, vz: number, now: number, scorch: number): void => {
+    if (!field || i < 0 || field.flag[i] & 2) return; const s = field.shape[i], n = s[0].name; if (n === 'papers' || n === 'grate' || n === 'pit' || n === 'wires') return; gone(i); loose.knock(s, field.data, i * 16, vx, vy, vz, now, scorch); dirty = true;
+    if (n === 'pole' && P) for (let k = 0; k < field.n; k++) if (field.shape[k][0].name === 'wires' && !(field.flag[k] & 2) && (field.data[k * 16 + 8] === i || field.data[k * 16 + 9] === i)) gone(k);
+  };
+  /** Everything loose within r metres of (x, z) goes. */
+  const sweep = (x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number, burst: number, now: number, most: number): void => {
+    if (!field) return; const f = field, n = Math.ceil(r / CELL); let left = most; for (let a = -n; a <= n && left > 0; a++) for (let b = -n; b <= n && left > 0; b++) { const list = grid.get(key(x + a * CELL, z + b * CELL)); if (!list) continue; for (const i of list) { if (f.flag[i] & 2) continue; const k = i * 16, dx = f.data[k] - x, dz = f.data[k + 2] - z, d = Math.hypot(dx, dz); if (d > r || y > f.data[k + 1] + 6) continue; const q = burst ? burst * (1 - (0.7 * d) / r) : 0, u = q / Math.max(0.6, d); fell(i, vx + dx * u, vy + q * 0.6, vz + dz * u, now, burst ? 0.6 * (1 - d / r) : 0); if (--left <= 0) break; } }
+  };
+  const set = (q: Quality): void => { draw.quality(q); U.uHard.value = q.tier === 'low' ? 1 : 0; }; set(quality);
+  const reset = (): void => { for (const i of hidden) draw.hide(i, false); hidden.length = 0; loose.reset(); odd.reset(); for (const p of U.uPush.value) p.x = 0; U.uQuake.value = 0; dirty = true; };
+  return {
+    object: draw.object, setQuality: set, reset,
+    *load(l) {
+      place = null; draw.clear(); reset(); for (const m of draw.movers) if (m) m.on = false; const p = yield* plan(l, store); yield; still.set(p.field.data); tObj.needsUpdate = true; yield; yield* draw.take(p.field); yield* walls.load(l); grid = new Map(); for (const i of p.loose) { const k = key(p.field.data[i * 16], p.field.data[i * 16 + 2]), g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); }
+      yield; place = l; P = p; field = p.field; odd.load(l); dirty = true;
+    },
+    onEvents(events, f) {
+      if (!P) return; for (const e of events as readonly SimEvent[]) switch (e.t) {
+        case 'prop': fell(P.props[e.id], e.vel[0], e.vel[1], e.vel[2], LIGHT.uTime.value, 0); break;
+        case 'explosion': { if (e.kind === 'fuel' || e.kind === 'satellite') break; const B = U.uBlast.value[wave], r = Math.min(30, e.radius * 0.7); B.set(e.pos[0], e.pos[1], e.pos[2], 0); U.uPush.value[wave].x = Math.min(5, 0.4 + e.radius * 0.07); wave = (wave + 1) & 3; if (e.pos[1] < r + 6) sweep(e.pos[0], 0, e.pos[2], r, 0, 0, 0, 8 + 7 * Math.min(2, e.power), LIGHT.uTime.value, 18); break; }
+        case 'airborne': odd.down(e); break;
+        case 'visitor': odd.hit(e.id); break;
+        case 'biped': odd.leave(e.yaw); break;
+      }
+      void f;
+    },
+    update(f: FrameCtx) {
+      const on = !!place && f.phase !== 'orbit' && (f.sim.world ?? 'city') === 'city'; draw.object.visible = on; if (!on || !P || !field) return; const { sim } = f, now = LIGHT.uTime.value; eye.setFromMatrixPosition(f.camera.matrixWorld);
+      for (let i = 0; i < 4; i++) { const w = U.uBlast.value[i], p = U.uPush.value[i]; if (p.x > 0) { w.w += f.dt; if (w.w > 9) p.x = 0; } } U.uQuake.value = sim.quake ?? 0; U.uWind.value.z = 0.5 + 0.12 * Math.sin(now * 0.13) + 0.3 * LIGHT.uAir.value.w;
+      { const c = (sim.time - SIM_DT * (1 - f.alpha) + 8) % 8, S = U.uSig.value; for (let k = 0; k < 2; k++) { const t = (c + k * 4) % 8; S[k * 3] = t > 4 ? 1 : 0; S[k * 3 + 1] = t > 3.15 && t <= 4 ? 1 : 0; S[k * 3 + 2] = t <= 3.15 ? 1 : 0; } }
+      // what flies along the pavement takes the small things with it
+      const r = sim.rocket, v = r.vel; if (r.live && r.pos[1] < 9) sweep(r.pos[0], Math.max(0, r.pos[1] - 3), r.pos[2], REACH + 1.5, v[0] * 0.5, 3, v[2] * 0.5, 0, now, 12);
+      const B = sim.bodies, n = B.length; for (let i = turn++ % 3; i < n; i += 3) { const b = B[i]; if (b.asleep || b.hidden || b.pos[1] > 4) continue; const q = b.vel, s = q[0] * q[0] + q[2] * q[2]; if (s < 9) continue; sweep(b.pos[0], Math.max(0, b.pos[1] - 2), b.pos[2], Math.min(4, b.hz * 0.6 + 0.5), q[0] * 0.8, 2, q[2] * 0.8, 0, now, 4); }
+      loose.update(f.dt, now); if (odd.update(f) || loose.awake) dirty = true; if (dirty) { tDyn.needsUpdate = true; dirty = false; }
+    },
+  };
+}

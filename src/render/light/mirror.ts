@@ -5,19 +5,20 @@
  * Both are made in small steps and shown when they are complete.
  */
 import * as THREE from 'three';
-import { AIR_GLSL, DECODE_GLSL } from './glsl.ts';
-import { LIGHT, light } from './state.ts';
+import { AIR_GLSL, CLOUD_GLSL, DECODE_GLSL } from './glsl.ts';
+import { AIR, LIGHT, light } from './state.ts';
 
 /** Which way a texel of face `f` looks (the OpenGL convention: no flipping needed when sampling). */
 export const CUBE_DIR_GLSL = /* glsl */ `vec3 cubeDir(int f, vec2 p) { return normalize(f == 0 ? vec3(1.0, -p.y, -p.x) : f == 1 ? vec3(-1.0, -p.y, p.x) : f == 2 ? vec3(p.x, 1.0, p.y) : f == 3 ? vec3(p.x, -1.0, -p.y) : f == 4 ? vec3(p.x, -p.y, 1.0) : vec3(-p.x, -p.y, -1.0)); }`;
-const FRAG = /* glsl */ `precision highp float; precision highp int; ${AIR_GLSL}${CUBE_DIR_GLSL}${DECODE_GLSL}
+const FRAG = /* glsl */ `precision highp float; precision highp int; ${AIR_GLSL}${CLOUD_GLSL}${CUBE_DIR_GLSL}${DECODE_GLSL}
 in vec2 vP; out vec4 oC; uniform int uFace, uMode; uniform vec3 uGround, uSH[9]; uniform vec4 uPlanet; uniform float uRough, uEdge; uniform samplerCube tCube; uniform highp sampler2D tShot; uniform mat4 uShotM;
 vec3 open(vec3 d) {
   if (uPlanet.x > 0.5) { // the Earth from above: lit where the sun stands high over it, a thin bright line of air at its edge
     float e = d.y + uPlanet.y, day = clamp(dot(normalize(vec3(d.x, 0.35, d.z)), uSunDir) * 1.2 + 0.1, 0.0, 1.0) * uSunColor.g; vec3 c = uGround * uSunColor * 0.3183 * day / max(uSunColor.g, 0.1);
     return e < 0.0 ? c * mix(vec3(1.5, 1.7, 1.9), vec3(1.0), smoothstep(0.0, -0.2, e)) : vec3(0.20, 0.42, 0.95) * exp(-e * 38.0) * day * 0.16; }
   vec3 up = max(uSH[0] + uSH[1] - uSH[6] - uSH[8], 0.0), g = uGround * 0.3183099 * (up + uSunColor * max(uSunDir.y, 0.0) * 0.6);
-  return d.y > 0.0 ? rudSky(d) : mix(rudSky(vec3(d.x, 0.0, d.z)) * 0.8, g, smoothstep(0.0, -0.16, d.y));
+  if (d.y > 0.0) { vec4 c = rudCloudFlat(vec2(0.0), d); return rudSky(d) * (1.0 - c.a) + c.rgb; }
+  return mix(rudSky(vec3(d.x, 0.0, d.z)) * 0.8, g, smoothstep(0.0, -0.16, d.y));
 }
 float vdc(uint b) { b = (b << 16u) | (b >> 16u); b = ((b & 0x55555555u) << 1u) | ((b & 0xAAAAAAAAu) >> 1u); b = ((b & 0x33333333u) << 2u) | ((b & 0xCCCCCCCCu) >> 2u); b = ((b & 0x0F0F0F0Fu) << 4u) | ((b & 0xF0F0F0F0u) >> 4u); b = ((b & 0x00FF00FFu) << 8u) | ((b & 0xFF00FF00u) >> 8u); return float(b) * 2.3283064365386963e-10; }
 void main() {
@@ -46,7 +47,7 @@ export class Mirrors {
     const levelled = () => { const t = new THREE.WebGLCubeRenderTarget(size, { ...o, generateMipmaps: false }); t.texture.mipmaps = Array.from({ length: this.levels }, (_, i) => ({ width: size >> i, height: size >> i })) as unknown as THREE.CubeTexture['mipmaps']; return t; };
     this.raw = new THREE.WebGLCubeRenderTarget(size, { ...o, generateMipmaps: true }); this.sky = levelled(); this.street = [levelled(), levelled()]; const u = <T>(value: T) => ({ value });
     this.mat = new THREE.RawShaderMaterial({ name: 'mirrors', glslVersion: THREE.GLSL3, vertexShader: 'in vec3 position; out vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
-      uniforms: { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uSH: LIGHT.uSH, uPlanet: LIGHT.uPlanet, uFace: u(0), uMode: u(0), uGround: u(new THREE.Vector3()), uRough: u(0), uEdge: u(size), tCube: u<THREE.Texture | null>(null), tShot: u<THREE.Texture | null>(null), uShotM: u(this.m) } });
+      uniforms: { ...AIR, tCloud: LIGHT.tCloud, uCloudA: LIGHT.uCloudA, uCloudB: LIGHT.uCloudB, uSH: LIGHT.uSH, uPlanet: LIGHT.uPlanet, uFace: u(0), uMode: u(0), uGround: u(new THREE.Vector3()), uRough: u(0), uEdge: u(size), tCube: u<THREE.Texture | null>(null), tShot: u<THREE.Texture | null>(null), uShotM: u(this.m) } });
     this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), this.mat); this.quad.frustumCulled = false; LIGHT.uEnv.value.set(1, this.levels - 1);
   }
   get material(): THREE.Material { return this.mat; }

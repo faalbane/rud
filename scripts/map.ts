@@ -4,7 +4,7 @@ import { laneX } from '../src/sim/city.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
 import { layoutOf, PLACES, streetsOf } from '../src/sim/places/index.ts';
 import { coverAt, heightAt, landHalf, shoreAt } from '../src/sim/places/land.ts';
-import { audit } from './audit.ts';
+import { audit, reach } from './audit.ts';
 
 const FILL: Record<string, string> = { glass: '#4aa3ff', concrete: '#c9c6bf', brick: '#b5543a', deco: '#e0b060', brutalist: '#777', retail: '#5fc08a', warehouse: '#8d9db0', parking: '#999', stadium: '#fff', deck: '#5b5f66', tank: '#ff4a3c', container: '#c70', billboard: '#fff', canopy: '#ff8a00', house: '#cda', crane: '#ff6a1a', ship: '#3f6fa0', greenhouse: '#7f9', cooling: '#ddd', dome: '#eee', silo: '#fff' };
 const GROUND = ['#16405c', '#3b3d40', '#2c4a2c', '#46583a', '#6d6a3f', '#7d6f56', '#dfe8ee'], esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -27,5 +27,6 @@ for (const n of process.argv.length > 2 ? process.argv.slice(2).map(Number) : PL
   for (const a of L.airborne) out.push(`<circle cx="${a.x}" cy="${a.z}" r="4" fill="#fff"/>`); for (const v of L.visitors) out.push(`<polyline points="${v.path.map((p) => `${p[0]},${p[2]}`).join(' ')}" fill="none" stroke="#9ff" stroke-width=".6"/>`);
   mkdirSync('shots', { recursive: true }); writeFileSync(`shots/map-${L.def.id}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${z0} ${W} ${H}" width="${Math.round(W)}" height="${Math.round(H)}" style="background:#0c1a26">${out.join('')}</svg>`);
   console.log(`${n} ${L.def.name}: ${ms.toFixed(0)} ms, ${L.structures.length} structures, ${L.totalCells} cells, ${L.vehicles.length} vehicles, ${L.props.length} props, worth ${(L.worth / 1e9).toFixed(1)} B, highest ${(b.y1 - 4).toFixed(0)} m; moving ${L.vehicles.filter((v) => v.mode === 1).length}, crawling ${L.vehicles.filter((v) => v.mode === 2).length}`);
+  const [fuel] = L.pickups, course = (Math.atan2(-fuel.x, fuel.z) * 180) / Math.PI; console.log('   straight dives that catch a sign:', L.pickups.filter((p) => p.stage === 'crash').map((p) => `${p.type} ${(100 * reach(L, p, course)).toFixed(0)} %`).join(', '));
   for (const w of audit(L)) console.log('  ', w);
 }

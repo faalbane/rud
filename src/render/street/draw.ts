@@ -20,17 +20,20 @@ const corners = (tris: number): THREE.BufferAttribute => { const p = new Float32
 
 export class Draw {
   readonly object = new THREE.Group(); readonly solid: THREE.Mesh; readonly leaf: THREE.Mesh; readonly far: THREE.Mesh; readonly movers: Mover[] = [];
-  /** Near and far version cross over from x to y, near trees turn into pictures from z to w. */ readonly lod = new THREE.Vector4(30, 38, 130, 165); /** Where the player looks from; decides detail in the shadow pass too. */ readonly eye = new THREE.Vector3(); readonly pixel = { value: 0.001 };
+  /** Near and far version cross over from x to y, near trees turn into pictures from z to w. */ private lod: THREE.Vector4; /** Where the player looks from; decides detail in the shadow pass too. */ private eye: THREE.Vector3; private pixel: { value: number };
   /** For the budget: triangles of the last picture and of the last shadow, padding included. */ readonly count = { main: 0, shadow: 0, pictures: 0 };
   private field: Field | null = null; private order = new Uint16Array(MAX); private start = new Uint32Array(SPAN * SPAN + 1); private pics = new Uint32Array(MAX * 2); private picStart = new Uint32Array(SPAN * SPAN + 1); private tall = new Float32Array(SPAN * SPAN); private wide = new Float32Array(SPAN * SPAN); private low = new Float32Array(SPAN * SPAN); private picOf = new Int32Array(MAX);
-  private A: List; private B: List; private C: List; private F = new THREE.Frustum(); private M = new THREE.Matrix4(); private planes = new Float32Array(24); private stamp = -1; private low_ = false; private S = new THREE.Vector3();
-  constructor(private store: Store, renderer: THREE.WebGLRenderer, mats: { solid: THREE.Material; leaf: THREE.Material; depth: THREE.Material }) {
+  private A: List; private B: List; private C: List; private F = new THREE.Frustum(); private M = new THREE.Matrix4(); private planes = new Float32Array(24); private seenBy: THREE.Camera | null = null; private seenIn = -1; private low_ = false; private S = new THREE.Vector3();
+  constructor(private store: Store, renderer: THREE.WebGLRenderer, mats: { solid: THREE.Material; leaf: THREE.Material; depth: THREE.Material }, shared: { lod: THREE.Vector4; eye: THREE.Vector3; pixel: { value: number } }) {
+    this.lod = shared.lod; this.eye = shared.eye; this.pixel = shared.pixel;
     const gl = renderer.getContext() as WebGL2RenderingContext; this.A = new List(gl); this.B = new List(gl); this.C = new List(gl); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const make = (name: string, list: List, tris: number, m: THREE.Material, cast: boolean): THREE.Mesh => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', corners(tris)); g.setAttribute('aPart', list.attribute as unknown as THREE.BufferAttribute); g.instanceCount = 0; const o = new THREE.Mesh(g, m); o.name = name; o.frustumCulled = false; o.matrixAutoUpdate = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = mats.depth; this.object.add(o); return o; };
     this.solid = make('street', this.A, 64, mats.solid, true); this.leaf = make('street leaf', this.B, 64, mats.leaf, false); this.far = make('street far trees', this.C, 2, mats.leaf, true); const inst = (m: THREE.Mesh, n: number): void => { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n; };
-    const main = (r: THREE.WebGLRenderer, cam: THREE.Camera): void => { const f = r.info.render.frame * 8 + 1; if (this.stamp !== f) { this.stamp = f; const p = cam as THREE.PerspectiveCamera; this.pixel.value = (2 * Math.tan((p.fov * Math.PI) / 360)) / Math.max(1, r.getRenderTarget()?.height ?? r.domElement.height); this.fill(cam, false); this.A.send(); this.B.send(); this.C.send(); this.count.main = (this.A.n + this.B.n) * 64; this.count.pictures = this.C.n * 2; } };
+    // one picture after the other uses the same lists: the sun's (twice: two maps), then the player's. Whoever draws first makes them
+    const again = (r: THREE.WebGLRenderer, cam: THREE.Camera): boolean => { const f = r.info.render.frame; if (this.seenBy === cam && this.seenIn === f) return false; this.seenBy = cam; this.seenIn = f; return true; };
+    const main = (r: THREE.WebGLRenderer, cam: THREE.Camera): void => { if (again(r, cam)) { const p = cam as THREE.PerspectiveCamera; this.pixel.value = (2 * Math.tan((p.fov * Math.PI) / 360)) / Math.max(1, r.getRenderTarget()?.height ?? r.domElement.height); this.fill(cam, false); this.A.send(); this.B.send(); this.C.send(); this.count.main = (this.A.n + this.B.n) * 64; this.count.pictures = this.C.n * 2; } };
     this.solid.onBeforeRender = (r, _s, c) => { main(r, c); inst(this.solid, this.A.n); }; this.leaf.onBeforeRender = (r, _s, c) => { main(r, c); inst(this.leaf, this.B.n); }; this.far.onBeforeRender = (r, _s, c) => { main(r, c); inst(this.far, this.C.n); };
-    const shade = (r: THREE.WebGLRenderer, cam: THREE.Camera): void => { const f = r.info.render.frame * 8 + 2; if (this.stamp !== f) { this.stamp = f; this.fill(cam, true); this.A.send(); this.C.send(); this.count.shadow = this.A.n * 64 + this.C.n * 2; } };
+    const shade = (r: THREE.WebGLRenderer, cam: THREE.Camera): void => { if (again(r, cam)) { this.fill(cam, true); this.A.send(); this.C.send(); this.count.shadow = this.A.n * 64 + this.C.n * 2; } };
     this.solid.onBeforeShadow = (r, _o, _c, s) => { shade(r, s); inst(this.solid, this.A.n); }; this.far.onBeforeShadow = (r, _o, _c, s) => { shade(r, s); inst(this.far, this.C.n); };
   }
   quality(q: Quality): void { this.low_ = q.tier === 'low'; this.lod.set(...((q.tier === 'high' ? [30, 38, 130, 165] : q.tier === 'medium' ? [20, 26, 95, 125] : [0, 0.1, 55, 75]) as [number, number, number, number])); }
@@ -42,7 +45,7 @@ export class Draw {
     for (let i = 0; i < n; i++) { const t = tile[i]; this.order[count[t]++] = i; if (f.flag[i] & 1) { const p = pc[t]++; this.pics[p * 2] = i << 16; this.pics[p * 2 + 1] = 255; this.picOf[i] = p; } } this.field = f;
   }
   /** Takes an object out (it has been knocked over), or puts it back. */
-  hide(i: number, gone: boolean): void { const f = this.field; if (!f || i < 0) return; f.flag[i] = gone ? f.flag[i] | 2 : f.flag[i] & ~2; const p = this.picOf[i]; if (p >= 0) this.pics[p * 2 + 1] = gone ? 0 : 255; if (gone && p >= 0) this.pics[p * 2] = 0; else if (p >= 0) this.pics[p * 2] = i << 16; }
+  hide(i: number, gone: boolean): void { const f = this.field; if (!f || i < 0) return; f.flag[i] = gone ? f.flag[i] | 2 : f.flag[i] & ~2; const p = this.picOf[i]; if (p >= 0) this.pics[p * 2 + 1] = gone ? 254 : 255; }
   clear(): void { this.field = null; }
 
   private push(L: List, id: number, r: Range, mode: number, lod: number): void { const a = L.a, base = this.store.base, head = id << 16, bits = mode | (lod << 4); let n = L.n * 2; for (let c = r[0], e = c + r[1]; c < e && n < CAP * 2; c++) { a[n++] = head | c; a[n++] = (base[c] << 8) | bits; } L.n = n / 2; }

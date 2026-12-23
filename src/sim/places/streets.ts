@@ -69,7 +69,7 @@ export function queue(b: Builder, axis: 0 | 2, line: number, from: number, full:
 export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.traffic, gaps: readonly [number, number] = [2.5, 9]): void {
   for (let i = 0; i < r.lanes; i++) {
     const side = i < r.lanes / 2 ? -1 : 1, lane = (i - (r.lanes - 1) / 2) * 3.7 + side * 0.9, dir = way(r.axis, lane, b.def.traffic.left); let p = lo + 4 + b.rng.range(0, 10);
-    for (;;) { const type = b.rng.weighted(traffic), L = VEHICLES[type].l; if (p + L > hi - 7 || b.vehicles.length >= FLEET) break; push(b, { type, mode: 2, axis: r.axis, dir, speed: 1.6, lo, hi, onDeck: true }, p + L / 2, r.line + lane, r.y); const off = Math.abs(p - (lo + hi) / 2); p += L + (b.rng.chance(0.2) ? b.rng.range(12, 30) : b.rng.range(...gaps)) * (off < 200 ? 1 : 1 + 1.7 * Math.min(1, (off - 200) / 250)); }
+    for (;;) { const type = b.rng.weighted(traffic), L = VEHICLES[type].l; if (p + L > hi - 7 || b.vehicles.length >= FLEET) break; push(b, { type, mode: 2, axis: r.axis, dir, speed: 1.6, lo, hi, onDeck: true }, p + L / 2, r.line + lane, r.y); const off = Math.abs(p - (lo + hi) / 2); p += L + (b.rng.chance(0.2) ? b.rng.range(12, 30) : b.rng.range(...gaps)) * (off < 170 ? 1 : 1 + 3.2 * Math.min(1, (off - 170) / 260)); }
   }
 }
 
