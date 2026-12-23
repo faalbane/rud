@@ -118,7 +118,7 @@ export class Director {
       case 'meltdown': C.notice(e.pos[0], e.pos[1], e.pos[2], 1, e.in + 1.5, 60); break;
       case 'silo': if (e.state === 'launch') { C.notice(e.pos[0], e.pos[1] + 20, e.pos[2], 1, 3, 60); this.offer(e.pos, 60, -1, 0.1); } break;
       case 'spill': C.notice(e.pos[0], e.pos[1], e.pos[2], 0.3, 2.5, e.radius); break;
-      case 'damage': if (sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
+      case 'damage': if (sim.sinceImpact >= 0 && e.add > 0) { /* the discount for goodwill is negative and has no place in town */ const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
     }
   }
   /** Something worth two seconds from far away. It gets them if the wreck is not in the middle of something itself and there is a place to stand. */
@@ -179,7 +179,7 @@ export class Director {
   skipTour(): void { this.round.skip(); }
   /** Settle straight into the closing view over an already finished crash. */
   restOver(sim: SimView): void {
-    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.kind === 'structure' || i.kind === 'vehicle') { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
+    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
   }
 
   // ── Output ──
