@@ -34,8 +34,8 @@ const SUITS: Record<MomentKind, readonly ShotKind[]> = {
 };
 /** Seconds of sim before and after the hit, slowest rate, cruising rate. */
 const PACE: Record<MomentKind, [pre: number, post: number, lo: number, hi: number]> = {
-  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.36, 0.03, 0.14, 0.5], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.18, 1], pileup: [0.45, 0.85, 0.2, 1],
-  ram: [0.34, 0.55, 0.12, 1], orbital: [0.7, 0.9, 0.14, 1], ring: [0.6, 1.2, 0.3, 1], slam: [0.3, 0.8, 0.18, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.1, 0.8], core: [0.1, 3, 0.12, 0.8], wave: [1, 0.85, 0.2, 1],
+  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.36, 0.03, 0.14, 0.5], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.26, 1], pileup: [0.45, 0.85, 0.3, 1],
+  ram: [0.34, 0.6, 0.2, 1], orbital: [0.7, 0.9, 0.14, 1], ring: [0.6, 1.2, 0.3, 1], slam: [0.3, 0.8, 0.18, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.1, 0.8], core: [0.1, 3, 0.12, 0.8], wave: [1, 0.9, 0.28, 1],
 };
 const DT = SIM_DT, steps = (seconds: number) => Math.round(seconds / DT);
 /** Seconds of the closing shot: the total slams, then the end card. */

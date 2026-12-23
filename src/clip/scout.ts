@@ -43,7 +43,7 @@ export class Scout {
   readonly ring: number[] = []; ringFrom = -1;
   /** Where smoke and dust will come from: x, y, z, radius, step. */
   readonly dirt: number[] = [];
-  private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
+  private bills: { step: number; add: number; x: number; y: number; z: number; /** Part of a house: its bill is written at its middle, whatever broke. */ house: boolean }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
 
   constructor(from: Start | PlaceLayout, private frames: readonly InputFrame[]) { const sim = (this.sim = createSim(from)); this.layout = sim.layout; this.last = frames.length * INPUT_EVERY + 1200; }
 
@@ -84,7 +84,7 @@ export class Scout {
       case 'orbitalHit': add('orbital', e.pos, 22, 3.5 + Math.min(4, Math.log10(1 + e.energy / 1e8)), e.id); break;
       case 'silo': if (e.state === 'launch') add('launch', e.pos, 30, 24); break;
       case 'slam': if (e.strength > 0.45) add('slam', e.pos, 16, 1 + e.strength * 1.6); break;
-      case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2] }); break;
+      case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2], house: e.key[0] === 's' }); break;
     }
   }
 
@@ -112,7 +112,7 @@ export class Scout {
   travel(from: number, to: number): number { let d = 0; const P = this.pos; for (let i = Math.max(1, from); i < Math.min(to, this.n, this.lost < 0 ? 1e9 : this.lost); i++) { const k = i * 3; d += Math.min(12, Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2], P[k + 2] - P[k - 1])); } return d; }
   /** The spot in the street where most money is lost between two steps, null if nothing much is. */
   dearest(from: number, to: number): { step: number; pos: Vec3 } | null {
-    const B = this.bills.filter((b) => b.step >= from + 14 && b.step < to - 14 && b.y < 30).sort((a, b) => b.add - a.add).slice(0, 40); let best = 3e6, at = -1; B.forEach((b, i) => { let v = 0; for (const q of B) if (Math.hypot(q.x - b.x, q.z - b.z) < 26) v += q.add; if (v > best) { best = v; at = i; } }); return at < 0 ? null : { step: B[at].step, pos: [B[at].x, 2.6, B[at].z] };
+    const B = this.bills.filter((b) => b.step >= from + 14 && b.step < to - 14 && b.y < 30 && !b.house).sort((a, b) => b.add - a.add).slice(0, 40); let best = 6e5, at = -1; B.forEach((b, i) => { let v = 0; for (const q of B) if (Math.hypot(q.x - b.x, q.z - b.z) < 26) v += q.add; if (v > best) { best = v; at = i; } }); return at < 0 ? null : { step: B[at].step, pos: [B[at].x, 2.6, B[at].z] };
   }
   /** Between two steps: where the `len` steps begin in which most gets broken, and the wreck is on its way. */
   busiest(from: number, to: number, len: number): number {
