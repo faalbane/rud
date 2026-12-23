@@ -55,10 +55,16 @@ export function shareLight(root: THREE.Object3D): void {
   root.traverse((o) => { for (const k of ['material', 'customDepthMaterial'] as const) { const m = (o as THREE.Mesh)[k as 'material']; for (const x of Array.isArray(m) ? m : m ? [m] : []) share(x); } });
 }
 const SHARED = new WeakSet<THREE.Material>();
+/** Pictures a shader names but nobody gives it. Three then sets nothing, the sampler looks at whatever lies in the first texture unit, and if that is a table of whole numbers the driver refuses the draw: the ship, which shares the shadow program of the rubble, had no shadow. An empty value is one, too. */
+const SAMPLER = /uniform\s+(?:\w+p\s+)?[iu]?sampler\w+\s+([^;[\]]+);/g;
 function share(m: THREE.Material): void {
   if (SHARED.has(m)) return; SHARED.add(m);
   const own = (m as THREE.ShaderMaterial).uniforms as Record<string, THREE.IUniform> | undefined;
-  if ((m as THREE.ShaderMaterial).isShaderMaterial && own) { for (const [k, u] of Object.entries(LIGHT)) own[k] ??= u; return; }
+  if ((m as THREE.ShaderMaterial).isShaderMaterial && own) {
+    for (const [k, u] of Object.entries(LIGHT)) own[k] ??= u;
+    const { vertexShader: v, fragmentShader: f } = m as THREE.ShaderMaterial; for (const text of [v, f]) for (const [, names] of text.matchAll(SAMPLER)) for (const n of names.split(',')) own[n.trim()] ??= { value: null };
+    return;
+  }
   if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial) m.defines = { ...m.defines, RUD_LIT: 1 };
   const old = m.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? null : old.toString();
   m.onBeforeCompile = function (s, r) { for (const [k, u] of Object.entries(LIGHT)) s.uniforms[k] ??= u; old.call(m, s, r); };

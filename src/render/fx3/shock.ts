@@ -23,7 +23,7 @@ void main() {
   vec3 sky = rudSky(vec3(0.0, 1.0, 0.0)) * 0.7 + rudSky(normalize(vec3(uSunDir.x, 0.12, uSunDir.z))) * 0.3 + uSunColor * 0.10;
   float side = uFar > 0.5 ? 1.0 : -1.0, t = -b + side * h0, gap = (length(oc) - R) / R, near = gap > 0.0 ? smoothstep(0.0, 0.3, gap) : 0.4 * smoothstep(0.0, 0.35, -gap); // never a wall of fog in your face
   if (t > 0.0 && t < far && vB.x * near > 0.001) { // the shell, near or far half
-    vec3 p = cameraPosition + d * t, n = (p - vA.xyz) / R; float g = grain(p - n * vC.w * 9.0, n, 0.011) * 0.6 + grain(p, n, 0.034) * 0.4, k = vB.x * near * (0.05 + 0.10 * min(L - 1.0, 6.0)) * mix(0.1, 1.0, smoothstep(0.38, 0.74, g)) * smoothstep(-2.0, 14.0, p.y) * exp(-max(p.y, 0.0) / (R * 0.10 + 7.0)) * clamp((far - t) / (w * 1.5), 0.0, 1.0);
+    vec3 p = cameraPosition + d * t, n = (p - vA.xyz) / R; float g = grain(p - n * vC.w * 9.0, n, 0.011) * 0.6 + grain(p, n, 0.034) * 0.4, k = vB.x * near * (0.05 + 0.10 * min(L - 1.0, 1.8)) * mix(0.1, 1.0, smoothstep(0.38, 0.74, g)) * smoothstep(-2.0, 14.0, p.y) * exp(-max(p.y, 0.0) / (R * 0.10 + 7.0)) * clamp((far - t) / (w * 1.5), 0.0, 1.0);
     k = 1.0 - exp(-k * 0.8); vec3 c = mix(sky, vec3(dot(sky, vec3(0.3, 0.55, 0.15))), 0.5) + uSunColor * (0.08 + 0.16 * max(dot(n, uSunDir), 0.0) + 0.30 * pow(max(dot(d, uSunDir), 0.0), 3.0)) + vC.rgb * (0.35 + 0.65 * g); col = c * k; a = k; }
   if (uFar > 0.5 && vB.y > 0.001) { // the skirt: dust off every surface the front has just crossed
     vec3 p = cameraPosition + d * far; float x = (R - length(p - vA.xyz)) / (4.0 + R * 0.24) - 0.5 * texture2D(tN, p.xz * 0.017 + vB.w).a * smoothstep(20.0, 90.0, R), k = x < 0.0 ? 0.0 : smoothstep(0.0, 0.2, x) * exp(-x * 3.0) * smoothstep(1.05, 0.85, x);

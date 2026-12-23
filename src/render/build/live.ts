@@ -5,7 +5,7 @@ import type { FrameCtx } from '../module.ts';
 import { KIND } from './glsl.ts';
 import { UNITS, W } from './store.ts';
 import { d0, d1, d2, dice } from './styles.ts';
-import { houseHue, onFace, shaderSeed } from './dress.ts';
+import { houseHue, onFace, partyWall, slopes, shaderSeed } from './dress.ts';
 import { type Block, colour, containerTint, FACES, has, local, type Pen, type Placed, planeOf } from './town.ts';
 import type { View } from './view.ts';
 
@@ -47,7 +47,7 @@ export class Live {
       const k = local(s, ix, iy, iz), c = s.cell0 + k; if (!has(s, ix, iy, iz) || !this.alive[c]) continue; const roof = !has(s, ix, iy + 1, iz), hue = b.look.rows ? colour(houseHue(b.look.wall, ix, seed)) : all;
       for (let f = 0; f < 6; f++) {
         const n = FACES[f].n; if (has(s, ix + n[0], iy + n[1], iz + n[2]) || (f === 3 && iy === 0)) continue; const [layer, u, v] = this.place(s, f, ix, iy, iz), plane = planeOf(s, f, layer); pen.wall(f === 2 ? KIND.roof : f === 3 ? KIND.under : KIND.facade, f, c, plane, u, v, 1, 1);
-        if (f === 2 || f === 3) continue; const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, mid = (u + 0.5) * w - half; if (roof && e !== 'none') { const [x, z] = onFace(s, f, plane, mid, 0); pen.part('parapet_' + e, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); } if (roof && b.look.cornice) { const [x, z] = onFace(s, f, plane, mid, 0); pen.part(b.look.cornice, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); }
+        if (f === 2 || f === 3) continue; const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, mid = (u + 0.5) * w - half; if (roof && e !== 'none') { const [x, z] = onFace(s, f, plane, mid, 0); pen.part('parapet_' + e, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); } if (roof && b.look.cornice) { const [x, z] = onFace(s, f, plane, mid, 0); pen.part(b.look.cornice, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); } if (roof && s.look === 'mansard') slopes(pen, f, plane, (iy + 1) * s.sy, u, 1, c);
       }
       if (b.look.corner !== 'none') for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) if (!has(s, ix + dx, iy, iz) && !has(s, ix, iy, iz + dz)) pen.part('corner_' + b.look.corner, c, (ix + (dx > 0 ? 1 : 0) - s.nx / 2) * s.sx, iy * s.sy, (iz + (dz > 0 ? 1 : 0) - s.nz / 2) * s.sz, 1, s.sy, 1, { yaw: dx < 0 ? (dz > 0 ? 0 : -Math.PI / 2) : dz > 0 ? Math.PI / 2 : Math.PI, tint: hue });
     }
@@ -62,6 +62,7 @@ export class Live {
   /** The side f of a cell stands open. The last pages are kept for rubble. */
   private open(b: Block, c: number, ix: number, iy: number, iz: number, f: number): void {
     const { s } = b, pen = this.pen.at(b, s.id), [layer, u, v] = this.place(s, f, ix, iy, iz), plane = planeOf(s, f, layer), h = dice(c, f, 77), hue = colour(b.look.wall); pen.wall(f === 2 || f === 3 ? KIND.floor : KIND.torn, f, c, plane, u, v, 1, 1);
+    if (s.look === 'mansard' && f !== 2 && f !== 3 && !has(s, ix, iy + 1, iz)) partyWall(pen, f, plane, (iy + 1) * s.sy, u, c);
     if (f === 3 || pen.st.k32.left < 50) return; if (f === 2) { if (d0(h) < 0.5) { const y = (iy + 1) * s.sy, x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, k = 0.55 + 0.4 * d1(h); const e = { yaw: d2(h) * 6.28, tint: hue }, w = Math.min(s.sx, s.sz) / 8.4 * k * 1.15, name = 'heap_' + heapOf(s); pen.part(name, c, x, y - 0.03, z, w, w * 0.8, w, e); pen.part(name + '_b', c, x, y - 0.03, z, w, w * 0.8, w, { ...e, meshlet: h & 1 }); } return; }
     const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, [x, z] = onFace(s, f, plane, (u + 0.5) * w - half, 0), kind = s.mat === 'brick' ? 'brick' : s.mat === 'wood' || s.style === 'house' ? 'wood' : 'frame', e = { yaw: FACES[f].q, tint: hue };
     pen.part('torn_' + kind, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e); if (d0(h) < 0.75) pen.part(`torn_${kind}_b`, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e);

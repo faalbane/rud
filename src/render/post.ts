@@ -132,9 +132,9 @@ void main() {
     vec2 t = uStep; vec4 c = textureLod(tA, vUv, 0.0) * 4.0 + (textureLod(tA, vUv + vec2(t.x, 0.0), 0.0) + textureLod(tA, vUv - vec2(t.x, 0.0), 0.0) + textureLod(tA, vUv + vec2(0.0, t.y), 0.0) + textureLod(tA, vUv - vec2(0.0, t.y), 0.0)) * 2.0 + textureLod(tA, vUv + t, 0.0) + textureLod(tA, vUv - t, 0.0) + textureLod(tA, vUv + vec2(t.x, -t.y), 0.0) + textureLod(tA, vUv + vec2(-t.x, t.y), 0.0);
     c /= 16.0; oColor = vec4(mix(textureLod(tB, vUv, 0.0).rgb, c.rgb, uK.x), c.a); return; } // alpha: only the largest, for the eye that adapts to a part of the picture
   if (uMode == 5) { oColor = vec4(1.0, uNearFar.x * uNearFar.y / (uNearFar.y - textureLod(tA, vUv, 0.0).r * (uNearFar.y - uNearFar.x)), 0.0, 1.0); return; } // nothing but the distance
-  // exposure: mean of the logarithms, the middle counts more, moving slowly
+  // exposure: mean of the logarithms, the middle counts more, moving slowly; with uK.y the eye rests at the value that changes nothing (-1.9, see FINAL_VERT)
   float s = 0.0, ws = 0.0; for (int y = 0; y < 5; y++) for (int x = 0; x < 8; x++) { vec2 uv = (vec2(x, y) + 0.5) / vec2(8.0, 5.0), q = uv - 0.5; float w = exp(-dot(q, q) * 3.0); s += textureLod(tA, uv, 0.0).a * w; ws += w; }
-  oColor = vec4(mix(sane(textureLod(tB, vec2(0.5), 0.0)).r, s / ws, uK.x));
+  oColor = vec4(mix(sane(textureLod(tB, vec2(0.5), 0.0)).r, mix(s / ws, -1.9, uK.y), uK.x));
 }`;
 
 const FINAL_VERT = /* glsl */ `precision highp float; in vec3 position; out vec2 vUv; flat out vec2 vEv; uniform highp sampler2D tExposure; uniform vec4 uExpose;
@@ -310,7 +310,7 @@ export class PostChain {
   private tiny: THREE.WebGLRenderTarget[] | null = null;
 
   private pass(name: string, target: THREE.WebGLRenderTarget | null): void { this.quad.material = this.mats[name]; this.build.fresh(this.quad); this.renderer.setRenderTarget(target); this.renderer.render(this.quad, this.cam); }
-  private small(mode: number, a: THREE.Texture, b: THREE.Texture | null, x: number, y: number, to: THREE.WebGLRenderTarget, k = 0): void { const m = this.mats.small, u = m.uniforms; u.uMode.value = mode; u.tA.value = a; u.tB.value = b; u.uStep.value.set(x, y); u.uK.value.x = k; m.uniformsNeedUpdate = true; this.pass('small', to); }
+  private small(mode: number, a: THREE.Texture, b: THREE.Texture | null, x: number, y: number, to: THREE.WebGLRenderTarget, k = 0, l = 0): void { const m = this.mats.small, u = m.uniforms; u.uMode.value = mode; u.tA.value = a; u.tB.value = b; u.uStep.value.set(x, y); u.uK.value.set(k, l, 0, 0); m.uniformsNeedUpdate = true; this.pass('small', to); }
 
   /** `dt` is unscaled seconds; `target` null = canvas. */
   render(hdr: THREE.WebGLRenderTarget, depth: THREE.Texture, fx: THREE.WebGLRenderTarget, camera: THREE.PerspectiveCamera, dt: number, target: THREE.WebGLRenderTarget | null = null): void {
@@ -328,7 +328,8 @@ export class PostChain {
     }
     const D = this.down, U = this.up; this.small(1, hdr.texture, fx.texture, 0.36 / D[0].width, 0.36 / D[0].height, D[0], 3.2);
     for (let i = 1; i < MIPS; i++) this.small(2, D[i - 1].texture, null, 1 / D[i - 1].width, 1 / D[i - 1].height, D[i]);
-    { const a = this.expose[this.flip], b = this.expose[1 - this.flip]; this.small(4, D[MIPS - 1].texture, a.texture, 0, 0, b, st.cut ? 1 : 1 - Math.exp(-dt / 1.2)); this.flip = 1 - this.flip; F.tExposure.value = b.texture; }
+    // In space, and until the air of the whole Earth has cleared from the town, the eye rests: it would take the black sky for a dark street, and the town would come out white.
+    { const a = this.expose[this.flip], b = this.expose[1 - this.flip], rest = st.space > 0 || LIGHT.uVeil.value.w > 0 ? 1 : 0; this.small(4, D[MIPS - 1].texture, a.texture, 0, 0, b, st.cut ? 1 : 1 - Math.exp(-dt / 1.2), rest); this.flip = 1 - this.flip; F.tExposure.value = b.texture; }
     let src = D[MIPS - 1]; for (let i = MIPS - 2; i >= 0; i--) { this.small(3, src.texture, D[i].texture, 1 / src.width, 1 / src.height, U[i], 0.55 + i * 0.04); src = U[i]; }
     F.tScene.value = hdr.texture; F.tFx.value = fx.texture; F.tBloom.value = src.texture; F.uSize.value.set(this.w, this.h); F.uHalf.value.set(hw, hh); F.uGlow.value = 0.16; F.uLocal.value = 1 - st.space; F.uExpose.value.set(0.92 * st.exposure * light.now.exposure, 1 - st.space, 0, 0);
     F.uFlash.value = st.flash; F.uWhite.value = st.whiteout; F.uFade.value = st.fade; F.uFocus.value = st.focus;

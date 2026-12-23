@@ -3,6 +3,7 @@
  * the player does ever waits for a picture. A better version of a map is written over the coarser one in the same texture; close-ups of a place fade in.
  */
 import * as THREE from 'three';
+import { turn } from '../../boot/warm.ts';
 import type { Quality } from '../../types.ts';
 import type { Made, Part } from './compose.ts';
 import { asked, first, make, pending } from './head.ts';
@@ -60,7 +61,7 @@ export class Maps {
   }
   /** What the first picture needs. Nobody draws yet, so it brings its own clock for the uploads. */
   async first(): Promise<void> {
-    let on = true; const pump = () => { if (!on) return; this.update(0, STRIP * 6); setTimeout(pump); }; pump();
+    let on = true; const pump = () => { if (!on) return; this.update(0, STRIP * 6); void turn().then(pump); }; pump(); // not setTimeout: a page that draws nothing yet gets one of those a second
     await Promise.all([this.fill(this.day, first('day')), this.fill(this.cloud, first('cloud')), this.fill(this.billow, first('billow')), this.fill(this.facts, first('facts'))]); on = false;
   }
   /** The sharper picture under the home screen; it goes where the place before has its own. */

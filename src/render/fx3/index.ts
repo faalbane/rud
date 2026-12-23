@@ -31,9 +31,9 @@ export interface Fx3 extends PlaceModule {
   reset(): void;
 }
 const METALWORK = new Set<StructStyle>(['tank', 'container', 'billboard', 'crane', 'ship', 'canopy']), OFFICE = new Set<StructStyle>(['glass', 'concrete', 'deco', 'brutalist', 'brick', 'retail']);
-/** What each material sheds, and the dust it makes. */
 /** What stood in the rooms. */
 const ROOM = [CHAIR, SCREEN, DESK, CHAIR, SHELF, BLINDS, FRAME, SCREEN, BLINDS];
+/** What each material sheds, and the dust it makes. */
 const RUBBLE: Record<Material, readonly number[]> = { steel: [SHEET, SHEET, ANGLE], glass: [SHEET, SLAB, ANGLE, TUFT, FRAME, SLAB], concrete: [SLAB, LUMP, SLAB, LUMP, SLAB, LUMP, ROD], brick: [BRICK, BRICK, BRICK, CLUMP, CLUMP, SLAB, LUMP, SPLINTER], wood: [SPLINTER, SPLINTER, SPLINTER, TUFT], fuel: [SHEET, ANGLE], asphalt: [LUMP], dough: [LUMP] };
 const POWDER: Partial<Record<Material, RGB>> = { concrete: [0.55, 0.51, 0.46], brick: [0.46, 0.30, 0.23], asphalt: [0.26, 0.25, 0.24], dough: [0.66, 0.48, 0.30], wood: [0.42, 0.33, 0.24] };
 const hexTint = (c: number): RGB => { const l = (v: number): number => (v / 255) ** 2.2; return [l((c >> 16) & 255), l((c >> 8) & 255), l(c & 255)]; };
@@ -132,18 +132,22 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
 
   // ── Things that go on ─────────────────────────────────────────────────────────────
   /** Flames that stay: one looping sprite hands over to the next. */
-  const flame = (x: number, y: number, z: number, s: number, life = 2.6): void => { const p = S.add(LOOK.fire, x, y, z, 0, 0, 0, s, s, life, 0.9); if (!p) return; tint(p, SOOT, 1.3); p.y = y; p.drag = 0; p.heat = rnd(1, 1.2); p.fadeIn = 0.22; p.fadeOut = 0.75; p.erode = 0; p.aspect = rnd(0.62, 0.8); p.soft = 0.1; };
-  const smoke = (x: number, y: number, z: number, s: number, life: number, c: RGB = SOOT, alpha = 0.92): void => { const p = puff(x + rnd(-0.3, 0.3) * s, y, z + rnd(-0.3, 0.3) * s, rnd(-1, 1) + WIND.x * 0.3, rnd(5, 7) + s * 0.25, rnd(-1, 1) + WIND.z * 0.3, s * 0.75, s * rnd(3.2, 4.4), life, c, alpha, 0, 0.7); if (p) { p.buoy = 1.1; p.drag = 0.28; p.grow = 1.6; p.fadeOut = 0.55; p.fadeIn = 0.06; p.turb = 1; p.wind = 1.4; } };
+  const flame = (x: number, y: number, z: number, s: number, life = 2.6): void => { const p = S.add(LOOK.fire, x, y, z, 0, 0, 0, s, s, life, 0.9); if (!p) return; tint(p, SOOT, 1.3); p.y = y; p.drag = 0; p.heat = rnd(1.6, 2); p.fadeIn = 0.22; p.fadeOut = 0.75; p.erode = 0; p.aspect = rnd(0.62, 0.8); p.soft = 0.1; };
+  /** One length of a column of smoke, drawn out along the way it takes, `s` = half its width at the foot. Returns the seconds until the next one is due: each reaches into the one above it, never a row of balls. */
+  const smoke = (x: number, y: number, z: number, s: number, life: number, c: RGB = SOOT, alpha = 0.92, along?: readonly number[]): number => {
+    const up = 2.8 + s * 0.9, l = s * 1.9, X = along ? along[0] : WIND.x, Y = along ? along[1] : up, Z = along ? along[2] : WIND.z, v = Math.hypot(X, Y, Z) + 1e-3, p = puff(x + rnd(-0.2, 0.2) * s, y, z + rnd(-0.2, 0.2) * s, WIND.x * 0.3 + rnd(-0.3, 0.3), along ? up * 0.5 : up, WIND.z * 0.3 + rnd(-0.3, 0.3), l, l * rnd(2.1, 2.7), life, c, alpha, 0, 0.7);
+    if (p) { p.slim = 0.55; p.ax = X / v; p.ay = Y / v; p.az = Z / v; p.drag = 0.28; p.buoy = up * 0.34; p.grow = 1.5; p.fadeOut = 0.5; p.fadeIn = 0.03; p.turb = 0.7; p.wind = 1.2; } return l / up;
+  };
   const run = (m: Emitter, dt: number): void => {
     m.age += dt; if (m.age >= m.life) { if (m.kind === E.Shell) blasts.star(m.x, m.y, m.z, m.r, Math.max(0.35, m.size)); m.kind = E.Off; return; }
     const s = m.size, near = (m.x - eye.x) ** 2 + (m.y - eye.y) ** 2 + (m.z - eye.z) ** 2 < 900 * 900; if (!near) return;
     switch (m.kind) {
       case E.Fire: { fires++; m.acc -= dt; m.acc2 -= dt; const n = s > 3.5 ? 2 : 1, k = Math.min(1, m.age / 1.2);
         if (m.acc <= 0) { m.acc = 1.9 / n; const a = rnd(0, TAU), r = n > 1 ? s * 0.45 : 0; flame(m.x + Math.cos(a) * r, m.y - 0.3, m.z + Math.sin(a) * r, s * rnd(0.72, 0.95) * (0.5 + 0.5 * k)); }
-        if (m.acc2 <= 0) { m.acc2 = (0.42 + s * 0.045) / Math.max(0.35, S.room); smoke(m.x, m.y + s * 1.7, m.z, s * 0.62, rnd(7, 10)); if (Math.random() < 0.6) embers(3, m.x, m.y + s, m.z, s * 0.6, 4); } break; }
+        if (m.acc2 <= 0) { m.acc2 = smoke(m.x, m.y + s * 0.9, m.z, 0.6 + s * 0.48, rnd(7, 10)) / Math.max(0.7, S.room); if (Math.random() < 0.8) embers(3, m.x, m.y + s, m.z, s * 0.6, 4); } break; }
       case E.Pool: { fires++; m.acc -= dt; m.acc2 -= dt; const left = m.life - m.age, k = Math.min(1, m.age * 0.8) * Math.min(1, left / 2.5), n = Math.min(5, 1 + s * 0.32); if (k <= 0) break;
-        if (m.acc <= 0) { m.acc = 1.8 / n; const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * s * 0.75; flame(m.x + Math.cos(a) * r, m.y - 0.2, m.z + Math.sin(a) * r, rnd(1.4, 2.4) * (0.5 + s * 0.06) * k + 0.4); }
-        if (m.acc2 <= 0) { m.acc2 = 0.55 / Math.max(0.35, S.room); smoke(m.x + rnd(-0.5, 0.5) * s, m.y + 3, m.z + rnd(-0.5, 0.5) * s, 1.2 + s * 0.16, rnd(6, 9)); } break; }
+        if (m.acc <= 0) { m.acc = 1.8 / n; const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * s * 0.75; flame(m.x + Math.cos(a) * r, m.y - 0.2, m.z + Math.sin(a) * r, rnd(2, 3.4) * (0.5 + s * 0.07) * k + 0.4); }
+        if (m.acc2 <= 0) m.acc2 = smoke(m.x, m.y + 2.4, m.z, 0.9 + s * 0.26, rnd(6, 9)) / Math.max(0.7, S.room); break; }
       case E.Trail: { const k = m.age / m.life; m.vy -= 14 * dt; m.vx *= 1 - 0.25 * dt; m.vz *= 1 - 0.25 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; if (st.air && m.y < ground.land(m.x, m.z) + 0.4) { sparks(16, m.x, m.y + 0.3, m.z, 0, 0.6, 0, 0.8, 16, 0.9, 0.07); if (Math.random() < 0.35) burn(m.x, ground.land(m.x, m.z), m.z, s * 0.9); m.kind = E.Off; break; }
         const v = Math.hypot(m.vx, m.vy, m.vz) + 1e-3, X = m.vx / v, Y = m.vy / v, Z = m.vz / v, step = s * 2.5; m.acc += v * dt; m.acc2 += dt * 34 * (1 - k); // one unbroken line of smoke, burning where it is youngest
         while (m.acc > step) { m.acc -= step; const p = puff(m.x - X * m.acc, m.y - Y * m.acc, m.z - Z * m.acc, m.vx * 0.04, 0.5, m.vz * 0.04, s * (1.5 + 0.9 * Math.min(1, m.age * 2.5)), s * 3.2, rnd(1.3, 2) * (1.15 - 0.5 * k), SOOT, 0.88, 0, 0.6); if (!p) continue; p.slim = 0.34; p.ax = X; p.ay = Y; p.az = Z; p.f0 = 0.22; p.f1 = 0.9; p.fadeIn = 0.02; p.fadeOut = 0.3; p.drag = 1.5; p.wind = 0.5; p.heat = 1 - k; p.cool = 5; }
@@ -161,10 +165,10 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     const { sim, alpha } = f; let k = 0;
     for (const c of sim.clusters as readonly ClusterState[]) { if (c.done) continue; const m = clusterOf.get(c.id); if (!m) continue; const v = Math.hypot(c.vel[0], c.vel[1], c.vel[2]), s = Math.min(1.7, Math.cbrt(m.cells / 40)); m.acc += dt * Math.min(5, 0.6 + v * 0.16) * Math.max(0.25, S.room); if (m.acc < 1) continue; m.acc = 0; const p = mid(c, alpha), q = puff(p.x + rnd(-6, 6) * s, p.y + rnd(-5, 4) * s, p.z + rnd(-6, 6) * s, c.vel[0] * 0.3 + rnd(-4, 4), c.vel[1] * 0.3, c.vel[2] * 0.3 + rnd(-4, 4), 4 * s, rnd(9, 13) * s, rnd(3.5, 5.5), m.tint, 0.88); if (q) q.buoy = -1; if (Math.random() < 0.5) rubble(8 * s, p.x, p.y, p.z, c.vel[0] * 0.7, c.vel[1] * 0.6, c.vel[2] * 0.7, 6, 0.15, 1, RUBBLE[m.mat], [m.tint[0] * 0.75, m.tint[1] * 0.75, m.tint[2] * 0.75], 7 * s); if (m.mat === 'glass') glitter(6 * s, p.x, p.y, p.z, c.vel[0], c.vel[1], c.vel[2], 14, 2, 0.08); }
     for (const b of sim.bodies as readonly BodyState[]) {
-      if (b.hidden || !b.burning) continue; const i = b.kind === 'rocket' ? b.ref % 8 : 8 + (k++ % 16), big = b.kind === 'rocket', v = Math.hypot(b.vel[0], b.vel[1], b.vel[2]), p = mid(b, alpha), s = big ? 2.6 : 1.5; if (!big && k > 14) break; fires++;
-      trailAcc[i] += dt * (big ? 2.2 + v * 0.5 : 0.9 + v * 0.25) * Math.max(0.3, S.room); if (trailAcc[i] < 1) continue; trailAcc[i] = 0;
-      if (v > 6) { const o = fireball(p.x, p.y + 0.8, p.z, b.vel[0] * 0.25, 4, b.vel[2] * 0.25, s * rnd(1.1, 1.6), rnd(1.2, 1.8), 1.1, 0, 0.8); if (o) { o.f0 = 0.08; o.f1 = 0.85; } } else flame(p.x + rnd(-0.6, 0.6), p.y + (big ? 0.3 : 0), p.z + rnd(-0.6, 0.6), s * rnd(0.9, 1.2), 1.7);
-      smoke(p.x, p.y + 1.4 * s, p.z, s * 0.75, rnd(5, 8)); if (big && v > 14) sparks(7, p.x, p.y - b.hy, p.z, b.vel[0] * 0.02, 0.35, b.vel[2] * 0.02, 0.6, 18, 0.8, 0.08);
+      if (b.hidden || !b.burning) continue; const i = b.kind === 'rocket' ? b.ref % 8 : 8 + (k++ % 16), big = b.kind === 'rocket', v = Math.hypot(b.vel[0], b.vel[1], b.vel[2]), p = mid(b, alpha), s = big ? 2.6 : 1.5; if (!big && k > 4 + 10 * S.room) break; fires++;
+      trailAcc[i] += dt * (big ? 2.2 + v * 0.5 : 1.4 + v * 0.3) * Math.max(0.7, S.room); if (trailAcc[i] < 1) continue; trailAcc[i] = 0;
+      if (v > 6) { const o = fireball(p.x, p.y + 0.8, p.z, b.vel[0] * 0.25, 4, b.vel[2] * 0.25, s * rnd(1.1, 1.6), rnd(1.2, 1.8), 1.1, 0, 0.8); if (o) { o.f0 = 0.08; o.f1 = 0.85; } } else flame(p.x + rnd(-0.6, 0.6), p.y + (big ? 0.3 : 0), p.z + rnd(-0.6, 0.6), s * rnd(1.3, 1.9), 1.7);
+      smoke(p.x, p.y + 1.3 * s, p.z, s * 0.95, rnd(5, 8), SOOT, 0.92, v > 6 ? b.vel : undefined); if (big && v > 14) sparks(7, p.x, p.y - b.hy, p.z, b.vel[0] * 0.02, 0.35, b.vel[2] * 0.02, 0.6, 18, 0.8, 0.08);
     }
     for (const o of sim.orbital ?? []) { if (o.landed || !st.air) continue; const p = mid(o, alpha); S.spot(LOOK.glow, p.x, p.y, p.z, o.r * 5, 9, 5.2, 2.6); S.spot(LOOK.flare, p.x, p.y, p.z, o.r * 3, 16, 14, 12); if (S.room > 0.2) { const q = puff(p.x, p.y, p.z, o.vel[0] * 0.05, o.vel[1] * 0.05, o.vel[2] * 0.05, o.r * 0.9, o.r * 3.6, rnd(3, 5), [0.5, 0.5, 0.52], 0.7, 0, 0.6); if (q) { q.soft = 0.5; q.drag = 2; } } for (let j = 0; j < 3; j++) K.add(SPARK, p.x, p.y, p.z, o.vel[0] * 0.4 + rnd(-12, 12), o.vel[1] * 0.4 + rnd(-12, 12), o.vel[2] * 0.4 + rnd(-12, 12), rnd(0.4, 1.1), 0.3, 0.1, 6, 0.8, 34, 17, 6, 20, 5, 1); }
     if (sim.phase === 'approach') { // low through a street: the wake tears dust off the ground on both sides

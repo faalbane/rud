@@ -8,7 +8,7 @@ import { CRACKLE, EMBER, GLINT, SPARK } from './streaks.ts';
 
 /** Firework colours. */
 export const HUES: readonly RGB[] = [[26, 3.2, 1.6], [4, 9, 28], [28, 15, 3.5], [3, 24, 6], [20, 4, 24], [22, 22, 24], [2.5, 20, 22]];
-const HOT: RGB = [18, 7.5, 1.6], DULL: RGB = [9, 1.6, 0.18], PALE: RGB = [0.62, 0.58, 0.52];
+const HOT: RGB = [18, 9.5, 2.2], DULL: RGB = [8, 2.1, 0.22], PALE: RGB = [0.62, 0.58, 0.52];
 
 export function makeBlasts(kit: Kit) {
   const { S, K, st, ground, later, light, jolt, wave, front, emitter, tint, fireball, lobe, mushroom, puff, billow, glow, spray, sparks, embers, drops, grit, rubble, panes, papers, skirt, spikes, burn, trails, detonate } = kit; let lastSat = -9;
@@ -49,7 +49,7 @@ export function makeBlasts(kit: Kit) {
   const tnt = (l: PlaceLayout | null, x: number, y: number, z: number, R: number): void => {
     const s = R / 60, small = R < 24, low = st.low, rs = Math.sqrt(s); y = Math.max(y, ground.land(x, z) + 2); if (!small) S.sweep(x, y + 6, z, R * 1.5, 80);
     glow(LOOK.flare, x, y + 2, z, 60 * s, 84 * s, 0.06, 26, 25, 24); glow(LOOK.glow, x, y + 3, z, 36 * s, 62 * s, 0.14, 5, 4.7, 4.3); light(x, y + 10 * s + 3, z, 70000 * s * s, 0.10, 1, 0.95, 0.9, 8 * s); light(x, y + 10 * s + 3, z, 26000 * s * s, 0.6, 1, 0.76, 0.46, 10 * s); jolt(x, y, z, small ? 0.35 : 1, 260 * s, Math.min(1, 1.2 * s)); wave(x, y, z, 430, 0.5, Math.min(1, 0.5 + s));
-    front(x, y, z, small ? 60 : 300 * s, 520, 300, small ? 0.1 : 0.6, small ? 0.6 : 1.1, 2, [1, 0.92, 0.8]);
+    front(x, y, z, small ? 60 : 300 * s, 520, 300, small ? 0 : 0.3, small ? 0.6 : 1.1, 2, [1, 0.92, 0.8]);
     for (let i = small ? 2 : 5; i > 0; i--) { const a = rnd(0, TAU), e = rnd(0, 1.2), p = lobe(fireball(x, y + 3 * s, z, 0, 0, 0, rnd(15, 21) * s, rnd(1.5, 2.2), 1.5, 0, 2), Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e), i > 4 ? 2 : rnd(8, 15) * s, 6); if (p) { p.cool = 0.8; p.heat *= 1.4; tint(p, SOIL); } } // the fire is over almost before it began
     spikes(small ? 5 : 11, x, y, z, 68 * rs, 4.2 * rs, small ? 2.6 : 5, SOIL, 0.15, 1.4, 0, 0, 1.2); if (small) { sparks(60, x, y, z, 0, 0.6, 0, 0.9, 80, 1.2, 0.1); rubble(8, x, y, z, 0, 14, 0, 16, 0.3, 0.7, [SPLINTER, SPLINTER, BRICK], [0.45, 0.32, 0.2]); burn(x, ground.top(x, z), z, 1.8); return; }
     for (let i = low ? 3 : 8; i > 0; i--) { const a = rnd(0, TAU), p = puff(x + rnd(-6, 6) * s, y + rnd(0, 8), z + rnd(-6, 6) * s, Math.cos(a) * rnd(3, 16) * s, rnd(20, 70) * s, Math.sin(a) * rnd(3, 16) * s, 7 * s, rnd(15, 22) * s, rnd(7, 11), SOIL, 0.95, rnd(0, 0.1), 1.2); if (p) { p.drag = 2.4; p.buoy = 0.9; p.grow = 7; } }
