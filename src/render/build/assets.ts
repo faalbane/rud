@@ -15,8 +15,8 @@ const gunzip = async (b: Response): Promise<ArrayBuffer> => new Response(b.body!
 /** One pack per array; the worker answers with the finished bytes. */
 function unpack(sheets: Sheet[]): Promise<Map<string, Uint8Array>> {
   return new Promise((ok, no) => {
-    const w = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' }), out = new Map<string, Uint8Array>(); w.onerror = (e) => { w.terminate(); no(new Error('unpack: ' + e.message)); };
-    w.onmessage = (e: MessageEvent<{ name: string; data?: Uint8Array; error?: string }>) => { if (e.data.error) { w.terminate(); no(new Error(e.data.error)); return; } out.set(e.data.name, e.data.data!); if (out.size === sheets.length) { w.terminate(); ok(out); } }; w.postMessage(sheets);
+    const w = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' }), out = new Map<string, Uint8Array>(); w.onerror = (e) => no(new Error('unpack: ' + e.message)); // never ended: that takes the main thread half a second, idle it costs nothing
+    w.onmessage = (e: MessageEvent<{ name: string; data?: Uint8Array; error?: string }>) => { if (e.data.error) { no(new Error(e.data.error)); return; } out.set(e.data.name, e.data.data!); if (out.size === sheets.length) ok(out); }; w.postMessage(sheets);
   });
 }
 interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: WebGLTexture): void; unbindTexture(): void; pixelStorei(k: number, v: number | boolean): void }
@@ -24,7 +24,7 @@ interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: We
 const breath = (): Promise<void> => new Promise((ok) => (document.hidden ? setTimeout(ok, 0) : requestAnimationFrame(() => ok())));
 
 export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<Assets> {
-  const small = q.tier === 'low' ? 2 : 1, url = (f: string): string => new URL(at(f), location.href).href, A = 44, M = 24, bin = fetch(at('quads.bin')).then(gunzip);
+  const small = q.tier === 'low' ? 2 : 1, url = (f: string): string => new URL(at(f), location.href).href, A = 41, M = 24, bin = fetch(at('quads.bin')).then(gunzip);
   const sheets: Sheet[] = [
     { name: 'faceA', files: [['f_lum', 0], ['f_trim', 1], ['f_frame', 2], ['f_glass', 3]].map(([f, to]) => ({ url: url(f + '.webp'), to: to as number })), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
     { name: 'faceB', files: [['f_nx', 0], ['f_ny', 1], ['f_ao', 2], ['f_h', 3]].map(([f, to]) => ({ url: url(f + '.webp'), to: to as number })), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
@@ -51,6 +51,6 @@ export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<A
     }
     (t.image as { data: Uint8Array | null }).data = null; // the card has it now
   }
-  const sg = signs(r); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
+  const sg = await signs(r, breath); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
   return { quads, faceA: tex.faceA, faceB: tex.faceB, mats: tex.mats, rooms: tex.rooms, signs: sg, models, bays, bay, palette: head.palette, bytes };
 }
