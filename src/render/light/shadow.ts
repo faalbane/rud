@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { type Builder, pause, type Work } from './build.ts';
+import { sendTextures } from '../share.ts';
 import { LIGHT } from './state.ts';
 import type { StructureDef } from '../../types.ts';
 
@@ -20,6 +21,7 @@ void main() { vec4 p = vec4(position, 1.0);
 /** There is no colour buffer to write to. */
 export const NO_COLOR = 'void main() {}';
 type Caster = THREE.Mesh & { count?: number; boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
+type Hook = (...a: unknown[]) => void;
 interface Props { get(o: object): { __webglTexture?: WebGLTexture } }
 
 const GHOST: PropertyDescriptorMap = { children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, material: { value: new THREE.MeshBasicMaterial({ visible: false }) }, boundingSphere: { value: new THREE.Sphere(), writable: true }, onBeforeRender: { value: () => {} } };
@@ -116,7 +118,8 @@ export class Shadows {
   /** Draws meshes into a depth map, all casters unless told otherwise. Things smaller than `least` metres are left out. Only inside run(). */
   draw(cam: THREE.OrthographicCamera, into: WebGLFramebuffer, size: number, least = 0, what: readonly Caster[] = this.casters): void {
     const { r, gl, ball, t } = this, S = r.state, w = cam.right, h = cam.top, e = cam.matrixWorldInverse.elements;
-    S.bindFramebuffer(gl.FRAMEBUFFER, into); S.viewport(this.v4.set(0, 0, size, size)); S.setScissorTest(false); S.buffers.depth.setMask(true); S.buffers.depth.setClear(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.firsts = 0;
+    // First what there is to draw is written into its lists and sent, then the map is opened: a card that draws in tiles cannot copy in the middle of a pass (share.ts).
+    const { list } = this; let n = 0; const add = (m: Caster, mat: THREE.Material, group: THREE.GeometryGroup | null): void => { const d = this.fit(m, mat); if (!d) return; const j = (list[n++] ??= { m, d, group }); j.m = m; j.d = d; j.group = group; (m.onBeforeShadow as unknown as Hook)(r, m, cam, cam, m.geometry, d, group); }; this.firsts = 0;
     for (const m of what) {
       if (w >= WHOLE && m.parent?.name === 'cars') continue;
       if (m.frustumCulled) {
@@ -124,14 +127,16 @@ export class Shadows {
         ball.applyMatrix4(m.matrixWorld); if (ball.radius < least) continue; t.copy(ball.center); const x = e[0] * t.x + e[4] * t.y + e[8] * t.z + e[12], y = e[1] * t.x + e[5] * t.y + e[9] * t.z + e[13]; if (Math.abs(x) - ball.radius > w || Math.abs(y) - ball.radius > h) continue;
       }
       m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld);
-      if (Array.isArray(m.material)) { for (const g of m.geometry.groups) { const mat = m.material[g.materialIndex ?? 0]; if (mat?.visible) this.one(cam, m, mat, g); } } else if (m.material.visible) this.one(cam, m, m.material, null);
+      if (Array.isArray(m.material)) { for (const g of m.geometry.groups) { const mat = m.material[g.materialIndex ?? 0]; if (mat?.visible) add(m, mat, g); } } else if (m.material.visible) add(m, m.material, null);
     }
+    sendTextures(r); S.bindFramebuffer(gl.FRAMEBUFFER, into); S.viewport(this.v4.set(0, 0, size, size)); S.setScissorTest(false); S.buffers.depth.setMask(true); S.buffers.depth.setClear(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+    for (let i = 0; i < n; i++) { const { m, d, group } = list[i]; r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup); (m.onAfterShadow as unknown as Hook)(r, m, cam, cam, m.geometry, d, group); }
   }
   /** What this mesh is drawn with, one per material. */
   private depths(m: Caster): THREE.Material[] { return m.customDepthMaterial ? [m.customDepthMaterial] : Array.isArray(m.material) ? m.material.map((x) => this.depthOf(m, x)) : [this.depthOf(m, m.material)]; }
-  private one(cam: THREE.OrthographicCamera, m: Caster, mat: THREE.Material, group: THREE.GeometryGroup | null): void {
-    const d = m.customDepthMaterial ?? this.depthOf(m, mat), B = this.build; if (!B.impatient && (!B.ready(m, d, this.none) || (B.virgin(m, d, this.none) && this.firsts++ > 0))) { this.short = true; return; } B.fresh(m, d, this.none); (m.onBeforeShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group); this.r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup); (m.onAfterShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group);
-  }
+  /** The program for it, or null while the driver is still at work on it. */
+  private fit(m: Caster, mat: THREE.Material): THREE.Material | null { const d = m.customDepthMaterial ?? this.depthOf(m, mat), B = this.build; if (!B.impatient && (!B.ready(m, d, this.none) || (B.virgin(m, d, this.none) && this.firsts++ > 0))) { this.short = true; return null; } B.fresh(m, d, this.none); return d; }
+  private readonly list: { m: Caster; d: THREE.Material; group: THREE.GeometryGroup | null }[] = [];
   /** Holes cut by a picture, bones and morphs: three's depth material knows how. Everything else is a plain triangle. */
   private depthOf(m: Caster, mat: THREE.Material): THREE.Material {
     const s = mat as THREE.MeshStandardMaterial, holes = s.alphaTest > 0 && (s.map || s.alphaMap), bends = (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences?.length; if (!holes && !bends) return this.plain;

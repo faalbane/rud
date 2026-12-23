@@ -100,7 +100,7 @@ void main() {
 #endif`;
 export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>, far = false): THREE.ShaderMaterial => rudMaterial({ name: far ? 'terrain far' : 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: { ...layerDefines(), ...(far ? { FAR: '' } : {}) }, rest, plain: true });
 
-const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one; of the shore's own grid. */ BLOCK = 12, SHORE = 8;
+const MAXV = 110000, MAXI = 500000, WALLV = 60000, WALLI = 150000, /** Cells along the side of a block that is drawn or left out as one; of the shore's own grid. */ BLOCK = 12, SHORE = 8;
 /** Buffers that the card has once and gets written again for every place. The page's own lists, nine megabytes, come with begin() and go when they have been passed on. */
 class Buffers {
   readonly geo = new THREE.BufferGeometry(); pos!: Float32Array; nor!: Float32Array; what!: Float32Array; idx!: Uint32Array; v = 0; i = 0;
@@ -142,21 +142,25 @@ export class Terrain {
     }
     const point = (x: number, z: number, h: number) => { const e = 9; return L.put(x, h, z, y(x - e, z) - y(x + e, z), 2 * e, y(x, z - e) - y(x, z + e)); };
     const corner = (i: number, j: number) => { const k = i + (ni + 1) * j; if (node[k] < 0) node[k] = point(X(i), Z(j), y(X(i), Z(j))); return node[k]; }, coarse = (i: number, j: number) => i >= 0 && j >= 0 && i < ni && j < nj && sort[i + ni * j] === 1, N = 4;
+    /** All blocks once more for views from far away, where the fine cells have a quarter of their triangles, over the same corners; and where each block ends in that list. */
+    const less: number[] = [], ends: number[] = [];
     const cell = (i: number, j: number): void => {
         const k = sort[i + ni * j]; if (!k) return;
-        if (k === 1) { if (L.i + 6 > MAXI) return; const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); if (Math.abs(L.pos[a * 3 + 1] - L.pos[d * 3 + 1]) < Math.abs(L.pos[b * 3 + 1] - L.pos[c * 3 + 1])) { L.tri(a, c, d); L.tri(a, d, b); } else { L.tri(a, c, b); L.tri(b, c, d); } return; }
+        if (k === 1) { if (L.i + 6 > MAXI) return; const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); if (Math.abs(L.pos[a * 3 + 1] - L.pos[d * 3 + 1]) < Math.abs(L.pos[b * 3 + 1] - L.pos[c * 3 + 1])) { L.tri(a, c, d); L.tri(a, d, b); } else { L.tri(a, c, b); L.tri(b, c, d); } for (let t = L.i - 6; t < L.i; t++) less.push(L.idx[t]); return; }
         if (L.v + 25 > MAXV || L.i + 96 > MAXI) return;
         const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1), first = L.v, y00 = y(x0, z0), y10 = y(x1, z0), y01 = y(x0, z1), y11 = y(x1, z1), w = coarse(i - 1, j), e = coarse(i + 1, j), n = coarse(i, j - 1), s = coarse(i, j + 1); // along a coarse neighbour the fine edge must be as straight as his
         for (let q = 0; q <= N; q++) for (let p = 0; p <= N; p++) { const u = p / N, v = q / N, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * v; let h = y(x, z); if (p === 0 && w) h = y00 + (y01 - y00) * v; else if (p === N && e) h = y10 + (y11 - y10) * v; else if (q === 0 && n) h = y00 + (y10 - y00) * u; else if (q === N && s) h = y01 + (y11 - y01) * u; point(x, z, h); }
         for (let q = 0; q < N; q++) for (let p = 0; p < N; p++) { const a = first + p + q * (N + 1); L.tri(a, a + N + 1, a + N + 2); L.tri(a, a + N + 2, a + 1); }
+        for (let q = 0; q < N; q += 2) for (let p = 0; p < N; p += 2) { const a = first + p + q * (N + 1), b = a + 2 * (N + 1); less.push(a, b, b + 2, a, b + 2, a + 2); }
     };
     this.land.begin();
     for (let J = 0; J < nj; J += BLOCK) {
       for (let I = 0; I < ni; I += BLOCK) {
         const from = L.i, i1 = Math.min(ni, I + BLOCK), j1 = Math.min(nj, J + BLOCK); for (let j = J; j < j1; j++) for (let i = I; i < i1; i++) cell(i, j); if (L.i === from) continue;
-        let lo = 1e9, hi = -1e9; for (let k = from; k < L.i; k++) { const h = L.pos[L.idx[k] * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } const w = X(i1) - X(I), d = Z(j1) - Z(J); this.land.block(from, L.i - from, X(I) + w / 2, (lo + hi) / 2, Z(J) + d / 2, Math.sqrt(w * w + d * d + (hi - lo) * (hi - lo)) / 2); yield;
+        let lo = 1e9, hi = -1e9; for (let k = from; k < L.i; k++) { const h = L.pos[L.idx[k] * 3 + 1]; if (h < lo) lo = h; if (h > hi) hi = h; } const w = X(i1) - X(I), d = Z(j1) - Z(J); this.land.block(from, L.i - from, X(I) + w / 2, (lo + hi) / 2, Z(J) + d / 2, Math.sqrt(w * w + d * d + (hi - lo) * (hi - lo)) / 2); ends.push(less.length); yield;
       }
     }
+    if (L.i + less.length <= MAXI) { const at = L.i; L.idx.set(less, at); L.i += less.length; ends.forEach((e, b) => { const from = b ? ends[b - 1] : 0; this.land.again(b, at + from, e - from); }); }
     yield; yield* this.quays(l); this.runway(l); this.aprons(l); P.on.forEach((r, i) => this.uRoad.value[i].set(r.axis === 0 ? 0 : 1, r.line, r.from, r.dir)); this.uRoads.value = P.on.length;
     this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();
   }
