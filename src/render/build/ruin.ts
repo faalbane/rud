@@ -54,20 +54,19 @@ export class Ruins {
   }
   private at(b: Block): Pen { const pen = this.pen.at(b, b.s.id); pen.live = true; return pen; }
 
-  /** eye, at: the lens and what it looks at. real: seconds of the audience: in slow motion a mound that kept the time of the crash would lie bare for four of them. alpha: how far between two steps. */
+  /** dt: seconds as the player counts them; in slow motion a mound that kept the time of the crash would lie bare for four of them. eye, at: the lens and what it looks at. real: seconds of the audience. alpha: how far between two steps. */
   update(sim: SimView, dt: number, eye?: Point, at?: Point, real = dt, alpha = 1): void {
-    const swift = dt > 0 ? Math.max(dt, Math.min(real, 0.05)) : 0;
     const { rocket: { pos: p, prev: q, wrecked } } = sim; if (wrecked && p[1] < 7) this.way.plough(q[0] + (p[0] - q[0]) * alpha, q[2] + (p[2] - q[2]) * alpha, dt); else this.way.lifted();
     if (!this.all.size) { if (sim.rocket.wrecked) this.follow(sim); return; } const moved = this.follow(sim); let budget = 5; // columns per frame: forty of them at once would be a hitch
     const E = this.eye, cut = !!eye && Math.hypot(eye.x - E[0], eye.y - E[1], eye.z - E[2]) > 9, look = eye && at && sim.phase === 'crash'; if (eye) { E[0] = eye.x; E[1] = eye.y; E[2] = eye.z; } this.way.look(look ? eye : null, look ? at : null);
     for (const r of this.all.values()) {
       if (moved && this.near(r, moved[0], moved[1], 9)) { r.dirty = true; this.shove(r, moved[0], moved[1]); }
-      r.wait -= swift; if (r.t < 1) { r.t = Math.min(1, r.t + swift / SWELL); if (r.slot >= 0) this.slots.swell(r.slot, smooth(r.t)); }
+      r.wait -= dt; if (r.t < 1) { r.t = Math.min(1, r.t + dt / SWELL); if (r.slot >= 0) this.slots.swell(r.slot, smooth(r.t)); }
       if (r.dirty && r.wait <= 0) { this.shape(r); r.dirty = false; r.wait = AGAIN; r.t = 0; if (r.slot >= 0) this.slots.swell(r.slot, 0); r.ready = r.fresh.length; }
       while (r.ready > 0 && budget > 0) { r.ready--; budget--; const k = r.fresh.shift()!; this.lay(r, k % r.b.s.nx, Math.floor(k / r.b.s.nx)); this.added = true; }
       for (const c of r.lying) { // a slab between the lens and the wreck settles into the rubble, and stays there until nobody sees it come back
         if (c.top > 0 && (c.low ? cut : look)) { const h = !!look && this.hides(c, eye!, at!); if (c.low && !h) c.up = 1; c.low = h; }
-        if (c.up !== (c.low ? 0 : 1) || r.t < 1 || r.dirty || c.down !== (c.low ? c.deep : 0)) { c.up = c.low ? Math.max(0, c.up - Math.max(dt, real * 0.7) / 0.3) : Math.min(1, c.up + swift / RISE); c.down = (1 - smooth(c.up)) * c.deep; c.h = this.now(r, c.x, c.z); }
+        if (c.up !== (c.low ? 0 : 1) || r.t < 1 || r.dirty || c.down !== (c.low ? c.deep : 0)) { c.up = c.low ? Math.max(0, c.up - Math.max(dt, real * 0.7) / 0.3) : Math.min(1, c.up + dt / RISE); c.down = (1 - smooth(c.up)) * c.deep; c.h = this.now(r, c.x, c.z); }
         const y = Math.min(c.h, this.way.room(c.wx, c.wz)) - c.ref - c.down; if (Math.abs(y - c.y) > 0.004) { c.y = y; this.slots.lift(c.slot, y); }
       }
     }
