@@ -35,10 +35,10 @@ import { createSim, initPhysics, makeReplay, type RecordingSim, replayInput } fr
 import type { InputFrame, PlaceLayout, SimEvent, SimView, Start } from '../src/types.ts';
 import { Pyre } from './fire.ts';
 import { Grey, Sheet } from './greybox.ts';
-import { Heaps } from './heaps.ts';
 import { overRubble, rubbleAt, rubbleTop } from '../src/render/rubble.ts';
 import { collector, hunter } from './measure.ts';
 import { bots, moonshot } from './playtest.ts';
+const { Heaps } = await import('./heaps.ts'); // after fire.ts, which teaches Node what a font is
 
 const args = process.argv.slice(2), has = (f: string) => args.includes(f), num = (f: string, d: number) => (has(f) ? +args[args.indexOf(f) + 1] : d), filter = args[0] && !args[0].startsWith('--') ? args[0] : '', aspect = num('--aspect', has('--tall') ? 0.5 : 16 / 9), D2 = 180 / Math.PI;
 const med = (a: number[], q = 0.5) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : NaN), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v)));

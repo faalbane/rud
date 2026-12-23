@@ -11,6 +11,8 @@ import { BOOKS, FRAMES, ROW } from '../src/render/fx3/books.ts';
 import type { Grey } from './greybox.ts';
 
 const three = import.meta.resolve('three'), STUB = `data:text/javascript,import * as T from "${three}"; export const loadSheets = async () => { const t = new T.Texture(); return { a: t, b: t, m: t, n: t, signs: t }; };`;
+/** Fonts, pictures and sounds are names of files, as they are in the bundle: whoever imports this one first can import the houses afterwards. */
+registerHooks({ load: (url, ctx, next) => (/\.(woff2|png|webp|jpg|mp3|bin|wasm)(\?|$)/.test(url) ? { format: 'module', source: `export default ${JSON.stringify(url)};`, shortCircuit: true } : next(url, ctx)) });
 registerHooks({ resolve: (spec, ctx, next) => (spec === './sheets.ts' && (ctx.parentURL ?? '').includes('fx3/index.ts') ? { url: STUB, shortCircuit: true, format: 'module' } : next(spec, ctx)) });
 const shelf = [BOOKS.blast, BOOKS.mushroom, BOOKS.fire, BOOKS.dust, BOOKS.water], step = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** What one picture consists of: shares of the picture, 0..1. */

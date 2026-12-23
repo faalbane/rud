@@ -159,6 +159,7 @@ export class Crash {
       const gap = (1 - probe.ray(sim, P.x, P.y, P.z, lx, ly + 0.4, lz)) * d; if (gap > 16) continue; cost = c + (gap > 3.5 ? 0.3 + gap * 0.11 : 0) + (overRubble(P.x, P.y, P.z, lx, ly - 0.5, lz) < 1 ? 1.2 : 0) + (P.y > 7 && probe.roof(sim, P.x, P.y - 2.5, P.z, 1.5) > -Infinity ? 0.6 : 0); /* skimming a roof one sees a roof */ got = d; break;
     }
     if (!got) return 9; this.got = got; if (cost > this.best) return 9; const L = this.b.set(lx, ly, lz);
+    if (!first && fast > 5) { const t = Math.min(0.7, 16 / fast), x = T.x + V.x * t, z = T.z + V.z * t; cost += 0.55 * smooth((1 - probe.ray(sim, P.x, P.y, P.z, x, ly + 0.4, z)) * Math.hypot(x - P.x, z - P.z), 2, 9); if (cost > this.best) return 9; } // and where it is going to be: round that corner one would lose it
     cost += Math.min(1.6, haze.along(P, L)) * (first ? 0.25 : 0.85) + street.between(P, L) * (S.aspect < 1 ? 1.4 : 0.9); if (cost > this.best) return 9; cost += street.corner(P, L, Math.tan(rad(29)) * S.aspect) * 0.35;
     // Depth behind the wreck: a street or the sky, not a wall three metres away.
     const bx = -Math.sin(a), bz = -Math.cos(a), by = Math.max(ly, 3); cost += (1 - probe.ray(sim, lx + bx * 4, by + 2, lz + bz * 4, lx + bx * 95, by + 9, lz + bz * 95)) * (first ? 0.9 : 0.45); if (cost > this.best) return 9;

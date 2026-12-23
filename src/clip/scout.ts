@@ -98,6 +98,7 @@ export class Scout {
     for (const f of this.falls.values()) { // the picture is the moment it lands, not the moment it lets go
       if (f.cells < 24) continue; const step = f.hit > 0 ? Math.max(f.hit, f.from + 24) : f.to, S = this.layout.structures[f.s], p = this.fall(f, step, [0, 0, 0]); this.raw.push({ kind: 'fall', step, pos: p, world: 'city', size: Math.min(90, f.half + Math.max(S.nx * S.sx, S.nz * S.sz) * 0.3), weight: 1.6 + Math.min(5, f.cells / 45) + (S.hero ? 1.5 : 0), id: f.id });
     }
+    for (const m of this.raw) if (m.kind === 'wave') { let n = 0; for (const c of this.cars) if (c.step >= m.step - 4 && c.step < m.step + 50 && Math.hypot(c.x - m.pos[0], c.z - m.pos[2]) < 24) n++; const v = m.dir ? Math.hypot(m.dir[0], m.dir[2]) : 0; m.weight *= Math.min(1, n / 7) * Math.min(1, Math.max(0, (v - 5) / 12)); } // a bus that leans on the car before it is no picture
     { // the liveliest half second on the road
       let best = 0, at = 0; const C = this.cars; for (let i = 0; i < C.length; i += NTH) { let n = 0; for (let j = i; j < C.length && C[j].step - C[i].step < 34; j++) if (Math.hypot(C[j].x - C[i].x, C[j].z - C[i].z) < 34) n++; if (n > best) { best = n; at = i; } }
       if (best >= 7) this.raw.push({ kind: 'pileup', step: C[at].step + 6, pos: [C[at].x, 2, C[at].z], world: 'city', size: 22, weight: 1.5 + Math.min(4, best * 0.14), id: -1 });
