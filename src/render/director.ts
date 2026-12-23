@@ -145,7 +145,7 @@ export class Director {
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last); if (!this.film) this.soften(5.5);
+    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
   }
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
