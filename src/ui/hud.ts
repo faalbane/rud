@@ -1,15 +1,18 @@
 /**
  * Everything drawn over the picture while something flies, falls or breaks. This file only decides what is on: the parts live next to it.
- *   globe    signs.ts (places, ring ship, Moon), worldmap.ts, cockpit.ts (fuel as range, speed, height), tags.ts (satellites, pickups), coach.ts (hints, thumbs)
+ *   flight   cockpit.ts (speed, height, tank): one place on the screen from the launch to the hit. What changes on the way down does it by height (descent.ts), each thing at its own
+ *   globe    signs.ts (places, ring ship, Moon), worldmap.ts, tags.ts (satellites, pickups), coach.ts (hints, thumbs)
  *   dive     dive.ts (name and goal, signs over targets, where you will hit)
  *   crash    tally.ts (total, goals, multiplier, crashbreaker, last seconds), flags.ts (price tags), tags.ts (traffic, falling satellites)
  *   always   messages.ts: one at a time
  * Rules: nothing in the middle third of a dive, no radar in the crash, at most three price tags, no two things on top of each other (Stage.take, Stage.free).
  */
-import { DOOM_SHOW, ENTRY, LUNAR, STACK } from '../config.ts';
+import { DOOM_SHOW, LUNAR, STACK } from '../config.ts';
 import type { Hud, HudFrame } from '../contracts.ts';
+import { past, WAY } from '../descent.ts';
+import { realHeight } from '../fall.ts';
 import { isDoom } from '../sim/score.ts';
-import type { DoomCause, Vec3 } from '../types.ts';
+import type { DoomCause, GlobeView, Vec3 } from '../types.ts';
 import { Coach, keepThumbs, startLine, thumbs } from './coach.ts';
 import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
@@ -37,15 +40,15 @@ function vocabulary({ W, q, tall, p, u, ml, mr }: Stage): Parameters<typeof warm
 
 export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
-  /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
-  let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
-  const reset = () => { tidyLetters(); for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
+  /** Seconds, all -1 until they happen: first contact, end of the tour's count, silence after the end of the world, end card. */
+  let now = 0, warmed = 0, crashAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, /** Opacity of the instruments; -1: the first picture is still to come. */ flightA = -1, /** The globe as it was last seen, or null in a run that began over the town. */ held: GlobeView | null = null, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
+  const reset = () => { tidyLetters(); for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = tourA = 0; flightA = -1; held = null; crashAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
 
   const events = (f: HudFrame) => {
     const { sim } = f;
     for (const e of f.events) {
       said.on(f, e, now); signs.on(e, now); tally.on(e, now); if (!f.tour) tags.on(e, now);
-      if (e.t === 'arrive') arriveAt = now; else if (e.t === 'impact') crashAt = now; else if (e.t === 'boomReady') stuck = pad.burn; else if (e.t === 'phase' && (e.phase === 'approach' || e.phase === 'lunar')) flags.clear();
+      if (e.t === 'impact') crashAt = now; else if (e.t === 'boomReady') stuck = pad.burn; else if (e.t === 'phase' && (e.phase === 'approach' || e.phase === 'lunar')) flags.clear();
       else if (e.t === 'dock') { if (e.state === 'start') { dock.start(now); said.clear(); } else { dock.loaded(sim.fuelMax ?? 1); dock.end(now, e.state === 'contact'); } } else if (e.t === 'moonNudge') gauges.nudge(now); else if (e.t === 'meltdown') { gauges.melt(e.pos); said.clear(); } else if (e.t === 'failsafe') gauges.failsafe(e.label, e.down, now);
       else if (e.t === 'damage' && sim.sinceImpact >= 0 && !f.tour) flags.damage(now, e.key, e.label, e.add, e.value, e.pos, !!sim.ledger.get(e.key)?.hero, e.key[0] === 's' ? wreckIn(sim, +e.key.slice(1)) : null);
     }
@@ -77,26 +80,24 @@ export function createHud(): Hud {
       c.clearRect(0, 0, W, H); c.save(); c.textBaseline = 'alphabetic'; st.taken.length = 0; st.setCamera(f.camera.projectionMatrix.elements, f.camera.matrixWorldInverse.elements);
 
       const watching = !f.clip && (!!f.replay || pad.watching), hands = !f.clip && !watching, doomed = !!tour && isDoom(tour.final), over = doomed || !!sim.doom || sim.phase === 'doom' || (sim.launchIn ?? -1) >= 0;
-      if (sim.sinceImpact >= 0 && crashAt < 0) crashAt = now; if (sim.place && arriveAt < 0 && sim.sinceImpact < 0) arriveAt = now; // joined in the middle of it
+      if (sim.sinceImpact >= 0 && crashAt < 0) crashAt = now; // joined in the middle of it
       if (over) { if (overAt < 0) { overAt = now; said.clear(); const S = sim.layout.structures.find((s) => s.style === 'silo'), D = sim.bodies.find((b) => b.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else events(f);
       quiet = over ? Math.min(1, quiet + dt * 4) : 0; if ((doomed || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9)))) && silentAt < 0) silentAt = now;
-      const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; top = st.mt; brow = watching ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), top) : top; floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb; if (!crashed) st.mt = brow; /* until the hit the upper left belongs to place and speed: under the pilot's name, then */ if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
-      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
+      const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', dive_ = sim.world === 'city' && !crashed, settled = sim.phase === 'settled' || !!tour; top = st.mt; brow = watching ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), top) : top; floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb; if (!crashed) st.mt = brow; /* until the hit the upper left belongs to place and speed: under the pilot's name, then */ if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
+      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); held = sim.globe ?? held; flightA = flightA < 0 && dive_ ? 1 /* it begins over the town: everything is there from the first picture on */ : clamp(Math.max(0, flightA) + (orbit || dive_ ? dt * 4 : -dt * 5));
 
       const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, far = (f.voyage ?? -1) >= 0, cut = far ? 0 : sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - (f.voyage === undefined ? LUNAR.TRANSFER * 0.8 : 0.3)) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
         let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, (at === 'left' ? 14 : tall ? 26 : 20) * q); /* beside the ship a remark and what was picked up */ };
-        if (hands && !f.touch && coach.on && !crashed) st.take(W / 2 - 20 * q, H - st.mb - 7 * q, 40 * q, 9 * q); /* what the hands are told: no sign may lie there */ if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); globe(c, f, globeA * (1 - docking), up, quit, hands); }
-        if (f.clip && !crashed && sim.world === 'orbit') { title(c, st, f, 1 - docking); line = H * 0.36; side = null; } // the first picture of a video is its cover
+        if (hands && !f.touch && coach.on && !crashed) st.take(W / 2 - 20 * q, H - st.mb - 7 * q, 40 * q, 9 * q); /* what the hands are told: no sign may lie there */ const h = realHeight(sim); if (f.clip && !crashed && (sim.world === 'orbit' || dive_)) { // the first picture of a video is its cover
+          const a = 1 - docking, z = Math.max(17, 3.3 * q), y = title(c, st, f, a); c.save(); c.globalAlpha *= a; cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); c.restore(); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); if (dive_) claim(up ? y + z * 2.4 : y + 3 * q, 'left'); else { line = H * 0.36; side = null; }
+        } else if (!crashed && (sim.world === 'orbit' || dive_) && flightA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); flight(c, f, h, flightA * (1 - docking), up, quit, hands); }
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; side = null; }
-        if (sim.world === 'city' && !crashed) { // entry and dive
-          const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); const bar = !up && !f.clip && sim.phase === 'approach' ? Math.max(24, z * 1.15) : 0; /* with a keyboard nothing else says what is left in the tank; on a phone it is the ring round the button */ if (bar) cockpit.tank(c, st, f, st.ml + 1, H - st.mb - bar, z * 7.6, Math.max(6, q * 0.95)); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1 - bar * 1.3, z); st.take(0, up ? y : H - st.mb - z * 1.4 - bar * 1.3, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, 'left');
-          if (sim.phase === 'approach' || t > 0.6) { const d = sim.phase === 'approach' ? clamp(sim.phaseTime * 3) : 0; dive.predict(f); dive.mark(c, st, f, d); dive.signs(c, st, Math.max(d, clamp((t - 0.6) * 2.5))); if (sim.phase === 'approach' && !f.clip) { dive.way(c, st, f, d); if (dive.turning(f, dt)) said.say('TURNING BACK', 'Home is where the invoice is.', { style: 'white', rank: 3, k: 0.8, hold: 2.8 }); } dive.visitors(c, st, f, d); }
-        }
+        if (dive_) { if (h < WAY.prices[0]) dive.predict(f); dive.mark(c, st, f, past(h, WAY.mark)); dive.signs(c, st, past(h, WAY.prices)); if (!f.clip) { dive.way(c, st, f, past(h, WAY.arrow)); if (sim.phase === 'approach' && h < WAY.arrow[0] && dive.turning(f, dt)) said.say('TURNING BACK', 'Home is where the invoice is.', { style: 'white', rank: 3, k: 0.8, hold: 2.8 }); } dive.visitors(c, st, f, past(h, WAY.prices)); }
         let moonY = 0; if (sim.world === 'moon') { // the same places as round the Earth: figures and fuel at the lower left, or up where thumbs do not cover them
-          if (!crashed) { const z = up ? Math.max(20, 3.7 * q) : 4.7 * q, by = up ? st.mt + z * 2.35 : H - st.mb - 5.2 * q, bw = (up ? 30 : 36) * q; cockpit.tank(c, st, f, st.ml, by, bw, up ? Math.max(7, q) : 1.7 * q); cockpit.figures(c, st, f, st.ml, up ? st.mt + z * 0.86 : by - 3.4 * q, z, up); st.take(0, up ? 0 : by - 9.4 * q, st.ml + Math.max(bw, z * 6.4), up ? by + z : H); }
+          if (!crashed) { const z = up ? Math.max(20, 3.7 * q) : 4.7 * q, by = up ? st.mt + z * 2.35 : H - st.mb - 5.2 * q, bw = (up ? 30 : 36) * q; cockpit.gauge(c, st, f, st.ml, by, bw, up ? Math.max(7, q) : 1.7 * q); cockpit.figures(c, st, f, st.ml, up ? st.mt + z * 0.86 : by - 3.4 * q, z, up); st.take(0, up ? 0 : by - 9.4 * q, st.ml + Math.max(bw, z * 6.4), up ? by + z : H); }
           const low = crashed ? easeOut((now - crashAt - 0.2) / 0.4) * (tall ? tally.box.y1 + 1.5 * q - st.mt : f.touch ? 56 : Math.max(18, 3.4 * q) * 1.75) : 0; line = H * 0.3; // once it is a crash the sum or RETRY stands there
           moonY = gauges.moon(c, st, sim, W - st.mr - (quit && !tall && !crashed ? quit.w + 10 : 0), (tall && quit ? quit.y + quit.h + 6 : tall ? st.mt : top) + low, 1 - tourA); if (!crashed) tags.moon(c, st, f, hull(f, STACK.RADIUS, 0.4));
         }
@@ -117,17 +118,20 @@ export function createHud(): Hud {
     },
   };
 
-  /** Flying round the Earth. */
-  function globe(c: Ctx, f: HudFrame, a: number, up: boolean, quit: { x: number; y: number; w: number; h: number } | null, hands: boolean): void {
-    const { sim } = f, g = sim.globe, { W, H, q, tall } = st; if (!g || a <= 0.01) return; c.save(); c.globalAlpha *= a;
-    const r = up ? Math.max(38, tall ? 6.6 * q : 10.5 * q) : 10 * q, x = up ? W - st.mr - r - (quit && !tall ? quit.w + 12 : 0) : st.ml + r, y = up ? (tall ? st.mt : top) + r + (quit && tall ? quit.h + 4 : 4) : H - st.mb - r - 4, z = up ? Math.max(20, 3.7 * q) : 4.7 * q; st.take(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16);
-    let left = 0; if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; left = by + z; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); left = by + t * 0.7; } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
-    else { const bx = x + r + 3.6 * q, bw = 36 * q, h = 1.7 * q, by = H - st.mb - 5.2 * q; cockpit.gauge(c, st, f, bx, by, bw, h); cockpit.figures(c, st, f, bx, by - 3.4 * q, z); st.take(bx - 6, by - 9.4 * q, bw + 12, 15 * q); }
-    const ring = f.sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked, at: Vec3 | null = hidden ? null : ringAt(f, [ring.x, ring.y, ring.z]); map.draw(c, g, sim.space, at, x, y, r, 1);
-    signs.draw(c, st, f, 1, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); tags.globe(c, st, f, 1); c.restore();
+  /**
+   * From the launch to first contact. Speed, height and tank stand where they are, whatever lies below: at the lower left, or up where thumbs do not cover them. The upper corner opposite says where we are: first the little globe,
+   * long after it the name of the town. h: real metres above the ground.
+   */
+  function flight(c: Ctx, f: HudFrame, h: number, a: number, up: boolean, quit: { x: number; y: number; w: number; h: number } | null, hands: boolean): void {
+    if (a <= 0.01) return; const { sim } = f, { W, H, q, tall } = st, g = held, z = up ? Math.max(20, 3.7 * q) : 4.7 * q, by = up ? st.mt + z * 2.35 : H - st.mb - 5.2 * q, bw = (up ? 30 : 36) * q, k = past(h, WAY.range); c.save(); c.globalAlpha *= a;
+    let left = by + z; cockpit.figures(c, st, f, st.ml, up ? st.mt + z * 0.86 : by - 3.4 * q, z, up); if (up && hands && f.touch) { /* what is in the tank stands round the button */ if (g && k < 0.99) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff', a: 1 - k }); left = by + t * 0.7; } } else cockpit.gauge(c, st, f, st.ml, by, bw, up ? Math.max(7, q) : 1.7 * q, g, k); st.take(0, up ? 0 : by - 9.4 * q, st.ml + Math.max(up && f.touch ? 0 : bw, z * 6.4), up ? by + z : H);
+    const right = up ? W - st.mr - (quit && !tall ? quit.w + 12 : 0) : st.ml, y0 = up && tall ? st.mt + (quit ? quit.h + 4 : 0) : up ? top : st.mt, r = up ? Math.max(38, tall ? 6.6 * q : 10.5 * q) : 10 * q, x = up ? right - r : right + r, y = y0 + r + (up && quit && tall ? 0 : 4), there = g ? 1 - past(h, WAY.globe) : 0;
+    if (g && there > 0.01) { st.take(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16); const ring = sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked; map.draw(c, g, sim.space, hidden ? null : ringAt(g, [ring.x, ring.y, ring.z]), x, y, r, there); }
+    if (sim.world === 'city') dive.town(c, st, f, g ? past(h, WAY.town) : 1, right, y0, up, W * (tall ? 0.62 : up ? 0.4 : 0.42));
+    if (sim.globe) { const rest = 1 - past(h, WAY.others); signs.draw(c, st, f, 1 - past(h, WAY.goal), rest, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); tags.globe(c, st, f, rest); } c.restore();
   }
   /** The Endurable moves; the flight says where it is if it can. */
-  function ringAt(f: HudFrame, d: Vec3): Vec3 { const g = f.sim.globe as unknown as { ring?: { at: Vec3 } | null } | null; return g?.ring?.at ?? d; }
+  function ringAt(g: GlobeView, d: Vec3): Vec3 { return (g as unknown as { ring?: { at: Vec3 } | null }).ring?.at ?? d; }
 
   /** From first contact to the invoice. Returns where a message may stand. */
   function crash(c: Ctx, f: HudFrame, hands: boolean, watching: boolean): number {
