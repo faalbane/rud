@@ -4,6 +4,7 @@
  * the same everywhere, so what is tested in one browser holds in all of them. 120 megapixels a second; meant for workers. Without SIMD (Safari before 16.4) the browser has to do it after all.
  */
 import file from './webp.wasm?url';
+import { stubborn } from '../stubborn.ts';
 
 export interface Pixels { /** Row by row from the top, or from the bottom if asked: red, green, blue, alpha (not multiplied in), or one byte if grey. */ data: Uint8Array<ArrayBuffer>; width: number; height: number; /** Bytes per pixel, 4 if not said. */ channels?: 1 | 4 }
 export interface Way { /** One byte per pixel, the picture's red. A third less work, and a quarter of the room. */ grey?: boolean; /** Half as wide and high: the mean of four pixels. */ half?: boolean }
@@ -19,9 +20,9 @@ let code: Promise<WebAssembly.Module | null> | null = null, idle: Decoder | null
 export const decoder = (): Promise<WebAssembly.Module | null> => (SIMD ? (code ??= bytes(file).then((b) => WebAssembly.compile(b)).catch(() => (code = null))) : Promise.resolve(null));
 export const know = (m: WebAssembly.Module | null | undefined): void => { if (m) code ??= Promise.resolve(m); };
 
-/** A file; asked for a second time, past the cache, if the first answer is no good. */
+/** A file. The page's fetch asks again by itself (boot/net.ts), a worker's does not. */
 export async function bytes(url: string, how: RequestInit = {}): Promise<ArrayBuffer> {
-  const get = async (h: RequestInit) => { const r = await fetch(url, h); if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`); return r.arrayBuffer(); }; return get(how).catch(() => get({ ...how, cache: 'reload' }));
+  const r = await (typeof window === 'undefined' ? stubborn(url, how) : fetch(url, how)); if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`); return r.arrayBuffer();
 }
 const none = (): void => {}; let take: (at: number, y: number, n: number) => void = none; const PAGE = { page: { strip: (at: number, y: number, n: number) => take(at, y, n) } };
 /** Decodes a picture that is never there as a whole: put gets its rows as soon as they are finished, sixteen or so at a time. */
