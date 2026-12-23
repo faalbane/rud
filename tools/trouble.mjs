@@ -39,7 +39,7 @@ class Visitor {
         P.linkProgram = function (p) { made.push({ gl: this, p, name: names.get(p) }); return link.call(this, p); }; P.deleteProgram = function (p) { const i = made.findIndex((m) => m.p === p); if (i >= 0) made.splice(i, 1); return gone.call(this, p); };
       }); if (init) await this.ctx.addInitScript(init);
     }
-    const p = await this.ctx.newPage(); this.p = p; p.on('pageerror', (e) => this.errors.push(`${e.message} ${(e.stack ?? '').split('\n').find((l) => l.includes('assets/')) ?? ''}`)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|status of 404|status=2152398850/.test(m.text())) /* the last: Firefox, a font it was still loading when the page was left */ this.errors.push(`console: ${m.text().slice(0, 300)}`); }); p.on('crash', () => this.errors.push('the tab crashed')); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site.url)) this.errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+    const p = await this.ctx.newPage(); this.p = p; p.on('pageerror', (e) => this.errors.push(`${e.message} ${(e.stack ?? '').split('\n').find((l) => l.includes('assets/')) ?? ''}`)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|status of 404|status=2152398850/.test(m.text())) /* the last: Firefox, a font it was still loading when the page was left */ this.errors.push(`console: ${m.text().slice(0, 300)}`); }); p.on('crash', () => this.errors.push('the tab crashed')); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site.url) && !r.url().includes('/board/')) /* the copies of the lists only come with the deployment */ this.errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
     await p.goto(site.url + (path.startsWith('/?q=') ? path : path.startsWith('/?') ? path.replace('/?', `/?q=${o.q}&`) : path.replace('/', `/?q=${o.q}`))); if (wait) await this.ready(); return p;
   }
   async ready(ms = 90_000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await this.p.evaluate('window.__ready === true').catch(() => false)) return; await sleep(120); } throw new Error(`not ready after ${ms / 1000} s: ${JSON.stringify(await this.state().catch(() => null))} ${this.errors.slice(0, 3).join(' || ')}`); }
@@ -91,7 +91,7 @@ const CASES = {
   /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
   async ends(v) {
     await v.open('/'); for (const [name, phase, more] of [['the ring, downtown', 'docking', 2], ['the Moon', 'lunar', 7], ['the mothership', 'lunar', 7], ['the end, by land', 'doom', 6], ['the end, by Moon', 'doom', 6]]) {
-      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; r.play(code); await r.all(); r.until(phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
+      const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; await r.all(); await r.extras(); r.play(code); r.until((q) => q.phase === phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
     } await v.clean();
   },
   /** The graphics driver goes away. */
