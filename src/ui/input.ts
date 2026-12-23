@@ -45,6 +45,8 @@ export function keyOf(e: KeyboardEvent, steering = false): string {
 const PAD_KEYS: [button: number, code: string][] = [[0, 'Space'], [7, 'Space'], [1, 'Escape'], [9, 'Escape'], [3, 'KeyR'], [2, 'KeyC'], [8, 'KeyM'], [12, 'ArrowUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight']];
 type Action = 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm';
 
+/** A finger on one of these is not at the controls. */
+const onButton = (e: Event) => e.target instanceof Element && !!e.target.closest('button,a,input,label,[data-ui]');
 const isTyping = (e: Event) => e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
 
 type Way = 'up' | 'down' | 'left' | 'right';
@@ -102,7 +104,7 @@ export function createInput(root: HTMLElement): Input {
     stick.x = dx / STICK_R; stick.y = dy / STICK_R;
   };
   root.addEventListener('pointerdown', (e) => {
-    if (e.target instanceof Element && e.target.closest('button,a,input,label,[data-ui]')) return;
+    if (onButton(e)) return;
     const box = pad.retry; if (box && e.clientX >= box.x && e.clientX <= box.x + box.w && e.clientY >= box.y && e.clientY <= box.y + box.h) { e.preventDefault(); emit('retry'); return; }
     if (e.pointerType === 'mouse') { emit('skip'); return; }
     pad.touch = true; downAt = e.timeStamp; e.preventDefault();
@@ -113,7 +115,7 @@ export function createInput(root: HTMLElement): Input {
   });
   addEventListener('pointermove', (e) => { if (e.pointerId === stickId) place(e); });
   const up = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' && e.type === 'pointerup' && e.timeStamp - downAt < 260 && !(e.target instanceof Element && e.target.closest('button,a,input,label,[data-ui]'))) emit('skip');
+    if (e.pointerType !== 'mouse' && e.type === 'pointerup' && e.timeStamp - downAt < 260 && !onButton(e)) emit('skip');
     if (e.pointerId === stickId) { stickId = null; stick.active = false; stick.x = stick.y = 0; }
     if (e.pointerId === burnId) burnId = null;
     sync();
@@ -121,6 +123,8 @@ export function createInput(root: HTMLElement): Input {
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
   root.addEventListener('contextmenu', (e) => e.preventDefault());
   for (const t of ['gesturestart', 'dblclick']) root.addEventListener(t, (e) => e.preventDefault());
+  // While somebody flies a phone does nothing of its own: no magnifying glass over a resting thumb, no zoom after two quick taps, no page turned back by a thumb that comes in over the left edge
+  root.addEventListener('touchstart', (e) => { if (enabled && e.cancelable && !onButton(e)) e.preventDefault(); }, { passive: false });
 
   const poll = () => {
     const g = navigator.getGamepads?.().find((p) => p?.connected);
