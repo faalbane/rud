@@ -60,13 +60,14 @@ export class Mixer {
   looping = 0;
   private downDetail: Ducker; private downBeds: Ducker; private downMusic: Ducker;
 
-  constructor(readonly ctx: BaseAudioContext) {
+  /** small: comes out of a telephone. What its loudspeaker cannot play only pushes the limiter, so there is less of that and more of what it can. */
+  constructor(readonly ctx: BaseAudioContext, small = false) {
     const gain = (v: number, to?: AudioNode) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     const eq = (type: BiquadFilterType, f: number, db: number, to: AudioNode) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = db; b.Q.value = 0.6; b.connect(to); return b; };
     const low = (f: number, to: AudioNode) => { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = 0.4; b.connect(to); return b; };
     // The basement belongs to the hit and to explosions: a hundred small things that all have a bottom are a drone, and nobody hears any of them.
     // Master: one limiter that lets the first milliseconds of a blow through, and a soft ceiling that catches them. Nothing here makes quiet things loud: the hit is loud because the rest is not.
-    const limit = ctx.createDynamicsCompressor(), shaper = ctx.createWaveShaper(), master = gain(1, limit); limit.threshold.value = -1; limit.knee.value = 1; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.08; shaper.curve = ceiling();
+    const limit = ctx.createDynamicsCompressor(), shaper = ctx.createWaveShaper(), master = gain(small ? 1.25 : 1, small ? eq('lowshelf', 180, -4.5, eq('peaking', 2300, 3.5, limit)) : limit); limit.threshold.value = -1; limit.knee.value = 1; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.08; shaper.curve = ceiling();
     this.out = gain(1); limit.connect(gain(0.5 * MAKEUP)).connect(shaper).connect(this.out);
     const worldGain = gain(1, master), world = low(20000, worldGain); this.worldGain = new Knob(worldGain.gain, 0.05); this.worldCut = new Knob(world.frequency, 0.035);
     const duckDetail = gain(1, world), duckBeds = gain(1, world), duckMusic = gain(1, master), detail = gain(1, eq('highpass', 130, 0, eq('highshelf', 2600, 5, duckDetail))), blast = gain(1, eq('highpass', 38, 0, eq('highshelf', 2600, 3, world))), bedding = gain(1, duckBeds); this.downDetail = new Ducker(duckDetail.gain); this.downBeds = new Ducker(duckBeds.gain); this.downMusic = new Ducker(duckMusic.gain); this.detail = new Knob(detail.gain, 0.15); this.blast = new Knob(blast.gain, 0.15); this.bedding = new Knob(bedding.gain, 0.2);

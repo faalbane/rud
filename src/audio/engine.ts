@@ -1,5 +1,6 @@
 /** The sound of the game: turns SimView + SimEvent[] into noise. Pure consumer; works live and in an OfflineAudioContext. This file runs the scenes, the flight and the bill; wreckage.ts has the crash, voyage.ts everything without air. */
 import type { AudioEngine, AudioFrame } from '../contracts.ts';
+import { isMobile } from '../render/quality.ts';
 import { CRASH, GLOBE } from '../config.ts';
 import type { SimEvent, SimView, VehicleDef, Vec3 } from '../types.ts';
 import { audioAssets, type Assets, type Sound } from './assets.ts';
@@ -19,8 +20,8 @@ const ALARMS: Sound[] = ['alarm3', 'alarm1', 'alarm5', 'alarm2', 'alarm6', 'alar
 interface Alarm { v: VehicleDef; loop: Loop; from: number; until: number; dying: number; gain: number; rate: number }
 
 /** tap: for the bench in dev/audio.html, which listens to one storey at a time. */
-export function createAudio(ctx: BaseAudioContext, assets?: Assets, tap?: (mix: Mixer) => void): AudioEngine {
-  const mix = new Mixer(ctx), hush = mix.out, e = new Engine(mix, assets ?? audioAssets()); tap?.(mix); let muted = false;
+export function createAudio(ctx: BaseAudioContext, assets?: Assets, tap?: (mix: Mixer) => void, small = !(ctx instanceof OfflineAudioContext) && isMobile()): AudioEngine {
+  const mix = new Mixer(ctx, small), hush = mix.out, e = new Engine(mix, assets ?? audioAssets()); tap?.(mix); let muted = false;
   return {
     output: hush,
     update(f, now) { e.update(f, now); },
