@@ -17,7 +17,7 @@ const LOOK: Record<keyof typeof MAT, [number, number, number, number, number, nu
 /** Steepest slope a layer can hold (rise over run); chosen so that the numbers of quiet materials stay fine. */
 const STEEP: Partial<Record<keyof typeof MAT, number>> = { concrete: 0.4, granite: 0.7, snow: 0.5, sand: 0.6, asphaltOld: 0.9, asphaltNew: 1.4, pavers: 1.4, playa: 1.4 };
 
-export interface GroundMaps { tMat: THREE.DataArrayTexture; tNoise: THREE.DataTexture; tGlyph: THREE.DataTexture; tWave: THREE.DataTexture; /** 1 / size, slope scale, roughness of the darkest and lightest grain. */ uLay: THREE.Vector4[]; uLo: THREE.Vector3[]; uHi: THREE.Vector3[]; /** Mean tone and height. */ uAvg: THREE.Vector2[] }
+export interface GroundMaps { /** The sixteen materials, an array. */ tMat: THREE.Texture; tNoise: THREE.DataTexture; tGlyph: THREE.DataTexture; tWave: THREE.DataTexture; /** 1 / size, slope scale, roughness of the darkest and lightest grain. */ uLay: THREE.Vector4[]; uLo: THREE.Vector3[]; uHi: THREE.Vector3[]; /** Mean tone and height. */ uAvg: THREE.Vector2[] }
 
 const turn = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The pieces as they come in. Without a worker (or without canvases in workers: Safari before 16.4) the page makes them itself, slower and with pauses. */
@@ -31,16 +31,18 @@ function pieces(o: Order): () => Promise<Piece> {
 function sheet(data: Uint8Array, size: number, format: THREE.PixelFormat, anisotropy: number, wrap: THREE.Wrapping = THREE.RepeatWrapping): THREE.DataTexture { const t = new THREE.DataTexture(data, size, size, format); t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true; return t; }
 
 export async function loadMaps(r: THREE.WebGLRenderer, q: Quality): Promise<GroundMaps> {
-  const small = q.tier === 'low', W = small ? TILE / 2 : TILE, L = LAYERS.length, tMat = new THREE.DataArrayTexture(new Uint8Array(W * W * 4 * L), W, W, L), uLay: THREE.Vector4[] = [], uLo: THREE.Vector3[] = [], uHi: THREE.Vector3[] = [], uAvg = LAYERS.map(() => new THREE.Vector2());
-  tMat.format = THREE.RGBAFormat; tMat.type = THREE.UnsignedByteType; tMat.wrapS = tMat.wrapT = THREE.RepeatWrapping; tMat.magFilter = THREE.LinearFilter; tMat.minFilter = THREE.LinearMipmapLinearFilter; tMat.anisotropy = Math.min(r.capabilities.getMaxAnisotropy(), small ? 2 : q.tier === 'medium' ? 4 : 8);
+  const small = q.tier === 'low', W = small ? TILE / 2 : TILE, L = LAYERS.length, uLay: THREE.Vector4[] = [], uLo: THREE.Vector3[] = [], uHi: THREE.Vector3[] = [], uAvg = LAYERS.map(() => new THREE.Vector2());
+  // by hand: three.js would keep a second copy of these sixteen megabytes and make the smaller levels of all layers after every single one
+  const gl = r.getContext() as WebGL2RenderingContext, A = gl.TEXTURE_2D_ARRAY, mat = gl.createTexture()!, state = r.state, x = gl.getExtension('EXT_texture_filter_anisotropic'); state.bindTexture(A, mat); gl.texStorage3D(A, Math.log2(W) + 1, gl.RGBA8, W, W, L); gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (x) gl.texParameterf(A, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(r.capabilities.getMaxAnisotropy(), small ? 2 : q.tier === 'medium' ? 4 : 8)); state.unbindTexture();
   const layers = LAYERS.map(({ name, size, relief }) => { const k = LOOK[name as keyof typeof MAT], steep = STEEP[name as keyof typeof MAT] ?? 2; uLay.push(new THREE.Vector4(1 / size, steep, k[6], k[7])); uLo.push(new THREE.Vector3(k[0], k[1], k[2])); uHi.push(new THREE.Vector3(k[3], k[4], k[5])); return { size, relief, steep }; });
-  const next = pieces({ dir: new URL(`${import.meta.env.BASE_URL}assets/land/`, location.href).href, to: W, layers }), left = new Set(Array.from({ length: L + 3 }, (_, i) => i)), out = [] as THREE.DataTexture[]; let done = 0;
+  const next = pieces({ dir: new URL(`${import.meta.env.BASE_URL}assets/land/`, location.href).href, to: W, layers }), left = new Set(Array.from({ length: L + 3 }, (_, i) => i)), out = [] as THREE.DataTexture[]; let missing = L;
   while (left.size) {
     const p = await next(); if (p.error) throw new Error(`land: ${p.error}`); if (!left.delete(p.at)) continue;
-    if (p.at < L) { // the smaller levels only when the last one is in (and with the first, or the card would keep no room for them)
-      uAvg[p.at].set(p.tone, p.height); (tMat.image.data as Uint8Array).set(p.data, p.at * W * W * 4); tMat.addLayerUpdate(p.at); tMat.generateMipmaps = done++ === 0 || done === L; tMat.needsUpdate = true; r.initTexture(tMat);
+    if (p.at < L) {
+      uAvg[p.at].set(p.tone, p.height); state.bindTexture(A, mat); for (const k of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) state.pixelStorei(k, false); for (const k of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) state.pixelStorei(k, 0);
+      state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(A, 0, 0, 0, p.at, W, W, 1, gl.RGBA, gl.UNSIGNED_BYTE, p.data); if (!--missing) gl.generateMipmap(A); state.unbindTexture();
     } else { const t = p.at === L ? sheet(p.data, TILE, THREE.RGBAFormat, small ? 1 : 4) : p.at === L + 1 ? sheet(p.data, TILE, THREE.RedFormat, 4, THREE.ClampToEdgeWrapping) : sheet(p.data, WAVES, THREE.RGBAFormat, 8); r.initTexture(t); out[p.at - L] = t; }
     await turn(8); // a megabyte per frame is enough
   }
-  return { tMat, tNoise: out[0], tGlyph: out[1], tWave: out[2], uLay, uLo, uHi, uAvg };
+  return { tMat: new THREE.ExternalTexture(mat), tNoise: out[0], tGlyph: out[1], tWave: out[2], uLay, uLo, uHi, uAvg };
 }
