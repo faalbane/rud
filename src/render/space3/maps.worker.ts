@@ -6,6 +6,6 @@ let queue: Promise<unknown> = Promise.resolve();
 self.onmessage = (e: MessageEvent<Job>) => {
   queue = queue.then(async () => {
     try { const m = await compose(e.data, canvas); (self as unknown as Worker).postMessage(m, m.levels.map((l) => l.buffer as ArrayBuffer)); }
-    catch (x) { (self as unknown as Worker).postMessage({ id: e.data.id, levels: [], bytes: 0, error: String(x) }); }
+    catch (x) { (self as unknown as Worker).postMessage({ id: e.data.id, levels: [], error: String(x) }); }
   });
 };

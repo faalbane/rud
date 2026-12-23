@@ -6,7 +6,7 @@
 import type * as THREE from 'three';
 import { rudMaterial } from '../light/index.ts';
 import { KERB } from './height.ts';
-import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 import { SPAN, TEXELS } from './tiles.ts';
 
 const VERTEX = /* glsl */ `
@@ -37,7 +37,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 varying vec3 vW, vN; varying vec2 vB, vK; centroid varying float vFace; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
 uniform sampler2D tGlyph, tWall; uniform highp sampler2D tFeat; uniform vec4 uTile; uniform vec4 uSite; uniform int uStyle; uniform float uHand; // 0 American, 1 European, 2 Japanese; 1 = drive on the right, -1 = left
-${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
+${FILTER_GLSL}${MATERIAL_GLSL}${NOT_YET_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
 /** Yards and car parks are mended in rectangles. x: this one is newer, y: distance to its edge, metres. */
 vec2 relaid(vec2 b, vec2 z, float seed, float share) { vec2 q = (b + 48.0) / z, id = floor(q), e = (0.5 - abs(q - id - 0.5)) * z; float n = step(1.0 - share, h21(id + seed * 71.0)); return vec2(n, min(e.x, e.y)); }
 /** Sign n of the lettering atlas at uv 0..1 (x to the right, y down), w = width of a pixel in uv. */
@@ -50,7 +50,7 @@ int letter(int w, int i) {
 }
 void main() {
   vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), kx = dFdx(vK), ky = dFdy(vK), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
-  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
+  if (notYet(P)) discard; int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
   bvec2 has = bvec2((b.x < 0.0 ? vRoad.x : vRoad.y) > 0.5, (b.y < 0.0 ? vRoad.z : vRoad.w) > 0.5); vec2 ex = vec2(has.x ? 38.0 : 64.0, has.y ? 38.0 : 64.0); float R = has.x && has.y ? 3.0 : 0.0;
   vec2 q = a - ex + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R; // metres outside the kerb line
   int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (kind == 9 && zone == 1) zone = kd > -0.02 ? 0 : 2; // the first also for the skirt under a side without a street
@@ -141,7 +141,7 @@ void main() {
       else { la = M_pavers; ta = mix(vec3(0.78, 0.77, 0.75), vec3(0.80, 0.68, 0.58), step(0.55, vInfo.y)); two = 0.0; float k = bar(deep - 2.6, 0.15, f) * step(R, 0.5 + 9.0 * step(max(q.x, q.y) - min(q.x, q.y), 90.0)); if (k > 0.0) { la = M_concrete; ta = mix(ta, vec3(1.30, 0.86, 0.16), k); vec2 d = fract(b / 0.06) - 0.5; tilt += d * (1.0 - smoothstep(0.32, 0.42, length(d))) * -2.2 * k * clamp(1.3 - f * 60.0, 0.0, 1.0); } }
       // ramps: a plate with studs
       vec2 r0 = 38.0 - a; float side = min(r0.x, r0.y), al = r0.x < r0.y ? a.y : a.x; if (has.x && has.y && al > 32.0 && al < 34.9 && side > 0.18 && side < 0.95 && uStyle != 1) { float k = inside(max(abs(al - 33.45) - 1.4, abs(side - 0.565) - 0.36), f); ta = mix(ta, uStyle == 2 ? vec3(1.30, 0.86, 0.16) : vec3(1.18, 0.72, 0.13), k); vec2 d = fract(b / 0.055) - 0.5; float dm = clamp(1.3 - f * 60.0, 0.0, 1.0); tilt += d * (1.0 - smoothstep(0.28, 0.40, length(d))) * -3.0 * k * dm; dark *= 1.0 - 0.35 * k * dm * smoothstep(0.38, 0.5, length(d)); slab *= 1.0 - k; }
-      dark *= 1.0 - 0.36 * nA.a - 0.16 * smoothstep(0.5, 0.8, nA.g); damp -= 0.10;
+      dark *= 1.0 - 0.22 * nA.a - 0.16 * smoothstep(0.5, 0.8, nA.g); damp -= 0.10;
       // the odd slab laid later, lids of the water board
       vec2 id = floor(b / z); if (uStyle == 0 && h21(id + vInfo.y * 91.0) > 0.93) ta *= 1.16; vec2 lid = b - (id + 0.5) * z; if (h21(id * 1.7 + 9.0 + vInfo.y * 31.0) > 0.985) { float k = inside(box(lid, vec2(0.30, 0.22)), f); metal = 0.7 * k; ro -= 0.35 * k; dark *= mix(1.0, 0.42 + 0.3 * dash(lid.x + lid.y + 9.0, 0.05, 0.025, f), k); dark *= 1.0 - 0.7 * bar(box(lid, vec2(0.30, 0.22)), 0.008, f); }
     } else if (vInfo.w > 0.5 && (kind == 0 || kind == 5 || kind == 6)) { // beyond the plan: parcels back to back, each with a floor of its own under and around its house

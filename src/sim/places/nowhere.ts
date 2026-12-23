@@ -2,7 +2,7 @@
 import type { LandField, Vec3 } from '../../types.ts';
 import { dcos, dsin, PI } from '../dmath.ts';
 import { hash2 } from '../rng.ts';
-import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
+import { COMMUTER, type Place, type Recipe } from './builder.ts';
 import { gas, jet, lattice, sphere, tank } from './kits.ts';
 import world from './fields/world.ts';
 

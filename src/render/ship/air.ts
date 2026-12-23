@@ -4,23 +4,24 @@ import { AIR_GLSL, LIGHT } from '../light/index.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 
 const VERTEX = /* glsl */ `uniform vec3 uBox; varying vec3 vP, vV; void main() { vP = vec3(position.xy * uBox.x, mix(uBox.y, uBox.z, position.z)); vec4 v = modelViewMatrix * vec4(vP, 1.0); vV = v.xyz; gl_Position = projectionMatrix * v; }`;
-const FRAGMENT = /* glsl */ `${AIR_GLSL} ${DEPTH_GLSL} uniform vec3 uBox, uEye; uniform mat4 uAt; uniform vec4 uLook; uniform float uKind, uT; varying vec3 vP, vV;
+const FRAGMENT = /* glsl */ `${AIR_GLSL} ${DEPTH_GLSL} uniform vec3 uBox, uEye, uSH[9]; uniform mat4 uAt; uniform vec4 uLook; uniform float uKind, uT; varying vec3 vP, vV;
+float sq(float x) { return x * x; } // never pow(x, 2.0): for x < 0 that is not a number on a Mac, and one such pixel turns the whole picture black
 float h1(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x), mix(h1(i + vec3(0, 1, 1)), h1(i + 1.0), f.x), f.y), f.z); }
 // uLook = strength, air pressure 0..1, second colour, seed
 vec4 plume(vec3 p, float r) { float d = p.z - 12.0; if (d < 0.0) return vec4(0.0);
-  float air = uLook.y, L = 2.7 * uLook.x + 0.5, ph = 6.2832 * d / L, fall = exp(-d / 7.5), rc = 1.15 - 0.20 * (0.5 - 0.5 * cos(ph)) * fall + 0.035 * d, n = noise(vec3(p.xy * 1.5, d * 0.8 - uT * 34.0)), m = noise(vec3(p.xy * 0.7, d * 0.35 - uT * 21.0 + 9.0));
-  float core = exp(-pow(r / (rc * 0.62), 2.0)) * fall, disc = pow(0.5 + 0.5 * cos(ph), 7.0) * exp(-pow(r / (rc * 0.42), 2.0)) * fall * smoothstep(0.6, 1.8, d), skin = exp(-pow((r - rc * (0.86 + 0.35 * (m - 0.5))) / (0.20 + 0.055 * d), 2.0)) * exp(-d / 9.5) * (0.35 + 1.1 * n);
-  vec3 a = vec3(1.0, 0.74, 0.50) * core * 2.2 + vec3(0.85, 0.90, 1.0) * disc * 9.0 + mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.24, 0.05), smoothstep(2.0, 14.0, d)) * skin * 2.1;
-  float rv = 1.1 + 2.6 * sqrt(d) + 0.10 * d, q = r / rv, v = exp(-q * q * 2.2) * 1.6 / (1.0 + d * d * 0.045) + 0.10 * exp(-pow((q - 0.95) / 0.10, 2.0)) * exp(-d / 14.0); vec3 b = mix(vec3(0.62, 0.74, 1.0), vec3(1.0, 0.72, 0.52), exp(-d * 0.5)) * v * (0.75 + 0.5 * n);
-  return vec4(mix(b * 0.55, a, air), (core * 0.5 + skin * 0.35) * air) * uLook.x; }
-vec4 sheath(vec3 p, float r) { float d = p.z + 13.1; if (d < 0.0) return vec4(0.0);
-  float rs = min(sqrt(d * 1.15), 1.95 + 0.055 * d), w = 0.10 + 0.030 * d, a = atan(p.y, p.x), n = noise(vec3(cos(a) * 3.2, sin(a) * 3.2, d * 0.22 - uT * 13.0 + uLook.w)), m = noise(vec3(cos(a) * 9.0, sin(a) * 9.0, d * 0.55 - uT * 27.0));
-  float l = exp(-pow((r - rs * (0.94 + 0.16 * n)) / w, 2.0)) * (0.25 + 1.5 * n * m) * exp(-d / 10.0), front = exp(-pow((r - rs) / (w * 0.7), 2.0)) * exp(-d * 0.75);
-  return vec4(mix(vec3(1.0, 0.36, 0.13), vec3(0.95, 0.40, 0.62), smoothstep(3.0, 16.0, d)) * l * 5.5 + vec3(1.0, 0.70, 0.46) * front * 6.5, l * 0.25) * uLook.x; }
+  float air = uLook.y, L = 2.7 * uLook.x + 0.5, ph = 6.2832 * d / L, fall = exp(-d / 6.5), rc = 1.15 - 0.24 * (0.5 - 0.5 * cos(ph)) * fall + 0.022 * d, n = noise(vec3(p.xy * 1.5, d * 0.8 - uT * 34.0)), m = noise(vec3(p.xy * 0.7, d * 0.35 - uT * 21.0 + 9.0));
+  float core = exp(-sq(r / (rc * 0.62))) * fall, disc = pow(max(0.0, 0.5 + 0.5 * cos(ph)), 9.0) * exp(-sq(r / (rc * 0.50))) * exp(-d / 9.0) * smoothstep(0.6, 1.8, d), skin = exp(-sq((r - rc * (0.80 + 0.40 * (m - 0.5))) / (0.22 + 0.035 * d))) * exp(-d / 6.5) * (0.25 + 1.5 * n * n + 0.4 * m);
+  vec3 a = vec3(1.0, 0.60, 0.30) * core * 2.6 + vec3(0.80, 0.88, 1.0) * disc * 15.0 + mix(vec3(1.0, 0.40, 0.08), vec3(1.0, 0.26, 0.05), smoothstep(2.0, 12.0, d)) * skin * 3.4; // in air: a narrow flame with a bright disc at every shock
+  float rv = 1.1 + 2.2 * sqrt(d) + 0.10 * d, q = r / rv, k = exp(-d * 1.1), v = exp(-q * q * 2.6) / (1.0 + d * d * 0.06), rim = exp(-sq((q - 0.92) / 0.12)) * exp(-d / 12.0); vec3 b = mix(vec3(0.42, 0.56, 1.0), vec3(2.2, 1.54, 0.99), k) * (v * 0.13 * (0.7 + 0.6 * n) + 0.030 * rim); // in space: nothing holds it together, it opens like a flower and is gone
+  return vec4(mix(b, a, air), (core * 0.55 + skin * 1.1) * air) * uLook.x; }
+vec4 sheath(vec3 p, float r) { float d = p.z + 13.1; vec2 o = p.xy / max(r, 1e-3); if (d < 0.0) return vec4(0.0);
+  float rs = min(sqrt(d * 1.05), 1.75 + 0.040 * d), w = 0.09 + 0.022 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
+  float l = exp(-sq((r - rs * (0.92 + 0.22 * n)) / w)) * (0.10 + 2.4 * n * n * m) * exp(-d / 9.0) * (1.0 - smoothstep(14.0, 29.0, d)), front = exp(-sq((r - rs) / (w * 0.8))) * exp(-d * 0.62); // tongues that tear off, not a tube of light
+  return vec4(mix(vec3(1.0, 0.34, 0.10), vec3(1.0, 0.32, 0.30), smoothstep(4.0, 18.0, d)) * l * 4.2 + vec3(1.0, 0.62, 0.34) * front * 7.0, l * 0.35) * uLook.x; }
 vec4 cone(vec3 p, float r) { float d = p.z + 7.2; if (d < 0.0) return vec4(0.0);
-  float a = atan(p.y, p.x), n = noise(vec3(cos(a) * 2.4, sin(a) * 2.4, d * 0.7 - uT * 5.0)), m = noise(vec3(p * 1.7 - vec3(0.0, 0.0, uT * 17.0))), rs = 1.35 + d * (0.86 + 0.06 * n), w = 0.12 + 0.13 * d, s = exp(-pow((r - rs + w) / w, 2.0)) * smoothstep(0.1, 1.0, d) * smoothstep(7.2, 3.4, d + 2.2 * n);
-  float k = s * (0.45 + 0.9 * m) * 1.05; return vec4(vec3(0.0), k) * uLook.x; }
+  vec2 o = p.xy / max(r, 1e-3); float n = noise(vec3(o * 2.4, d * 0.7 - uT * 5.0)), m = noise(vec3(p * 1.7 - vec3(0.0, 0.0, uT * 17.0))), rs = 1.35 + d * (0.86 + 0.06 * n), w = 0.12 + 0.13 * d, s = exp(-sq((r - rs + w) / w)) * smoothstep(0.1, 1.0, d) * (1.0 - smoothstep(3.0, 7.2, d + 2.6 * n));
+  return vec4(vec3(0.0), s * (0.30 + m) * 0.8) * uLook.x; }
 void main() {
   vec3 dir = normalize(vP - uEye); float A = dot(dir.xy, dir.xy), B = dot(uEye.xy, dir.xy), C = dot(uEye.xy, uEye.xy) - uBox.x * uBox.x, D = B * B - A * C, t1 = length(vP - uEye), t0 = D > 0.0 && A > 1e-6 ? max(0.0, (-B - sqrt(D)) / A) : 0.0; // the back wall is what is drawn; the front one follows from the shape
   if (abs(dir.z) > 1e-5) t0 = max(t0, min((uBox.y - uEye.z) / dir.z, (uBox.z - uEye.z) / dir.z)); t1 = min(t1, rudSceneZ() / max(-vV.z, 1e-3) * length(vV)); if (t1 <= t0) discard;

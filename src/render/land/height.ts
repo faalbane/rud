@@ -79,6 +79,8 @@ export function groundY(l: PlaceLayout, x: number, z: number): number {
 }
 /** Random number of a square, counted from the first one of the block map: the look of its ground. */
 export const diceOf = (l: PlaceLayout, c: number, r: number): number => hash(c * 13 + l.def.n, r * 7 + l.seed);
+/** The town does not end on a ruler: towards the rim of the land fewer and fewer plots are taken. h = a random number 0..1 of the plot; false = leave it empty. For houses, trees and cars outside the block map. */
+export const settled = (x: number, z: number, h: number): boolean => Math.max(Math.abs(x), Math.abs(z)) + 130 * Math.sin(x * 0.0063 + 1.7) * Math.sin(z * 0.0071 + 0.4) + 70 * Math.sin((x + z) * 0.0117 + 2.2) < 1150 + 330 * h;
 /** The squares outside the block map that streets lead around: middle, what the plot is, and whether the rows of parcels painted there run along z instead of x. */
 export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind; turn: boolean }[] {
   const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind; turn: boolean }[] = [];
