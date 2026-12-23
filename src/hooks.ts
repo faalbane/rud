@@ -6,6 +6,8 @@ import type * as THREE from 'three';
 import type { InputFrame, Phase, SimView } from './types.ts';
 import type { Game } from './game.ts';
 import type { FrameCtx } from './render/module.ts';
+import { angleOf, ballOf, bearingOf } from './sim/globe.ts';
+import { placeOf } from './sim/places/index.ts';
 
 type Pilot = (sim: SimView) => InputFrame;
 const q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v))), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
@@ -17,10 +19,14 @@ export function expose(g: Game): void {
   const step = (dt = 1 / 60, n = 1) => { for (let i = 0; i < n; i++) g.frame(dt); return state(); };
   const paper = () => { const s = (document.getElementById('sheet') ?? document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' }))) as HTMLCanvasElement; s.style.cssText = 'position:fixed;inset:0;z-index:999'; return s; };
 
-  /** Dives at a zone of the place (or at [x, z]) and uses its crashbreakers. */
-  const pilot = (zone: string | [number, number] = 'downtown', o: { burn?: boolean; booms?: boolean } = {}): Pilot => (s) => {
-    const R = s.rocket; if (s.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: (o.booms ?? true) && s.boomReady && s.sinceImpact > 40 };
-    if (s.phase !== 'approach' && s.phase !== 'entry') return { sx: q7(-R.pos[0] * 0.2), sy: q7(-R.pos[1] * 0.2), burn: false, boom: false };
+  /** Flies round the globe to a place (default: the one the run began towards), dives at a zone of it (or at [x, z]) and uses its crashbreakers. */
+  const pilot = (zone: string | [number, number] = 'downtown', o: { place?: number; burn?: boolean; booms?: boolean } = {}): Pilot => (s) => {
+    const R = s.rocket, G = s.globe; if (s.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: (o.booms ?? true) && s.boomReady && s.sinceImpact > 40 };
+    if (G) { // the ship puts its nose down by itself once the place is close; until then: no other place, please
+      const to = placeOf(o.place ?? s.start.place), c = ballOf(to.lat, to.lon), far = angleOf(G.up, c) * 57.3, other = !!G.lock && G.lock.place !== to.n && far > 12;
+      return { sx: q7(bearingOf(G.up, G.ahead, c) * 14), sy: other && G.lock!.angle < 25 ? 4 : 0, burn: far > 30 && R.fuel > 0.3, boom: false };
+    }
+    if (s.phase !== 'approach' && s.phase !== 'entry') return { sx: 0, sy: 0, burn: false, boom: false };
     const z = Array.isArray(zone) ? { x: zone[0], z: zone[1] } : (s.layout.zones.find((k) => k.id === zone) ?? s.layout.zones[0] ?? { x: 0, z: 0 }), dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2];
     return { sx: q7(-wrap(Math.atan2(-dx, -dz) - R.yaw) * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60), burn: o.burn ?? s.phaseTime > 1.5, boom: false };
   };
@@ -28,7 +34,7 @@ export function expose(g: Game): void {
   Object.assign(window, { __rud: {
     game: g, get stage() { return g.stage; }, state, step, freeze: (on = true) => g.freeze(on), pilot,
     /** LAUNCH, and fly by itself. */
-    autopilot(zone: string | [number, number] = 'downtown', o = {}) { g.autopilot = pilot(zone, o); g.start(); return state(); },
+    autopilot(zone: string | [number, number] = 'downtown', o: { place?: number; burn?: boolean; booms?: boolean } = {}) { g.autopilot = pilot(zone, o); g.start(o.place); return state(); },
     dropIn(place: number, zone: string | [number, number] = 'downtown', o = {}) { g.autopilot = pilot(zone, o); g.dropIn(place); return state(); }, retry() { g.retry(); return state(); },
     /** Resolves when everything is built (place = also filled with that place). */
     async all(place?: number) { const S = g.stage; if (place) await S.finish(place); while (S.ready < 0) await new Promise((ok) => setTimeout(ok, 30)); return state(); },

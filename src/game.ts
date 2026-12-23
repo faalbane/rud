@@ -1,11 +1,12 @@
 /** The state machine: home, flight, crash, tour, invoice, and the same for somebody else's run. What it looks like is up to the Stage. */
 import * as THREE from 'three';
-import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
+import { GAME, GLOBE, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
-import { initPhysics, prepare as prepareSim } from './sim/sim.ts';
+import { buildLayout, placeOf } from './sim/places/index.ts';
+import { createSim, initPhysics, prepare as preparePhysics, type RecordingSim, rehearsePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
-import { advance, EARLY_PHYSICS, MAX_TICKS, newSim, parse, session, settled, tick, type Session } from './session.ts';
+import { advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
@@ -16,7 +17,7 @@ import type { Lobby } from './boot/lobby.ts';
 import { poster } from './boot/poster.ts';
 import { settings, store } from './boot/settings.ts';
 import { sound } from './boot/sound.ts';
-import { turn as breathe, type Pace } from './boot/warm.ts';
+import { turn as breathe, type Pace, type Work } from './boot/warm.ts';
 import { Film } from './clip/film.ts';
 import { Director } from './render/director.ts';
 import type { FrameCtx } from './render/module.ts';
@@ -34,21 +35,20 @@ const RULES: Record<State, { hud: boolean; stick: boolean; pace: Pace }> = {
 };
 /** From here on R means "again". */
 const OVER = new Set<State>(['crash', 'tour', 'invoice']);
-const NONE: SimEvent[] = [], NEW_YORK = 2;
+const NONE: SimEvent[] = [];
 /** Members other packages add to their classes; used as soon as they are there. */
-type Director3 = Director & { launch?(): void };
 type Prefs3 = typeof prefs & { visit?(place: number): void; keepBest?(place: number, score: number, medal: number, code: string): boolean; best?(place: number): { score: number } | null };
 
 export class Game implements GameHost, ReplayHost {
-  state: State = 'boot'; stage!: Stage; director!: Director3; s: Session | null = null; clip: ClipRig | null = null;
+  state: State = 'boot'; stage!: Stage; director!: Director; s: Session | null = null; clip: ClipRig | null = null;
   get engine() { return this.stage.engine; } get board() { return this.lobby.board; } get screen(): ScreenId { return this.screens.current; }
   /** Tests fly by themselves. */
   autopilot: ((sim: SimView) => InputFrame) | null = null;
   /** ms from the key to the first picture of the last retry, and the longest frame since the state last changed. */
   readonly times = { retry: 0, reset: 0, longest: 0 };
   private hud!: Hud; private ink: CanvasRenderingContext2D; private input!: ReturnType<typeof createInput>; private screens: GameScreens; private audio: { ctx: AudioContext; engine: AudioEngine } | null = null;
-  private parked!: SimView; private spare: { key: string; sim: RecordingSim_ } | null = null; private last: Start = { drop: false, place: store.get('nose', NEW_YORK) };
-  private ctx!: FrameCtx; private events: SimEvent[] = NONE; private time = 0; private clock = 1; private wait = 0; private launched = 9; private away: { p: THREE.Vector3; q: THREE.Quaternion; fov: number } | null = null; private asked = 0;
+  private parked!: SimView; private spare: { key: string; sim: RecordingSim } | null = null; private last: Start = LAUNCH;
+  private ctx!: FrameCtx; private events: SimEvent[] = NONE; private time = 0; private clock = 1; private wait = 0; private launched = 9; private asked = 0;
   private frozen = false; private raf = 0; private then = 0; private own = 0; private calm = 0; private heat = 0; private smudged = false; private auto: QualityTier = 'medium'; private ready = false; private physics: Promise<void> | null = null; private solid = false;
   private shot = { score: 0, canvas: document.createElement('canvas'), at: 0 }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
   private challenge: Challenge | null = null; /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */ private linked: Challenge | null;
@@ -59,31 +59,29 @@ export class Game implements GameHost, ReplayHost {
   /** The still of the first scene is up and the buttons work when this begins. First that scene comes alive, then LAUNCH works, then the rest of the world is built behind it. */
   async load(tier: QualityTier): Promise<void> {
     const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
-    this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen)), E = S.engine; this.director = new Director(E.camera);
+    this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; this.director = new Director(E.camera);
     E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
-    if (EARLY_PHYSICS) void this.loadPhysics();
-    const scene = S.home(); this.parked = EARLY_PHYSICS ? (await import('./render/standins.ts')).parked() : newSim({ drop: false, place: this.last.place });
+    const scene = S.home(); this.parked = createSim(LAUNCH);
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus }; await scene;
 
     this.enter('home'); this.director.reset('menu'); this.input.onAction((a) => this.action(a)); this.listen();
     for (let i = 0; i < 2; i++) { this.frame(1 / 60); await breathe(); } poster.hide(this.frozen ? 0 : 0.7); performance.mark('rud:scene');
-    if (EARLY_PHYSICS) await this.loadPhysics();
     this.ready = true; this.challenge = this.linked; performance.mark('rud:launch'); (window as unknown as { __ready: boolean }).__ready = true; this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
     if (this.state === 'home') this.route(); this.loop();
     void this.loadPhysics(); void this.background();
   }
   /** Everything nobody has to wait for. */
   private async background(): Promise<void> {
-    const S = this.stage; this.prepare(this.last.place); await S.rest(); while (S.ready < 0) await new Promise((ok) => setTimeout(ok, 50)); performance.mark('rud:ready');
+    const S = this.stage; this.prepare(store.get('nose', LAUNCH.place)); await S.rest(); while (S.ready < 0) await new Promise((ok) => setTimeout(ok, 50)); performance.mark('rud:ready');
     void loadAudioAssets().catch(() => {}); // sound may arrive during the flight; createAudio asks again if this fails
     if (this.frozen) return; await S.extras(); const { canExportClip } = await import('./clip/export.ts'); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
-  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; }, (e: unknown) => { this.physics = null; throw e; })); }
-  /** This place is probably next: its layout and its physics, then its streets and houses. The newest call wins. */
+  private loadPhysics(): Promise<void> { return (this.physics ??= initPhysics().then(() => { this.solid = true; void this.stage.work.add('rehearsal', 2.6, (function* (): Work { yield 'program'; rehearsePhysics(); })()); }, (e: unknown) => { this.physics = null; throw e; })); }
+  /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {
-    if (place < 1 || place === this.wanted) return; this.wanted = place; const g = prepareSim(place), me = this;
-    void this.stage.work.add(`place ${place}`, 2.5, (function* () { yield me.loadPhysics().catch(() => {}); for (;;) { if (me.wanted !== place || g.next().done) return; yield; } })()).catch((e: unknown) => console.warn('[game] prepare', e));
+    if (place < 1 || place === this.wanted) return; this.wanted = place; const me = this;
+    void this.stage.work.add(`plan of ${place}`, 2.5, (function* () { for (const g of [buildLayout(place), preparePhysics(place)]) for (;;) { if (me.wanted !== place) return; if (g.next().done) break; yield; } })()).catch((e: unknown) => console.warn('[game] plan', e));
     this.stage.prepare(place);
   }
   private wanted = -1;
@@ -111,42 +109,41 @@ export class Game implements GameHost, ReplayHost {
   private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = 0; this.times.reset = performance.now() - t; }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
-    const home = this.state === 'home' && !s.film; if (home) this.keep(); this.drop(); this.wipe(); this.s = s; if (home && this.director.launch) this.director.launch(); else this.director.reset('chase'); this.launched = home ? 0 : 9; poster.hide(0.25);
+    const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; if (home) this.director.launch(); else this.director.reset('chase'); this.launched = home ? 0 : 9; poster.hide(0.25);
     if (s.film) { s.film.open(); this.director.film = s.film; } this.input.read(); this.enter(s.film ? 'replay' : 'flight'); if (this.stage.stranded) { this.stage.stranded = false; void this.stage.extras(); } // the line was dead last time: ask again
   }
   /** A run that starts like this one, made while everything lay still. */
-  private sim(start: Start): RecordingSim_ { const key = `${start.drop}${start.place}`, s = this.spare; this.spare = null; if (s?.key === key) return s.sim; s?.sim.free(); return newSim(start); }
-  private stock(start: Start): void { const key = `${start.drop}${start.place}`; if (this.spare?.key !== key && !this.clip) { this.spare?.sim.free(); this.spare = { key, sim: newSim(start) }; } }
+  private sim(start: Start): RecordingSim { const key = `${start.drop}${start.place}`, s = this.spare; this.spare = null; if (s?.key === key) return s.sim; s?.sim.free(); return createSim(start); }
+  private stock(start: Start): void { const key = `${start.drop}${start.place}`; if (this.spare?.key !== key && !this.clip) { this.spare?.sim.free(); this.spare = { key, sim: createSim(start) }; } }
   private go(start: Start): void {
-    if (!this.ready || this.clip) return; this.asked = performance.now(); this.unlockAudio(); this.last = start; store.set('nose', start.place); if (start.drop) this.prepare(start.place);
+    if (!this.ready || this.clip) return; this.asked = performance.now(); this.unlockAudio(); this.last = start; this.prepare(start.place);
     this.begin(session(this.sim(start), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined);
   }
-  start(place?: number): void { this.go({ drop: false, place: place ?? this.last.place }); }
+  start(place: number = LAUNCH.place): void { this.go({ drop: false, place }); }
   dropIn(place: number): void { this.go({ drop: true, place }); }
   /** The same place from the top of the dive; whoever never reached one starts over. */
-  retry(): void { if (this.state === 'flight') return; const n = this.s?.sim.place ?? 0; this.go(n > 0 ? { drop: true, place: n } : this.last); }
+  retry(): void { if (this.state !== 'flight') this.go(this.s ? this.again(this.s.sim) : this.last); }
   menu(): void {
-    if (this.clip) return; this.drop(); this.challenge = this.linked; this.wipe(); this.director.reset('menu'); this.enter('home'); this.lobby.menu(this.linked); this.prepare(this.last.place);
+    if (this.clip) return; this.drop(); this.challenge = this.linked; this.wipe(); this.director.reset('menu'); this.enter('home'); this.lobby.menu(this.linked); this.prepare(store.get('nose', LAUNCH.place));
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
   /** Null = flown under other laws of physics (or no replay at all). It would end in a different crash, so it is not shown. */
   private playable(code: string): Replay | null { const r = parse(code); return r && r.v === GAME.SIM_VERSION ? r : null; }
-  private startOf(r: Replay): Start { return (r as Replay & { start?: Start }).start ?? { drop: false, place: 1 }; }
   watch(e: Challenge): void {
     if (this.clip) return; const r = this.playable(e.code); if (!r) { this.linked = outdated(e.code) ? { ...peek(e.code)!, code: e.code } : null; this.menu(); return; }
     this.unlockAudio(); this.challenge = { name: e.name, score: e.score, code: e.code }; this.film(r, e.name, e.code, false); this.screens.show('replay', { challenge: this.challenge });
   }
   private film(r: Replay, name: string, code: string, encore: boolean): void {
-    const start = this.startOf(r), s = session(this.sim(start), name, r.frames, code, false); s.encore = encore; s.film = new Film((EARLY_PHYSICS ? s.sim.layout : start) as never, r.frames, false); this.prepare(this.placeOf(r)); this.begin(s);
+    const s = session(this.sim(r.start), name, r.frames, code, false); s.encore = encore; s.film = new Film(r.start as never, r.frames, false); this.prepare(this.placeOf(r)); this.begin(s);
   }
   /** Where a recorded run came down. */
-  private placeOf(r: Replay): number { return (r as Replay & { place?: number }).place || this.startOf(r).place; }
+  private placeOf(r: Replay): number { return r.place || r.start.place; }
   /** The film of a run, asked for on its own invoice. */
   rewatch(run: Pick<RunSummary, 'code' | 'name' | 'total'>): void { const r = this.playable(run.code); if (!r || this.clip) return; this.unlockAudio(); this.film(r, run.name, run.code, true); this.screens.show('replay', { challenge: { name: run.name, score: run.total, code: run.code } }); }
   /** Seen enough: the paperwork again, with the rest of the film behind it. */
   endReplay(): void { if (!this.s) return; this.enter('invoice'); this.screens.show('invoice'); }
   /** Play recorded inputs through the live camera (tests). */
-  fly(code: string): void { const r = this.playable(code); if (!r) return; this.prepare(this.placeOf(r)); this.begin(session(this.sim(this.startOf(r)), r.name, r.frames, code, false)); this.screens.show('run'); }
+  fly(code: string): void { const r = this.playable(code); if (!r) return; this.prepare(this.placeOf(r)); this.begin(session(this.sim(r.start), r.name, r.frames, code, false)); this.screens.show('run'); }
   skipTour(): void { if (this.state !== 'tour') return; const T = this.director.tour; if (T?.active) { this.director.skipTour(); this.wait = 0.25; } else this.wait = Math.min(this.wait, 0.02); }
   private action(a: 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm'): void {
     if (this.clip) return; const paper = this.state === 'invoice' && this.screens.current === 'invoice', on = this.state === 'flight' || this.state === 'crash' || this.state === 'tour' || this.state === 'replay';
@@ -164,14 +161,14 @@ export class Game implements GameHost, ReplayHost {
   /** What follows from what the simulation just did. */
   private follow(s: Session, dt: number): void {
     const { sim } = s, D = this.director, st = this.state;
-    for (const e of this.events) if (e.t === 'lock' && !s.feed) this.prepare((e as { place: number }).place); else if (e.t === 'arrive') { if (s.mine) (prefs as Prefs3).visit?.((e as { place: number }).place); performance.mark('rud:arrive'); }
+    const G = sim.globe; if (G?.lock && !s.feed) this.prepare(G.lock.place); for (const e of this.events) if (e.t === 'arrive') { if (s.mine) { (prefs as Prefs3).visit?.(e.place); store.set('nose', e.place); } performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
     const over = settled(sim); if (over && !this.spare && this.wait > 0.2) this.stock(this.again(sim)); // building the next run takes a moment: do it while everything lies still
     if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, 5); if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
     else if (st === 'invoice' && s.encore && over && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
     else if (st === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
   }
-  private again(sim: SimView): Start { return sim.place > 0 && !EARLY_PHYSICS ? { drop: true, place: sim.place } : this.last; }
+  private again(sim: SimView): Start { return placeOf(sim.place).n === sim.place ? { drop: true, place: sim.place } : LAUNCH; }
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
   private loop = (): void => {
@@ -203,18 +200,12 @@ export class Game implements GameHost, ReplayHost {
   }
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
   /** About to touch the air of a place before the physics engine is here (a very slow line): time stands still for a moment, high above the clouds. */
-  private airborne(sim: SimView): boolean { return !this.solid && !EARLY_PHYSICS && sim.phase === 'orbit' && !!sim.globe && sim.rocket.pos[1] < 1100; }
+  private airborne(sim: SimView): boolean { return !this.solid && sim.phase === 'orbit' && !!sim.globe && sim.globe.height < GLOBE.ENTRY + 200; }
 
   private show(sim: SimView, alpha: number, dt: number, simDt: number, dir: Director): void {
     this.time += simDt; const f = this.ctx; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase;
-    this.stage.present(f, this.events, dir, dir !== this.director || 'launch' in dir ? undefined : this.s ? () => this.settle(dt) : () => this.hover());
+    this.stage.present(f, this.events, dir);
   }
-  // Until the director knows the first scene: the ship from the side with the Earth below it, and from there the short way round to behind it.
-  private hover(): void { const c = this.engine.camera, R = this.ctx.sim.rocket.pos, a = -0.62 + 0.06 * Math.sin(this.clock * 0.11), tall = Math.max(1, 1.2 / c.aspect), d = 62 * tall; c.position.set(R[0] + Math.sin(a) * d, R[1] + 9 + 1.5 * Math.sin(this.clock * 0.17), R[2] + Math.cos(a) * d); c.up.set(0, 1, 0); c.lookAt(R[0] - (c.aspect > 1 ? 14 : 0), R[1] - (c.aspect > 1 ? 1 : 9), R[2] - 6); c.fov = 40; c.updateProjectionMatrix(); c.updateMatrixWorld(); (this.director as unknown as { dip: number }).dip = 0; }
-  private keep(): void { const c = this.engine.camera, R = this.parked.rocket.pos; this.away = { p: c.position.clone().sub(V.fromArray(R)), q: c.quaternion.clone(), fov: c.fov }; }
-  private settle(dt: number): void { const w = this.away; if (!w) return; const t = (this.fly_ += dt / 0.9); if (t >= 1) { this.away = null; this.fly_ = 0; return; } const c = this.engine.camera, k = t * t * (3 - 2 * t), R = this.ctx.sim.rocket.pos, d = c.position.clone().sub(V.fromArray(R)), r = THREE.MathUtils.lerp(w.p.length(), d.length(), k); d.normalize().lerp(w.p.clone().normalize(), 1 - k).normalize(); c.position.fromArray(R).addScaledVector(d, r); c.quaternion.copy(w.q.clone().slerp(c.quaternion, k)); c.fov = THREE.MathUtils.lerp(w.fov, c.fov, k); c.updateProjectionMatrix(); c.updateMatrixWorld(); }
-  private fly_ = 0;
-
   private draw(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
     ctx.clearRect(0, 0, w, h); this.smudged = true;
     hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
@@ -259,7 +250,7 @@ export class Game implements GameHost, ReplayHost {
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
         const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), ink = sheet.getContext('2d')!; ink.setTransform(k, 0, 0, k, 0, 0);
         if (audio) await loadAudioAssets(audio).catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
-        this.clip = { s: session(newSim(this.startOf(r)), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d')!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
+        this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d')!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
         this.state = 'clip'; this.engine.setFixed({ w, h }); await this.stage.finish(this.placeOf(r)); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
       frame: (t, dt) => { const c = this.clip!; this.clipFrame(c, t, dt); return c.canvas; },
@@ -270,7 +261,7 @@ export class Game implements GameHost, ReplayHost {
   private skim(s: Session, dir: Director, dt: number): void { const { sim } = s, f = this.ctx, ev = sim.drain(); this.time += dt; f.sim = sim; f.alpha = 1; f.dt = f.realDt = dt; f.time = this.time; f.phase = sim.phase; f.focus = dir.focus; dir.update(f, ev); this.stage.update(f, ev); }
   /** Dry-run the replay and cut the film, a slice at a time. */
   private async edit(r: Replay): Promise<Film> {
-    const start = this.startOf(r), film = new Film((EARLY_PHYSICS ? this.parked.layout : start) as never, r.frames, true); while (!film.scout.work(24)) await breathe(); film.open();
+    const film = new Film(r.start as never, r.frames, true); while (!film.scout.work(24)) await breathe(); film.open();
     if (film.scout.lunar >= 0 || film.scout.doom >= 0) await this.stage.extras(); return film;
   }
   /** Fast-forward to a step, hidden by a cut. The modules still see every event, so holes, wrecks and smoke are where they should be. */
@@ -289,15 +280,13 @@ export class Game implements GameHost, ReplayHost {
     if (!mine) { c.s.sim.free(); this.stage.reset(); this.time = 0; } // was at home or on the board
     else if (settled(c.s.sim) && c.s.code === mine.code) { mine.sim.free(); c.s.mine = mine.mine; c.s.name = mine.name; this.s = c.s; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
     else { // a different crash, or cancelled half-way: replay ours at speed behind the invoice
-      const start = mine.sim.start, feed = [...mine.sim.frames], s = session(newSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; mine.sim.free(); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
+      const start = mine.sim.start, feed = [...mine.sim.frames], s = session(createSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; mine.sim.free(); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
       while (!settled(s.sim) && s.sim.step < feed.length * INPUT_EVERY + 1200) { for (let i = 0; i < 8 && !settled(s.sim); i++) tick(s, null); this.skim(s, this.director, 0.13); } if (!s.sim.doom) this.director.restOver(s.sim);
     }
     if (this.audio) { this.audio.engine.reset(this.audio.ctx.currentTime); void this.audio.ctx.resume(); }
   }
   freeze(on = true): void { this.frozen = on; if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
 }
-type RecordingSim_ = Session['sim'];
-const V = new THREE.Vector3();
 export interface ClipRig { s: Session; film: Film; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; sheet: HTMLCanvasElement; ink: CanvasRenderingContext2D; hud: Hud; audio: AudioEngine | null; dir: Director; k: number; keep: { s: Session | null; state: State } }
 
 export async function createGame(root: HTMLElement, view: HTMLCanvasElement, hud: HTMLCanvasElement, lobby: Lobby, tier: QualityTier): Promise<void> { const g = new Game(root, view, hud, lobby); expose(g); lobby.attach(g); await g.load(tier); }

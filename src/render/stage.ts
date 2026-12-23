@@ -56,8 +56,8 @@ export class Stage {
   /** The Moon will not come (offline, say): never wait for it. */
   stranded = false;
 
-  /** off = compile and draw everything when it is first seen (still pictures for tests). */
-  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false) {
+  /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
+  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false, private only: readonly string[] | null = null) {
     this.engine = new Engine(canvas, tier); this.work = new Backlog(this.engine.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(this.engine, this.work, off);
     this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], city: SLOTS[slot][3], m: null, made: null, built: false, place: -1, filling: null }])) as Record<Slot, Part>;
   }
@@ -67,7 +67,7 @@ export class Stage {
   /** Everything else. Resolves when the last lamp stands. */
   async rest(): Promise<void> {
     const E = this.engine as Engine & { warm?(): Work }; if (E.warm) void this.work.add('lenses', LENS, E.warm()).catch((e: unknown) => console.warn('[stage] lenses', e));
-    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made); // files side by side, the rest in turn
+    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     for (const r of await Promise.allSettled(all.map((s) => this.make(s)))) if (r.status === 'rejected') console.warn('[stage]', r.reason);
   }
   /** Which modules are version 3's own. */
@@ -92,7 +92,7 @@ export class Stage {
 
   /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
   prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.city && p.m) void this.fill(p); }
-  get ready(): number { return Object.values(this.parts).every((p) => p.built && (!p.city || p.place === this.want)) ? this.want : -1; }
+  get ready(): number { return Object.values(this.parts).every((p) => (p.built && (!p.city || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
   async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.all(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
@@ -108,10 +108,10 @@ export class Stage {
   missing(s: SimView): boolean { const m = !this.stranded && ((s.world === 'moon' && !this.moon) || (!!s.doom && !this.doom)); if (m) void this.extras(); return m; }
 
   // ── Every frame ──────────────────────────────────────────────────────────────────────────────
-  /** Camera, modules, lens, picture. `pose` may still move the camera after the director has. */
-  present(f: FrameCtx, events: readonly SimEvent[], dir: Director, pose?: () => void): void {
+  /** Camera, modules, lens, picture. */
+  present(f: FrameCtx, events: readonly SimEvent[], dir: Director): void {
     const E = this.engine, P = E.post, { sim } = f, D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
-    if (end) dir.film = null; else { dir.update(f, events); pose?.(); }
+    if (end) dir.film = null; else dir.update(f, events);
     this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
     if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
     for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
