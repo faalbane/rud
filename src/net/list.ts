@@ -26,14 +26,20 @@ export const SHORT = 12;
 
 /** Fresh ones first. The second address is the copy that came with the game itself: old, but it is there when the first one says that too many people have asked. */
 export const ADDRESSES = [`https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/`, './board/'];
-const list = (x: unknown): boolean => Array.isArray(x), sound: { [K in keyof Files]: (f: Files[K]) => boolean } = {
-  head: (f) => list(f.top) && list(f.doom) && list(f.ranks?.top) && list(f.ranks.doom) && typeof f.ranks.places === 'object', board: (f) => list(f.top) && list(f.doom) && list(f.recent), tapes: (f) => !!f.codes && typeof f.codes === 'object',
+/** Whatever is not what it should be is left out: one odd row must not cost anybody the whole board. */
+const pick = <T>(ok: (x: unknown) => T | null) => (l: unknown): T[] => (Array.isArray(l) ? l.map(ok).filter((x): x is T => x !== null) : []), text = (x: unknown): string | null => (typeof x === 'string' ? x : null), num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+const rows = pick((x): BoardEntry | null => { const e = x as BoardEntry; return e && typeof e === 'object' && text(e.id) && num(e.score) && num(e.at) !== null ? { ...e, name: text(e.name) ?? '', code: text(e.code) ?? '', place: text(e.place) ?? undefined, where: num(e.where) ?? undefined, pub: text(e.pub) ?? undefined, verified: e.verified === true } : null; }), nums = pick(num), words = pick(text);
+const each = <T>(x: unknown, f: (v: unknown) => T): Record<string, T> => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, f(v)])) : {}), range = (x: unknown): [number, number] => { const [a, b] = nums(x); return b === undefined ? [1, 0] : [a, b]; };
+const tidy: { [K in keyof Files]: (f: Files[K]) => Files[K] } = {
+  head: (f) => ({ v: f.v, updated: num(f.updated) ?? 0, day: num(f.day) ?? 0, top: rows(f.top), doom: rows(f.doom), ranks: { top: nums(f.ranks?.top), doom: nums(f.ranks?.doom), places: each(f.ranks?.places, nums) }, ask: { top: range(f.ask?.top), doom: range(f.ask?.doom) }, out: words(f.out) }),
+  board: (f) => ({ v: f.v, updated: num(f.updated) ?? 0, day: num(f.day) ?? 0, top: rows(f.top), doom: rows(f.doom), recent: rows(f.recent), places: each(f.places, rows), bad: words(f.bad), hide: { runs: words(f.hide?.runs), names: words(f.hide?.names), players: words(f.hide?.players) } }),
+  tapes: (f) => ({ v: f.v, codes: each(f.codes, (c) => text(c) ?? '') }),
 };
 /** The file, null if there is one but from another season (nobody has filed anything yet), or an exception if nobody answers. */
 export async function read<K extends keyof Files>(what: K, from: readonly string[] = ADDRESSES, wait = 5000): Promise<Files[K] | null> {
   let answered = false;
   for (const a of from) {
-    try { const r = await fetch(a.startsWith('data:') ? a : `${a}${what}.json`, { signal: AbortSignal.timeout(wait) }); if (!r.ok) continue; const f = (await r.json()) as Files[K]; if (f?.v !== GAME.SIM_VERSION) { answered ||= typeof f?.v === 'number'; continue; } if (sound[what](f)) return f; } catch { /* the next one */ }
+    try { const r = await fetch(a.startsWith('data:') ? a : `${a}${what}.json`, { signal: AbortSignal.timeout(wait) }); if (!r.ok) continue; const f = (await r.json()) as Files[K]; if (f?.v !== GAME.SIM_VERSION) { answered ||= typeof f?.v === 'number'; continue; } return tidy[what](f); } catch { /* the next one */ }
   }
   if (answered) return null; throw new Error('nobody answered');
 }
