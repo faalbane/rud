@@ -1,7 +1,7 @@
-/** Renderer, scene, shadow rig, render targets, dynamic resolution, warm-up. Knows nothing about game rules. */
+/** Renderer, scene, shadow rig, render targets, dynamic resolution. Knows nothing about game rules; src/boot/warm.ts gets the driver ready for it. */
 import * as THREE from 'three';
 import type { Quality, QualityTier } from '../types.ts';
-import { ENV_UNIFORMS, makeFog, makeLights, SUN_DIR } from './env.ts';
+import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
@@ -24,7 +24,7 @@ export class Engine {
   shadowDirty = true;
   onLost: (() => void) | null = null; onRestored: (() => void) | null = null;
 
-  private modules: RenderModule[] = [];
+  private modules: RenderModule[] = []; private lamps: { light: THREE.Light; of: THREE.Object3D }[] = [];
   private hdr!: THREE.WebGLRenderTarget; private fx!: THREE.WebGLRenderTarget;
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private frame = 0; private shadowLevel = 2; private shadowAt = new THREE.Vector3(1e9, 0, 0);
@@ -42,7 +42,7 @@ export class Engine {
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
     const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; sun.layers.enable(LAYER_FX); hemi.layers.enable(LAYER_FX);
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.light.x.crossVectors(new THREE.Vector3(0, 1, 0), this.light.z).normalize(); this.light.y.crossVectors(this.light.z, this.light.x);
+    this.aim(SUN_DIR);
     this.chain = new PostChain(r);
     this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
     this.applyTier();
@@ -50,7 +50,22 @@ export class Engine {
 
   get post(): PostState { return this.chain.state; }
 
-  add(m: RenderModule): void { this.modules.push(m); this.scene.add(m.object); }
+  /**
+   * Lights move from the module to the scene, and into every layer: shaders are compiled for an exact number of lights, so each pass and
+   * each world must see the same ones, or the driver gets to build everything a second time, in the middle of a crash.
+   */
+  add(m: RenderModule): void {
+    this.modules.push(m); this.scene.add(m.object); const own: THREE.Light[] = []; m.object.traverse((o) => { if ((o as THREE.Light).isLight) own.push(o as THREE.Light); });
+    for (const light of own) { light.layers.enable(LAYER_FX); this.scene.add(light); this.lamps.push({ light, of: m.object }); }
+  }
+
+  /** Axes of the shadow box for a sun in this direction. */
+  private aim(d: THREE.Vector3): void { const L = this.light; L.z.copy(d); L.x.crossVectors(this.tmp.set(0, 1, 0), L.z).normalize(); L.y.crossVectors(L.z, L.x); this.shadowDirty = true; }
+  /** Someone else's sun (the Moon has its own); null = back to dusk over the city. Never changes the number of lights, so no shader recompiles. */
+  relight(s: { dir: THREE.Vector3; color: THREE.Color; intensity: number; sky: THREE.Color; ground: THREE.Color; ambient: number } | null): void {
+    const { sun, hemi } = this, dir = s ? s.dir : SUN_DIR; if (this.light.z.distanceToSquared(dir) > 1e-7) this.aim(dir);
+    sun.color.copy(s ? s.color : SUN_COLOR); sun.intensity = s ? s.intensity : SUN_INTENSITY; hemi.color.copy(s ? s.sky : SKY_AMBIENT); hemi.groundColor.copy(s ? s.ground : GROUND_AMBIENT); hemi.intensity = s ? s.ambient : AMBIENT_INTENSITY;
+  }
 
   setTier(t: QualityTier): void {
     if (this.quality.tier === t) return;
@@ -123,6 +138,7 @@ export class Engine {
     const { renderer: r, scene, camera } = this;
     r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far);
+    for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
     this.fitShadow(f); scene.updateMatrixWorld();
     camera.layers.set(0);
     r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
@@ -134,22 +150,6 @@ export class Engine {
     this.frame++;
   }
 
-  /** Compile every program and upload every buffer behind the loading bar so nothing hitches mid-run. */
-  async warmup(f: FrameCtx, onProgress: (p: number) => void): Promise<void> {
-    const { renderer: r, scene, camera } = this;
-    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
-    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
-    scene.updateMatrixWorld(true); this.fitShadow(f);
-    const late = new Promise<void>((ok) => setTimeout(ok, 25000)); // a wedged driver must not strand the player on the loading bar
-    r.setRenderTarget(this.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
-    await Promise.race([r.compileAsync(scene, camera), late]); onProgress(0.6);
-    // One real draw of everything through a 4x4 scissor uploads geometry and textures without shading many pixels.
-    const tiny = (t: THREE.WebGLRenderTarget, on: boolean) => { t.scissorTest = on; if (on) t.scissor.set(0, 0, 4, 4); else t.scissor.set(0, 0, t.width, t.height); };
-    tiny(this.hdr, true); tiny(this.fx, true); r.shadowMap.needsUpdate = true;
-    camera.layers.set(0); r.setRenderTarget(this.hdr); r.render(scene, camera); onProgress(0.85); await new Promise((ok) => setTimeout(ok));
-    camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.render(scene, camera);
-    tiny(this.hdr, false); tiny(this.fx, false);
-    for (const o of hidden) o.visible = false; for (const o of culled) o.frustumCulled = true;
-    camera.layers.set(0); this.shadowDirty = true; this.render(f); this.chain.state.cut = true; onProgress(1);
-  }
+  /** Every program of the post chain, whether this frame needs it or not. */
+  get lenses(): THREE.Material[] { return Object.values((this.chain as unknown as { mats?: Record<string, THREE.Material> }).mats ?? {}); }
 }

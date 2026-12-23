@@ -1,0 +1,38 @@
+/**
+ * The leaderboard, but quick. The real one (src/net/leaderboard.ts) re-flies fresh runs before it shows them and therefore needs the
+ * whole simulation; the opening screen wants eight names in the first second. Until the real one has given its first answer, this
+ * reads the referee's list by itself and adds the player's own runs.
+ */
+import { GAME } from '../config.ts';
+import type { Leaderboard } from '../contracts.ts';
+import type { BoardEntry } from '../types.ts';
+import { isDoom } from '../sim/score.ts';
+import { cleanName } from '../net/protocol.ts';
+import { store } from './settings.ts';
+
+/** index.html asks for this very address before any script runs, see vite.config.ts. */
+export const BOARD_URL = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
+interface Lists { top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[] }
+
+export function createQuickBoard(): Leaderboard {
+  let real: Leaderboard | null = null;
+  const arriving = import('../net/leaderboard.ts').then((m) => { const b = m.createLeaderboard(); void Promise.all([b.top(8), b.doom(8)]).then(() => { real = b; }, () => { real = b; }); return b; });
+  arriving.catch(() => {}); // whoever asks gets the reason
+  const list: Promise<Lists | null> = fetch(BOARD_URL, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((f: (Lists & { v: number }) | null) => (f && f.v === GAME.SIM_VERSION && Array.isArray(f.top) && Array.isArray(f.doom) && Array.isArray(f.recent) ? f : null)).catch(() => null);
+  const own = (): BoardEntry[] => { const l = store.get<BoardEntry[]>(`runs.v${GAME.SIM_VERSION}`, []); return Array.isArray(l) ? l.filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string') : []; };
+  /** From the referee's list, or null: ask the real one. */
+  const quick = async (kind: 'top' | 'doom' | 'recent'): Promise<BoardEntry[] | null> => {
+    if (real) return null; const f = await list; if (!f) return null;
+    const mine = own(), ids = new Set(mine.map((e) => e.id)), rows = f[kind].map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), there = new Set(rows.map((e) => e.id));
+    for (const e of mine) if (!there.has(e.id) && (kind === 'recent' || isDoom(e.score) === (kind === 'doom'))) rows.push({ ...e, mine: true });
+    return rows.sort(kind === 'recent' ? (a, b) => b.at - a.at : (a, b) => b.score - a.score || a.at - b.at);
+  };
+  const full = async (): Promise<Leaderboard> => real ?? arriving;
+  return {
+    top: async (n = 100) => (await quick('top'))?.slice(0, n) ?? (await full()).top(n),
+    doom: async (n = 100) => (await quick('doom'))?.slice(0, n) ?? (await full()).doom(n),
+    recent: async (n = 50) => (await quick('recent'))?.slice(0, n) ?? (await full()).recent(n),
+    async rank(score) { const l = await quick(isDoom(score) ? 'doom' : 'top'); return l ? 1 + l.slice(0, 100).filter((e) => e.score > score).length : (await full()).rank(score); },
+    submit: async (r, code) => (await full()).submit(r, code),
+  };
+}
