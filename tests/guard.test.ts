@@ -30,3 +30,11 @@ test('one season everywhere, also where it is written by hand', () => {
   const page = read('index.html'), v = GAME.SIM_VERSION; for (const m of page.matchAll(/get\('([a-z.]+)\.v(\d+)'\)/g)) assert.equal(+m[2], v, `index.html reads ${m[0]}`); assert.ok(page.includes(`get('places.v${v}')`) && page.includes(`get('seen.top.v${v}')`), 'the opening screen shows what this season has');
   assert.ok(JSON.parse(read('tests/fixtures/runs.json')).runs.length >= 30); const rules = JSON.parse(read('database.rules.json')).rules.runs.$season; assert.ok(rules['.indexOn'].includes('s') && rules['.indexOn'].includes('t')); assert.match(rules.$id['.write'], /!data\.exists\(\)/); const most = +/< (\d+)/.exec(rules.$id.s['.validate'])![1]; assert.ok(most >= DOOM_BASE && MAX_DOLLARS < DOOM_BASE / 2, 'the database takes every score there is');
 });
+
+test('no comment swallows the code behind it', () => { // long lines: a // in the middle of one takes everything after it along, and the compiler does not mind. That has cost us the windscreens, the vapour cone and the touch controls after a crash
+  const code = /;\s*(if|for|while) ?\(|;\s*(const|let|return)\b.*;|\w\.\w+(\.\w+)? = [^=;]+;|\}\s*else\b|=>/, bad: string[] = [];
+  for (const f of files.filter((x) => /^(src|scripts|tools|tests)\/.*\.(ts|mjs|mts)$|^vite\.config\.ts$/.test(x) && !/guard\.test/.test(x))) for (const [i, l] of read(f).split('\n').entries()) {
+    for (const m of l.matchAll(/(?<![:'"`\\/])\/\/(?!\/)/g)) { const before = l.slice(0, m.index); if (!before.trim()) break; if (!["'", '"', '`'].every((q) => before.split(q).length % 2)) continue; const said = l.slice(m.index + 2); if (code.test(said)) bad.push(`${f}:${i + 1}: //${said.slice(0, 160)}`); break; }
+  }
+  assert.deepEqual(bad, []);
+});
