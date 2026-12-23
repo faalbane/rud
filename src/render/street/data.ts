@@ -22,7 +22,7 @@ const picture = async (name: string): Promise<ImageBitmap> => createImageBitmap(
 async function get(name: string): Promise<Response> { const r = await fetch(URL_ + name); if (!r.ok) throw new Error(`street/${name}: HTTP ${r.status}`); return r; }
 
 export async function loadStore(renderer: THREE.WebGLRenderer): Promise<Store> {
-  const [glb, surf, leaf] = await Promise.all([get('street.glb').then((r) => r.arrayBuffer()), picture('surfaces.webp'), picture('leaves.webp'), MeshoptDecoder.ready]);
+  const [glb, surf, leaf] = await Promise.all([get('street.bin').then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), picture('surfaces.webp'), picture('leaves.webp'), MeshoptDecoder.ready]);
   const dv = new DataView(glb), jl = dv.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jl))) as { extras: Meta; bufferViews: { name: string; extensions: { EXT_meshopt_compression: { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string } } }[] }, S: Record<string, Uint8Array> = {};
   for (const v of json.bufferViews) { const e = v.extensions.EXT_meshopt_compression, out = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(out, e.count, e.byteStride, new Uint8Array(glb, 28 + jl + e.byteOffset, e.byteLength), e.mode, 'NONE'); S[v.name] = out; }
   const M = json.extras, i16 = (k: string) => new Int16Array(S[k].buffer), u16 = (k: string) => new Uint16Array(S[k].buffer), va = i16('va'), vaU = u16('va'), vb = S.vb, vc = i16('vc'), ix = new Uint32Array(S.ix.buffer), pm = S.pm, ca = i16('ca'), caU = u16('ca'), cb = new Int8Array(S.cb.buffer), cc = S.cc, qa = u16('qa'), qb = S.qb, qc = u16('qc');
