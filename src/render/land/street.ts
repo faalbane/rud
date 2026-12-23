@@ -55,7 +55,7 @@ void main() {
   vec2 q = a - ex + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R; // metres outside the kerb line
   int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (kind == 9 && zone == 1) zone = kd > -0.02 ? 0 : 2; // the first also for the skirt under a side without a street
   float verge = 9.0; if (kind == 9 && zone == 0 && max(b.x < 0.0 ? vRoad.x : vRoad.y, b.y < 0.0 ? vRoad.z : vRoad.w) > 5.5) { // a country road: 14 m of asphalt with ragged edges, a gravel shoulder, then whatever grows there
-    vec2 c = 48.0 - a, e = c - 7.1; verge = has.x && has.y ? (max(e.x, e.y) < 6.0 ? 6.0 - length(6.0 - e) : min(e.x, e.y)) : has.x ? e.x : e.y; verge += (texture2D(tNoise, P / 5.0).r - 0.5) * 0.35; if (verge > 0.0) zone = 2; }
+    vec2 c = 48.0 - a, e = c - 7.1; verge = has.x && has.y ? (max(e.x, e.y) < 6.0 ? 6.0 - length(6.0 - e) : min(e.x, e.y)) : has.x ? e.x : e.y; verge += (textureLod(tNoise, P / 5.0, levelOf(f / 5.0)).r - 0.5) * 0.35; if (verge > 0.0) zone = 2; }
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0); nA.a *= smoothstep(0.42, 0.68, nB.g); // spots of oil and gum: here a lot, there none
   float crack = inside(nA.b * 0.2 - 0.0045, f) * clamp(0.02 / f, 0.0, 1.0);
 

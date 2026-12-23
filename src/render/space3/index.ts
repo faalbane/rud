@@ -23,7 +23,7 @@ const DIR = `${import.meta.env.BASE_URL}assets/space3/`;
 
 export class Space implements PlaceModule {
   readonly object = new THREE.Group(); readonly eye = new Eye(); readonly maps: Maps; private disc = Object.assign(new THREE.Texture(), { flipY: false, generateMipmaps: false, minFilter: THREE.LinearFilter }); readonly air = new Air(); readonly light = new GlobeLight(); readonly earth: ReturnType<typeof makeEarth>; readonly stars: ReturnType<typeof makeStars>; readonly hardware: Hardware; readonly glow: Glow; readonly layout = spaceLayout();
-  /** Test pages: maps go to the card at once. */ eager = false;
+  /** Pages that only move when they are told to (?freeze: tests, photographs): maps go to the card at once, or a second of fall goes by before the ground is sharp. */ eager = /[?&]freeze\b/.test(location.search);
   private m = new THREE.Matrix4(); private old = 0; /** Its direction, and what is right and up on its disc; ball space. */ private moon = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   constructor(private c: StageCtx) {
     this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, this.disc); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout);
@@ -45,7 +45,7 @@ export class Space implements PlaceModule {
 
   update(f: FrameCtx): void {
     const { eye, earth, maps } = this, u = earth.u, s = f.sim, away = s.world === 'moon'; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
-    eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    eye.update(f); this.light.update(f, eye); maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
     u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uMoon.value.copy(this.moon[0]); u.uMoonX.value.copy(this.moon[1]); u.uMoonY.value.copy(this.moon[2]); if (A !== eye) for (const v of [u.uSun, u.uMoon, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();

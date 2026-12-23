@@ -48,7 +48,7 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
 const vec4 WAY[6] = vec4[6](vec4(1.1, -0.6, 0.6, 0.3), vec4(-1.0, 0.9, -0.5, 0.6), vec4(0.5, 1.1, 0.6, -0.6), vec4(0.2, -0.2, 0.1, 0.1), vec4(-0.8, -1.0, 0.6, 0.5), vec4(0.9, 0.3, -0.8, 0.6));
 /** l = landAt, steep = rise over run. */
 Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
-  vec4 nC = texture2D(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0), n0 = nB; nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
+  vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
   bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0, w[6] = float[6](l.b, c.r, c.g - scrub, c.b, c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
   for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + dot(vec4(nB.rg, nA.rg) - 0.5, WAY[i]) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
   Wild r; for (int i = 0; i < uTimes.x; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0;
@@ -99,6 +99,8 @@ float dash(float s, float per, float on, float w) { vec2 e = vec2(s + 0.5 * w, s
 /** 1 inside (d < 0). */
 float inside(float d, float w) { return clamp(0.5 - d / w, 0.0, 1.0); }
 float box(vec2 p, vec2 h) { vec2 q = abs(p) - h; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+/** Level of the clouds (512 texels) for a pixel that covers this share of the tile. Inside a branch nothing may be read with automatic derivatives: Direct3D's compiler would work out all branches around it at once, for half a minute. */
+float levelOf(float share) { return max(log2(share * 512.0), 0.0); }
 `;
 export const MATERIAL_GLSL = /* glsl */ `
 precision highp sampler2DArray;
@@ -144,7 +146,7 @@ float hollow(vec2 P, vec4 nA) { return textureLod(tNoise, (P + (nA.rg - 0.5) * 0
 /** Flames over burning fuel: upright sheets that stand still in the world, a metre apart, across the view; the line of sight is followed through them from the ground up to the eye. So the flames stand up, lick and hide what lies behind them, and yet are only a colour of the ground: nothing to sort, nothing to pay where nothing burns. rgb = light, a = how much of the ground is hidden. Only for the street, out in the fields a glow has to do. */
 uniform vec3 uFire; // all that burns: middle x, z, how far it reaches (0 = nothing)
 vec4 flames(vec2 P, float heat, float inside_, vec2 way, float up, float fine) {
-  bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r, lod = max(3.7, log2(fine * 284.0)); sl = dir * max(abs(sl), 0.05);
+  bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r, lod = max(3.7, levelOf(fine / 3.6)); sl = dir * max(abs(sl), 0.05);
   vec4 n = textureLod(tNoise, (P + vec2(0.4, -0.9) * t) / 5.2, 4.0); float low = 0.9 * smoothstep(0.52, 0.82, n.r * 0.6 + n.g * 0.4) * smoothstep(0.0, 0.9, inside_) * heat * (0.30 + 0.70 * smoothstep(0.45, 0.9, up)), first = dir * ceil((dir * c0 - 0.36)); vec4 c = vec4(mix(vec3(1.2, 0.20, 0.012), vec3(2.4, 0.80, 0.10), low) * low, low); // seen from above: burning vapour close to the ground
   for (int i = 0; i < uTimes.z; i++) {
     float k = first + dir * float(i), y = (k + 0.30 * sin(la * 0.8 + k * 2.1 + t * 0.7) + 0.05 * sin(la * 2.9 - k * 1.3 - t * 1.9) - c0) / sl; if (y < 0.0 || y > 3.4) continue;
@@ -158,7 +160,7 @@ vec4 flames(vec2 P, float heat, float inside_, vec2 way, float up, float fine) {
 /** Returns how strong a mirror the pool makes of this point. fine: metres per pixel across the view. */
 float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA, float fine) {
   vec3 q = poolAt(P); float k = 0.0;
-  if (q.z > -0.9) { float w = smoothstep(-0.9, 0.0, q.z + (nA.g - 0.5) * 0.9); k = smoothstep(0.52, 0.60, q.z * 0.30 + hollow(P, nA)) * w; s.albedo *= mix(1.0, 0.50, w); s.rough = mix(mix(s.rough, 0.24, w), 0.03, k); sl *= (1.0 - 0.6 * w) * (1.0 - 0.95 * k); sl += (texture2D(tNoise, P / 2.3 + vec2(uNow * 0.09, 0.0)).rg - 0.5) * 0.05 * k; }
+  if (q.z > -0.9) { float w = smoothstep(-0.9, 0.0, q.z + (nA.g - 0.5) * 0.9); k = smoothstep(0.52, 0.60, q.z * 0.30 + hollow(P, nA)) * w; s.albedo *= mix(1.0, 0.50, w); s.rough = mix(mix(s.rough, 0.24, w), 0.03, k); sl *= (1.0 - 0.6 * w) * (1.0 - 0.95 * k); sl += (textureLod(tNoise, P / 2.3 + vec2(uNow * 0.09, 0.0), levelOf(fine / 2.3)).rg - 0.5) * 0.05 * k; }
   if (q.x > -0.6) { float in_ = smoothstep(-0.10, 0.10, q.x), rim = smoothstep(-0.55, 0.0, q.x), film = smoothstep(0.0, 0.3, q.x) * mix(1.0, 0.25, smoothstep(0.7, 2.2, q.x)); vec3 oil = 0.5 + 0.5 * cos(6.2831 * (q.x * 0.55 + textureLod(tNoise, P / 9.0 + uNow * 0.004, 4.0).r * 2.2 + vec3(0.0, 0.33, 0.67))); // the colours of a thin film: along the edge, in broad bands
   s.albedo *= mix(1.0, 0.34, rim); s.albedo += oil * 0.014 * in_ * film; s.rough = mix(s.rough, 0.045, in_); sl *= 1.0 - 0.96 * in_; sl += (nA.rg - 0.5) * 0.02 * in_; k = max(k, in_); }
 #ifdef FLAMES
