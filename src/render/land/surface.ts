@@ -19,15 +19,16 @@ float wildDrop(vec4 l) { float s = shoreOf(l); return s >= 16.0 ? 0.0 : 3.0 * (1
 export const WILD_GLSL = /* glsl */ `
 uniform sampler2D tCover; // r trees, g grass, b field, a bare; whatever is missing to 1 (with the town) is ice
 struct Wild { int la, lb; vec3 ta, tb; float kb, soft; };
+float salt = 0.0; // how much of it lies here
 vec3 mean_(int l) { return mix(uLo[l], uHi[l], uAvg[l].x); }
 /** k: 0 town, 1 trees, 2 grass, 3 field, 4 bare, 5 ice. */
 void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
-  if (k == 5 && uLand.y > 0.75) { // a dry lake: clay with a crust of salt, cracked, veined by the last water, and the tracks of those who could not resist
-    l = M_playa; float y = dot(P, vec2(0.34, 0.94)) + 26.0 * sin(dot(P, vec2(0.94, -0.34)) / 140.0); vec3 m = mix(mix(vec3(0.47, 0.415, 0.33), vec3(0.60, 0.55, 0.46), smoothstep(0.0, 0.09, abs(nB.r - 0.5))), vec3(0.66, 0.62, 0.54), 0.8 * smoothstep(0.62, 0.80, nB.g));
-    t = m * (1.0 - 0.30 * bar(abs(mod(y, 118.0) - 59.0) - 0.9, 0.17, f)) / mean_(l); return;
-  }
   if (k == 5) { l = M_snow; t = vec3(1.0); return; }
-  if (k == 4) { bool dry = uLand.y > 0.75; l = dry ? M_playa : M_dirt; t = dry ? mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r) : mix(vec3(0.95, 0.94, 0.90), vec3(1.45, 1.38, 1.26), nB.r); return; }
+  if (k == 4) { bool dry = uLand.y > 0.75; l = dry ? M_playa : M_dirt; t = dry ? mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r) : mix(vec3(0.95, 0.94, 0.90), vec3(1.45, 1.38, 1.26), nB.r);
+    if (salt > 0.0) { // a dry lake: a crust of salt on the clay, veined by the last water, and the tracks of those who could not resist
+      float y = dot(P, vec2(0.34, 0.94)) + 26.0 * sin(dot(P, vec2(0.94, -0.34)) / 140.0); vec3 m = mix(mix(vec3(0.47, 0.415, 0.33), vec3(0.60, 0.55, 0.46), smoothstep(0.0, 0.09, abs(nB.r - 0.5))), vec3(0.66, 0.62, 0.54), 0.8 * smoothstep(0.62, 0.80, nB.g));
+      t = mix(t, m * (1.0 - 0.30 * bar(abs(mod(y, 118.0) - 59.0) - 0.9, 0.17, f)) / mean_(l), salt); }
+    return; }
   if (k == 3) { // parcels, each its own crop, rows ploughed along it
     vec2 q = mat2(0.921, 0.390, -0.390, 0.921) * P / vec2(148.0, 86.0); q.x += floor(q.y) * 0.37; vec2 id = floor(q), r = h24(id + 17.0).xy; float h = r.x, g = r.y; vec2 e = (0.5 - abs(q - id - 0.5)) * vec2(148.0, 86.0); float row = h > 0.5 ? (q.y - id.y) * 86.0 : (q.x - id.x) * 148.0, w = f * 1.2;
     l = g < 0.42 ? M_dirt : M_meadow; t = g < 0.24 ? vec3(0.98, 0.88, 0.78) : g < 0.42 ? vec3(0.72, 0.63, 0.55) : g < 0.68 ? vec3(0.72, 0.98, 0.55) : g < 0.86 ? vec3(2.3, 1.75, 1.05) : vec3(1.35, 1.35, 0.85);
@@ -50,7 +51,8 @@ void best(int i, float k, inout int a, inout int b, inout float wa, inout float 
 /** l = landAt, steep = rise over run. nB comes back without its pattern. */
 Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
   vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp(mix((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, nC * 0.9 + nB * 0.12 - 0.01, smoothstep(0.5, 2.5, f)), 0.0, 1.0); // slow clouds on top of the quick ones, and from the air almost alone: nothing repeats within sight
-  bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0; vec4 w = vec4(l.b, c.r, c.g - scrub, c.b), way = vec4(nB.rg, nA.rg) - 0.5; vec2 v = vec2(c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
+  bool dry = uLand.y > 0.75; vec2 Q = dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P; vec4 c = textureLod(tCover, Q * uLand.x + 0.5, 0.0); float ice = max(1.0 - (dry ? landAt(Q).b : l.b) - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0; vec4 w = vec4(l.b, c.r, c.g - scrub, c.b), way = vec4(nB.rg, nA.rg) - 0.5; vec2 v = dry ? vec2(c.a + scrub + ice, 0.0) : vec2(c.a, ice);
+  salt = dry ? smoothstep(0.02, 0.98, ice + (n0.g * 0.7 + nA.g * 0.3 - 0.5) * 3.6 * ice * (1.0 - ice)) : 0.0; int a = 0, b = 0; float wa = -1.0, wb = -1.0; // the crust thins out over tens of metres
   w = w + (way * WAY) * min(w * 4.0, 1.0) - 9.0 * vec4(lessThan(w, vec4(0.004))); v = v + vec2(dot(way, vec4(-0.8, -1.0, 0.6, 0.5)), dot(way, vec4(0.9, 0.3, -0.8, 0.6))) * min(v * 4.0, 1.0) - 9.0 * vec2(lessThan(v, vec2(0.004)));
   best(0, w.x, a, b, wa, wb); best(1, w.y, a, b, wa, wb); best(2, w.z, a, b, wa, wb); best(3, w.w, a, b, wa, wb); best(4, v.x, a, b, wa, wb); best(5, v.y, a, b, wa, wb);
   Wild r; for (int i = 0; i < uTimes.x; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0;
@@ -60,7 +62,7 @@ Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
     r.lb = M_meadow; r.tb = mix(vec3(0.130, 0.120, 0.072), vec3(0.205, 0.185, 0.115), nA.g) / mean_(M_meadow); r.kb = mix(smoothstep(1.0 - d - s, 1.0 - d + s, n), d, smoothstep(1.5, 6.0, f)); r.soft = 0.4;
   } else  if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
     if (a == 2) { float n = nB.r * 0.62 + nA.r * 0.38; r.ta = mix(r.ta, vec3(1.42, 1.12, 0.80), 0.75 * smoothstep(0.44, 0.74, n)); r.lb = M_dirt; r.tb = vec3(0.74, 0.65, 0.53); r.kb = 0.72 * smoothstep(0.62, 0.92, n); r.soft = 1.0; }
-    else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.42, 1.20, 0.96); r.kb = 0.85 * smoothstep(0.50, 0.74, nB.g * 0.62 + nA.g * 0.36); r.soft = 0.6; } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
+    else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.42, 1.20, 0.96); r.kb = 0.85 * smoothstep(0.50, 0.74, nB.g * 0.62 + nA.g * 0.36) * smoothstep(0.7, 0.1, salt); r.soft = 0.6; } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
   // the shore: a beach by the sea (uLand.w = its share), a bank of stones and mud by rivers and lakes
   float sh = shoreOf(l), sea = uLand.w, edge = sh + (nB.r - 0.5) * mix(9.0, 20.0, sea) + (nA.r - 0.5) * 5.0, beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(mix(6.5, 24.0, sea), mix(2.5, 13.0, sea), edge) * (1.0 - ice);
   if (beach > 0.02) { bool stones = sea < 0.5 && nB.g + nA.a * 0.3 > 0.42; int m = sea > 0.5 ? M_sand : stones ? M_rubble : M_dirt; vec3 t = sea > 0.5 ? vec3(0.92, 0.89, 0.84) * (0.88 + 0.2 * nA.g) : stones ? vec3(0.48, 0.46, 0.42) : vec3(0.70, 0.64, 0.52); r.soft = 0.0; if (beach > 0.5) { r.lb = r.la; r.tb = r.ta; r.kb = 1.0 - beach; r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; r.kb = beach; } }
