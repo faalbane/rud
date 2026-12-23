@@ -46,7 +46,9 @@ export function createHud(): Hud {
   const retry = (c: Ctx, f: HudFrame, a: number, tour: boolean) => {
     const { W, q, dpr } = st, z = Math.max(18, 3.4 * q); c.save(); c.globalAlpha *= a; const w = slamWidth('RETRY') * z;
     if (f.touch) { // upright, while things break, the only free spot is between the thumbs
-      const quit = pad.quit, h = 44, bw = Math.max(96, w + 30), between = st.tall && !f.tour && f.sim.phase !== 'settled', x = between ? W / 2 - bw / 2 : (quit ? quit.x - 6 : W - st.mr) - bw, y = between ? st.H - f.inset.b - 34 - h : quit ? quit.y : st.mt, s = h * 0.21; c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + bw, y); c.lineTo(x + bw - s, y + h); c.lineTo(x, y + h); c.closePath(); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.75)'; c.stroke(); slam(c, dpr, 'RETRY', x + bw / 2, y + h / 2 + z * 0.35, z, 'sign', { align: 'center' }); pad.retry = { x: x - 4, y: y - 4, w: bw + 8, h: h + 8 }; st.take(x, y, bw, h);
+      const quit = pad.quit, h = 44, bw = Math.max(96, w + 30), between = st.tall && !f.tour && f.sim.phase !== 'settled', x = between ? W / 2 - bw / 2 : (quit ? quit.x - 6 : W - st.mr) - bw, y = between ? st.H - f.inset.b - 34 - h : quit ? quit.y : st.mt, s = h * 0.21;
+      const plate = (word: string, x: number, bw: number) => { c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + bw, y); c.lineTo(x + bw - s, y + h); c.lineTo(x, y + h); c.closePath(); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.75)'; c.stroke(); slam(c, dpr, word, x + bw / 2, y + h / 2 + z * 0.35, z, 'sign', { align: 'center' }); st.take(x, y, bw, h); };
+      plate('RETRY', x, bw); pad.retry = { x: x - 4, y: y - 4, w: bw + 8, h: h + 8 }; if (tour) { const iw = slamWidth('INVOICE') * z + 30; plate('INVOICE', x - iw - 4, iw); } // a tap anywhere else does that
     }
     else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, y = st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const kw = cap * 2.3, tw = slamWidth('INVOICE') * z, x2 = x - cap * 1.1 - tw - kw - cap * 0.25; keycap(c, 'SPACE', x2, y - cap * 0.86, kw, cap, false); slam(c, dpr, 'INVOICE', x2 + kw + cap * 0.25, y, z, 'sign'); st.take(x2 - 6, 0, W, y + cap * 0.4); } }
     c.restore();
@@ -115,7 +117,7 @@ export function createHud(): Hud {
     if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active);
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
-    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor, stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
+    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
     if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const at = tall ? y + 1.5 * q : H * 0.125; if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), null, tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */
