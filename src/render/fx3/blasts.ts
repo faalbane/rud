@@ -92,9 +92,10 @@ export function makeBlasts(kit: Kit) {
     sparks(130 * Math.sqrt(k), x, y + 1, z, 0, 0.6, 0, 0.85, 95, 1.9, 0.13); embers(30, x, y + 2, z, 8, 8); grit(60, x, y + 1, z, 0, 0.8, 0, 0.8, 50, 2, [0.1, 0.09, 0.08]); trails(2, x, y + 1, z, 32, 0.45); rubble(14, x, y + 1, z, 0, 15, 0, 14, 0.2, 1.1, [SHEET, SHEET, ANGLE], [0.10, 0.10, 0.11], 1); panes(16, x, y + 1.5, z, 0, 8, 0, 12, 0.05, 0.3, 1); burn(x, ground.land(x, z), z, 1.7);
   };
   /** 60,000 volts looking for a way home: blue-white threads, a green flash of copper, then grey smoke of burnt oil. */
-  const transformer = (x: number, y: number, z: number): void => {
-    const zap = (k: number): void => { const X = x + rnd(-3, 3), Y = y + rnd(1, 5), Z = z + rnd(-3, 3); for (let i = 3; i > 0; i--) { const p = glow(LOOK.arc, X + rnd(-3, 3), Y + rnd(-2, 3), Z + rnd(-3, 3), rnd(8, 15) * k, rnd(8, 15) * k, rnd(0.14, 0.34), 1.7, 3.4, 8, 0.6); if (p) p.rot = rnd(-3, 3); } glow(LOOK.flare, X, Y, Z, 15 * k, 22 * k, 0.08, 5, 9, 15); light(X, Y, Z, 11000 * k, 0.2, 0.5, 0.75, 1.3, 3); spray(SPARK, 34 * k, X, Y, Z, 0, 0.3, 0, 0.9, 10, 44, 0.6, 1.6, 0.09, 0.07, GRAVITY, 0.5, [22, 30, 44], [26, 9, 2]); };
-    zap(1.2); glow(LOOK.glow, x, y + 4, z, 30, 70, 0.6, 0.3, 1.8, 0.7); light(x, y + 8, z, 7000, 0.9, 0.25, 1, 0.45); wave(x, y, z, 300, 0.4, 0.4); jolt(x, y, z, 0.4, 90, 0.2); for (const t of [0.12, 0.27, 0.45, 0.8, 1.3, 2.1]) later(t + rnd(0, 0.08), () => zap(rnd(0.5, 1)));
+  let zapped = -9, crowd = 0; const transformer = (x: number, y: number, z: number): void => {
+    crowd = st.time - zapped < 1.6 && zapped <= st.time ? Math.min(4, crowd + 1) : 0; zapped = st.time; const w = 1 / (1 + 0.6 * crowd); // three on one corner share the light: it is a street with lightning in it, not a white screen
+    const zap = (k: number): void => { const X = x + rnd(-3, 3), Y = y + rnd(1, 5), Z = z + rnd(-3, 3); for (let i = crowd ? 1 : 2; i >= 0; i--) { const p = glow(LOOK.arc, X + rnd(-3, 3), Y + rnd(-2, 3), Z + rnd(-3, 3), rnd(6, 12) * k, rnd(6, 12) * k, rnd(0.10, 0.22), 1.5 * w, 3 * w, 7 * w, 0.6); if (p) { p.rot = rnd(-3, 3); p.real = 0.5; } } glow(LOOK.flare, X, Y, Z, 11 * k, 16 * k, 0.06, 5 * w, 9 * w, 15 * w); light(X, Y, Z, 6500 * k * w, 0.13, 0.5, 0.75, 1.3, 3); spray(SPARK, 34 * k, X, Y, Z, 0, 0.3, 0, 0.9, 10, 44, 0.6, 1.6, 0.09, 0.07, GRAVITY, 0.5, [22, 30, 44], [26, 9, 2]); };
+    zap(1.2); glow(LOOK.glow, x, y + 4, z, 20, 46, 0.4, 0.2 * w, 1.2 * w, 0.5 * w); light(x, y + 8, z, 4000 * w, 0.6, 0.25, 1, 0.45); wave(x, y, z, 300, 0.4, 0.4); jolt(x, y, z, 0.4, 90, 0.2); for (const t of crowd ? [0.14, 0.5, 1.3] : [0.12, 0.27, 0.45, 0.8, 1.3, 2.1]) later(t + rnd(0, 0.08), () => zap(rnd(0.4, 0.9)));
     fireball(x, y + 2, z, 0, 9, 0, 8, 3, 1, 0.08, 1.4); fireball(x + 2, y + 2, z - 1, 4, 12, -3, 6, 2.4, 0.95, 0.15, 1.2); for (let i = st.low ? 2 : 4; i > 0; i--) { const p = puff(x + rnd(-2, 2), y + rnd(3, 6), z + rnd(-2, 2), rnd(-2, 2), rnd(5, 9), rnd(-2, 2), 2.6, rnd(8, 12), rnd(6, 10), [0.10, 0.10, 0.11], 0.88, rnd(0.3, 2.2)); if (p) p.buoy = 1.4; } rubble(8, x, y + 2, z, 0, 8, 0, 9, 0.2, 0.8, [SHEET, ANGLE, ROD], [0.25, 0.27, 0.26], 2); burn(x, Math.max(ground.land(x, z), y - 3), z, 2.4);
   };
 
@@ -123,5 +124,5 @@ export function makeBlasts(kit: Kit) {
     const [x, y, z] = e.pos, [vx, vy, vz] = e.vel; if (!st.air) { if (st.time - lastSat > 0.12) vacuum(x, y, z, Math.min(1.7, 0.6 + r / 26), vx * 0.05, vy * 0.05, vz * 0.05); return; }
     const s = r / 24; if (s > 0.8) detonate(x, y, z, 0.55, vx * 0.15, vy * 0.1, vz * 0.15, { ring: 0, trail: 1.4, front: 0.6 }); else { sparks(70, x, y, z, 0, 0, 0, 1, 50, 1.3); fireball(x, y, z, vx * 0.2, 0, vz * 0.2, 7, 1.8, 1); light(x, y, z, 16000, 0.7); } rubble(14 * s + 4, x, y, z, vx * 0.3, vy * 0.3, vz * 0.3, 12, 0.3, 1.4, [SHEET, ANGLE], [0.5, 0.5, 0.52]);
   };
-  return { explode, knock, star, splash, windows, incoming, reset(): void { lastSat = -9; } };
+  return { explode, knock, star, splash, windows, incoming, reset(): void { lastSat = zapped = -9; crowd = 0; } };
 }
