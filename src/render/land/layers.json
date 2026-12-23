@@ -1,0 +1,98 @@
+[
+{
+"name": "asphaltNew",
+"size": 1.5,
+"relief": 0.00628,
+"mean": 0.355
+},
+{
+"name": "asphaltOld",
+"size": 1.5,
+"relief": 0.00312,
+"mean": 0.469
+},
+{
+"name": "concrete",
+"size": 2.0,
+"relief": 0.00204,
+"mean": 0.616
+},
+{
+"name": "granite",
+"size": 1.5,
+"relief": 0.00339,
+"mean": 0.58
+},
+{
+"name": "cobble",
+"size": 1.6,
+"relief": 0.02077,
+"mean": 0.51
+},
+{
+"name": "pavers",
+"size": 1.2,
+"relief": 0.00745,
+"mean": 0.561
+},
+{
+"name": "gravel",
+"size": 1.2,
+"relief": 0.06844,
+"mean": 0.499
+},
+{
+"name": "grass",
+"size": 1.2,
+"relief": 0.02552,
+"mean": 0.521
+},
+{
+"name": "sand",
+"size": 2.0,
+"relief": 0.0139,
+"mean": 0.55
+},
+{
+"name": "dirt",
+"size": 2.0,
+"relief": 0.02452,
+"mean": 0.426
+},
+{
+"name": "rock",
+"size": 7.0,
+"relief": 0.58141,
+"mean": 0.462
+},
+{
+"name": "rubble",
+"size": 2.0,
+"relief": 0.06188,
+"mean": 0.615
+},
+{
+"name": "meadow",
+"size": 3.0,
+"relief": 0.10305,
+"mean": 0.486
+},
+{
+"name": "playa",
+"size": 2.5,
+"relief": 0.01045,
+"mean": 0.551
+},
+{
+"name": "plates",
+"size": 2.5,
+"relief": 0.05831,
+"mean": 0.422
+},
+{
+"name": "snow",
+"size": 3.0,
+"relief": 0.04988,
+"mean": 0.818
+}
+]
