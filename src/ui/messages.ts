@@ -1,5 +1,6 @@
 /** One message at a time: a few words and at most one dry line. Large beside the ship while flying, small at the upper edge while things break (the middle belongs to the ship, and then to the crash). What was picked up is said at the lower edge, in two words, and gone within a second. */
 import type { HudFrame } from '../contracts.ts';
+import { realHeight } from '../fall.ts';
 import type { SimEvent } from '../types.ts';
 import { money, multiplierText } from './format.ts';
 import { CALM, clamp, easeOut, lerp, smooth, text, wrap, type Ctx, type Stage } from './ink.ts';
@@ -15,6 +16,8 @@ const SKY: Record<string, string> = { blimp: 'The blimp has been discontinued.',
 const PILE: Record<number, string> = { 12: 'One claim form.', 30: 'Nobody exchanged details.', 60: 'Traffic is expected to improve.' }, CHAIN: Record<number, string> = { 5: '', 12: 'This was explained on the label.', 25: 'The fire department has gone home.' };
 /** Bangs that go off because something else did. */
 const LINKED = new Set(['tank', 'gas', 'vehicle', 'transformer', 'fireworks', 'propane', 'tnt', 'reactor']);
+/** On the way down, between these heights (real metres), there is only the view: nobody says anything unless it is about something the player has just done himself. */
+const QUIET = [620_000, 5_000] as const, DONE = new Set<SimEvent['t']>(['pickup', 'satellite', 'airborne', 'visitor', 'dry', 'impact', 'tli', 'tliDenied', 'dock', 'phase']);
 
 export class Messages {
   private cur: Msg | null = null; private next: Msg | null = null; private got: Msg | null = null; private now = 0; private chain = 0; private chainAt = -9; private pile = 0; private pileAt = -9; private shook = -9; private nudged = -9; private denied = false; private late = false; private down = false;
@@ -27,7 +30,7 @@ export class Messages {
   }
 
   on(f: HudFrame, e: SimEvent, now: number): void {
-    this.now = now; const { sim } = f, S = sim.space; if (f.tour) return;
+    this.now = now; const { sim } = f, S = sim.space; if (f.tour || (!DONE.has(e.t) && this.view(sim))) return;
     switch (e.t) {
       case 'dry': this.say('TANK EMPTY', 'Gravity has the throttle. You have the steering.', { style: 'red', rank: 5, hold: 2.6 }); break;
       case 'pickup': {
@@ -51,13 +54,14 @@ export class Messages {
         if (e.kind === 'reactor' || (e.kind === 'tnt' && e.power > 4)) this.tremor(3.4 + Math.log10(e.power) * 2.9, e.kind === 'reactor' ? 'Clean energy. Briefly.' : 'Everything in there worked as advertised.'); break; }
       case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (PILE[this.pile]) this.say(`PILE-UP ×${this.pile}`, PILE[this.pile], { rank: 2, k: 0.85, hold: 1.3 }); } break;
       case 'impact': this.clear(); break;
-      case 'phase': if (e.phase === 'settled' || e.phase === 'entry') this.clear(); break;
+      case 'phase': if (e.phase === 'settled') this.clear(); break;
     }
   }
+  private view(sim: HudFrame['sim']): boolean { if (sim.sinceImpact >= 0 || sim.world === 'moon') return false; const h = realHeight(sim); return h < QUIET[0] && h > QUIET[1]; }
   /** Down in the sea, on the ice, in a field: once it is clear that nothing else was in the way, that is worth a word too. */
   landed(sim: HudFrame['sim'], now: number): void { if (this.down || sim.sinceImpact < 1.6) return; this.down = true; let rest = 0; for (const [k, l] of sim.ledger) if (k !== 'b:ship' && !/^[or]\d/.test(k)) rest += l.value; if (rest > 3e6) return; this.now = now; this.say('MINIMAL DAMAGE', 'Outside of the ship.', { style: 'white', rank: 2, k: 0.9, hold: 2.6 }); }
   /** Fuel is running out by itself: somebody has been sightseeing for too long. */
-  delay(now: number): void { if (this.late) return; this.late = true; this.now = now; this.say('TANK LEAKING', 'Insurance has noticed the delay.', { style: 'red', rank: 4, hold: 2.8, k: 0.9 }); }
+  delay(now: number, sim: HudFrame['sim']): void { if (this.late || this.view(sim)) return; this.late = true; this.now = now; this.say('TANK LEAKING', 'Insurance has noticed the delay.', { style: 'red', rank: 4, hold: 2.8, k: 0.9 }); }
   /** The ground moved. Once per movement, whoever reports it first. */
   private tremor(size: number, line: string): void { if (this.now - this.shook < 3) return; this.shook = this.now; this.say(`MAGNITUDE ${size.toFixed(1)}`, line, { style: 'red', rank: 3, hold: 2 }); }
 

@@ -19,7 +19,7 @@ vec4 plume(vec3 p, float r) { float d = p.z - 12.0; if (d < 0.0) return vec4(0.0
   b += mix(vec3(1.0, 0.90, 0.72) * 2.4, vec3(1.0, 0.40, 0.11), smoothstep(0.0, 4.0, d)) * jet * 1.7;
   return vec4(mix(b, a, air), (core * 0.8 + skin * 1.5) * air) * uLook.x; } // full of soot: what lies behind it does not shine through
 vec4 sheath(vec3 p, float r) { float d = p.z + 13.1; vec2 o = p.xy / max(r, 1e-3); if (d < 0.0) return vec4(0.0);
-  float rs = min(sqrt(d * 1.05), 1.75 + 0.040 * d), w = 0.15 + 0.022 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
+  float rs = min(sqrt(d * 0.92), 1.62 + 0.021 * d), w = 0.14 + 0.016 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
   float l = exp(-sq((r - rs * (0.92 + 0.22 * n)) / w)) * (0.10 + 2.4 * n * n * m) * exp(-d / 9.0) * (1.0 - smoothstep(14.0, 29.0, d)), front = exp(-sq((r - rs) / (w * 0.8))) * exp(-d * 0.62); // tongues that tear off, not a tube of light
   return vec4(mix(vec3(1.0, 0.34, 0.10), vec3(1.0, 0.32, 0.30), smoothstep(4.0, 18.0, d)) * l * 4.2 + vec3(1.0, 0.62, 0.34) * front * 7.0, l * 0.35) * uLook.x; }
 vec4 cone(vec3 p, float r) { float d = p.z + 7.2; if (d < 0.0) return vec4(0.0);
