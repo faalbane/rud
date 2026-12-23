@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ENV_UNIFORMS } from '../env.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 import type { ModelLibrary } from '../models/index.ts';
-import type { SimView } from '../../types.ts';
+import type { SatelliteDef, SimView, World } from '../../types.ts';
 import { ENTRY } from '../../config.ts';
 
 const pending: Promise<unknown>[] = [];
@@ -31,8 +31,8 @@ export const damp = (a: number, b: number, rate: number, dt: number) => a + (b -
 
 /** Re-entry whiteout for post, 0..1: closes over the orbit scenery, opens on the city. Pure function of the sim. */
 export function whiteoutAmount(sim: SimView): number {
-  if (sim.phase === 'entry') return smooth(0.70, 0.95, sim.phaseTime / ENTRY.DURATION);
-  if (sim.phase === 'approach') return 1 - smooth(0.0, 0.5, sim.phaseTime);
+  if (sim.phase === 'entry') return smooth(0.905, 0.99, sim.phaseTime / ENTRY.DURATION); // a crack of light, not a fade: seven frames up, one held, a dozen down
+  if (sim.phase === 'approach') return 1 - smooth(0.0, 0.2, sim.phaseTime);
   return 0;
 }
 
@@ -81,6 +81,11 @@ export function noiseVolume(): THREE.Data3DTexture {
   noise3.wrapS = noise3.wrapT = noise3.wrapR = THREE.RepeatWrapping; noise3.unpackAlignment = 1; noise3.needsUpdate = true;
   return noise3;
 }
+
+/** Which of the three coordinate spaces everything is in right now. */
+export const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world ?? (s.phase === 'orbit' || s.phase === 'entry' ? 'orbit' : 'city'));
+/** Same rule as src/sim/orbital.ts: some of them are going places. */
+export function satelliteAt(s: SatelliteDef, time: number, out: [number, number, number]): void { const v = s.vel; out[0] = s.x + (v ? v[0] * time : 0); out[1] = s.y + (v ? v[1] * time : 0); out[2] = s.z + (v ? v[2] * time : 0); }
 
 /** Deterministic little generator for layout jitter. */
 export const lcg = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };

@@ -1,5 +1,7 @@
 /** Holographic pickup rings (orbit and approach), the red-tape ones, and the airborne targets over the city. */
 import * as THREE from 'three';
+// @ts-expect-error three ships no types for this one
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { APPROACH } from '../../config.ts';
 import type { AirborneType, CityLayout, PickupDef, PickupType, Quality, SimEvent } from '../../types.ts';
 import { ENV_UNIFORMS } from '../env.ts';
@@ -8,7 +10,7 @@ import type { FrameCtx, RenderModule } from '../module.ts';
 import { Breakup } from './breakup.ts';
 import { type BurstStyle, Shards } from './shards.ts';
 import { fxBlending } from '../passes.ts';
-import { sharedModels } from './util.ts';
+import { sharedModels, worldOf } from './util.ts';
 
 const CELL: Record<PickupType, number> = { x2: 0, x3: 1, x5: 2, half: 3, fuel: 4, cash: 5 };
 const COLOR: Record<PickupType, [number, number, number]> = { x2: [0.30, 0.82, 1.0], x3: [1.0, 0.66, 0.16], x5: [1.0, 0.24, 0.42], half: [1.0, 0.07, 0.035], fuel: [0.42, 1.0, 0.58], cash: [0.62, 1.0, 0.24] };
@@ -76,10 +78,10 @@ void main() {
 }
 
 /** Bureaucracy, wound around the good intentions: hazard tape on the rim, printed red tape across the opening. */
-function makeTape(p: PickupDef): THREE.Mesh {
+function makeTape(p: PickupDef, low: boolean): THREE.Mesh {
   const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [], R = p.r, a = new THREE.Vector3(), b = new THREE.Vector3(), t = new THREE.Vector3(), nn = new THREE.Vector3();
   const strip = (pts: THREE.Vector3[], wid: THREE.Vector3[], len: number, kind: number) => { const o = pos.length / 3; pts.forEach((q, i) => { t.copy(pts[Math.min(i + 1, pts.length - 1)]).sub(pts[Math.max(i - 1, 0)]); nn.crossVectors(t, wid[i]).normalize(); for (const s of [-1, 1]) { a.copy(q).addScaledVector(wid[i], s); pos.push(a.x, a.y, a.z); nor.push(nn.x, nn.y, nn.z); uv.push((i / (pts.length - 1)) * len, (s * 0.5 + 0.5) * 0.98 + kind); } if (i) { const k = o + i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } }); };
-  const N = 560, turns = 19, tube = 1.15, P: THREE.Vector3[] = [], W: THREE.Vector3[] = [];
+  const N = low ? 320 : 560, turns = 19, tube = 1.15, P: THREE.Vector3[] = [], W: THREE.Vector3[] = [];
   for (let i = 0; i <= N; i++) { const u = (i / N) * Math.PI * 2, w = u * turns, wob = 1 + 0.22 * Math.sin(u * 7) + 0.12 * Math.sin(u * 23 + 1), c = Math.cos(u), s = Math.sin(u), rr = R + Math.cos(w) * tube * wob; P.push(new THREE.Vector3(c * rr, s * rr, Math.sin(w) * tube * wob)); W.push(new THREE.Vector3(-s, c, 0.25).normalize().multiplyScalar(1.25)); }
   strip(P, W, 60, 0);
   const cross = (ang: number, off: number, sag: number, z: number, w: number) => { const L = Math.sqrt(R * R - off * off) * 1.02, A: THREE.Vector3[] = [], B: THREE.Vector3[] = [], c = Math.cos(ang), s = Math.sin(ang); for (let i = 0; i <= 28; i++) { const x = (i / 28) * 2 - 1, y = off - sag * (1 - x * x), tw = Math.sin(x * 2.2 + ang) * 0.35; b.set(x * L, y, z * (1 - x * x) + Math.sin(x * 9 + ang * 5) * 0.25); A.push(new THREE.Vector3(b.x * c - b.y * s, b.x * s + b.y * c, b.z)); B.push(new THREE.Vector3(-s * Math.cos(tw), c * Math.cos(tw), Math.sin(tw)).multiplyScalar(w)); } strip(A, B, 2, 1); };
@@ -92,21 +94,58 @@ function makeTape(p: PickupDef): THREE.Mesh {
   m.position.set(p.x, p.y, p.z); if (p.stage === 'approach') m.lookAt(APPROACH.X, APPROACH.Y, APPROACH.Z); m.userData.home = m.quaternion.clone(); return m;
 }
 
+/** The same vertices with a coarser index: what a model is worth once it is only a few dozen pixels wide. */
+function coarse(g: THREE.BufferGeometry, triangles: number): THREE.BufferGeometry {
+  const P = g.getAttribute('position'), N = g.getAttribute('normal'), C = g.getAttribute('color'), n = P.count, pos = new Float32Array(n * 3), at = new Float32Array(n * 6);
+  for (let i = 0; i < n; i++) { pos.set([P.getX(i), P.getY(i), P.getZ(i)], i * 3); at.set([N.getX(i), N.getY(i), N.getZ(i), C.getX(i), C.getY(i), C.getZ(i)], i * 6); }
+  // 'Permissive' may fold hard edges and colour seams, which these models are full of; without it, it gets stuck halfway and starts leaving parts out. Shape first, then paint.
+  const simpler = (from: Uint32Array, count: number, err: number) => (MeshoptSimplifier as { simplifyWithAttributes(...a: unknown[]): [Uint32Array<ArrayBuffer>, number] }).simplifyWithAttributes(from, pos, 3, at, 6, [0.02, 0.02, 0.02, 0.06, 0.06, 0.06], null, count * 3, err, ['Permissive'])[0];
+  // Wide hoops as thin as a finger, the guards of rotors, are within any tolerance of not being there, and cannot be folded into fewer sides. They become a ribbon between vertices they already have, top outside to bottom inside, to be seen from everywhere.
+  const hoop = (l: number[], flat: number): number[] | null => {
+    const [p, q] = [(flat + 1) % 3, (flat + 2) % 3], K = 9, hi = new Int32Array(K).fill(-1), lo = new Int32Array(K).fill(-1), at = (i: number, a: number) => pos[i * 3 + a], c = box.getCenter(v).toArray(), o: number[] = []; let inner = Infinity, outer = 0;
+    for (const i of l) { const r = Math.hypot(at(i, p) - c[p], at(i, q) - c[q]); inner = Math.min(inner, r); outer = Math.max(outer, r); } if (inner < outer * 0.8) return null; // blades and plates are no hoops
+    for (let k = 0; k < K; k++) { const w = (k / K) * Math.PI * 2, x = c[p] + Math.cos(w) * outer, y = c[q] + Math.sin(w) * outer, near = (d: number) => l.reduce((b, i) => { const s = Math.hypot(at(i, p) - x, at(i, q) - y) - d * (at(i, flat) - c[flat]) * 2 - d * 0.5 * Math.hypot(at(i, p) - c[p], at(i, q) - c[q]); return s < b[1] ? [i, s] : b; }, [-1, Infinity])[0]; hi[k] = near(1); lo[k] = near(-1); }
+    for (let k = 0; k < K; k++) { const m = (k + 1) % K, [A, B, C, D] = [hi[k], hi[m], lo[m], lo[k]]; o.push(A, B, C, A, C, D, A, C, B, A, D, C); } return o;
+  };
+  const full = g.index!.array, first = new Map<string, number>(), up = Uint32Array.from({ length: n }, (_, i) => { const k = `${Math.round(pos[i * 3] * 1e3)},${Math.round(pos[i * 3 + 1] * 1e3)},${Math.round(pos[i * 3 + 2] * 1e3)}`; if (!first.has(k)) first.set(k, i); return first.get(k)!; });
+  const root = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }; for (let i = 0; i < full.length; i += 3) { const r = root(full[i]); up[root(full[i + 1])] = r; up[root(full[i + 2])] = root(r); }
+  const parts = new Map<number, number[]>(); for (let i = 0; i < full.length; i += 3) { const r = root(full[i]); let l = parts.get(r); if (!l) parts.set(r, l = []); l.push(full[i], full[i + 1], full[i + 2]); }
+  const size = new THREE.Vector3(), box = new THREE.Box3(), v = new THREE.Vector3(), R = g.boundingSphere!.radius, bulk: number[] = [], hoops: number[] = [];
+  for (const l of parts.values()) { box.makeEmpty(); for (const i of l) box.expandByPoint(v.fromArray(pos, i * 3)); box.getSize(size); const d = size.toArray(), flat = d.indexOf(Math.min(...d)), ring = l.length > 120 && d[flat] < 0.03 * R && Math.min(d[(flat + 1) % 3], d[(flat + 2) % 3]) > 0.3 * R ? hoop(l, flat) : null; for (const i of ring ?? l) (ring ? hoops : bulk).push(i); }
+  const idx = [...simpler(Uint32Array.from(bulk), triangles - hoops.length / 3, 0.1), ...hoops];
+  const o = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) o.setAttribute(k, a); o.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1)); o.boundingSphere = g.boundingSphere; return o;
+}
+/** Triangles of a distant one. */ const FAR: Record<AirborneType, number> = { blimp: 460, weatherballoon: 340, drone: 400, banner: 440 };
+/** What the detailed versions may cost in all, per tier, and how big (radius over half the height of the picture) one must be to deserve it. */
+const NEAR: Record<Quality['tier'], [number, number]> = { low: [3600, 0.17], medium: [9000, 0.1], high: [13000, 0.075], ultra: [36000, 0.05] };
+
 const AIR_BURST: Record<AirborneType, Partial<BurstStyle>> = { blimp: { size: 3.2, speed: 34, mix: [0, 0.05, 0.6], tint: [0.75, 0.72, 0.68], life: 6 }, weatherballoon: { size: 1.6, speed: 24, mix: [0, 0.12, 0.6], tint: [0.9, 0.88, 0.84] }, drone: { size: 0.5, speed: 26, mix: [0, 0, 0.5], tint: [0.12, 0.13, 0.15] }, banner: { size: 1.5, speed: 22, mix: [0, 0, 0.7], tint: [0.85, 0.2, 0.12] } };
 
 export function createPickups(layout: CityLayout, quality: Quality, models: ModelLibrary | null = sharedModels()): RenderModule {
   const object = new THREE.Group(); object.name = 'pickups'; const defs = [...layout.pickups].sort((a, b) => a.id - b.id), rings = makeRings(defs); object.add(rings.mesh);
-  const tapes = defs.map((p) => (p.type === 'half' ? makeTape(p) : null)), when = new Float32Array(defs.length).fill(-1); for (const t of tapes) if (t) object.add(t);
+  const tapes = defs.map((p) => (p.type === 'half' ? makeTape(p, quality.tier === 'low') : null)), when = new Float32Array(defs.length).fill(-1); for (const t of tapes) if (t) object.add(t);
   const shards = new Shards(Math.round(80 * Math.min(1.2, quality.particles)) + 20, 4, new THREE.Color(0.14, 0.12, 0.16)); object.add(shards.mesh);
   const types = [...new Set(layout.airborne.map((a) => a.type))], mat = makeSurfMaterial({ feature: 1.5 }), dummy = new THREE.Object3D();
-  const air = models ? types.map((type) => { const list = layout.airborne.filter((a) => a.type === type), m = new THREE.InstancedMesh(models.airborne(type), mat, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); object.add(m); return { m, list }; }) : [];
-  const parts = models ? new Breakup(types.map((key) => ({ key, geometry: models.airborne(key), count: layout.airborne.filter((a) => a.type === key).length })), (k) => ({ speed: k === 'blimp' ? 34 : 22, drag: 0.9, life: 7, gravity: k === 'weatherballoon' || k === 'banner' ? 5 : 9.8, cell: k === 'blimp' ? 6 : k === 'drone' ? 1.5 : 3 }), 1.5) : null; if (parts) object.add(parts.group);
+  // Each kind twice: the model itself for the few that are close, a coarse one for the rest. Only the close ones cast shadows, onto themselves: what the sun does with something at 400 m lands in the sea.
+  const air = models ? types.map((type) => { const list = layout.airborne.filter((a) => a.type === type), full = models.airborne(type), [near, far] = [0, 1].map((k) => { const m = new THREE.InstancedMesh(full, mat, list.length); m.castShadow = !k; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.name = `${type}-${k ? 'far' : 'near'}`; object.add(m); return m; }); return { near, far, list, cost: full.index!.count / 3, size: new Float32Array(list.length) }; }) : [];
+  if (models) void (MeshoptSimplifier as { ready: Promise<void> }).ready.then(() => { types.forEach((type, i) => { air[i].far.geometry = coarse(models.airborne(type), FAR[type]); }); }, () => {}); // without it the far ones stay as they are
+  let afford = NEAR[quality.tier]; const eye = new THREE.Matrix4(), q = new THREE.Vector3();
+  const parts = models ? new Breakup(types.map((key) => ({ key, geometry: models.airborne(key), count: Math.min(3, layout.airborne.filter((a) => a.type === key).length) })), (k) => ({ speed: k === 'blimp' ? 34 : 22, drag: 0.9, life: 7, gravity: k === 'weatherballoon' || k === 'banner' ? 5 : 9.8, cell: k === 'blimp' ? 6 : k === 'drone' ? 1.5 : 3 }), 1.5) : null; if (parts) object.add(parts.group);
   const pose = (a: (typeof layout.airborne)[number], time: number) => { const s = time * (a.type === 'drone' ? 2.1 : 0.5) + a.id * 1.7; dummy.position.set(a.x, a.y + Math.sin(s) * (a.type === 'blimp' ? 1.5 : 0.7), a.z); dummy.rotation.set(Math.sin(s * 0.8) * (a.type === 'drone' ? 0.09 : 0.03), a.yaw + (a.type === 'weatherballoon' ? s * 0.3 : 0), Math.cos(s * 0.9) * 0.05); };
+  /** Sorts the airborne targets into near, far and out of sight. */
+  const fly = (f: FrameCtx) => {
+    const c = f.camera, t = Math.tan(c.fov * Math.PI / 360); eye.copy(c.matrixWorld).invert(); let left = afford[0];
+    for (const a of air) for (let i = 0; i < a.list.length; i++) { const d = a.list[i]; q.set(d.x, d.y, d.z).applyMatrix4(eye); const r = d.r * 1.3, z = -q.z, h = Math.max(1, z) * t; a.size[i] = f.sim.airborneHit[d.id] || z < -r || Math.abs(q.y) > h * 1.15 + r * 1.3 || Math.abs(q.x) > h * c.aspect * 1.15 + r * 1.3 ? 0 : d.r / h; }
+    for (;;) { // the biggest first, as long as the money lasts
+      let best = null as (typeof air)[number] | null, k = 0, s = 0; for (const a of air) for (let i = 0; i < a.list.length; i++) if (a.size[i] > s) { s = a.size[i]; best = a; k = i; } if (!best) break; best.size[k] = 0;
+      const rich = s > afford[1] && left >= best.cost, m = rich ? best.near : best.far; if (rich) left -= best.cost; pose(best.list[k], f.time); dummy.scale.setScalar(1); dummy.updateMatrix(); m.setMatrixAt(m.count++, dummy.matrix); m.instanceMatrix.needsUpdate = true;
+    }
+  };
   const shown: (boolean | null)[] = defs.map(() => null), fwd = new THREE.Vector3(), ship = new THREE.Vector3(), tmp = new THREE.Vector3();
   return {
     object,
     update(f: FrameCtx) {
-      const space = f.phase === 'orbit' || f.phase === 'entry', { sim } = f, r = sim.rocket; rings.mesh.visible = f.phase !== 'crash' && f.phase !== 'settled' && f.phase !== 'entry';
+      const space = worldOf(f.sim) !== 'city', { sim } = f, r = sim.rocket; rings.mesh.visible = f.phase !== 'crash' && f.phase !== 'settled' && f.phase !== 'entry' && f.phase !== 'docking' && f.sim.world !== 'moon';
       ship.fromArray(r.prev).lerp(tmp.fromArray(r.pos), f.alpha); fwd.fromArray(r.vel).normalize(); rings.uniforms.uShip.value.copy(ship); rings.uniforms.uFwd.value.copy(fwd);
       // both stages share one coordinate range near z = 0, so only the current stage's instances may show
       for (let i = 0; i < defs.length; i++) {
@@ -115,7 +154,7 @@ export function createPickups(layout: CityLayout, quality: Quality, models: Mode
         const t = tapes[i]; if (!t) continue; const age = when[i] < 0 ? -1 : f.time - when[i]; t.visible = here && rings.mesh.visible && age < 0.4;
         if (t.visible) { if (age < 0) { t.position.set(p.x, p.y, p.z); t.quaternion.copy(t.userData.home); t.scale.setScalar(1); } else { t.position.copy(ship).addScaledVector(fwd, age * 50 - 4); t.rotateZ(f.dt * 9); t.scale.setScalar(Math.max(0.12, 1 - age * 2.2)); } }
       }
-      for (const { m, list } of air) { m.visible = !space; if (space) continue; for (let i = 0; i < list.length; i++) { pose(list[i], f.time); dummy.scale.setScalar(sim.airborneHit[list[i].id] ? 0 : 1); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); } m.instanceMatrix.needsUpdate = true; }
+      for (const a of air) { a.near.count = a.far.count = 0; a.near.visible = a.far.visible = !space; } if (!space) fly(f);
       parts?.update(f.time);
     },
     onEvents(events: readonly SimEvent[], f: FrameCtx) {
@@ -124,6 +163,7 @@ export function createPickups(layout: CityLayout, quality: Quality, models: Mode
         else if (e.t === 'airborne') { const a = layout.airborne.find((q) => q.id === e.id)!; shards.burst(e.pos[0], e.pos[1], e.pos[2], e.vel[0] * 0.35, e.vel[1] * 0.35, e.vel[2] * 0.35, f.time, a.r, { mix: [0, 0, 0.7], tint: [0.6, 0.6, 0.6], size: 2, speed: 26, gravity: 7, drag: 0.7, life: 5, ...AIR_BURST[a.type] }); pose(a, f.time); dummy.scale.setScalar(1); dummy.updateMatrix(); parts?.burst(a.type, dummy.matrix, e.vel[0] * 0.35, e.vel[1] * 0.35, e.vel[2] * 0.35, f.time); }
       }
     },
+    setQuality(q) { afford = NEAR[q.tier]; },
     reset() { rings.reset(); when.fill(-1); shown.fill(null); shards.reset(); parts?.reset(); },
   };
 }

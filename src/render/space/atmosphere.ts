@@ -62,7 +62,10 @@ export class Atmosphere {
   update(r: THREE.WebGLRenderer, alt: number, sunEl: number): void {
     if (Math.abs(alt / this.alt - 1) < 0.004 && Math.abs(sunEl - this.sun) < 0.0007) return;
     this.alt = alt; this.sun = sunEl; this.mat.uniforms.uAlt.value = alt; this.mat.uniforms.uSunEl.value.set(Math.sin(sunEl), Math.cos(sunEl));
-    const old = r.getRenderTarget(); r.setRenderTarget(this.target); r.render(this.scene, this.cam); r.setRenderTarget(old);
+    this.draw(r);
   }
+  /** Compile and run the pass once, unless it has been. */
+  prime(r: THREE.WebGLRenderer): void { if (this.alt < 0) this.draw(r); }
+  private draw(r: THREE.WebGLRenderer): void { const old = r.getRenderTarget(); r.setRenderTarget(this.target); r.render(this.scene, this.cam); r.setRenderTarget(old); }
   invalidate(): void { this.alt = -1; }
 }

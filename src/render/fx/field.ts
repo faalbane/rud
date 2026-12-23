@@ -7,14 +7,16 @@ import type { CityLayout, SimView } from '../../types.ts';
 import { SUN_DIR } from '../env.ts';
 
 const CELL = 6, X0 = -510, Z0 = -420, W = 170, D = 150;
-const GX = 36, GY = 18, GZ = 36, G = 14, STRIDE_Y = GX * GZ;
+const GX = 36, GY = 18, GZ = 36, STRIDE_Y = GX * GZ;
+/** Voxel edge: normally, and while something as tall as the reactor column stands in the picture. */
+const FINE = 14, COARSE = 24;
 
 export class Field {
   readonly height = new Float32Array(W * D);
   private shade = new Float32Array(W * D);
   readonly tau = new Float32Array(GX * GY * GZ); private tau2 = new Float32Array(GX * GY * GZ);
   readonly glow = new Float32Array(GX * GY * GZ); private glow2 = new Float32Array(GX * GY * GZ);
-  private ox = 0; private oy = 0; private oz = 0; private anyGlow = false;
+  private ox = 0; private oy = 0; private oz = 0; private anyGlow = false; private g = FINE;
   private dirty = true; private wait = 0;
   /** Outputs of sample(). */
   sun = 1; sky = 1; fire = 0; fx = 0; fy = 1; fz = 0;
@@ -22,7 +24,7 @@ export class Field {
   constructor(private layout: CityLayout) { this.raster(null); }
 
   markDirty(): void { this.dirty = true; }
-  reset(): void { this.raster(null); this.tau.fill(0); this.glow.fill(0); this.dirty = false; this.anyGlow = false; }
+  reset(): void { this.raster(null); this.tau.fill(0); this.glow.fill(0); this.dirty = false; this.anyGlow = false; this.g = FINE; }
   refresh(sim: SimView, dt: number): void {
     this.wait -= dt;
     if (this.dirty && this.wait <= 0) { this.raster(sim.cellAlive); this.dirty = false; this.wait = 0.25; }
@@ -58,12 +60,15 @@ export class Field {
     return i < 0 || j < 0 || i >= W || j >= D ? 0 : this.height[i + W * j];
   }
 
-  begin(cx: number, cy: number, cz: number): void {
+  /** Centre and top of the cloud. */
+  begin(cx: number, cy: number, cz: number, top: number): void {
+    if (top > 230) this.g = COARSE; else if (top < 170) this.g = FINE; const G = this.g;
     this.ox = Math.round(cx / G - GX / 2) * G; this.oy = Math.round((cy - GY * G * 0.35) / G) * G; if (this.oy < -G) this.oy = -G; this.oz = Math.round(cz / G - GZ / 2) * G;
     this.tau.fill(0); if (this.anyGlow) this.glow.fill(0); this.anyGlow = false;
   }
   /** Splat a sprite: opacity in m^2 of blocked area, fire in arbitrary radiant power. */
   deposit(x: number, y: number, z: number, area: number, fire: number): void {
+    const G = this.g; fire *= (FINE * FINE) / (G * G);
     const gx = (x - this.ox) / G - 0.5, gy = (y - this.oy) / G - 0.5, gz = (z - this.oz) / G - 0.5;
     const i = Math.floor(gx), j = Math.floor(gy), k = Math.floor(gz);
     if (i < 0 || j < 0 || k < 0 || i > GX - 2 || j > GY - 2 || k > GZ - 2) return;
@@ -89,12 +94,12 @@ export class Field {
     b.set(a); for (let i = STRIDE_Y; i < N - STRIDE_Y; i++) a[i] = 0.5 * b[i] + 0.25 * (b[i - STRIDE_Y] + b[i + STRIDE_Y]);
   }
   private at(x: number, y: number, z: number): number {
-    const i = Math.floor((x - this.ox) / G), j = Math.floor((y - this.oy) / G), k = Math.floor((z - this.oz) / G);
+    const G = this.g, i = Math.floor((x - this.ox) / G), j = Math.floor((y - this.oy) / G), k = Math.floor((z - this.oz) / G);
     return i < 0 || j < 0 || k < 0 || i >= GX || j >= GY || k >= GZ ? -1 : i + GX * k + STRIDE_Y * j;
   }
   /** Sun and sky visibility plus fire glow (strength and direction) for a sprite of radius r. */
   sample(x: number, y: number, z: number, r: number): void {
-    const t = this.tau, sx = SUN_DIR.x * G, sy = SUN_DIR.y * G, sz = SUN_DIR.z * G; let o = 0, k: number;
+    const t = this.tau, G = this.g, sx = SUN_DIR.x * G, sy = SUN_DIR.y * G, sz = SUN_DIR.z * G; let o = 0, k: number;
     const s0 = Math.max(0.6, (r * 0.55) / G);
     for (let i = 0; i < 6; i++) { const q = s0 + i; k = this.at(x + sx * q, y + sy * q, z + sz * q); if (k < 0) break; o += t[k]; }
     let u = 0; for (let i = 0; i < 4; i++) { k = this.at(x, y + (s0 + i * 1.3) * G, z); if (k < 0) break; u += t[k] * 1.3; }
@@ -104,11 +109,12 @@ export class Field {
       if (i >= 0 && j >= 0 && i < W && j < D) { const h = this.shade[i + W * j], e = Math.max(5, r); vis -= 0.2 * (1 - Math.min(1, Math.max(0, (y - h + e) / (2 * e)))); }
     }
     this.sun = vis * (0.12 + 0.88 * Math.exp(-o * 1.5)); this.sky = 0.25 + 0.75 * Math.exp(-u * 0.75);
-    this.fire = 0;
-    if (this.anyGlow && (k = this.at(x, y, z)) >= 0) {
-      const g = this.glow, N = g.length; this.fire = g[k];
-      const dx = (k + 1 < N ? g[k + 1] : 0) - (k > 0 ? g[k - 1] : 0), dz = (k + GX < N ? g[k + GX] : 0) - (k >= GX ? g[k - GX] : 0), dy = (k + STRIDE_Y < N ? g[k + STRIDE_Y] : 0) - (k >= STRIDE_Y ? g[k - STRIDE_Y] : 0);
-      const l = Math.sqrt(dx * dx + dy * dy + dz * dz) + this.fire * 0.25 + 1e-6; this.fx = dx / l; this.fy = dy / l; this.fz = dz / l; // short vector = ambient glow
-    }
+    // Glow and its gradient, trilinear: anything coarser steps visibly when a billow drifts across a voxel in slow motion.
+    this.fire = 0; if (!this.anyGlow) return;
+    const gx = (x - this.ox) / G - 0.5, gy = (y - this.oy) / G - 0.5, gz = (z - this.oz) / G - 0.5, i = Math.floor(gx), j = Math.floor(gy), l = Math.floor(gz); if (i < 0 || j < 0 || l < 0 || i > GX - 2 || j > GY - 2 || l > GZ - 2) return;
+    const a = gx - i, b = gy - j, c = gz - l, g = this.glow, o0 = i + GX * l + STRIDE_Y * j, o1 = o0 + GX, o2 = o0 + STRIDE_Y, o3 = o2 + GX, A = 1 - a, B = 1 - b, C = 1 - c;
+    const x0 = (g[o0] * C + g[o1] * c) * B + (g[o2] * C + g[o3] * c) * b, x1 = (g[o0 + 1] * C + g[o1 + 1] * c) * B + (g[o2 + 1] * C + g[o3 + 1] * c) * b, y0 = (g[o0] * A + g[o0 + 1] * a) * C + (g[o1] * A + g[o1 + 1] * a) * c, y1 = (g[o2] * A + g[o2 + 1] * a) * C + (g[o3] * A + g[o3 + 1] * a) * c;
+    const z0 = (g[o0] * A + g[o0 + 1] * a) * B + (g[o2] * A + g[o2 + 1] * a) * b, z1 = (g[o1] * A + g[o1 + 1] * a) * B + (g[o3] * A + g[o3 + 1] * a) * b; this.fire = x0 * A + x1 * a;
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, m = Math.sqrt(dx * dx + dy * dy + dz * dz) + this.fire * 0.12 + 1e-6; this.fx = dx / m; this.fy = dy / m; this.fz = dz / m; // short vector = ambient glow
   }
 }

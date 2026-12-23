@@ -4,7 +4,7 @@ sys.dont_write_bytecode = True; ROOT = os.path.abspath(os.path.join(os.path.dirn
 os.makedirs(OUT, exist_ok=True); os.environ.setdefault('NUMBA_CACHE_DIR', os.path.join(OUT, 'numba')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib, numpy as np
 import kit
-MODS = [m for m in ('cars', 'trucks', 'props', 'space', 'rocket', 'rubble') if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), m + '.py'))]
+MODS = [m for m in ('cars', 'trucks', 'props', 'space', 'orbital', 'rocket', 'rubble') if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), m + '.py'))]
 REG = {}
 for m in MODS: REG.update(importlib.import_module(m).MODELS)
 

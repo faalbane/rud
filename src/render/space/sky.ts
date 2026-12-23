@@ -7,7 +7,7 @@ import cirrusUrl from './assets/cirrus.webp?url';
 import cloudTileUrl from './assets/cloudtile.webp?url';
 import { makeFlare } from './flare.ts';
 import { makeStars } from './stars.ts';
-import { dusk, fxMaterial, fxMesh, loadMap, noiseVolume, screenPass, smoothstep, VIEW_RAY_VERT } from './util.ts';
+import { dusk, fxMaterial, fxMesh, loadMap, noiseVolume, screenPass, smoothstep, VIEW_RAY_VERT, worldOf } from './util.ts';
 
 const SKY_FRAG = /* glsl */ `${SKY_GLSL}
 varying vec3 vDir; uniform sampler2D uCirrus, uTile; uniform float uTime; uniform vec3 uCam;
@@ -53,7 +53,7 @@ export function createSky(_layout: CityLayout, quality: Quality): RenderModule {
   flare.tint.value.setRGB(1, 0.58, 0.3); flare.gain.value = 0.75; flare.dip.value = 1.6; beams.visible = !low; object.add(screenPass(mat, 900), stars, flare.mesh, beams);
   return {
     object,
-    update(f: FrameCtx) { object.visible = f.phase !== 'orbit' && f.phase !== 'entry'; if (!object.visible) return; cam.value.copy(f.camera.position); fade.value = 0.22 + 0.2 * smoothstep(300, 1800, f.camera.position.y); },
+    update(f: FrameCtx) { object.visible = worldOf(f.sim) === 'city'; if (!object.visible) return; cam.value.copy(f.camera.position); fade.value = 0.22 + 0.2 * smoothstep(300, 1800, f.camera.position.y); },
   };
 }
 

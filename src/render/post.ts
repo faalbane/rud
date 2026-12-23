@@ -1,9 +1,10 @@
 /**
  * Post chain: AO + wet-street reflections (half res) -> combine with the FX buffer -> dual-filter bloom, streak, light shafts,
- * 1x1 exposure adaptation -> one uber pass to the canvas (motion blur, distortion, CA, tone map, grade, vignette, grain, bars).
+ * 1x1 exposure adaptation -> one uber pass to the canvas (motion blur, speed streaks, distortion, CA, tone map, grade, vignette, grain, bars).
  */
 import * as THREE from 'three';
 import type { Quality } from '../types.ts';
+import { CITY } from '../config.ts';
 import { SUN_COLOR, SUN_DIR } from './env.ts';
 import type { PipelineSpec } from './quality.ts';
 
@@ -31,11 +32,19 @@ export interface PostState {
   focus: number;
   /** World distance below which camera motion blur is suppressed (keeps the hero object sharp). */
   sharpWithin: number;
+  /** Radial streaking towards the edges, 0..1: speed. */
+  rush: number;
+  /** Lens: distance in focus (m) and how shallow it is, 0 = everything sharp, 1 = close-up. */
+  focusAt: number; aperture: number;
+  /** How wet the ground is: 1 = city streets, 0 = nothing down there reflects (the Moon). Water always does while this is above 0. */
+  wet: number;
+  /** Mist lying between the buildings, 0 = clear. */
+  mist: number;
   /** Skip history this frame (camera cut). */
   cut: boolean;
   waves: Distortion[];
 }
-export const defaultPostState = (): PostState => ({ flash: 0, aberration: 0, whiteout: 0, bars: 0, fade: 0, exposure: 1, space: 0, focus: 0, sharpWithin: 60, cut: true, waves: [] });
+export const defaultPostState = (): PostState => ({ flash: 0, aberration: 0, whiteout: 0, bars: 0, fade: 0, exposure: 1, space: 0, focus: 0, sharpWithin: 60, rush: 0, focusAt: 100, aperture: 0, wet: 1, mist: 0, cut: true, waves: [] });
 
 const VERT = /* glsl */ `in vec3 position; out vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const HEAD = /* glsl */ `precision highp float; precision highp sampler2D; in vec2 vUv; out vec4 oColor;
@@ -99,7 +108,7 @@ void main() { float z = sceneZ(vUv), sum = 1.0; vec4 c = textureLod(tIn, vUv, 0.
   oColor = c / sum; }`;
 
 /** Wet asphalt: march the mirrored ray for near-horizontal low surfaces; explosions in the FX buffer reflect too. */
-const SSR_FRAG = HEAD + DEPTH + /* glsl */ `uniform sampler2D tScene; uniform sampler2D tFx; uniform mat4 uView; uniform vec2 uSize; uniform float uTime;
+const SSR_FRAG = HEAD + DEPTH + /* glsl */ `uniform sampler2D tScene; uniform sampler2D tFx; uniform mat4 uView; uniform vec2 uSize; uniform float uTime; uniform float uWet;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 void main() {
@@ -109,7 +118,11 @@ void main() {
   if (w.y > 0.45 || w.y < -4.0) return;
   vec3 ddx = dFdx(w), ddy = dFdy(w), nn = normalize(cross(ddx, ddy)); if (abs(nn.y) < 0.93) return;
   bool water = w.y < -1.5;
-  float puddle = smoothstep(0.38, 0.72, vn(w.xz * 0.11) * 0.65 + vn(w.xz * 0.43) * 0.35), wet = water ? 1.0 : mix(0.3, 1.0, puddle), rough = water ? 0.03 : mix(0.085, 0.006, puddle);
+  // Rain falls on the town, not on the dry lake, the hills or the lawns: tarmac shines, everything between the kerbs only where a puddle stands.
+  vec2 town = 1.0 - smoothstep(vec2(HALF_X, HALF_Z), vec2(HALF_X, HALF_Z) + 60.0, abs(w.xz - vec2(0.0, 36.0)));
+  vec2 lane = abs(mod(w.xz - vec2(GRID_X, GRID_Z) + PITCH * 0.5, PITCH) - PITCH * 0.5); float road = 1.0 - smoothstep(ROAD - 0.5, ROAD + 0.5, min(lane.x, lane.y)), sky = town.x * town.y * mix(0.22, 1.0, road);
+  if (!water && sky < 0.01) return;
+  float puddle = smoothstep(0.38, 0.72, vn(w.xz * 0.11) * 0.65 + vn(w.xz * 0.43) * 0.35), wet = water ? 1.0 : mix(0.3 * road, 1.0, puddle) * sky, rough = water ? 0.03 : mix(0.085, 0.006, puddle);
   vec2 j = vec2(ign(gl_FragCoord.xy), ign(gl_FragCoord.yx + 17.0)) - 0.5;
   if (water) j += vec2(vn(w.xz * 0.35 + uTime * 0.6), vn(w.zx * 0.35 - uTime * 0.5)) - 0.5;
   vec3 n = normalize(vec3(j.x * rough, 1.0, j.y * rough)), v = normalize(w - uCamWorld[3].xyz), r = reflect(v, n); r.y = abs(r.y);
@@ -126,11 +139,18 @@ void main() {
   if (hit) { float a = pt, b = t; for (int i = 0; i < 4; i++) { float m = (a + b) * 0.5; vec3 q = o + rv * m; vec2 u = q.xy / (-q.z * uProj.xy) * 0.5 + 0.5; if (-q.z > sceneZ(u)) { b = m; uv = u; } else a = m; } }
   vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv); float edge = e.x * e.y;
   vec4 fx = textureLod(tFx, clamp(uv, 0.0, 1.0), 0.0); vec3 c = fx.rgb; if (hit) c += sane(textureLod(tScene, uv, 0.0).rgb) * (1.0 - fx.a);
+  c /= 1.0 + luma(c) * 0.16; // a flash in a puddle is a glint, not a second sun
   float k = wet * F * edge * (1.0 - smoothstep(450.0, 700.0, z));
-  oColor = vec4(min(c, vec3(40.0)) * k, hit ? k : k * fx.a);
+  oColor = vec4(c * k * uWet, (hit ? k : k * fx.a) * uWet);
 }`;
 
-const COMBINE_FRAG = HEAD + DEPTH + UPSAMPLE + /* glsl */ `uniform sampler2D tScene; uniform sampler2D tFx; uniform sampler2D tAo; uniform sampler2D tSsr; uniform vec2 uSize; uniform vec2 uFxSz; uniform vec2 uHalf;
+const COMBINE_FRAG = HEAD + DEPTH + UPSAMPLE + /* glsl */ `uniform sampler2D tScene; uniform sampler2D tFx; uniform sampler2D tAo; uniform sampler2D tSsr; uniform vec2 uSize; uniform vec2 uFxSz; uniform vec2 uHalf; uniform float uMist; uniform vec3 uSunD;
+/** Evening mist in the streets: thickest at the kerb, gone above the roofs, glowing towards the sun and blue away from it. Pulls the rows of buildings apart. */
+vec3 mist(vec3 c, float z) {
+  vec3 cam = uCamWorld[3].xyz, d = mat3(uCamWorld) * viewPos(vUv, 1.0); float l = length(d), dist = min(z * l, 1500.0); d /= l; const float H = 24.0;
+  float a = d.y / H, od = 0.00125 * uMist * exp(-max(cam.y, 0.0) / H) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a), f = (1.0 - exp(-max(od, 0.0))) * 0.8;
+  float s = dot(normalize(d.xz + 1e-5), normalize(uSunD.xz)) * 0.5 + 0.5; s *= s; return mix(c, mix(vec3(0.050, 0.062, 0.115), vec3(0.62, 0.25, 0.095), s * s * s), f);
+}
 #ifdef FXAA
 vec3 scene(vec2 uv) { // Lottes' console FXAA on reinhard luma, in one go with the composite
   vec2 e = 1.0 / uSize; vec3 m = textureLod(tScene, uv, 0.0).rgb;
@@ -161,8 +181,21 @@ void main() {
 #else
   w = upWeights(vUv, uFxSz, z, b); vec4 fx = upSample(tFx, b, uFxSz, w);
 #endif
+  if (uMist > 0.0 && z < 9000.0) c = mist(c, z);
   c = c * (1.0 - clamp(fx.a, 0.0, 1.0)) + fx.rgb;
   oColor = vec4(sane(c), 1.0);
+}`;
+
+/** Shallow focus for the close-ups and long lenses of a replay: golden-angle gather, near things may bleed over far ones but not the other way round. */
+const LENS_FRAG = HEAD + DEPTH + /* glsl */ `uniform sampler2D tIn; uniform vec2 uTexel; uniform float uFocusAt; uniform float uCoc;
+float coc(float z) { return min(abs(z - uFocusAt) / max(z, uFocusAt * 0.35), 1.0) * uCoc; }
+void main() {
+  float z = sceneZ(vUv), own = coc(z); vec3 c = textureLod(tIn, vUv, 0.0).rgb; float tot = 1.0, a = ign(gl_FragCoord.xy) * 6.2832;
+  for (int i = 1; i <= 34; i++) {
+    float r = sqrt(float(i) / 34.0) * uCoc; a += 2.39996; vec2 q = vUv + vec2(cos(a), sin(a)) * r * uTexel; float sz = sceneZ(q), sc = coc(sz); if (sz > z) sc = min(sc, own * 2.0);
+    vec3 s = min(textureLod(tIn, q, 0.0).rgb, vec3(24.0)); c += mix(c / tot, s, smoothstep(r - 0.7, r + 0.7, sc)); tot += 1.0;
+  }
+  oColor = vec4(c / tot, 1.0);
 }`;
 
 const DOWN_FRAG = HEAD + /* glsl */ `uniform sampler2D tIn; uniform vec2 uTexel; uniform float uKaris;
@@ -178,14 +211,17 @@ void main() { vec2 t = uTexel;
   c += (textureLod(tIn, vUv + vec2(t.x, 0), 0.0).rgb + textureLod(tIn, vUv - vec2(t.x, 0), 0.0).rgb + textureLod(tIn, vUv + vec2(0, t.y), 0.0).rgb + textureLod(tIn, vUv - vec2(0, t.y), 0.0).rgb) * 2.0;
   c += textureLod(tIn, vUv + t, 0.0).rgb + textureLod(tIn, vUv - t, 0.0).rgb + textureLod(tIn, vUv + vec2(t.x, -t.y), 0.0).rgb + textureLod(tIn, vUv + vec2(-t.x, t.y), 0.0).rgb;
   oColor = vec4(mix(textureLod(tBase, vUv, 0.0).rgb, c / 16.0, uMix), 1.0); }`;
-/** Anamorphic streak: only extreme highlights, blurred horizontally in two hops. */
-const STREAK_FRAG = HEAD + /* glsl */ `uniform sampler2D tIn; uniform vec2 uStep; uniform float uCut;
-void main() { vec3 s = vec3(0.0); float ws = 0.0; for (int i = -7; i <= 7; i++) { float w = exp(-abs(float(i)) * 0.32); vec3 c = textureLod(tIn, vUv + uStep * float(i), 0.0).rgb; s += c * smoothstep(uCut, uCut * 3.0 + 1e-3, luma(c) + (uCut > 0.0 ? 0.0 : 1.0)) * w; ws += w; } oColor = vec4(s / ws, 1.0); }`;
-/** Light shafts: sky radiance near the sun, blocked by geometry and smoke, smeared away from the sun. */
+/** Anamorphic streak: only small, extreme highlights (a lamp, a flash far off), blurred horizontally in two hops that fade to nothing at their ends. A big bright area has bright neighbours above and below and gets none: otherwise it would smear into a band. */
+const STREAK_FRAG = HEAD + /* glsl */ `uniform sampler2D tIn; uniform vec2 uStep; uniform float uCut; uniform float uUp;
+vec3 pick(vec2 uv) { vec3 c = textureLod(tIn, uv, 0.0).rgb; if (uCut <= 0.0) return c;
+  vec3 n = max(max(textureLod(tIn, uv + vec2(0.0, uUp), 0.0).rgb, textureLod(tIn, uv - vec2(0.0, uUp), 0.0).rgb), max(textureLod(tIn, uv + vec2(0.0, uUp * 2.6), 0.0).rgb, textureLod(tIn, uv - vec2(0.0, uUp * 2.6), 0.0).rgb));
+  float l = luma(c), k = smoothstep(uCut, uCut * 3.0, l) * clamp(1.0 - 1.5 * luma(n) / (l + 1e-3), 0.0, 1.0); return c * k / (1.0 + l * 0.05); }
+void main() { vec3 s = vec3(0.0); float ws = 0.0; for (int i = -8; i <= 8; i++) { float x = float(i) / 9.0, w = (1.0 - x * x) * (1.0 - x * x) * exp(-abs(x) * 2.0); s += pick(vUv + uStep * float(i)) * w; ws += w; } oColor = vec4(s / ws, 1.0); }`;
+/** Light shafts: sky radiance near the sun, blocked by geometry and smoke, smeared away from the sun. What comes out is only the light that has been cut into beams: where the view to the sun is open all along, the sky already glows by itself. */
 const RAYS_FRAG = HEAD + /* glsl */ `uniform sampler2D tDepth; uniform sampler2D tFx; uniform vec2 uSun; uniform float uAspect;
-void main() { vec2 d = (uSun - vUv) / 20.0 * 0.92; vec2 uv = vUv + d * ign(gl_FragCoord.xy); float s = 0.0, w = 1.0, ws = 0.0;
-  for (int i = 0; i < 20; i++) { vec2 q = (uv - uSun) * vec2(uAspect, 1.0); float sky = step(0.99999, textureLod(tDepth, uv, 0.0).r) * (1.0 - clamp(textureLod(tFx, uv, 0.0).a, 0.0, 1.0)); s += sky * exp(-dot(q, q) * 9.0) * w; ws += w; w *= 0.955; uv += d; }
-  oColor = vec4(vec3(s / ws), 1.0); }`;
+void main() { vec2 d = (uSun - vUv) / 24.0 * 0.94; vec2 uv = vUv + d * ign(gl_FragCoord.xy); float s = 0.0, o = 0.0, w = 1.0, ws = 0.0;
+  for (int i = 0; i < 24; i++) { vec2 q = (uv - uSun) * vec2(uAspect, 1.0), e = min(uv, 1.0 - uv); float g = exp(-dot(q, q) * 14.0) * smoothstep(-0.02, 0.05, min(e.x, e.y)), sky = step(0.99999, textureLod(tDepth, uv, 0.0).r) * (1.0 - clamp(textureLod(tFx, uv, 0.0).a, 0.0, 1.0)); s += sky * g * w; o += g * w; ws += w; w *= 0.96; uv += d; }
+  float open = s / max(o, 1e-3); oColor = vec4(vec3(s / ws * (1.0 - 0.75 * smoothstep(0.55, 1.0, open))), 1.0); }`;
 
 /** 1x1: log-average of a small bloom mip, centre-weighted, eased towards over time. */
 const EXPOSE_FRAG = HEAD + /* glsl */ `uniform sampler2D tIn; uniform sampler2D tPrev; uniform float uRateUp; uniform float uRateDown;
@@ -198,14 +234,14 @@ void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0
 const FINAL_FRAG = HEAD.replace('in vec2 vUv;', 'in vec2 vUv; flat in float vEv;') + DEPTH + /* glsl */ `
 uniform sampler2D tLit; uniform sampler2D tBloom; uniform sampler2D tStreak; uniform sampler2D tRays;
 uniform vec2 uSize; uniform vec2 uOut; uniform mat4 uPrevVP; uniform float uBlur; uniform float uSharpWithin; uniform float uSharpen;
-uniform float uFlash; uniform float uCA; uniform float uWhite; uniform float uBars; uniform float uFade; uniform float uExposure; uniform float uSpace; uniform float uFocus; uniform float uGrain; uniform float uTime; uniform vec3 uRays;
+uniform float uFlash; uniform float uCA; uniform float uWhite; uniform float uBars; uniform float uFade; uniform float uExposure; uniform float uSpace; uniform float uFocus; uniform float uGrain; uniform float uTime; uniform vec3 uRays; uniform float uRush;
 uniform vec4 uWave[${MAX_WAVES}]; uniform vec2 uWaveK[${MAX_WAVES}];
 /** Lottes' filmic curve on the peak channel with per-channel crosstalk: fire walks deep orange -> amber -> yellow -> white. */
 vec3 toneMap(vec3 c) {
   const float a = 1.36, ad = a * 0.977, B = TM_B, C = TM_C, CS = 6.0;
   float pk = max(max(c.r, max(c.g, c.b)), 1e-5); vec3 r = max(c / pk, 1e-4); pk = min(pk, 48.0);
   float t = clamp(pow(pk, a) / (pow(pk, ad) * B + C), 0.0, 1.0);
-  r = pow(r, vec3(a / CS)); r = mix(r, vec3(1.0), pow(vec3(t), vec3(5.0, 2.6, 7.0))); return t * pow(r, vec3(CS));
+  r = pow(r, vec3(a / CS)); r = mix(r, vec3(1.0), pow(vec3(t), vec3(4.6, 3.2, 6.4))); return t * pow(r, vec3(CS));
 }
 vec3 fetch(vec2 uv) { return textureLod(tLit, uv, 0.0).rgb; }
 void main() {
@@ -217,10 +253,18 @@ void main() {
   float z = sceneZ(uv); vec4 wp = uCamWorld * vec4(viewPos(uv, z), 1.0), pc = uPrevVP * wp;
   if (pc.w > 0.0) { vel = (uv - (pc.xy / pc.w * 0.5 + 0.5)) * uBlur * smoothstep(uSharpWithin * 0.75, uSharpWithin * 1.5, z); float vl = length(vel * vec2(asp, 1.0)); vel *= min(1.0, 0.03 / max(vl, 1e-6)); }
 #endif
+  if (uRush > 0.0) { // speed: the edges of the picture are torn outwards, the middle stays readable
+    float far = 1.0;
+#ifdef MOTION_BLUR
+    far = smoothstep(uSharpWithin * 0.6, uSharpWithin * 1.2, z);
+#endif
+    vel += (uv - 0.5) * smoothstep(0.03, 0.6, r2) * uRush * 0.15 * far;
+  }
+  int taps = uRush > 0.05 ? TAPS + TAPS : TAPS;
   if (dot(vel, vel) * uSize.x * uSize.x > 0.6 || uCA > 0.0005) {
-    vec3 ws = vec3(0.0);
-    for (int i = 0; i < TAPS; i++) {
-      float t = (float(i) + n) / float(TAPS) - 0.5; vec3 k = uCA > 0.0005 ? max(vec3(0.0), 1.0 - abs(vec3(t + 0.33, t, t - 0.33)) * 2.6) + 0.02 : vec3(1.0);
+    vec3 ws = vec3(0.0); float split = length(ca) / (length(ca) + 0.8 * length(vel) + 1e-6); // colour only the lens's own share of the smear: streaks are light, not rainbows
+    for (int i = 0; i < taps; i++) {
+      float t = (float(i) + n) / float(taps) - 0.5; vec3 k = mix(vec3(1.0), max(vec3(0.0), 1.0 - abs(vec3(t + 0.33, t, t - 0.33)) * 2.6) * 1.7 + 0.02, split);
       vec2 q = uv + vel * t + ca * t;
 #ifdef MOTION_BLUR
       float qz = sceneZ(q); k *= 0.02 + smoothstep(uSharpWithin * 0.6, uSharpWithin, max(qz, z < uSharpWithin ? 1e9 : 0.0)); // hero pixels never smear into the streaks
@@ -233,18 +277,18 @@ void main() {
     if (uSharpen > 0.0) { vec2 e = 1.0 / uSize; vec3 nb = (fetch(uv + vec2(e.x, 0)) + fetch(uv - vec2(e.x, 0)) + fetch(uv + vec2(0, e.y)) + fetch(uv - vec2(0, e.y))) * 0.25; vec3 d = c - nb; c = max(c + d * uSharpen / (1.0 + 2.0 * abs(luma(d)) / (luma(nb) + 0.05)), 0.0); }
   }
   vec3 bl = textureLod(tBloom, uv, 0.0).rgb;
-  c = mix(c, bl, 0.075 + 0.05 * min(uFlash, 1.0)) + textureLod(tStreak, uv, 0.0).rgb * vec3(0.55, 0.72, 1.0) * 0.16;
+  c = mix(c, bl, 0.075 + 0.11 * min(uFlash, 1.0)) + textureLod(tStreak, uv, 0.0).rgb * vec3(0.55, 0.72, 1.0) * 0.16;
 #ifdef GOD_RAYS
-  c += textureLod(tRays, uv, 0.0).r * uRays;
+  { float far = sceneZ(uv); c += textureLod(tRays, uv, 0.0).r * uRays * (1.0 - exp(-far / 420.0)) * (far > 12000.0 ? 0.45 : 1.0); } // haze needs depth: no veil on what stands right here, none on top of the sky's own glow
 #endif
-  c += vec3(1.0, 0.62, 0.32) * uFlash * uFlash * (0.6 - r2 * 0.3) + vec3(1.0, 0.86, 0.72) * uWhite * uWhite * 14.0;
+  c *= 1.0 + vec3(0.9, 0.62, 0.42) * uFlash; c += vec3(1.0, 0.56, 0.26) * uFlash * uFlash * 0.13 + vec3(1.0, 0.86, 0.72) * uWhite * uWhite * 14.0;
   c *= exp2(vEv) * uExposure * (1.0 - smoothstep(0.12, 1.25, r2) * (0.55 + 0.35 * uFocus));
   c = toneMap(c);
   // Grade in display-ish space: teal shadows, amber lights, gentle S.
   c = sqrt(c); float l = luma(c);
-  vec3 shade = mix(vec3(0.955, 1.0, 1.06), vec3(0.97, 0.99, 1.05), uSpace), light = mix(vec3(1.035, 1.0, 0.95), vec3(1.0), uSpace);
+  vec3 shade = mix(vec3(0.91, 1.0, 1.085), vec3(0.97, 0.99, 1.05), uSpace), light = mix(vec3(1.04, 1.0, 0.94), vec3(1.0), uSpace);
   c *= mix(shade, light, smoothstep(0.12, 0.7, l)); c = mix(vec3(l), c, 1.1 - 0.35 * uFocus * (1.0 - smoothstep(0.35, 0.8, l)));
-  c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), 0.28); c = c * c;
+  c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), mix(0.4, 0.28, uSpace)); c = c * c;
   c = mix(c, vec3(1.0, 0.985, 0.96), smoothstep(0.72, 1.0, uWhite)); c *= 1.0 - uFade;
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   uvec2 gp = uvec2(gl_FragCoord.xy); uint gh = gp.x * 1597334677u ^ gp.y * 3812015801u ^ uint(uTime * 240.0) * 2798796415u; gh = (gh ^ (gh >> 15)) * 2246822519u; gh ^= gh >> 13; // triangular film grain, also dithers 8-bit
@@ -265,7 +309,7 @@ type Uniforms = Record<string, THREE.IUniform>;
 export class PostChain {
   readonly state: PostState = defaultPostState();
   private quad: THREE.Mesh; private cam = new THREE.Camera();
-  private half: THREE.WebGLRenderTarget[] = []; private lit!: THREE.WebGLRenderTarget; private down: THREE.WebGLRenderTarget[] = []; private up: THREE.WebGLRenderTarget[] = [];
+  private half: THREE.WebGLRenderTarget[] = []; private lit!: THREE.WebGLRenderTarget; private soft: THREE.WebGLRenderTarget | null = null; /** The lens pass has been compiled. */ private primed = false; private down: THREE.WebGLRenderTarget[] = []; private up: THREE.WebGLRenderTarget[] = [];
   private streak: THREE.WebGLRenderTarget[] = []; private rays!: THREE.WebGLRenderTarget; private expose: THREE.WebGLRenderTarget[];
   private shared: Uniforms; private mats: Record<string, THREE.RawShaderMaterial> = {};
   private prevVP = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private v3 = new THREE.Vector3(); private v4 = new THREE.Vector4();
@@ -297,17 +341,18 @@ export class PostChain {
     const tex = () => ({ value: null as THREE.Texture | null }), vec = () => ({ value: new THREE.Vector2() });
     this.mat('ao', AO_FRAG, { uSize: vec(), uRadius: { value: 2.6 } });
     this.mat('blur', BLUR_FRAG, { tIn: tex(), uDir: vec() });
-    this.mat('ssr', SSR_FRAG, { tScene: tex(), tFx: tex(), uView: { value: new THREE.Matrix4() }, uSize: vec(), uTime: { value: 0 } });
-    this.mat('combine', COMBINE_FRAG, { tScene: tex(), tFx: tex(), tAo: tex(), tSsr: tex(), uSize: vec(), uFxSz: vec(), uHalf: vec() },
+    this.mat('ssr', SSR_FRAG, { tScene: tex(), tFx: tex(), uView: { value: new THREE.Matrix4() }, uSize: vec(), uTime: { value: 0 }, uWet: { value: 1 } }, { HALF_X: '500.0', HALF_Z: '430.0', GRID_X: CITY.X0.toFixed(1), GRID_Z: CITY.Z0.toFixed(1), PITCH: CITY.PITCH.toFixed(1), ROAD: (CITY.ROAD / 2).toFixed(1) });
+    this.mat('combine', COMBINE_FRAG, { tScene: tex(), tFx: tex(), tAo: tex(), tSsr: tex(), uSize: vec(), uFxSz: vec(), uHalf: vec(), uMist: { value: 0 }, uSunD: { value: SUN_DIR } },
       { ...(spec.msaa ? {} : { FXAA: 1 }), ...(q.ssao ? { AO: 1 } : {}), ...(q.ssr ? { SSR: 1 } : {}), ...(spec.fxScale >= 1 ? { FX_FULL: 1 } : {}) });
+    if (q.tier !== 'low') this.mat('lens', LENS_FRAG, { tIn: tex(), uTexel: vec(), uFocusAt: { value: 100 }, uCoc: { value: 0 } }); this.primed = false;
     this.mat('down', DOWN_FRAG, { tIn: tex(), uTexel: vec(), uKaris: { value: 0 } });
     this.mat('up', UP_FRAG, { tIn: tex(), tBase: tex(), uTexel: vec(), uMix: { value: 0.6 } });
-    this.mat('streak', STREAK_FRAG, { tIn: tex(), uStep: vec(), uCut: { value: 0 } });
+    this.mat('streak', STREAK_FRAG, { tIn: tex(), uStep: vec(), uCut: { value: 0 }, uUp: { value: 0 } });
     this.mat('rays', RAYS_FRAG, { tFx: tex(), uSun: vec(), uAspect: { value: 1 } });
     this.mat('expose', EXPOSE_FRAG, { tIn: tex(), tPrev: tex(), uRateUp: { value: 1 }, uRateDown: { value: 1 } });
     this.mat('final', FINAL_FRAG, {
       tLit: tex(), tBloom: tex(), tStreak: tex(), tRays: tex(), tExposure: tex(), uSize: vec(), uOut: vec(), uPrevVP: { value: this.prevVP }, uBlur: { value: 0 }, uSharpWithin: { value: 60 }, uSharpen: { value: 0 },
-      uFlash: { value: 0 }, uCA: { value: 0 }, uWhite: { value: 0 }, uBars: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uSpace: { value: 0 }, uFocus: { value: 0 }, uGrain: { value: 0.013 }, uTime: { value: 0 }, uRays: { value: new THREE.Vector3() },
+      uFlash: { value: 0 }, uCA: { value: 0 }, uWhite: { value: 0 }, uBars: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uSpace: { value: 0 }, uFocus: { value: 0 }, uGrain: { value: 0.013 }, uTime: { value: 0 }, uRays: { value: new THREE.Vector3() }, uRush: { value: 0 },
       uWave: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWaveK: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector2(1, 0)) },
     }, { ...TM, TAPS: q.tier === 'low' ? 5 : q.tier === 'medium' ? 7 : 11, ...(q.motionBlur ? { MOTION_BLUR: 1 } : {}), ...(spec.godRays ? { GOD_RAYS: 1 } : {}) }, FINAL_VERT);
     if (this.w) this.resize(this.w, this.h, this.outW, this.outH);
@@ -315,8 +360,8 @@ export class PostChain {
 
   resize(w: number, h: number, outW: number, outH: number): void {
     this.w = w; this.h = h; this.outW = outW; this.outH = outH;
-    for (const t of [this.lit, this.rays, ...this.half, ...this.down, ...this.up, ...this.streak]) t?.dispose();
-    this.lit = this.rt(w, h, THREE.LinearFilter, this.quality.tier === 'low');
+    for (const t of [this.lit, this.soft, this.rays, ...this.half, ...this.down, ...this.up, ...this.streak]) t?.dispose();
+    this.lit = this.rt(w, h, THREE.LinearFilter, this.quality.tier === 'low'); this.soft = this.quality.tier === 'low' ? null : this.rt(w, h, THREE.LinearFilter, true);
     const need = this.quality.ssao || this.quality.ssr; this.half = need ? Array.from({ length: 4 }, () => this.rt(w / 2, h / 2)) : [];
     // The bloom chain hangs off a fixed 540-line base so the look (and cost) is independent of resolution.
     const k = Math.min(1, 540 / Math.min(h, w)) * 0.5; this.down = []; this.up = [];
@@ -343,20 +388,22 @@ export class PostChain {
       M.blur.uniforms.tIn.value = h1.texture; M.blur.uniforms.uDir.value.set(0, 1 / hh); this.pass('blur', h0);
     }
     if (this.quality.ssr) {
-      const u = M.ssr.uniforms; u.tScene.value = hdr.texture; u.tFx.value = fx.texture; u.uView.value.copy(camera.matrixWorldInverse); u.uSize.value.set(hw, hh); u.uTime.value = this.time; this.pass('ssr', h2);
+      const u = M.ssr.uniforms; u.tScene.value = hdr.texture; u.tFx.value = fx.texture; u.uView.value.copy(camera.matrixWorldInverse); u.uSize.value.set(hw, hh); u.uTime.value = this.time; u.uWet.value = st.wet; this.pass('ssr', h2);
       M.blur.uniforms.tIn.value = h2.texture; M.blur.uniforms.uDir.value.set(1.3 / hw, 0); this.pass('blur', h3);
       M.blur.uniforms.tIn.value = h3.texture; M.blur.uniforms.uDir.value.set(0, 2.2 / hh); this.pass('blur', h2);
     }
     {
       const u = M.combine.uniforms; u.tScene.value = hdr.texture; u.tFx.value = fx.texture; u.tAo.value = h0?.texture ?? null; u.tSsr.value = h2?.texture ?? null;
-      u.uSize.value.set(this.w, this.h); u.uFxSz.value.set(fx.width, fx.height); u.uHalf.value.set(hw, hh); this.pass('combine', this.lit);
+      u.uSize.value.set(this.w, this.h); u.uFxSz.value.set(fx.width, fx.height); u.uHalf.value.set(hw, hh); u.uMist.value = st.mist; this.pass('combine', this.lit);
     }
-    let src = this.lit;
+    let lit = this.lit; const blur = st.aperture * 0.0125 * Math.min(this.h, this.w * 0.75);
+    if (this.soft && (blur > 0.6 || !this.primed)) { const u = M.lens.uniforms; u.tIn.value = lit.texture; u.uTexel.value.set(1 / this.w, 1 / this.h); u.uFocusAt.value = st.focusAt; u.uCoc.value = Math.max(0.01, blur); this.pass('lens', this.soft); this.primed = true; if (blur > 0.6) lit = this.soft; } // run once unseen during warm-up
+    let src = lit;
     for (let i = 0; i < MIPS; i++) { const u = M.down.uniforms; u.tIn.value = src.texture; const s = i === 0 ? Math.max(1, this.w / this.down[0].width / 2) : 1; u.uTexel.value.set(s / src.width, s / src.height); u.uKaris.value = i === 0 ? 1 : 0; this.pass('down', this.down[i]); src = this.down[i]; }
     for (let i = MIPS - 2; i >= 0; i--) { const u = M.up.uniforms; u.tIn.value = src.texture; u.tBase.value = this.down[i].texture; u.uTexel.value.set(1 / src.width, 1 / src.height); u.uMix.value = 0.58 + i * 0.02; this.pass('up', this.up[i]); src = this.up[i]; }
     {
-      const u = M.streak.uniforms, d = this.down[1]; u.tIn.value = d.texture; u.uStep.value.set(1.6 / d.width, 0); u.uCut.value = 7; this.pass('streak', this.streak[0]);
-      u.tIn.value = this.streak[0].texture; u.uStep.value.set(9 / d.width, 0); u.uCut.value = 0; this.pass('streak', this.streak[1]);
+      const u = M.streak.uniforms, d = this.down[1]; u.tIn.value = d.texture; u.uStep.value.set(1.6 / d.width, 0); u.uCut.value = 7; u.uUp.value = 3 / d.height; this.pass('streak', this.streak[0]);
+      u.tIn.value = this.streak[0].texture; u.uStep.value.set(8 / d.width, 0); u.uCut.value = 0; this.pass('streak', this.streak[1]);
     }
     const F = M.final.uniforms, facing = this.v3.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse).z < 0;
     this.v3.copy(SUN_DIR).multiplyScalar(5000).add(camera.position).project(camera);
@@ -365,15 +412,15 @@ export class PostChain {
       const off = Math.max(Math.abs(this.v3.x), Math.abs(this.v3.y)); shaft = facing ? Math.max(0, 1 - Math.max(0, off - 0.9) / 0.7) * (1 - st.space) : 0;
       if (shaft > 0) { const u = M.rays.uniforms; u.tFx.value = fx.texture; u.uSun.value.set(this.v3.x * 0.5 + 0.5, this.v3.y * 0.5 + 0.5); u.uAspect.value = this.w / this.h; this.pass('rays', this.rays); }
     }
-    F.uRays.value.set(SUN_COLOR.r, SUN_COLOR.g, SUN_COLOR.b).multiplyScalar(0.42 * shaft); F.tRays.value = this.rays.texture;
+    F.uRays.value.set(SUN_COLOR.r, SUN_COLOR.g, SUN_COLOR.b).multiplyScalar(0.5 * shaft); F.tRays.value = this.rays.texture;
     {
       const u = M.expose.uniforms, a = this.expose[this.flip], b = this.expose[1 - this.flip]; u.tIn.value = this.down[4].texture; u.tPrev.value = a.texture;
       u.uRateUp.value = st.cut ? 1 : 1 - Math.exp(-dt * 7); u.uRateDown.value = st.cut ? 1 : 1 - Math.exp(-dt * 1.3); this.pass('expose', b); this.flip = 1 - this.flip; F.tExposure.value = b.texture;
     }
-    F.tLit.value = this.lit.texture; F.tBloom.value = src.texture; F.tStreak.value = this.streak[1].texture; F.uSize.value.set(this.w, this.h); F.uOut.value.set(this.outW, this.outH);
+    F.tLit.value = lit.texture; F.tBloom.value = src.texture; F.tStreak.value = this.streak[1].texture; F.uSize.value.set(this.w, this.h); F.uOut.value.set(this.outW, this.outH);
     // Constant 1/160 s shutter whatever the frame rate.
     F.uBlur.value = dt > 0 ? Math.min(1, 1 / 160 / dt) : 0; F.uSharpWithin.value = st.sharpWithin; F.uSharpen.value = this.quality.tier === 'low' ? 0 : this.w < this.outW ? 0.55 : 0.25;
-    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014; F.uWhite.value = st.whiteout; F.uBars.value = st.bars; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
+    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014 + st.rush * 0.006; F.uRush.value = st.rush < 0.02 ? 0 : st.rush; F.uWhite.value = st.whiteout; F.uBars.value = st.bars; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
     for (let i = 0; i < MAX_WAVES; i++) {
       const w = st.waves[i], o = F.uWave.value[i] as THREE.Vector4;
       if (!w || w.strength <= 0) { o.w = 0; continue; }

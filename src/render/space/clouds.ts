@@ -8,7 +8,7 @@ import cloudAUrl from './assets/cloudA.webp?url';
 import cloudBUrl from './assets/cloudB.webp?url';
 import cloudTileUrl from './assets/cloudtile.webp?url';
 import { fxBlending, LAYER_FX } from '../passes.ts';
-import { fxMaterial, fxMesh, lcg, loadMap, noiseVolume, screenPass, smoothstep, VIEW_RAY_VERT } from './util.ts';
+import { fxMaterial, fxMesh, lcg, loadMap, noiseVolume, screenPass, smoothstep, VIEW_RAY_VERT, worldOf } from './util.ts';
 
 interface Puff { x: number; y: number; z: number; size: number; tile: number; alpha: number; flip: number; scud: number }
 
@@ -70,12 +70,12 @@ void main() { vec3 d = normalize(vDir), x = normalize(cross(uAxis, vec3(0.0, 1.0
   return {
     object,
     update(f: FrameCtx) {
-      object.visible = f.phase !== 'orbit' && f.phase !== 'entry'; if (!object.visible) return;
+      object.visible = worldOf(f.sim) === 'city'; if (!object.visible) return;
       const c = f.camera.position, m = f.camera.matrixWorldInverse.elements; let moved = first; first = false;
       for (let i = 0; i < n; i++) { const p = puffs[i]; key[i] = m[2] * (p.x - c.x) + m[6] * (p.y - c.y) + m[10] * (p.z - c.z); } // view z: most negative = farthest
       for (let i = 1; i < n; i++) { const o = order[i], k = key[o]; let j = i - 1; while (j >= 0 && key[order[j]] > k) { order[j + 1] = order[j]; j--; } if (j + 1 !== i) { order[j + 1] = o; moved = true; } }
       if (moved) write();
-      const t = f.sim.phaseTime, v = f.phase === 'approach' ? 1 - smoothstep(0.12, 1.05, t) : 0; veil.uVeil.value = v; veilMesh.visible = v > 0.01;
+      const t = f.sim.phaseTime, v = f.phase === 'approach' ? 1 - smoothstep(0.02, 0.55, t) : 0; /* torn open at once: the city is what we came for */ veil.uVeil.value = v; veilMesh.visible = v > 0.01;
       if (veilMesh.visible) { veil.uAxis.value.fromArray(f.sim.rocket.vel).normalize(); veil.uRun.value = t * f.sim.rocket.speed; }
     },
   };

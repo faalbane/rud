@@ -1,13 +1,17 @@
-/** The player's rocket in every phase: hull, soot and heat glow, exhaust, plasma, vapour cone, contrail, and the three pieces it becomes. */
+/** The player's rocket in every world: hull, soot and heat glow, exhaust, plasma, what the air does about it (hyper.ts), contrail, the three pieces it becomes, and the ring ship it may have on its nose. */
 import * as THREE from 'three';
-import type { Quality } from '../../types.ts';
+import type { Quality, SimEvent, World } from '../../types.ts';
 import { SKY_GLSL } from '../env.ts';
 import { makeSurfMaterial, type ModelLibrary } from '../models/index.ts';
 import type { FrameCtx, RenderModule } from '../module.ts';
-import { makeMotes } from './motes.ts';
+import { Hyper } from './hyper.ts';
 import { makeOrbitEnv } from './orbitenv.ts';
 import { Plume } from './plume.ts';
-import { damp, dusk, fxMaterial, fxMesh, HASH_GLSL, noiseVolume, shareModels, smoothstep } from './util.ts';
+import { RingShip } from './ringship.ts';
+import { Trails } from './trails.ts';
+import { Wreck } from './wreck.ts';
+import { coarse } from './coarse.ts';
+import { damp, dusk, fxMaterial, fxMesh, HASH_GLSL, noiseVolume, shareModels, smoothstep, worldOf } from './util.ts';
 
 const TAIL = 23;
 const fq = new THREE.Quaternion();
@@ -85,49 +89,51 @@ void main() { float life = 0.32 + 0.5 * h11(aId * 7.7), ph = uTime / life + h11(
     fragmentShader: /* glsl */ `varying vec2 vQ; varying float vI; varying float vH; varying float vZ; void main() { float e = 1.0 - vQ.x * vQ.x; gl_FragColor = vec4(mix(vec3(1.0, 0.82, 0.5), vec3(1.0, 0.26, 0.05), vH) * e * (1.0 - vQ.y) * vI * 15.0 * rudSoft(vZ, 1.0), 0.0); }` }), 43) };
 }
 
-/** Condensation cone while pushing through the speed of sound. */
-function makeCone() {
-  const amt = { value: 0 }, g = new THREE.CylinderGeometry(9.5, 2.2, 9, 48, 6, true).rotateX(Math.PI / 2).translate(0, 0, 3.5);
-  return { amt, mesh: fxMesh(g, fxMaterial({ uniforms: { uAmt: amt, uNoise: { value: noiseVolume() } }, vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vN = normalMatrix * normal; vec4 v = modelViewMatrix * vec4(position, 1.0); vV = v.xyz; gl_Position = projectionMatrix * v; }',
-    fragmentShader: /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform float uAmt, uTime; varying vec3 vP; varying vec3 vN; varying vec3 vV; void main() { float k = (vP.z + 1.0) / 9.0, a = atan(vP.y, vP.x), n = texture(uNoise, vec3(cos(a) * 0.6, sin(a) * 0.6, k * 0.3 - uTime * 2.0)).r, f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-      float d = smoothstep(0.0, 0.14, k) * pow(1.0 - clamp(k, 0.0, 1.0), 1.3) * (0.35 + 0.9 * n) * (0.35 + 0.65 * f) * uAmt * 0.34; gl_FragColor = vec4(vec3(1.0, 0.86, 0.80) * d * 1.1, d); }` }), 39) };
+export interface RocketModule extends RenderModule {
+  /** Heat haze around the bow above Mach 2, for one slot of PostState.waves. */
+  readonly shimmer: Hyper['shimmer'];
+  readonly ring: RingShip;
 }
 
-export function createRocket(models: ModelLibrary, quality: Quality): RenderModule {
+export function createRocket(models: ModelLibrary, quality: Quality): RocketModule {
   shareModels(models);
   const object = new THREE.Group(), ship = new THREE.Group(), model = models.rocket(), low = quality.tier === 'low'; object.name = 'rocket'; object.add(ship);
   const u: HullUniforms = { uHeat: { value: 0 }, uSoot: { value: 0.45 }, uFlame: { value: 0 }, uFlameV: { value: new THREE.Vector3() }, uTorn: { value: 0 } };
   const mat = hullMaterial(u, 0, false), body = new THREE.Mesh(model.body, mat); body.castShadow = body.receiveShadow = true; body.frustumCulled = false; ship.add(body);
-  const plume = new Plume(quality), embers = makeEmbers(Math.round(260 * quality.particles) + 60), cone = makeCone(), trail = new Contrail(low ? 140 : 260, low ? 13 : 8), motes = makeMotes(Math.round(140 * quality.particles) + 30);
-  ship.add(plume.flame, plume.plasma, embers.mesh, cone.mesh); object.add(trail.mesh, motes.mesh);
+  const plume = new Plume(quality), embers = makeEmbers(Math.round(260 * quality.particles) + 60), hyper = new Hyper(quality), trail = new Contrail(low ? 160 : 300, low ? 16 : 10);
+  const streaks = new Trails(low ? 140 : 180), ring = new RingShip(models, quality, streaks), wreck = new Wreck(models, quality, streaks);
+  ship.add(plume.flame, plume.plasma, embers.mesh, hyper.riding); object.add(trail.mesh, hyper.world, streaks.mesh, ring.object, wreck.object);
   const du: HullUniforms = { uHeat: { value: 0.35 }, uSoot: { value: 1 }, uFlame: { value: 0 }, uFlameV: u.uFlameV, uTorn: { value: 1 } };
-  const parts = model.sections.map((g, i) => { g.computeBoundingBox(); const b = g.boundingBox!, ends = { value: new THREE.Vector2(i === 0 ? -1e3 : b.min.z, i === 2 ? 1e3 : b.max.z) }, m = new THREE.Mesh(g, hullMaterial({ ...du, uEnds: ends }, model.sectionOffsets[i], true)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; (m.material as THREE.MeshStandardMaterial).userData.uState.set(0.4 + 0.12 * i, 0.5, 0, 0.21 + i * 0.27); object.add(m); return m; });
-  const all = [body, ...parts].map((m) => m.material as THREE.MeshStandardMaterial);
-  let orbitEnv: THREE.Texture | null = null, inOrbit: boolean | null = null, soot = 0.45, heat = 0; const pa = new THREE.Vector3(), qa = new THREE.Quaternion(), tail = new THREE.Vector3(), fl = new THREE.Vector3();
+  const parts = model.sections.map((g, i) => { g.computeBoundingBox(); const b = g.boundingBox!, ends = { value: new THREE.Vector2(i === 0 ? -1e3 : b.min.z, i === 2 ? 1e3 : b.max.z) }, m = new THREE.Mesh(g, hullMaterial({ ...du, uEnds: ends }, model.sectionOffsets[i], true)); m.castShadow = !low; m.receiveShadow = true; m.frustumCulled = false; m.visible = false; (m.material as THREE.MeshStandardMaterial).userData.uState.set(0.4 + 0.12 * i, 0.5, 0, 0.21 + i * 0.27); object.add(m); return m; });
+  // [closest distance at which it will do, geometry]: a broken section is 15 000 triangles, four times over with its shadows, and from across the street nobody can count the rivets.
+  const lods = model.sections.map((g): [number, THREE.BufferGeometry][] => (low ? [[0, coarse(g, 0.25)], [32, coarse(g, 0.5)]] : [[0, g], [95, coarse(g, 0.18)], [210, coarse(g, 0.4)]]));
+  const all = [body, ...parts].map((m) => m.material as THREE.MeshStandardMaterial).concat(ring.mats, wreck.mats);
+  let orbitEnv: THREE.Texture | null = null, lit: World | null = null, soot = 0.45, heat = 0; const pa = new THREE.Vector3(), qa = new THREE.Quaternion(), tail = new THREE.Vector3(), fl = new THREE.Vector3();
   const box = plume.f.uZ0; box.value = (model.body.boundingBox ?? (model.body.computeBoundingBox(), model.body.boundingBox!)).max.z - 0.15;
 
   return {
-    object,
+    object, shimmer: hyper.shimmer, ring,
     update(f: FrameCtx) {
-      const { sim, alpha, dt } = f, r = sim.rocket, space = f.phase === 'orbit' || f.phase === 'entry', flying = !r.wrecked;
+      const { sim, alpha, dt } = f, r = sim.rocket, world = worldOf(sim), space = world !== 'city', flying = !r.wrecked;
       if (!orbitEnv) orbitEnv = makeOrbitEnv(f.renderer);
-      if (space !== inOrbit) { inOrbit = space; for (const m of all) { m.envMap = space ? orbitEnv : dusk.map ?? orbitEnv; m.envMapIntensity = space ? 1.2 : 1; } }
+      if (world !== lit) { lit = world; if (world !== 'moon') for (const m of all) { m.envMap = space ? orbitEnv : dusk.map ?? orbitEnv; m.envMapIntensity = space ? 1.2 : 1; } } // on the Moon the game sets its own
       ship.visible = flying || !sim.bodies.some((b) => b.kind === 'rocket');
       pa.fromArray(r.prev).lerp(tail.fromArray(r.pos), alpha); qa.set(r.prevQuat[0], r.prevQuat[1], r.prevQuat[2], r.prevQuat[3]).slerp(fq.set(r.quat[0], r.quat[1], r.quat[2], r.quat[3]), alpha); ship.position.copy(pa); ship.quaternion.copy(qa);
-      const alt = Number.isFinite(r.altKm) ? r.altKm : 408, vac = space ? smoothstep(18, 95, alt) : 0;
-      const plasma = f.phase === 'entry' ? r.heat : f.phase === 'approach' ? r.heat * (1 - smoothstep(0.1, 1.1, sim.phaseTime)) : f.phase === 'orbit' ? r.heat * 0.6 : 0;
-      heat = Math.max(space ? r.heat * 0.9 : r.heat, damp(heat, 0, 0.35, dt)); if (f.phase === 'orbit') heat = r.heat; soot = f.phase === 'orbit' ? 0.45 : Math.max(soot, 0.45 + 0.5 * Math.min(1, r.heat * 1.2)); u.uHeat.value = flying ? heat : 0; u.uSoot.value = soot;
-      plume.update(r.burning && flying, vac, flying ? plasma : 0, dt, f.time); embers.amt.value = flying ? smoothstep(0.08, 0.7, plasma) * 0.9 : 0; embers.mesh.visible = embers.amt.value > 0.01;
+      const alt = Number.isFinite(r.altKm) ? r.altKm : 408, vac = world === 'moon' ? 1 : space ? smoothstep(18, 95, alt) : 0, big = sim.docked && flying ? 1 : 0, air = f.phase === 'approach' && flying;
+      hyper.update(air, pa, r.vel, r.speed, f.camera.position, vac, big, dt, f.time, sim.phaseTime);
+      const wind = f.phase === 'entry' ? r.heat : air ? Math.max(r.heat * (1 - smoothstep(0.1, 1.1, sim.phaseTime)), 0.62 * hyper.hot) : f.phase === 'orbit' ? r.heat * 0.6 : 0, plasma = wind * (1 - 0.6 * big); plume.p.uWhite.value = air ? hyper.hot * 0.8 : 0;
+      heat = Math.max(space ? r.heat * 0.9 : Math.max(r.heat, 0.75 * hyper.hot), damp(heat, 0, 0.35, dt)); if (f.phase === 'orbit') heat = r.heat; soot = f.phase === 'orbit' ? 0.45 : Math.max(soot, 0.45 + 0.5 * Math.min(1, r.heat * 1.2)); u.uHeat.value = flying ? heat : 0; u.uSoot.value = soot;
+      plume.update(r.burning && flying, vac, flying ? plasma : 0, dt, f.time, hyper.fast); embers.amt.value = flying ? smoothstep(0.08, 0.7, plasma) * 0.9 * (1 - 0.5 * big) : 0; embers.mesh.visible = embers.amt.value > 0.01;
       // slip: the wake lags behind lateral motion
       fl.fromArray(r.vel).applyQuaternion(fq.copy(qa).invert()); const sp = Math.max(1, Math.abs(fl.z)); plume.p.uSlip.value.set(THREE.MathUtils.clamp(fl.x / sp, -0.4, 0.4), THREE.MathUtils.clamp(fl.y / sp, -0.4, 0.4)).multiplyScalar(6);
       const thr = plume.throttle; u.uFlame.value = thr * (vac > 0.5 ? 0.7 : 1); fl.set(0, 0, TAIL + 7).applyQuaternion(qa).add(pa).applyMatrix4(f.camera.matrixWorldInverse); u.uFlameV.value.copy(fl);
-      const air = f.phase === 'approach' && flying; cone.amt.value = air ? Math.exp(-(((r.speed - 372) / 26) ** 2)) * smoothstep(0.6, 1.2, sim.phaseTime) : 0; cone.mesh.visible = cone.amt.value > 0.02;
-      motes.mesh.visible = air; if (air) { motes.uniforms.uCamP.value.copy(f.camera.position); motes.uniforms.uVel.value.fromArray(r.vel); motes.uniforms.uAmt.value = 0.10 + 0.30 * smoothstep(300, 520, r.speed); }
       if (air) { tail.set(0, 0, TAIL + 4 + thr * 16).applyQuaternion(qa).add(pa); trail.add(tail.x, tail.y, tail.z, r.burning ? 1 : 0.42, f.time); }
+      streaks.begin(); ring.update(f, pa, qa, vac, wind); wreck.update(f, pa); streaks.end();
       for (const p of parts) p.visible = false;
-      if (!flying) for (const b of sim.bodies) if (b.kind === 'rocket' && !b.hidden) { const m = parts[b.ref]; if (!m) continue; m.visible = true; m.position.fromArray(b.prev).lerp(tail.fromArray(b.pos), alpha); m.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(fq.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), alpha); }
+      if (!flying) for (const b of sim.bodies) if (b.kind === 'rocket' && !b.hidden) { const m = parts[b.ref]; if (!m) continue; m.visible = true; m.position.fromArray(b.prev).lerp(tail.fromArray(b.pos), alpha); const far = m.position.distanceTo(f.camera.position) * Math.tan((f.camera.fov * Math.PI) / 360) * 1.6; for (const [from, g] of lods[b.ref]) if (far >= from) m.geometry = g; m.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(fq.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), alpha); }
       if (!flying) { du.uTorn.value = damp(du.uTorn.value, 0.35, 0.10, dt); du.uHeat.value = damp(du.uHeat.value, 0, 0.12, dt); }
     },
-    reset() { trail.reset(); plume.reset(); soot = 0.45; heat = 0; du.uTorn.value = 1; du.uHeat.value = 0.35; for (const p of parts) p.visible = false; },
+    onEvents(events: readonly SimEvent[], f: FrameCtx) { for (const e of events) { hyper.onEvent(e, f.time, f.sim.rocket.vel); ring.onEvent(e, f); wreck.onEvent(e, f); } },
+    reset() { trail.reset(); plume.reset(); hyper.reset(); ring.reset(); wreck.reset(); lit = null; soot = 0.45; heat = 0; du.uTorn.value = 1; du.uHeat.value = 0.35; for (const p of parts) p.visible = false; },
   };
 }

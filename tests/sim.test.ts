@@ -89,7 +89,8 @@ test('the referee accepts honest runs and rejects edited ones', () => {
   assert.equal(ok.stats.impactPlace, runs[0].sim.stats.impactPlace);
   const r = decodeReplay(codes[2]);
   assert.equal(runReplay(encodeReplay({ ...r, score: r.score * 2 })).ok, false);
-  assert.equal(runReplay(encodeReplay({ ...r, steps: r.steps - 40 })).ok, false);
+  const steps = r.steps - 40; assert.equal(runReplay(encodeReplay({ ...r, steps, frames: r.frames.slice(0, Math.ceil(steps / INPUT_EVERY)) })).ok, false);
+  assert.throws(() => runReplay(encodeReplay({ ...r, steps })), /leftovers/); // more inputs than time
   assert.equal(runReplay(encodeReplay({ ...r, v: r.v + 1 })).ok, false);
 });
 

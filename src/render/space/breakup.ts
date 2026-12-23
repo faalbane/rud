@@ -24,33 +24,35 @@ function dismantle(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry 
 }
 
 const MOVE = /* glsl */ `
-float bT = uBTime - aHit.x, bS = fract(aPiece.w), bSize = floor(aPiece.w) * 0.1; vec3 bR = h31(bS * 97.3 + aHit.y), bQ = h31(bS * 41.9 + aHit.y + 7.0), bAx = normalize(bR - 0.5 + 1e-3);
-float bA = bT * (0.8 + 7.0 * bQ.x) / (0.6 + 0.18 * bSize), bC = cos(bA), bSn = sin(bA), bMv = (1.0 - exp(-aHit.z * bT)) / aHit.z, bG = (1.0 - smoothstep(aHit.w * 0.8, aHit.w, bT)) * step(0.0, bT); vBT = bT;
+float bAge = uBTime - aHit.x, bFar = distance(aPiece.xyz, aFrom.xyz), bT = max(bAge - bFar * aFrom.w, 0.0), bS = fract(aPiece.w), bSize = floor(aPiece.w) * 0.1; vec3 bR = h31(bS * 97.3 + aHit.y), bQ = h31(bS * 41.9 + aHit.y + 7.0), bAx = normalize(bR - 0.5 + 1e-3);
+float bA = bT * (0.8 + 7.0 * bQ.x) / (0.6 + 0.18 * bSize), bC = cos(bA), bSn = sin(bA), bMv = (1.0 - exp(-aHit.z * bT)) / aHit.z, bG = (1.0 - smoothstep(aHit.w * 0.8, aHit.w, bAge)) * step(0.0, bAge), bCarry = dot(aGrav, aGrav) > 0.0 ? (1.0 - exp(-aHit.z * bAge)) / aHit.z : bAge; // nothing slows down up there
+vBT = vec2(bT, step(bT, 0.0) + exp(-bFar * 0.10));
 #define BROT(v) ((v) * bC + cross(bAx, (v)) * bSn + bAx * dot(bAx, (v)) * (1.0 - bC))
 vec3 objectNormal = BROT(normal);`;
-export interface BreakStyle { /** m/s, peak outward */ speed: number; drag: number; life: number; gravity: number; /** chunk edge for big parts, m */ cell: number }
+export interface BreakStyle { /** m/s, peak outward */ speed: number; drag: number; life: number; gravity: number; /** chunk edge for big parts, m */ cell: number; /** m/s at which the damage runs through it from where it was hit; everything at once if left out */ crack?: number }
 
 export class Breakup {
   readonly group = new THREE.Group(); readonly mat: THREE.MeshStandardMaterial;
-  private sets = new Map<string, { mesh: THREE.InstancedMesh; hit: THREE.InstancedBufferAttribute; drift: THREE.InstancedBufferAttribute; grav: THREE.InstancedBufferAttribute; next: number; until: number }>(); private q = new THREE.Quaternion(); private v = new THREE.Vector3();
+  private sets = new Map<string, { mesh: THREE.InstancedMesh; hit: THREE.InstancedBufferAttribute; drift: THREE.InstancedBufferAttribute; grav: THREE.InstancedBufferAttribute; from: THREE.InstancedBufferAttribute; next: number; until: number }>(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private size = new THREE.Vector3();
   constructor(kinds: { key: string; geometry: THREE.BufferGeometry; count: number }[], private style: (key: string) => BreakStyle, feature: number) {
     const m = (this.mat = makeSurfMaterial({ feature })), base = m.onBeforeCompile, key = m.customProgramCacheKey(); m.side = THREE.DoubleSide; m.customProgramCacheKey = () => key + 'breakup';
     m.onBeforeCompile = (s, r) => {
       base.call(m, s, r); s.uniforms.uBTime = ENV_UNIFORMS.uTime;
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${HASH_GLSL} attribute vec4 aPiece, aHit; attribute vec4 aDrift; attribute vec3 aGrav; uniform float uBTime; varying float vBT;`).replace('#include <beginnormal_vertex>', MOVE)
-        .replace('#include <begin_vertex>', 'vec3 bDir = normalize(aPiece.xyz * 0.16 + (bQ - 0.5) * 2.0); vec3 transformed = aPiece.xyz + BROT(position - aPiece.xyz) * bG + bDir * aDrift.w * (0.15 + bR.y) / (1.0 + 0.10 * bSize) * bMv + aDrift.xyz * bMv + aGrav * bT * bT * 0.5; if (bG <= 0.0) transformed = vec3(0.0);');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBT;').replace('totalEmissiveRadiance += rEmit;', 'totalEmissiveRadiance += rEmit * 0.2; { float h = smoothstep(0.58, 0.90, rudN1(vRObj * 0.9) * 0.6 + rudN1(vRObj * 4.1) * 0.4) * exp(-vBT * 2.2); totalEmissiveRadiance += vec3(1.0, 0.20, 0.03) * h * 6.0; }');
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${HASH_GLSL} attribute vec4 aPiece, aHit, aFrom; attribute vec4 aDrift; attribute vec3 aGrav; uniform float uBTime; varying vec2 vBT;`).replace('#include <beginnormal_vertex>', MOVE)
+        .replace('#include <begin_vertex>', 'vec3 bDir = normalize((aPiece.xyz - aFrom.xyz) * 0.14 + aPiece.xyz * 0.05 + (bQ - 0.5) * 2.0); vec3 transformed = aPiece.xyz + BROT(position - aPiece.xyz) * bG + bDir * aDrift.w * (0.12 + bR.y * bR.y * 1.2) * (0.55 + 1.5 * exp(-bFar * 0.09)) / (1.0 + 0.10 * bSize) * bMv + aDrift.xyz * bCarry + aGrav * bT * bT * 0.5; if (bG <= 0.0) transformed = vec3(0.0);');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBT;').replace('totalEmissiveRadiance += rEmit;', 'totalEmissiveRadiance += rEmit * 0.2; { float h = smoothstep(0.58, 0.90, rudN1(vRObj * 0.9) * 0.6 + rudN1(vRObj * 4.1) * 0.4) * exp(-vBT.x * 1.3), k = h * min(vBT.y, 1.4); totalEmissiveRadiance += vec3(1.0, 0.20, 0.03) * h * 4.0 + vec3(1.0, 0.45, 0.12) * k * k * 22.0 * exp(-vBT.x * 2.5); }');
     };
     for (const k of kinds) {
       const g = dismantle(k.geometry, style(k.key).cell), mk = (n: number, name: string, fill = 0) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(k.count * n).fill(fill), n); g.setAttribute(name, a); return a; }, mesh = new THREE.InstancedMesh(g, m, k.count); mesh.frustumCulled = false; mesh.visible = false;
-      this.sets.set(k.key, { mesh, hit: mk(4, 'aHit', 1e9), drift: mk(4, 'aDrift'), grav: mk(3, 'aGrav'), next: 0, until: -1 }); this.group.add(mesh);
+      this.sets.set(k.key, { mesh, hit: mk(4, 'aHit', 1e9), drift: mk(4, 'aDrift'), grav: mk(3, 'aGrav'), from: mk(4, 'aFrom'), next: 0, until: -1 }); this.group.add(mesh);
     }
   }
-  /** Explode one instance standing at `world`, carried along at (vx, vy, vz). */
-  burst(key: string, world: THREE.Matrix4, vx: number, vy: number, vz: number, time: number): void {
-    const s = this.sets.get(key)!, st = this.style(key), i = s.next; s.next = (i + 1) % s.mesh.count; this.q.setFromRotationMatrix(world).invert(); s.mesh.setMatrixAt(i, world); s.mesh.instanceMatrix.needsUpdate = true;
-    this.v.set(vx, vy, vz).applyQuaternion(this.q); s.drift.setXYZW(i, this.v.x, this.v.y, this.v.z, st.speed); this.v.set(0, -st.gravity, 0).applyQuaternion(this.q); s.grav.setXYZ(i, this.v.x, this.v.y, this.v.z); s.hit.setXYZW(i, time, i * 13.7 + 1, st.drag, st.life);
-    s.hit.needsUpdate = s.drift.needsUpdate = s.grav.needsUpdate = true; s.mesh.visible = true; s.until = time + st.life;
+  /** Explode one instance standing at `world`, carried along at (vx, vy, vz); hit = where it was struck. */
+  burst(key: string, world: THREE.Matrix4, vx: number, vy: number, vz: number, time: number, hit?: readonly number[]): void {
+    const s = this.sets.get(key)!, st = this.style(key), i = s.next, v = this.v; s.next = (i + 1) % s.mesh.count; world.decompose(v, this.q, this.size); const k = 1 / this.size.x; if (hit) { v.set(hit[0] - v.x, hit[1] - v.y, hit[2] - v.z); } this.q.invert(); s.mesh.setMatrixAt(i, world); s.mesh.instanceMatrix.needsUpdate = true;
+    if (hit) { v.applyQuaternion(this.q).multiplyScalar(k); s.from.setXYZW(i, v.x, v.y, v.z, st.crack ? 1 / (st.crack * k) : 0); } else s.from.setXYZW(i, 0, 0, 0, 0);
+    v.set(vx, vy, vz).applyQuaternion(this.q).multiplyScalar(k); s.drift.setXYZW(i, v.x, v.y, v.z, st.speed * k); v.set(0, -st.gravity, 0).applyQuaternion(this.q).multiplyScalar(k); s.grav.setXYZ(i, v.x, v.y, v.z); s.hit.setXYZW(i, time, i * 13.7 + 1, st.drag, st.life);
+    s.hit.needsUpdate = s.drift.needsUpdate = s.grav.needsUpdate = s.from.needsUpdate = true; s.mesh.visible = true; s.until = time + st.life;
   }
   update(time: number): void { for (const s of this.sets.values()) if (time > s.until) s.mesh.visible = false; }
   reset(): void { for (const s of this.sets.values()) { for (let i = 0; i < s.mesh.count; i++) s.hit.setX(i, 1e9); s.hit.needsUpdate = true; s.next = 0; s.until = -1; s.mesh.visible = false; } }

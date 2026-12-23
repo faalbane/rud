@@ -11,15 +11,20 @@ export const FIREBALL = 0, DUST = 1, FLAME = 2, PUFF = 3, GLOW = 4, SHELL = 5, F
 // Field offsets inside one particle record.
 export const PX = 0, PY = 1, PZ = 2, VX = 3, VY = 4, VZ = 5, S0 = 6, S1 = 7, GROW = 8, AGE = 9, LIFE = 10, ROT = 11, SPIN = 12, SHEET = 13, F0 = 14, F1 = 15, FPOW = 16,
   MIRROR = 17, DRAG = 18, BUOY = 19, WIND = 20, TURB = 21, HEAT = 22, COOL = 23, ALPHA = 24, FADEIN = 25, FADEOUT = 26, R = 27, GG = 28, B = 29, ERODE = 30, PRIO = 31, SEED = 32,
-  FLOORED = 33, ASPECT = 34, SUN = 35, SKY = 36, LR = 37, LX = 38, LY = 39, LZ = 40, SIZE = 41, OPAC = 42, DEPTH = 43, DARK = 44, SOFT = 45, REAL = 46, FRAME = 47;
-const N = 48, OUT = 24, TW = 32, TH = 18;
+  FLOORED = 33, ASPECT = 34, SUN = 35, SKY = 36, LR = 37, LX = 38, LY = 39, LZ = 40, SIZE = 41, OPAC = 42, DEPTH = 43, DARK = 44, SOFT = 45, REAL = 46, FRAME = 47,
+  /** Which vortex ring carries it (1-based, 0 = none; +0.5 = only passing through, as the stem does). HUE: 0 = burning fuel, 1 = something that glows blue-green. */ VTX = 48, HUE = 49;
+const N = 50, TEMPS = 64, OUT = 24, TW = 32, TH = 18;
+/** Something behind the smoke that must be seen: what hangs between the lens and this point thins out. gain 0 = off. Set by the director for a glance and by fx for the doom sequence. */
+export const SUBJECT = { x: 0, y: 0, z: 0, gain: 0 };
 export const windDir = { x: 3.2, y: 0, z: 1.6 };
+/** A smoke ring climbing out of a big blast: what makes a cap roll and a stem feed it. R = ring radius, spin = speed of the roll at the core (m/s). */
+export interface Vortex { x: number; y: number; z: number; rise: number; R: number; core: number; spin: number; grow: number; age: number; life: number }
 
 const VERT = /* glsl */ `
 attribute vec4 a0, a1, a2, a3, a4, a5;
 uniform vec3 uSunDir, uLPos[4], uLCol[4]; uniform float uFogDensity;
 varying vec2 vQ; varying float vZ;
-flat varying vec4 vCol, vAnim, vMisc; flat varying vec3 vSun, vFire, vFireCol, vHaze; flat varying vec4 vAmb; flat varying float vSunVis;
+flat varying vec4 vCol, vAnim, vMisc; flat varying vec3 vSun, vFire, vFireCol, vHaze; flat varying vec4 vAmb; flat varying vec4 vMore;
 ${SKY_GLSL}
 void main() {
   vec2 q = position.xy; float sheet = a3.y, size = a0.w, floorSheet = step(0.5, sheet) * step(sheet, 2.5);
@@ -33,27 +38,27 @@ void main() {
   vCol = a2; vAnim = a3; vMisc = vec4(size, abs(a1.w) - 1.0, dist, 0.0);
   vSun = vec3(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam));
   // Fire light: glow grid plus the few explicit flashes, folded into one direction and colour.
-  vec3 dir = a5.xyz * dot(a4.rgb, vec3(0.4)), col = a4.rgb;
+  vec3 col = a4.x * mix(vec3(1.0, 0.36, 0.09), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
   for (int i = 0; i < 4; i++) { vec3 d = uLPos[i] - c; float r2 = dot(d, d); vec3 e = uLCol[i] / (r2 + size * size + 500.0); col += e; dir += d / sqrt(r2 + size * size * 0.2 + 1.0) * dot(e, vec3(0.4)); }
   dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec3(dot(dir, X), dot(dir, Y), dot(dir, toCam)); vFireCol = col;
   vec3 up3 = vec3(X.y, Y.y, toCam.y); vAmb = vec4(up3, a5.w);
   vHaze = rudFog(vec3(0.0), c, cameraPosition, uFogDensity); vMisc.w = rudFog(vec3(1.0), c, cameraPosition, uFogDensity).r - vHaze.r;
-  vSunVis = a4.w;
+  vMore = vec4(a4.w, a4.y, clamp(1.5 + size * 0.045, 1.6, 4.6), a4.z);
 }`;
 
 const FRAG = /* glsl */ `
-uniform sampler2D tA, tB, tM; uniform vec3 uSunColor, uSkyA, uGroundA; uniform float uTime;
+uniform sampler2D tA, tB, tM, tN; uniform vec3 uSunColor, uSkyA, uGroundA; uniform float uTime;
 varying vec2 vQ; varying float vZ;
-flat varying vec4 vCol, vAnim, vMisc; flat varying vec3 vSun, vFire, vFireCol, vHaze; flat varying vec4 vAmb; flat varying float vSunVis;
+flat varying vec4 vCol, vAnim, vMisc; flat varying vec3 vSun, vFire, vFireCol, vHaze; flat varying vec4 vAmb; flat varying vec4 vMore; // sun visibility, hue, noise tiles, seed
 ${DEPTH_GLSL}
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; return fract(p * (p + p)); }
 float n1(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i + 1.0), f * f * (3.0 - 2.0 * f)); }
 /** Light arriving from direction l (sprite space, may be shorter than 1 = partly ambient) through the baked six-way response. */
 vec3 six(vec3 l, vec3 pos, vec3 neg) { vec3 w = l * l; return mix(neg, pos, step(0.0, l)) * w; }
-/** Incandescent soot: dull red -> orange -> yellow-white, HDR. */
-vec3 ramp(float f) { return vec3(32.0 * pow(f, 1.75), 18.5 * pow(f, 2.3), 8.5 * pow(f, 4.2)); }
+/** Incandescent soot: dull red -> orange -> yellow-white, HDR; or, with hue 1, what comes out of a reactor. */
+vec3 ramp(float f, float hue) { vec3 c = vec3(33.0 * pow(f, 1.65), 15.5 * pow(f, 2.4), 7.5 * pow(f, 4.3)); return hue > 0.0 ? mix(c, vec3(9.0 * pow(f, 3.4), 27.0 * pow(f, 1.8), 24.0 * pow(f, 1.6)), hue) : c; }
 void main() {
-  float sheet = vAnim.y, soft = rudSoft(vZ, vMisc.x * vMisc.y + 0.4) * smoothstep(0.12, 0.85, vZ / vMisc.x);
+  float sheet = vAnim.y, soft = rudSoft(vZ, vMisc.x * vMisc.y + 0.4) * smoothstep(0.25, 1.45, vZ / vMisc.x);
   if (soft <= 0.0) discard;
   vec3 col; float a;
   if (sheet < 3.5) {
@@ -61,20 +66,23 @@ void main() {
     vec2 quad = vec2(mod(sheet, 2.0), floor(sheet * 0.5)) * 8.0, uv = vec2(vQ.x, -vQ.y) * 0.4985 + 0.5;
     vec2 o0 = quad + vec2(mod(i, 8.0), floor(i / 8.0)); i = mod(i + 1.0, 64.0); vec2 o1 = quad + vec2(mod(i, 8.0), floor(i / 8.0));
     vec2 m = (texture2D(tM, (o0 + uv) / 16.0).rg - 0.50196) * ${(2 * MV_RANGE).toFixed(4)}; m.y = -m.y;
+    // Turbulence finer than a frame: it warps the lookups, frays the edges and carves creases, boiling slowly with age.
+    vec2 nq = vQ * vMore.z * 0.5 + vec2(vMore.w * 7.31, vMore.w * 3.77), roll = vec2(0.021, -0.013) * vAnim.x; vec4 n1 = texture2D(tN, nq + roll), n2 = texture2D(tN, nq * 2.17 - roll * 1.6 + 0.37);
+    vec2 bend = (n1.rg - 0.5) * 0.046 + (n2.rg - 0.5) * 0.026; float lobe = n1.b * 0.62 + n2.b * 0.38, wisp = n1.a * 0.5 + n2.a * 0.5; uv += bend;
     vec2 u0 = (o0 + clamp(uv - m * t, 0.004, 0.996)) / 16.0, u1 = (o1 + clamp(uv + m * (1.0 - t), 0.004, 0.996)) / 16.0;
     vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t);
-    float er = vAnim.w; a = er > 0.0 ? smoothstep(er * 0.9, er * 0.9 + 0.12 + 0.88 * (1.0 - er), A.a) * A.a : A.a;
+    float er = vAnim.w; a = clamp(A.a * 1.55 - 1.1 * (1.0 - A.a * 0.5) * (1.0 - mix(lobe, wisp, 0.45)), 0.0, 1.0); a = er > 0.0 ? smoothstep(er * 0.9, er * 0.9 + 0.12 + 0.88 * (1.0 - er), a) * a : a;
     if (a < 0.004) discard;
     vec4 E = mix(texture2D(tB, u0), texture2D(tB, u1), t);
     vec3 pos = vec3(A.r, A.b, E.g), neg = vec3(A.g, E.r, E.b); pos *= pos; neg *= neg; // stored as sqrt
     float through = max(-vSun.z, 0.0);
-    vec3 lit = uSunColor * vSunVis * dot(six(vSun, pos, neg), vec3(1.0)) * (0.42 + 0.5 * through * through * (1.0 - a * 0.6));
+    vec3 lit = uSunColor * vMore.x * dot(six(vSun, pos, neg), vec3(1.0)) * (0.42 + 0.5 * through * through * (1.0 - a * 0.6));
     vec3 am = vAmb.xyz; float side = dot(pos + neg, vec3(1.0 / 6.0));
     vec3 up6 = six(am, pos, neg), dn6 = six(-am, pos, neg);
     lit += (uSkyA * (dot(up6, vec3(0.7)) + side * 0.4) + uGroundA * (dot(dn6, vec3(0.6)) + side * 0.25)) * vAmb.w * 0.55;
     float fl = dot(vFire, vFire); lit += vFireCol * (dot(six(vFire, pos, neg), vec3(1.0)) + side * max(0.0, 1.0 - fl));
-    float e = E.a * E.a * vAnim.z;
-    col = vCol.rgb * lit * a + ramp(min(e, 1.35)) * step(0.001, e);
+    lit *= 0.66 + 0.68 * lobe; float e = E.a * E.a * vAnim.z * (0.5 + 1.05 * mix(lobe, n2.a, 0.35)) * smoothstep(0.0, 0.25, a);
+    col = vCol.rgb * lit * a + ramp(min(e, 1.35), vMore.y) * step(0.001, e);
     a *= vCol.a; col *= vCol.a;
   } else {
     float r = length(vQ); a = 0.0;
@@ -106,28 +114,29 @@ export class Sprites {
   front = 1e9;
   readonly lights = { pos: [0, 1, 2, 3].map(() => new THREE.Vector3()), col: [0, 1, 2, 3].map(() => new THREE.Vector3()) };
   private buf: THREE.InstancedInterleavedBuffer; private geo: THREE.InstancedBufferGeometry; private mat: THREE.ShaderMaterial;
-  private keys: Uint16Array; private ia: Uint16Array; private ib: Uint16Array; private hist = new Uint32Array(256); private veil = new Float32Array(TW * TH); private tick = 0;
+  private keys: Uint16Array; private ia: Uint16Array; private ib: Uint16Array; private hist = new Uint32Array(256); private veil = new Float32Array(TW * TH); private tick = 0; private temps = 0;
+  readonly vortices: Vortex[] = [0, 1, 2].map(() => ({ x: 0, y: 0, z: 0, rise: 0, R: 1, core: 1, spin: 0, grow: 0, age: 0, life: 0 }));
 
   constructor(readonly cap: number, public maxLayers: number, private field: Field) {
-    this.d = new Float32Array(cap * N); this.keys = new Uint16Array(cap); this.ia = new Uint16Array(cap); this.ib = new Uint16Array(cap);
+    const all = cap + TEMPS; this.d = new Float32Array(all * N); this.keys = new Uint16Array(all); this.ia = new Uint16Array(all); this.ib = new Uint16Array(all);
     const g = this.geo = new THREE.InstancedBufferGeometry(), c = 0.7;
     g.setAttribute('position', new THREE.Float32BufferAttribute([-c, -1, 0, c, -1, 0, 1, -c, 0, 1, c, 0, c, 1, 0, -c, 1, 0, -1, c, 0, -1, -c, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
-    this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * OUT), OUT, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
+    this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(all * OUT), OUT, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < 6; i++) g.setAttribute('a' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4));
     g.instanceCount = 0;
     const amb = AMBIENT_INTENSITY;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
-      uniforms: { ...ENV_UNIFORMS, ...DEPTH_UNIFORMS, tA: { value: null }, tB: { value: null }, tM: { value: null }, uSkyA: { value: SKY_AMBIENT.clone().multiplyScalar(amb) }, uGroundA: { value: GROUND_AMBIENT.clone().multiplyScalar(amb) }, uLPos: { value: this.lights.pos }, uLCol: { value: this.lights.col } },
+      uniforms: { ...ENV_UNIFORMS, ...DEPTH_UNIFORMS, tA: { value: null }, tB: { value: null }, tM: { value: null }, tN: { value: null }, uSkyA: { value: SKY_AMBIENT.clone().multiplyScalar(amb) }, uGroundA: { value: GROUND_AMBIENT.clone().multiplyScalar(amb) }, uLPos: { value: this.lights.pos }, uLCol: { value: this.lights.col } },
     });
     fxBlending(this.mat); this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false;
   }
-  setTextures(a: THREE.Texture, b: THREE.Texture, m: THREE.Texture): void { this.mat.uniforms.tA.value = a; this.mat.uniforms.tB.value = b; this.mat.uniforms.tM.value = m; }
-  clear(): void { this.n = 0; this.geo.instanceCount = 0; this.layers = 0; this.room = 1; }
+  setTextures(a: THREE.Texture, b: THREE.Texture, m: THREE.Texture, noise: THREE.Texture): void { const u = this.mat.uniforms; u.tA.value = a; u.tB.value = b; u.tM.value = m; u.tN.value = noise; }
+  clear(): void { this.n = this.temps = 0; this.geo.instanceCount = 0; this.layers = 0; this.room = 1; for (const v of this.vortices) v.life = 0; }
 
   /**
-   * Claim a record with sane defaults and return its base offset (never fails when prio >= 1: it evicts the least visible of a few
+   * Claim a record with sane defaults and return its base offset (never fails when prio >= 1: it evicts the least visible of some
    * random candidates; low-priority requests return -1 when full). Callers then tweak fields through `d[o + FIELD]`.
    */
   add(sheet: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, s1: number, life: number, prio = 1): number {
@@ -135,7 +144,7 @@ export class Sprites {
     if (this.n < this.cap) o = this.n++ * N;
     else {
       let best = -1, bv = 1e9;
-      for (let k = 0; k < 10; k++) { const c = ((Math.random() * this.n) | 0) * N; if (d[c + PRIO] > prio) continue; const v = (d[c + OPAC] * d[c + SIZE] * d[c + SIZE]) / (d[c + DEPTH] * d[c + DEPTH] + 1) * (1 + d[c + PRIO]); if (v < bv) { bv = v; best = c; } }
+      for (let k = 0; k < 18; k++) { const c = ((Math.random() * this.n) | 0) * N; if (d[c + PRIO] > prio) continue; const v = (d[c + OPAC] * d[c + SIZE] * d[c + SIZE]) / (d[c + DEPTH] * d[c + DEPTH] + 1) * (1 + d[c + PRIO]); if (v < bv) { bv = v; best = c; } }
       if (best < 0 || (prio < 1 && bv > 1e-4)) return -1;
       o = best;
     }
@@ -146,11 +155,30 @@ export class Sprites {
     d[o + R] = d[o + GG] = d[o + B] = 0.1; d[o + FRAME] = 0;
     return o;
   }
+  /** A glow for this frame only: beacons, burning things on the move. Call between simulate() and build(). */
+  spot(sheet: number, x: number, y: number, z: number, size: number, r: number, g: number, b: number, seed = 0.5): number {
+    if (this.temps >= TEMPS) return -1; const d = this.d, o = (this.n + this.temps++) * N; d.fill(0, o, o + N); d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + S0] = d[o + S1] = d[o + SIZE] = size; d[o + LIFE] = 1; d[o + AGE] = 0.3; d[o + SHEET] = sheet; d[o + MIRROR] = 1; d[o + SEED] = seed; d[o + ALPHA] = d[o + OPAC] = d[o + ASPECT] = 1; d[o + SOFT] = 0.5; d[o + SUN] = d[o + SKY] = 1; this.tint(o, r, g, b); return o;
+  }
+  /** Start a vortex ring; pass its number to sprites as VTX. Replaces the oldest. */
+  vortex(v: Omit<Vortex, 'age'>): number { let k = 0; this.vortices.forEach((c, i) => { const w = this.vortices[k]; if (c.life - c.age < w.life - w.age) k = i; }); Object.assign(this.vortices[k], v, { age: 0 }); return k + 1; }
+  /** A blast clears the air: older smoke, dust and dying flames within R are thrown outwards and torn up, so that the new fire is seen and not the back of an old cloud. Call before adding the new one. */
+  sweep(x: number, y: number, z: number, R: number, push: number): void {
+    const d = this.d; for (let i = 0; i < this.n; i++) {
+      const o = i * N, u = d[o + AGE] / d[o + LIFE]; if (d[o + SHEET] > 3 || u <= 0) continue; const X = d[o] - x, Y = d[o + 1] - y, Z = d[o + 2] - z, r = Math.sqrt(X * X + Y * Y + Z * Z) + 1, k = 1 - (r - d[o + SIZE] * 0.5) / R; if (k <= 0) continue; const q = Math.min(1, k * 1.6);
+      d[o + VX] += (X / r) * push * q; d[o + VY] += (Math.max(0, Y / r) * 0.7 + 0.15) * push * q; d[o + VZ] += (Z / r) * push * q; d[o + ALPHA] *= 1 - 0.72 * q; d[o + VTX] = 0; if (d[o + DRAG] < 0.9) d[o + DRAG] = 0.9;
+      const left = d[o + LIFE] - d[o + AGE], keep = left * (1 - 0.7 * q); d[o + LIFE] = d[o + AGE] + keep; if (d[o + FADEOUT] > u) d[o + FADEOUT] = Math.max(0.01, Math.min(d[o + FADEOUT], d[o + AGE] / d[o + LIFE]));
+    }
+  }
+  private between(o: number, cx: number, cy: number, cz: number): number {
+    const S = SUBJECT, d = this.d, X = S.x - cx, Y = S.y - cy, Z = S.z - cz, l = X * X + Y * Y + Z * Z + 1, a = d[o] - cx, b = d[o + 1] - cy, c = d[o + 2] - cz, t = (a * X + b * Y + c * Z) / l; if (t > 1) return 1;
+    const u = Math.max(0, t), far = Math.sqrt((a - X * u) ** 2 + (b - Y * u) ** 2 + (c - Z * u) ** 2), k = Math.min(1, Math.max(0, (far - d[o + SIZE] * 0.25) / (d[o + SIZE] * 0.8 + 14 + 26 * u))); return 1 - S.gain * (1 - k * k) * Math.min(1, (1 - t) * 6);
+  }
   tint(o: number, r: number, g: number, b: number): void { const d = this.d; d[o + R] = r; d[o + GG] = g; d[o + B] = b; }
 
   /** Integrate everything; ground is y=0 inland and the water line in the harbour. */
   simulate(dt: number, realDt: number, time: number, ground: boolean): void {
     const { d, field } = this; let i = 0;
+    for (const v of this.vortices) if (v.life > 0) { if ((v.age += dt) > v.life) { v.life = 0; continue; } const k = Math.exp(-dt / (v.life * 0.42)); v.x += windDir.x * dt; v.z += windDir.z * dt; v.y += v.rise * dt; v.R += v.grow * dt; v.core += v.grow * 0.4 * dt; v.rise *= k; v.spin *= k; v.grow *= k; }
     while (i < this.n) {
       const o = i * N, life = d[o + LIFE]; let u = (d[o + AGE] += dt + (realDt > dt ? (realDt - dt) * d[o + REAL] : 0)) / life; // flashes must not hang in slow motion
       if (u >= 1) { const l = --this.n * N; if (l !== o) d.copyWithin(o, l, l + N); continue; }
@@ -161,6 +189,11 @@ export class Sprites {
         let vx = d[o + VX], vy = d[o + VY], vz = d[o + VZ]; const tb = d[o + TURB] * dt;
         vx += (windDir.x * w - vx) * k; vy += -vy * k + d[o + BUOY] * (1 - u * 0.7) * dt; vz += (windDir.z * w - vz) * k;
         if (tb > 0) { const x = d[o] * 0.045 + sd, y = d[o + 1] * 0.045, z = d[o + 2] * 0.045 + sd, t = time * 0.55; vx += Math.sin(y * 2.1 + t + z) * tb; vy += Math.sin(z * 1.7 - t * 1.3 + x) * tb * 0.6; vz += Math.sin(x * 1.9 + t * 0.8 + y) * tb; }
+        const V = d[o + VTX] > 0 ? this.vortices[(d[o + VTX] | 0) - 1] : null;
+        if (V && V.life > 0) { // up through the middle, out over the top, down the outside and in again underneath
+          const X = d[o] - V.x, Y = d[o + 1] - V.y, Z = d[o + 2] - V.z, r = Math.sqrt(X * X + Z * Z) + 0.01, a = r - V.R, q = (2 * V.spin * V.core) / (a * a + Y * Y + V.core * V.core), cap = d[o + VTX] % 1 === 0, stem = Y < 0 ? Math.exp(-(r * r) / (V.R * V.R * 0.5)) * 0.8 : 0, near = cap ? 1 : Math.exp(-(a * a + Y * Y) / (6 * V.core * V.core)), far = Math.sqrt(a * a + Y * Y), hold = cap ? Math.max(0, 1 - (1.15 * V.core) / (far + 0.01)) * 1.5 : 0;
+          const out = Y * q - (!cap && Y < -V.core ? r * 0.12 : 0) - a * hold, e = Math.min(1, dt * (cap ? 4 : 2.6)); vx += ((X / r) * out + windDir.x - vx) * e; vz += ((Z / r) * out + windDir.z - vz) * e; vy += (-a * q - Y * hold + (cap ? V.rise : Math.max(V.rise * near, Math.max(V.rise, 27) * stem)) - vy) * e;
+        }
         if (d[o + FLOORED] > 0) { // rolling dust: hugs the street, slides along walls and climbs them a little
           const nx = d[o] + vx * dt, nz = d[o + 2] + vz * dt, lid = d[o + 1] + size * 0.5;
           if (field.top(nx, nz) > lid && field.top(d[o], d[o + 2]) <= lid) {
@@ -173,21 +206,21 @@ export class Sprites {
       d[o] += d[o + VX] * dt; d[o + 1] += d[o + VY] * dt; d[o + 2] += d[o + VZ] * dt; d[o + ROT] += d[o + SPIN] * dt;
       if (ground && sheet < 4 && d[o + 1] < size * 0.16 && d[o + 2] < 470) { const rest = sheet === DUST || sheet === FLAME ? -size * 0.04 : size * 0.16; if (d[o + 1] < rest) { d[o + 1] = rest; if (d[o + VY] < 0) d[o + VY] *= -0.1; } }
       const fi = d[o + FADEIN], fo = d[o + FADEOUT], a = (u < fi ? u / fi : 1) * (u > fo ? 1 - (u - fo) / (1 - fo) : 1);
-      d[o + OPAC] = d[o + ALPHA] * a;
+      d[o + OPAC] = d[o + ALPHA] * (sheet === GLOW || sheet === FLARE ? a * a * a : a); // light is far brighter than white: a linear fade would sit at white and then blink out
       i++;
     }
   }
 
   /** Light, cull, sort and upload. */
   build(cam: THREE.PerspectiveCamera): void {
-    const { d, field, keys, ia, ib, hist, n } = this, e = cam.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14], fx = -e[8], fy = -e[9], fz = -e[10], rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];
+    const { d, field, keys, ia, ib, hist } = this, n = this.n + this.temps, e = cam.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14], fx = -e[8], fy = -e[9], fz = -e[10], rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];
     const th = Math.tan((cam.fov * Math.PI) / 360), tw = th * cam.aspect, out = this.buf.array as Float32Array; let m = 0;
     // Smoke/fire field centred on the opacity-weighted middle of the cloud (last frame's is good enough).
-    let wx = 0, wy = 0, wz = 0, ws = 1e-4, wd = 0, wq = 0, mass = 0;
-    for (let i = 0; i < n; i++) { const o = i * N; if (d[o + SHEET] > 3) continue; const w = d[o + OPAC] * d[o + SIZE]; wx += d[o] * w; wy += d[o + 1] * w; wz += d[o + 2] * w; ws += w; if (d[o + SHEET] === DUST || w < 2) continue; const z = (d[o] - cx) * fx + (d[o + 1] - cy) * fy + (d[o + 2] - cz) * fz; wd += z * w; wq += z * z * w; mass += w; }
+    let wx = 0, wy = 0, wz = 0, ws = 1e-4, wd = 0, wq = 0, mass = 0, wt = 0;
+    for (let i = 0; i < n; i++) { const o = i * N; if (d[o + SHEET] > 3) continue; const w = d[o + OPAC] * d[o + SIZE]; wx += d[o] * w; wy += d[o + 1] * w; wz += d[o + 2] * w; ws += w; if (w > 12 && d[o + 1] > wt) wt = d[o + 1]; if (d[o + SHEET] === DUST || w < 2) continue; const z = (d[o] - cx) * fx + (d[o + 1] - cy) * fy + (d[o + 2] - cz) * fz; wd += z * w; wq += z * z * w; mass += w; }
     if (mass > 25) { const m = wd / mass; this.front = Math.max(0, m - 0.9 * Math.sqrt(Math.max(0, wq / mass - m * m)) - 8); } else this.front = 1e9;
     const phase = this.tick++ & 1; // the light grid refreshes on even frames; half the sprites read it each frame
-    if (!phase) field.begin(wx / ws, wy / ws, wz / ws);
+    if (!phase) field.begin(wx / ws, wy / ws, wz / ws, wt);
     for (let i = phase ? n : 0; i < n; i++) {
       const o = i * N, sh = d[o + SHEET]; if (sh > 3) continue;
       const s = d[o + SIZE], u = d[o + AGE] / d[o + LIFE], lift = sh === DUST || sh === FLAME ? s : 0;
@@ -200,7 +233,7 @@ export class Sprites {
       if (d[o + SHEET] < 4 && (d[o + SUN] < 0 || (i & 1) === phase)) {
         field.sample(d[o], d[o + 1] + s * 0.3, d[o + 2], s); const f = d[o + SUN] < 0 ? 1 : 0.35;
         d[o + SUN] = f === 1 ? field.sun : d[o + SUN] + (field.sun - d[o + SUN]) * f; d[o + SKY] = f === 1 ? field.sky : d[o + SKY] + (field.sky - d[o + SKY]) * f;
-        d[o + LR] += (field.fire - d[o + LR]) * (f === 1 ? 1 : 0.5); d[o + LX] = field.fx; d[o + LY] = field.fy; d[o + LZ] = field.fz;
+        d[o + LR] += (field.fire - d[o + LR]) * (f === 1 ? 1 : 0.5); const l = f === 1 ? 1 : 0.4; d[o + LX] += (field.fx - d[o + LX]) * l; d[o + LY] += (field.fy - d[o + LY]) * l; d[o + LZ] += (field.fz - d[o + LZ]) * l;
       }
       const ext = s * 1.5;
       if (d[o + OPAC] < 0.002 || dep < s * 0.1 || dep < 1) continue;
@@ -223,7 +256,7 @@ export class Sprites {
       for (let b = y0; b <= y1 && !open; b++) for (let a = x0; a <= x1; a++) if (veil[a + b * TW] >= 0.03) { open = true; break; }
       if (!open) continue;
       if (sh < 4) {
-        drawn += (0.8 * Math.max(0, Math.min(TW, X + hx) - Math.max(0, X - hx)) * Math.max(0, Math.min(TH, Y + hy) - Math.max(0, Y - hy))) / (TW * TH); const u = Math.max(0, d[o + AGE] / d[o + LIFE]), solid = d[o + OPAC] * Math.max(0, 1 - d[o + ERODE] * u * u * 1.3) * (sh === FLAME ? 0.3 : 0.8) * Math.min(1, Math.max(0, dep / s - 0.2)), t = 1 - solid;
+        drawn += (0.8 * Math.max(0, Math.min(TW, X + hx) - Math.max(0, X - hx)) * Math.max(0, Math.min(TH, Y + hy) - Math.max(0, Y - hy))) / (TW * TH); const u = Math.max(0, d[o + AGE] / d[o + LIFE]), solid = d[o + OPAC] * (SUBJECT.gain > 0 ? this.between(o, cx, cy, cz) : 1) * Math.max(0, 1 - d[o + ERODE] * u * u * 1.3) * (sh === FLAME ? 0.3 : 0.8) * Math.min(1, Math.max(0, dep / s - 0.2)), t = 1 - solid;
         for (let b = Math.ceil(Y - hy * 0.42), e1 = Math.floor(Y + hy * 0.42) - 1; b <= e1; b++) for (let a = Math.ceil(X - hx * 0.42), e0 = Math.floor(X + hx * 0.42) - 1; a <= e0; a++) if (a >= 0 && b >= 0 && a < TW && b < TH) veil[a + b * TW] *= t;
       }
       ia[--w] = ia[j];
@@ -237,12 +270,12 @@ export class Sprites {
       out[q] = d[o]; out[q + 1] = d[o + 1]; out[q + 2] = d[o + 2]; out[q + 3] = d[o + SIZE];
       out[q + 4] = cr; out[q + 5] = sr; out[q + 6] = d[o + ASPECT]; out[q + 7] = d[o + MIRROR] * (1 + d[o + SOFT]);
       const dk = 1 - d[o + DARK] * u;
-      out[q + 8] = d[o + R] * dk; out[q + 9] = d[o + GG] * dk; out[q + 10] = d[o + B] * dk; out[q + 11] = d[o + OPAC] * (book ? thin : 1);
+      out[q + 8] = d[o + R] * dk; out[q + 9] = d[o + GG] * dk; out[q + 10] = d[o + B] * dk; out[q + 11] = d[o + OPAC] * (book ? thin : 1) * (SUBJECT.gain > 0 ? this.between(o, cx, cy, cz) : 1);
       out[q + 12] = book ? (d[o + FRAME] = d[o + F0] + (d[o + F1] - d[o + F0]) * (d[o + FPOW] === 1 ? u : Math.pow(u, d[o + FPOW]))) : sheet === ARC ? d[o + AGE] : 0.35; out[q + 13] = sheet; out[q + 14] = d[o + HEAT] * (1 - d[o + COOL] * u); out[q + 15] = book ? d[o + ERODE] * u * u : d[o + SEED];
-      out[q + 16] = g * 1.0; out[q + 17] = g * 0.36; out[q + 18] = g * 0.09; out[q + 19] = d[o + SUN];
+      out[q + 16] = g; out[q + 17] = d[o + HUE]; out[q + 18] = d[o + SEED]; out[q + 19] = d[o + SUN];
       out[q + 20] = d[o + LX]; out[q + 21] = d[o + LY]; out[q + 22] = d[o + LZ]; out[q + 23] = d[o + SKY];
     }
-    m -= w; this.geo.instanceCount = m; this.mesh.visible = m > 0;
+    m -= w; this.temps = 0; this.geo.instanceCount = m; this.mesh.visible = m > 0;
     if (m) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, m * OUT); this.buf.needsUpdate = true; }
   }
 }

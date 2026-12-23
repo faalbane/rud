@@ -124,6 +124,8 @@ export class Planet {
       vertexShader: VIEW_RAY_VERT, fragmentShader: FRAG, defines: q.tier === 'low' ? { LOW: 1 } : {}, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false,
     });
     this.mesh = screenPass(this.mat, 900);
+    // The sky table is a pass of its own that only runs in orbit, so the engine's warm-up would never meet its shader. The first time this mesh is drawn, which is during the warm-up, it runs too.
+    this.mesh.onBeforeRender = (r) => { this.mesh.onBeforeRender = () => {}; this.atmosphere.prime(r as THREE.WebGLRenderer); };
   }
   /** altKm drives everything: sun height over the limb, ground track, atmosphere. */
   update(r: THREE.WebGLRenderer, altKm: number, time: number): void {

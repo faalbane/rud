@@ -1,0 +1,108 @@
+/**
+ * Dry run of a replay for the film crew: the same deterministic sim, nobody watching. Afterwards the whole future is known, so cameras
+ * can stand where things are going to happen. Can be done in slices while the opening is already on screen.
+ */
+import { INPUT_EVERY, SIM_DT } from '../config.ts';
+import type { CityLayout, InputFrame, Phase, SimEvent, Vec3, World } from '../types.ts';
+import { cellCenter } from '../sim/city.ts';
+import { replayInput } from '../sim/replay.ts';
+import { createSim, type RecordingSim } from '../sim/sim.ts';
+
+/** What a shot can be about. */
+export type MomentKind = 'visitor' | 'satellite' | 'dock' | 'flyby' | 'impact' | 'boom' | 'blast' | 'fall' | 'crush' | 'pileup' | 'ram' | 'orbital' | 'ring' | 'slam' | 'launch' | 'moon' | 'core';
+export interface Moment {
+  kind: MomentKind; step: number; pos: Vec3; world: World;
+  /** Radius of the thing worth seeing, metres. */
+  size: number;
+  /** How much it deserves screen time. */
+  weight: number;
+  /** satellite, cluster, body or piece id. */
+  id: number;
+}
+/** A piece of building on its way down. path = centre every PATH steps. */
+export interface Fall { id: number; s: number; cells: number; from: number; to: number; hit: number; half: number; path: number[] }
+export const PATH = 2;
+const LONGEST = 60 * 100, NTH = 3;
+
+/** How much a bang is worth on screen, on top of what it costs. */
+const BANG: Partial<Record<string, number>> = { reactor: 9, tnt: 6, core: 9, fireworks: 3.5, orbital: 3, tank: 3, gas: 2.4, propane: 2, lunar: 2.5, transformer: 1.5, vehicle: 0.6 };
+
+/** Docking happens in orbit, whatever the sim calls it. */
+export const worldOf = (sim: { phase: Phase; world: World }): World => (sim.phase === 'docking' ? 'orbit' : sim.world);
+
+export class Scout {
+  /** Steps recorded. After `done`, state of the world exists for steps 0..n-1. */
+  n = 0; done = false; impact = -1; doom = -1; lunar = -1;
+  readonly pos = new Float32Array(LONGEST * 3); readonly vel = new Float32Array(LONGEST * 3); readonly scale = new Float32Array(LONGEST);
+  readonly phases: { step: number; phase: Phase }[] = []; readonly falls = new Map<number, Fall>(); readonly moments: Moment[] = [];
+  /** The ring ship on the loose: x, y, z per step from ringFrom on, until it lies down. */
+  readonly ring: number[] = []; ringFrom = -1;
+  /** Where smoke and dust will come from: x, y, z, radius, step. */
+  readonly dirt: number[] = [];
+  private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; private sim: RecordingSim | null; private last = 0;
+
+  constructor(private layout: CityLayout, private frames: readonly InputFrame[]) { this.sim = createSim(layout); this.last = frames.length * INPUT_EVERY + 1200; }
+
+  /** Simulate for about `ms` milliseconds or up to a step. Returns true when there is nothing left to find out. */
+  work(ms: number, until = Infinity): boolean {
+    const t = performance.now(); while (!this.done && this.n < until && performance.now() - t < ms) this.tick(); return this.done;
+  }
+  dispose(): void { this.sim?.free(); this.sim = null; }
+
+  private tick(): void {
+    const sim = this.sim!, k = this.n * 3, R = sim.rocket; this.scale[this.n] = sim.timeScale; for (let i = 0; i < 3; i++) { this.pos[k + i] = R.pos[i]; this.vel[k + i] = R.vel[i]; }
+    this.n++; sim.tick(replayInput(this.frames, sim.step)); for (const e of sim.drain()) this.note(e, sim);
+    if (this.impact < 0 && sim.sinceImpact >= 0) this.impact = this.n; if (this.doom < 0 && sim.doom) this.doom = this.n;
+    if (this.n % PATH === 0) for (const c of sim.clusters) if (!c.done) { const f = this.falls.get(c.id); if (f) f.path.push(c.pos[0], c.pos[1], c.pos[2]); }
+    if (this.impact >= 0 && this.ring.length < 9000) for (const b of sim.bodies) if (b.kind === 'ring' && !b.hidden && !b.asleep) { if (this.ringFrom < 0) this.ringFrom = this.n; this.ring.push(b.pos[0], b.pos[1], b.pos[2]); }
+    if (sim.phase === 'settled' || this.n >= Math.min(LONGEST, this.last)) { this.done = true; this.wrapUp(); this.dispose(); }
+  }
+  private note(e: SimEvent, sim: RecordingSim): void {
+    const step = this.n, world = worldOf(sim), add = (kind: MomentKind, p: Vec3, size: number, weight: number, id = -1) => this.raw.push({ kind, step, pos: [p[0], p[1], p[2]], world, size, weight, id });
+    switch (e.t) {
+      case 'phase': this.phases.push({ step, phase: e.phase }); if (e.phase === 'lunar') this.lunar = step; break;
+      case 'satellite': { const s = this.layout.satellites[e.id]; add('satellite', e.pos, s.r, 1.5 + Math.log10(1 + e.value / 1e7) * 2.2, e.id); break; }
+      case 'dock': if (e.state === 'contact') add('dock', e.pos, 45, 9); break;
+      case 'impact': add(world === 'moon' ? 'moon' : 'impact', e.pos, 24, 30); this.dirt.push(...e.pos, 34, step); break;
+      case 'visitor': add('visitor', e.pos, 26, 16, e.id); break; // nobody will believe it without footage
+      case 'boom': add('boom', e.pos, 34, 5); this.dirt.push(...e.pos, 34, step); break;
+      case 'explosion': if (e.radius > 11 && e.kind !== 'fuel' && e.kind !== 'satellite') { if (world === 'moon' && e.radius > 300) add('core', e.pos, 260, 40); else add('blast', e.pos, e.radius, (BANG[e.kind] ?? 1) * Math.min(1.6, 0.35 + e.power * 0.32)); } if (e.radius > 9) this.dirt.push(...e.pos, e.radius * 0.95, step); break;
+      case 'cluster': { const S = this.layout.structures[e.s], c = sim.clusters.find((q) => q.id === e.id); let lo = 1e9, hi = -1e9; const p: Vec3 = [0, 0, 0]; if (c) for (const g of c.cells) { cellCenter(S, g - S.cell0, p); lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
+        this.falls.set(e.id, { id: e.id, s: e.s, cells: e.cells, from: step, to: step + 200, hit: -1, half: Math.max(8, (hi - lo + S.sy) / 2), path: [...e.pos] }); break; }
+      case 'clusterHit': { const f = this.falls.get(e.id); if (f && e.crushed > 0) { if (f.hit < 0) f.hit = step; this.dirt.push(...e.pos, Math.min(40, 12 + e.crushed * 1.5), step); } break; }
+      case 'clusterEnd': { const f = this.falls.get(e.id); if (f) { f.to = step; if (f.cells > 20) this.dirt.push(e.pos[0], 12, e.pos[2], Math.min(60, 20 + f.cells * 0.16), step); } break; }
+      case 'vehicle': { this.cars.push({ step, x: e.pos[0], z: e.pos[2] }); const b = sim.bodies.find((q) => q.id === e.body); if (b && b.squash < 0.75 && b.pos[1] < 20) add('crush', e.pos, 5, 3 + 3 * (1 - b.squash), e.body); break; }
+      case 'contact': if (e.ram && e.strength > 0.55 && e.pos[1] < 14 && this.impact >= 0 && step > this.impact + 20) add('ram', e.pos, 6, 2.2 + 2.6 * Math.min(1.2, e.strength)); break;
+      case 'orbitalHit': add('orbital', e.pos, 22, 3.5 + Math.min(4, Math.log10(1 + e.energy / 1e8)), e.id); break;
+      case 'silo': if (e.state === 'launch') add('launch', e.pos, 30, 24); break;
+      case 'slam': if (e.strength > 0.45) add('slam', e.pos, 16, 1 + e.strength * 1.6); break;
+      case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2] }); break;
+    }
+  }
+
+  /** Merge echoes of the same thing and price what is left. */
+  private wrapUp(): void {
+    for (const f of this.falls.values()) { // the picture is the moment it lands, not the moment it lets go
+      if (f.cells < 24) continue; const step = f.hit > 0 ? Math.max(f.hit, f.from + 24) : f.to, S = this.layout.structures[f.s], p = this.fall(f, step, [0, 0, 0]); this.raw.push({ kind: 'fall', step, pos: p, world: 'city', size: Math.min(90, f.half + Math.max(S.nx * S.sx, S.nz * S.sz) * 0.3), weight: 1.6 + Math.min(5, f.cells / 45) + (S.hero ? 1.5 : 0), id: f.id });
+    }
+    { // the liveliest half second on the road
+      let best = 0, at = 0; const C = this.cars; for (let i = 0; i < C.length; i += NTH) { let n = 0; for (let j = i; j < C.length && C[j].step - C[i].step < 34; j++) if (Math.hypot(C[j].x - C[i].x, C[j].z - C[i].z) < 34) n++; if (n > best) { best = n; at = i; } }
+      if (best >= 7) this.raw.push({ kind: 'pileup', step: C[at].step + 6, pos: [C[at].x, 2, C[at].z], world: 'city', size: 22, weight: 1.5 + Math.min(4, best * 0.14), id: -1 });
+    }
+    if (this.ringFrom >= 0 && this.ring.length > 180) { const m = this.ring.length / 3; for (const u of [0.22, 0.6]) { const i = Math.floor(m * u) * 3; this.raw.push({ kind: 'ring', step: this.ringFrom + i / 3, pos: [this.ring[i], this.ring[i + 1], this.ring[i + 2]], world: this.lunar >= 0 ? 'moon' : 'city', size: 46, weight: 9, id: -1 }); } }
+    for (const m of this.raw) { let v = 0; for (const b of this.bills) if (b.step >= m.step - 12 && b.step <= m.step + 45 && Math.hypot(b.x - m.pos[0], b.z - m.pos[2]) < m.size + 45) v += b.add; m.weight += 1.7 * Math.log10(1 + v / 1.5e7); }
+    this.raw.sort((a, b) => b.weight - a.weight); const must = (m: Moment) => m.kind === 'impact' || m.kind === 'moon' || m.kind === 'core' || m.kind === 'launch'; for (const m of this.raw) if (must(m) || !this.moments.some((q) => q.world === m.world && (Math.abs(q.step - m.step) < 26 || (Math.abs(q.step - m.step) < 60 && Math.hypot(q.pos[0] - m.pos[0], q.pos[2] - m.pos[2]) < 45)))) this.moments.push(m);
+  }
+
+  /** Rocket or wreck at a fractional step. */
+  ship(s: number, out: Vec3): Vec3 { const a = Math.max(0, Math.min(this.n - 2, s)), i = Math.floor(a), t = a - i, k = i * 3, P = this.pos; for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * (Math.abs(P[k + 5] - P[k + 2]) > 400 ? 0 : t); return out; }
+  /** Centre of a falling piece. */
+  fall(f: Fall, s: number, out: Vec3): Vec3 { const n = f.path.length / 3, a = Math.max(0, Math.min(n - 1.001, (s - f.from) / PATH)), i = Math.floor(a), t = a - i, k = i * 3, P = f.path; if (n < 2) { for (let q = 0; q < 3; q++) out[q] = P[q]; return out; } for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * t; return out; }
+  /** Centre of the rolling ring. */
+  wheel(s: number, out: Vec3): Vec3 { const n = this.ring.length / 3, i = Math.max(0, Math.min(n - 1, Math.round(s - this.ringFrom))) * 3; for (let q = 0; q < 3; q++) out[q] = this.ring[i + q]; return out; }
+  phaseAt(s: number): Phase { let p: Phase = 'orbit'; for (const q of this.phases) if (q.step <= s) p = q.phase; return p; }
+  /** First step of a phase, -1 if it never came. */
+  start(p: Phase): number { return this.phases.find((q) => q.phase === p)?.step ?? -1; }
+  /** Real seconds between two steps at a given playback rate per step. */
+  static seconds(rate: Float32Array, from: number, to: number): number { let t = 0; for (let i = from; i < to; i++) t += SIM_DT / rate[i]; return t; }
+}
