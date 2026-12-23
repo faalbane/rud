@@ -36,7 +36,7 @@ export class Space implements PlaceModule {
   shows(f: FrameCtx): boolean { return f.sim.world !== 'moon' || f.sim.docked; }
   want(place: number): void { this.maps.want(place); }
   /** For whoever jumps to a place instead of flying there (tests, photographs, replays): resolves when its close-ups are in the picture, whether frames are drawn or not. */
-  async there(place: number): Promise<void> { this.want(place); for (const from = performance.now(); !this.maps.has(place) && performance.now() - from < 12_000;) { this.maps.update(0.1, 8 << 20); await new Promise((r) => setTimeout(r, 16)); } }
+  async there(place: number): Promise<void> { this.want(place); for (const from = performance.now(); !this.maps.has(place) && performance.now() - from < 12_000;) { this.maps.update(this.eager ? 1 : 0.1, this.eager ? Infinity : 8 << 20); await new Promise((r) => setTimeout(r, 16)); } }
   globeLight(_f: FrameCtx): GlobeLight['out'] { return this.light.out; }
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
