@@ -37,7 +37,7 @@ export const isMobile = (): boolean =>
   typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 2 && matchMedia('(pointer: coarse)').matches));
 
 /** GPU name -> tier. The marketing name is a far better predictor than any 50 ms micro-benchmark. */
-function tierFromName(gpu: string, mobile: boolean): QualityTier | null {
+export function tierFromName(gpu: string, mobile: boolean): QualityTier | null {
   const g = gpu.toLowerCase();
   if (/swiftshader|llvmpipe|softpipe|basic render|software/.test(g)) return 'low';
   if (/rtx\s*(40[789]|50[789])|rx\s*(79|90)\d\d/.test(g)) return 'ultra';
