@@ -7,7 +7,7 @@ import type { BodyState, SatelliteDef, SimEvent, SimView, SpaceLayout, Vec3 } fr
 import { AIR_GLSL, LIGHT } from '../light/index.ts';
 import type { FrameCtx } from '../module.ts';
 import type { Eye } from './eye.ts';
-import { dismantle, type Kit, loadKit, ringShip } from './kit.ts';
+import { Kit, ringShip, single } from './kit.ts';
 
 const VERT = /* glsl */ `attribute vec4 color, aSurf, aPiece; uniform vec4 uHit, uFrom; varying vec3 vO, vNo, vN, vW; varying vec4 vC, vS; varying vec2 vHot;
 vec3 h31(float p) { vec3 q = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -55,14 +55,14 @@ void main() {
 function torn(sim: SimView): BodyState | null { for (const b of sim.bodies) if (b.kind === 'ring' && !b.hidden) return b; return null; }
 /** Metres: beyond this nobody sees more than the glint (glow.ts). */
 const FAR = 6_500, POOL = 4;
-/** What a kind does when it is hit: metres per second outwards, metres between breaks in its big parts, metres per second at which the damage travels. */
-const STYLE: Record<string, readonly [number, number, number]> = { station: [62, 5.5, 95], hotel: [62, 5, 95], ringship: [46, 9, 110], toolbag: [26, 1.6, 200], cubesat: [28, 1.6, 200], roadster: [34, 2.4, 160] }, PLAIN = [44, 3, 130] as const;
+/** What a kind does when it is hit: metres per second outwards, metres per second at which the damage travels. Where it breaks is in the models (tools/earth/hardware.mjs). */
+const STYLE: Record<string, readonly [number, number]> = { station: [62, 95], hotel: [62, 95], ringship: [46, 110], toolbag: [26, 200], cubesat: [28, 200], roadster: [34, 160] }, PLAIN = [44, 130] as const;
 interface Thing { def: SatelliteDef; key: string; mesh: THREE.Mesh; axis: THREE.Vector3; spin: number; size: number; start: THREE.Quaternion; ball: Vec3 }
 interface Burst { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; born: number; v: THREE.Vector3 }
 
 export class Hardware {
   readonly object = new THREE.Group(); readonly things: Thing[] = [];
-  private kit: Kit = new Map(); private broken = new Map<string, THREE.BufferGeometry>(); private whole = new Map<string, THREE.BufferGeometry>(); private mat: THREE.ShaderMaterial; private pool: Burst[] = []; private next = 0; private time = 0;
+  private jobs: (() => void)[] = []; private whole = new Map<string, THREE.BufferGeometry>(); private mat: THREE.ShaderMaterial; private pool: Burst[] = []; private next = 0; private time = 0;
   private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private v = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1); private near: THREE.BufferGeometry | null = null;
   readonly shared = { ...LIGHT, uEarth: { value: new THREE.Vector3(0.3, 0.4, 0.55) }, uPlace: { value: new THREE.Vector3(0.55, 0, 0) }, tBillow: { value: null as THREE.Texture | null } };
   constructor(space: SpaceLayout, billow: THREE.Texture, private fine: boolean) {
@@ -74,18 +74,19 @@ export class Hardware {
     }
     for (let i = 0; i < POOL; i++) { const mat = i ? make() : this.mat.clone(); mat.uniforms = { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() } }; const mesh = new THREE.Mesh(none, mat); mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.object.add(mesh); this.pool.push({ mesh, mat, born: -1, v: new THREE.Vector3() }); }
   }
-  /** The models, then their pieces, a kind at a time so that nobody notices. */
-  load(): Promise<void> { return (this.ready = this.fetch()); } ready: Promise<void> | null = null;
-  private async fetch(): Promise<void> {
-    const rest = (): Promise<unknown> => new Promise((ok) => setTimeout(ok, 30)); await loadKit('space', this.kit, (k) => k.startsWith('s_')); this.give(); await rest();
-    await loadKit('orbit', this.kit, (k) => k === 's_truss' || /^k_(hab|cargo|drive|hub|spoke)@/.test(k)); const far = ringShip(this.kit, 1); this.whole.set('ringship', far); this.give(); await rest(); if (this.fine) { this.near = ringShip(this.kit, 0); await rest(); }
-    for (const key of new Set(this.things.map((t) => t.key))) { const g = this.whole.get(key); if (g) this.broken.set(key, dismantle(g, (STYLE[key] ?? PLAIN)[1])); await rest(); }
+  /** Fetches the models; update() unpacks one per frame. */
+  load(url: string): Promise<void> {
+    return (this.ready = Kit.open(url).then((kit) => new Promise<void>((done) => {
+      const give = (key: string, g: THREE.BufferGeometry): void => { this.whole.set(key, g); for (const t of this.things) if (t.key === key) t.mesh.geometry = g; };
+      for (const key of new Set(this.things.map((t) => t.key))) if (key !== 'ringship') this.jobs.push(() => give(key, single(kit.model(key === 'station' ? 's_truss' : key === 'hotel' ? 's_station' : `s_${key}`))));
+      this.jobs.push(...ringShip(kit, 1, (g) => give('ringship', g)), ...(this.fine ? ringShip(kit, 0, (g) => { this.near = g; }) : []), done);
+    })));
   }
-  private give(): void { for (const t of this.things) { if (this.whole.has(t.key)) { t.mesh.geometry = this.whole.get(t.key)!; continue; } const g = this.kit.get(t.key === 'station' ? 's_truss' : t.key === 'hotel' ? 's_station' : `s_${t.key}`); if (g) { this.whole.set(t.key, g); t.mesh.geometry = g; } } }
+  ready: Promise<void> | null = null;
 
   /** Everything where it is right now. daylight = sun on the ground below, 0..1. */
   update(f: FrameCtx, eye: Eye, daylight: number): void {
-    const { sim } = f, on = !!sim.globe, U = this.shared; U.uPlace.value.set(Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
+    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, U = this.shared; U.uPlace.value.set(Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
     for (const t of this.things) {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
       const loose = ring && !on && !sim.docked ? torn(sim) : null;
@@ -104,8 +105,8 @@ export class Hardware {
   }
   /** Struck by the ship: apart it goes, and most of the ship's speed goes with it, so that one gets to watch. */
   hit(e: Extract<SimEvent, { t: 'satellite' }>, f: FrameCtx): void {
-    const t = this.things.find((x) => x.def.id === e.id), g = t && this.broken.get(t.key); if (!t || !g || f.sim.docked) return; const b = this.pool[this.next = (this.next + 1) % POOL], s = STYLE[t.key] ?? PLAIN, k = 1 / t.size, M = b.mesh.matrix.copy(t.mesh.matrix), at = f.sim.rocket.pos; M.setPosition(e.pos[0], e.pos[1], e.pos[2]);
-    b.mesh.geometry = g; b.born = f.time; b.v.set(e.vel[0], e.vel[1], e.vel[2]).multiplyScalar(0.90); (b.mat.uniforms.uHit.value as THREE.Vector4).set(0, t.def.id * 3.7, s[0] * k, t.key === 'ringship' ? 7 : 5); this.v.set(at[0], at[1], at[2]).applyMatrix4(new THREE.Matrix4().copy(M).invert()); (b.mat.uniforms.uFrom.value as THREE.Vector4).set(this.v.x, this.v.y, this.v.z, 1 / (s[2] * k)); b.mesh.visible = true; b.mesh.matrixWorldNeedsUpdate = true;
+    const t = this.things.find((x) => x.def.id === e.id), g = t && this.whole.get(t.key); if (!t || !g || f.sim.docked) return; const b = this.pool[this.next = (this.next + 1) % POOL], s = STYLE[t.key] ?? PLAIN, k = 1 / t.size, M = b.mesh.matrix.copy(t.mesh.matrix), at = f.sim.rocket.pos; M.setPosition(e.pos[0], e.pos[1], e.pos[2]);
+    b.mesh.geometry = g; b.born = f.time; b.v.set(e.vel[0], e.vel[1], e.vel[2]).multiplyScalar(0.90); (b.mat.uniforms.uHit.value as THREE.Vector4).set(0, t.def.id * 3.7, s[0] * k, t.key === 'ringship' ? 7 : 5); this.v.set(at[0], at[1], at[2]).applyMatrix4(new THREE.Matrix4().copy(M).invert()); (b.mat.uniforms.uFrom.value as THREE.Vector4).set(this.v.x, this.v.y, this.v.z, 1 / (s[1] * k)); b.mesh.visible = true; b.mesh.matrixWorldNeedsUpdate = true;
   }
   reset(): void { for (const b of this.pool) b.mesh.visible = false; }
 }
