@@ -1,7 +1,7 @@
 /** Single source of truth for shared constants. World units are metres, +Y up, +X east, +Z south. */
 export const GAME = {
   /** Bump whenever ANY sim behaviour, city layout or catalogue value changes: old replays stop matching. */
-  SIM_VERSION: 2,
+  SIM_VERSION: 3,
   TITLE: 'R.U.D.',
   SUBTITLE: 'Rapid Unscheduled Disassembly',
   GITHUB_USER: 'faalbane',
@@ -44,8 +44,17 @@ export const ORBIT = {
 export const ENTRY = { DURATION: 1.7, ALT_START_KM: 84, ALT_END_KM: 2.1 } as const;
 /** City-space start of the final approach. */
 export const APPROACH = { X: 0, Y: 2240, Z: 3200, PITCH: -0.62, SPEED: 330, BURN_SPEED: 1100, MIN_SPEED: 260 } as const;
-/** How the ship answers the stick. RATE: degrees per second at full deflection; SNAP: 1/s, how fast the turn rate reaches what the stick asks for and the flight path follows the nose (24 = 90% of both in about 0.15 s). Nothing else turns the ship. */
-export const STEER = { RATE: 16, SNAP: 24, SLIDE_X: 138, SLIDE_Y: 108, STACK_RATE: 14 } as const;
+/**
+ * One steering law everywhere (src/sim/helm.ts): the ship goes where the nose points, turns TURN degrees per second at most and pulls SIDE_G m/s2 at most, so letting go of the engine tightens the turn.
+ * IN, OUT: 1/s, how fast a turn builds up and how fast it stops. Up and down is the same at PITCH of the rate.
+ */
+export const STEER = {
+  GLOBE: { TURN: 70, SIDE_G: 1_100, IN: 12, OUT: 18 }, DIVE: { TURN: 60, SIDE_G: 420, IN: 12, OUT: 18 },
+  /** The same with 150 tonnes of ring ship on the nose. */ GLOBE_STACK: { TURN: 44, SIDE_G: 800, IN: 5, OUT: 6 }, DIVE_STACK: { TURN: 27, SIDE_G: 190, IN: 4, OUT: 5 },
+  PITCH: 0.8, /** Degrees of lean in a full turn, looks only. */ BANK: 50,
+  /** Help comes in when an axis has not been touched for IDLE seconds, and turns the nose towards what you are pointing at by MAGNET deg/s at most. */ IDLE: 0.3, MAGNET: 8,
+  /** Version 2, for the old modules that still ask. */ RATE: 16, SNAP: 24, SLIDE_X: 138, SLIDE_Y: 108, STACK_RATE: 14,
+} as const;
 /** Speed of sound, m/s. */
 export const MACH1 = 343;
 /** The other place you can end up. Lunar space: rocket.pos is local, flies towards -Z, ground around y = 0 (see lunarHeight in src/sim/moon.ts). */
@@ -67,11 +76,12 @@ export const FUEL = {
 } as const;
 /** The docking mini-game. sx = roll thrusters, sy > 0 = close faster, sy < 0 = slower (like aftertouch: forward / back), burning = regret. */
 export const DOCK = {
-  /** Starts within this distance of the port, this close to the axis, drifting slower than this, not burning. */
-  RANGE: 330, OFF_AXIS: 15, DRIFT: 45,
+  /** Begins this close to the port (from any side, it turns it towards you), with the nose this many degrees off at most, no faster than this, not burning. */
+  REACH: 450, CONE: 35, SPEED: 1_300,
+  /** Version 2, for the old gauges that still ask. */ RANGE: 330, OFF_AXIS: 15, DRIFT: 45,
   /** Metres to go and closing speed once the ship has braked. */
   HOLD: 62, CLOSING: 16,
-  CLOSING_MIN: 5, CLOSING_MAX: 10, ROLL_MAX: 0.2,
+  CLOSING_MIN: 5, CLOSING_MAX: 10, ROLL_MAX: 0.25,
   ROLL_THRUST: 1.5, CLOSE_THRUST: 16,
 } as const;
 /** Rocket plus ring ship. MASS in kg, RADIUS = outer radius of the ring, FUEL in normal tanks, TLI_COST = what the way to the Moon takes, BURN_SPEED = top speed on the way down to the city. */
@@ -83,14 +93,36 @@ export const STACK = { MASS: 150_000, RADIUS: 41, FUEL: 10, TLI_COST: 5, BURN_SP
 export const SHIP = { LENGTH: 24, RADIUS: 1.4 } as const;
 /** The globe. Ball space: see SpaceLayout in types.ts. Metres, seconds, degrees. */
 export const GLOBE = {
-  R: 10_000, /** Real metres per game metre. */ REAL: 637.1, /** Where a run begins (lat, lon, height). */ START: [30, -42, 2_000],
+  R: 10_000, /** Real metres per game metre. */ REAL: 637.1, /** Where a run begins (lat, lon, height). */ START: [30, -32, 2_000],
   SPEED: 900, BURN_SPEED: 1_900, ACCEL: 700, /** Seconds of burn in a full tank. */ BURN_TIME: 12,
-  /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900,
-  /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on. */ LOCK: 14,
+  /** m/s2 along the path when it points straight up or down: climbing costs speed, diving gains it. */ PULL: 270,
+  /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900, /** Which is this high over the city, in city metres. */ TOP: 1_400,
+  /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on, degrees off the nose. */ LOCK: 14,
+  /** The nose can be raised and lowered this far. */ NOSE: 85,
+  /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 9, FALL_NOSE: -25,
+  /** Seconds after which the tank begins to leak (with the ring ship on), and how long it then lasts: a run has to fit into a link. */ PATIENCE: 150, PATIENCE_STACK: 240, LEAK: 30,
+  /** A drop-in begins this many degrees short of the place, this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 6, BEFORE: 0.25, FUEL: 0.75 },
+} as const;
+/** The dive, city metres. */
+export const DIVE = {
+  /** Seconds from planet to city. */ ENTRY_TIME: 1.2,
+  /** Coasting downhill and uphill; what burning gets you to, and how hard it pushes. */ SPEED: 330, SLOW: 230, BURN_SPEED: 800, THRUST: 70, STACK_SPEED: 900,
+  /** Below this speed the nose sinks. */ STALL: 200,
+  /** Seconds of flight before the tank begins to leak, and how long it then lasts. */ PATIENCE: 20, LEAK: 5,
+  /** Metres outside the map, for how many seconds, before the nose is pulled back at up to TURN_BACK deg/s. */ OUTSIDE: 700, STRAY: 3, TURN_BACK: 20,
+  /** The cushion over a street: pulling up below CUSHION m levels out LEVEL m above it. */ CUSHION: 170, LEVEL: 14,
 } as const;
 /** The most a place may have; modules allocate for this once. */
 export const LIMITS = { BLOCKS: 256, STRUCTURES: 300, CELLS: 17_000, VEHICLES: 1_500, PROPS: 1_500, HEIGHT: 340 } as const;
 /** An ordinary launch: Start in types.ts. */
 export const LAUNCH = { drop: false, place: 2 } as const;
-/** The crash, in seconds of the player. */
-export const CRASH = { /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3 } as const;
+/** The crash. Seconds are the player's, not those of the slowed-down world. */
+export const CRASH = {
+  /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3,
+  /** The slow part right after the hit: how slow, from when to when in seconds of the world. */ SLOW: 1 / 6, SLOW_FROM: 0.05, SLOW_TO: 0.4,
+  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. */ STEER_SLOW: 1 / 3, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
+  /** The wreck answers less and less beyond LEASH metres from the hit and gets no further than FENCE. */ LEASH: 170, FENCE: 285,
+  /** Crashbreakers per crash; each one takes twice as many wrecks as the one before. */ BOOMS: 3,
+  /** 800 m/s in the new dive do what 1,100 m/s did in version 2. */ ENERGY: 1.89,
+  /** When traffic arrives, and how early it is announced. */ WAVES: [2, 6, 10], WAVE_NOTICE: 1.6,
+} as const;

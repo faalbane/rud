@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf8"><title>effects bench</title><style>body{margin:0;background:#111}canvas{display:block}</style><canvas id="gl" style="display:none"></canvas><canvas id="out"></canvas>
+<!-- Every effect, frozen at exact moments, in a daylit street, through the real engine. Contact sheet: one column per moment, one row per distance.
+     ?r=tank,impact  &t=.05,.3,1,3,8  &d=40,150  &light=gold  &w=640&h=360  &q=high  |  window.run(name, times, distances)  |  window.one(name, t, [eye], [look], fov): a single large picture -->
+<script type="module">
+import * as THREE from 'three';
+import { Engine } from '/src/render/engine.ts';
+import { PRESETS, rudMaterial, setLight } from '/src/render/light/index.ts';
+import { BLAST, BLAST_GLSL } from '/src/render/fx3/lamps.ts';
+import { createFx } from '/src/render/fx3/index.ts';
+import { layoutOf } from '/src/sim/places/index.ts';
+const Q = new URLSearchParams(location.search), num = (k, d) => +(Q.get(k) ?? d), W = num('w', 640), H = num('h', 360), list = (k, d) => (Q.get(k) ?? d).split(',');
+setLight(PRESETS[Q.get('light') ?? 'gold']);
+const eng = new Engine(document.getElementById('gl'), Q.get('q') ?? 'high'); eng.setFixed({ w: W, h: H }); const L = layoutOf(1), fx = await createFx({ renderer: eng.renderer, quality: eng.quality }); for (const _ of fx.load(L)); eng.add(fx); eng.post.waves = fx.distortions;
+
+// The street: every structure of the layout as a plain daylit block with windows, on asphalt and pavement.
+const FRAG = `varying vec3 vW, vN; varying vec3 vT; ${BLAST_GLSL}
+float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() { vec3 n = normalize(vN); Surf s = rudSurf(vT, n);
+  if (vT.r < 0.0) { vec2 g = abs(fract((vW.xz - vec2(${L.grid.x0.toFixed(1)}, ${L.grid.z0.toFixed(1)})) / ${L.grid.pitch.toFixed(1)} + 0.5) - 0.5) * ${L.grid.pitch.toFixed(1)}; float road = min(g.x, g.y), n0 = h2(floor(vW.xz * 9.0)), n1 = h2(floor(vW.xz * 1.3)); bool r = road < 9.0;
+    float line = r ? smoothstep(0.09, 0.05, abs(road - 0.0)) * step(0.4, fract((g.x < g.y ? vW.z : vW.x) / 9.0)) + smoothstep(0.08, 0.05, abs(road - 5.6)) : 0.0; s.albedo = r ? mix(vec3(0.070 + 0.02 * n0 + 0.014 * n1), vec3(0.6), line * 0.8) : vec3(0.30, 0.285, 0.26) * (0.86 + 0.16 * n0) * (1.0 - 0.35 * step(0.96, max(fract(vW.x / 1.6), fract(vW.z / 1.6)))); s.rough = 0.9; }
+  else if (abs(n.y) < 0.5) { vec2 uv = vec2(abs(n.x) > 0.5 ? vW.z : vW.x, vW.y) / vec2(3.2, 3.8), c = fract(uv), id = floor(uv); float win = step(0.16, c.x) * step(c.x, 0.84) * step(0.2, c.y) * step(c.y, 0.86); s.albedo = mix(vT * (0.9 + 0.12 * h2(floor(vW.xy * 5.0 + vW.z))), vec3(0.05, 0.06, 0.07) + 0.12 * h2(id), win); s.rough = mix(0.85, 0.08, win); }
+  vec3 c = rudShade(s, vW) + s.albedo * 0.3183 * rudBlast(vW, n); gl_FragColor = vec4(c, 1.0); }`;
+const mat = rudMaterial({ name: 'bench', vertex: 'varying vec3 vW, vN, vT; void main() { vec4 w = instanceMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vT = instanceColor; gl_Position = projectionMatrix * viewMatrix * w; }', fragment: FRAG, uniforms: BLAST, defines: {} });
+const S = L.structures.filter((s) => s.style !== 'deck'), box = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, S.length + 40), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = (a, b, c) => new THREE.Vector3(a, b, c), col = new THREE.Color(); const place = (i, x, y, z, yaw, sx, sy, sz, c) => { box.setMatrixAt(i, m.compose(v(x, y, z), q.setFromAxisAngle(up, yaw), v(sx, sy, sz))); box.setColorAt(i, col.setRGB(...c)); };
+const PAINT = [[0.42, 0.39, 0.35], [0.30, 0.15, 0.11], [0.55, 0.50, 0.42], [0.36, 0.37, 0.38], [0.24, 0.13, 0.10], [0.62, 0.58, 0.52]]; S.forEach((s, i) => place(i, s.x, s.y + (s.ny * s.sy) / 2, s.z, s.yaw, s.nx * s.sx, s.ny * s.sy, s.nz * s.sz, PAINT[i % PAINT.length]));
+const CARS = [[0.5, 0.03, 0.03], [0.6, 0.6, 0.6], [0.04, 0.08, 0.25], [0.02, 0.02, 0.02], [0.55, 0.42, 0.05]]; for (let i = 0; i < 39; i++) place(S.length + i, (i % 2 ? 4 : -4) + 0.3 * Math.sin(i * 7), 0.75, 384 + (i - 14) * 9 + 3 * Math.sin(i * 3), 0, 1.85, 1.5, 4.4, CARS[i % 5]); place(S.length + 39, 0, -0.5, 0, 0, 4000, 1, 4000, [-1, 0, 0]);
+box.castShadow = box.receiveShadow = true; box.frustumCulled = false; const town = new THREE.Group(); town.name = 'town'; town.add(box); eng.add({ object: town, update() {} });
+eng.scene.background = null; const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), rudMaterial({ name: 'bench sky', vertex: 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_Position = p.xyww; }', fragment: 'varying vec3 vD; void main() { vec3 d = normalize(vD); gl_FragColor = vec4(rudSky(d) + uSunColor * 40.0 * smoothstep(0.99995, 0.99998, dot(d, uSunDir)), 1.0); }', rest: { side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth } })); sky.frustumCulled = false; sky.renderOrder = -10; town.add(sky);
+
+const P = [0, 1, 384], X = (kind, radius, power = 1, pos = P) => ({ t: 'explosion', kind, pos, radius, power }), tall = L.structures.reduce((a, s) => (s.ny * s.sy > 60 && Math.hypot(s.x, s.z - 384) < Math.hypot(a.x, a.z - 384) ? s : a), { x: 1e5, z: 1e5 });
+const rain = (mat, n = 60) => { const s = L.structures.find((k) => k.mat === mat && k.style !== 'deck'); return s ? Array.from({ length: n }, (_, k) => ({ t: 'cell', s: s.id, c: s.cell0, pos: [-10 + 5 * Math.sin(k), 6 + (k % 12) * 3, 380 + 6 * Math.cos(k * 3)], vel: [9, 3, 4], energy: 1.2, fate: 'dust' })) : []; };
+const R = window.R = {
+  impact: [[0, [{ t: 'impact', pos: [0, 5, 384], vel: [60, -120, -260], energy: 3, surface: 'ground' }]]], wall: [[0, [{ t: 'impact', pos: [0, 24, 384], vel: [60, -80, -300], energy: 3, surface: 'building' }, ...rain('concrete', 40)]]], boom: [[0, [{ t: 'boom', pos: [0, 4, 384], power: 1, left: 0 }]]],
+  tank: [[0, [X('tank', 48, 2)]]], gas: [[0, [X('gas', 32)]]], propane: [[0, [X('propane', 26)]]], vehicle: [[0, [X('vehicle', 14)]]], transformer: [[0, [X('transformer', 16)]]], tnt: [[0, [X('tnt', 55, 3)]]], reactor: [[0, [X('reactor', 130, 6)]]], fuel: [[0, [{ t: 'ignite', id: 0, pos: [0, 0, 384], radius: 9, seconds: 7 }, X('fuel', 9)]]], fireworks: [[0, [X('fireworks', 40)]]], orbital: [[0, [X('orbital', 34, 3)]]], mint: [[0, [X('mint', 40, 2, [0, 20, 384])]]],
+  collapse: [[0, [{ t: 'cluster', id: 1, s: 5, cells: 160, pos: [0, 40, 384] }]], [1.6, [{ t: 'clusterHit', id: 1, pos: [0, 0, 384], vel: [0, -22, 0], crushed: 40 }, ...rain('concrete', 40)]], [2.0, [{ t: 'clusterEnd', id: 1, pos: [0, 4, 384] }]]], brick: [[0, rain('brick')]], glass: [[0, rain('glass')]], concrete: [[0, rain('concrete')]], steel: [[0, rain('steel')]], wood: [[0, rain('wood')]],
+  car: [[0, [{ t: 'vehicle', id: 3, body: 1, pos: [0, 1, 384], vel: [14, 5, -9], impulse: 2, first: true, crumple: 0.8 }, { t: 'shards', id: 3, pos: [0, 0.4, 384] }, { t: 'contact', pos: [3, 0.2, 384], strength: 0.9, mat: 'metal', a: 'steel', b: 'asphalt', ram: false }]]], splash: [[0, [{ t: 'splash', pos: [0, 0, 384], strength: 1.4 }]]], sonic: [[0, [{ t: 'sonic', pos: [0, 12, 384], radius: 30, mach: 2 }]]], firework: [[0, [{ t: 'firework', pos: [0, 5, 384], vel: [0, 60, 0], hue: 0.2, fuse: 1.2 }]]], quake: [[0, [{ t: 'quake', pos: [0, 0, 384], strength: 1, seconds: 3 }]]],
+};
+const EYE = { 40: [[13, 5, 422], [0, 8, 384], 60], 150: [[7, 12, 534], [0, 26, 384], 50] }, focus = new THREE.Vector3(...P);
+const sim = window.sim = { phase: 'crash', world: 'city', clusters: [], bodies: [], orbital: [], pools: [], cellAlive: new Uint8Array(L.totalCells).fill(1), rocket: { pos: [0, 2, 384], prev: [0, 2, 384], vel: [0, 0, 0], quat: [0, 0, 0, 1], speed: 0, fuel: 1, live: false, wrecked: true }, layout: L };
+const f = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera: eng.camera, renderer: eng.renderer, quality: eng.quality, phase: 'crash', focus }, out = document.getElementById('out'), g = out.getContext('2d'), cost = [];
+const aim = ([p, t, fov]) => { eng.camera.position.set(...p); eng.camera.fov = fov; eng.camera.lookAt(...t); eng.camera.updateProjectionMatrix(); eng.camera.updateMatrixWorld(); }, draw = () => { eng.shadowDirty = true; eng.render({ ...f, dt: 0, realDt: 0.5 }); };
+const play = (name) => { fx.reset(); f.time = 0; const todo = R[name].slice(); return (to) => { while (f.time < to - 1e-6) { while (todo.length && todo[0][0] <= f.time + 1e-6) fx.onEvents(todo.shift()[1], f); f.dt = f.realDt = Math.min(1 / 30, to - f.time); f.time += f.dt; const a = performance.now(); fx.update(f); cost.push(performance.now() - a); } }; };
+window.run = (names, times = [0.05, 0.3, 1, 3, 8], dist = [40, 150]) => {
+  names = names.split(','); out.width = W * times.length; out.height = H * names.length * dist.length; let row = 0; const said = [];
+  for (const n of names) { cost.length = 0; let most = 0; for (const d of dist) { let i = 0; aim(EYE[d]); const go = play(n); for (const t of times) { go(t); fx.update({ ...f, dt: 0, realDt: 0 }); eng.post.flash = 0; draw(); g.drawImage(eng.renderer.domElement, i * W, row * H, W, H); g.font = '13px monospace'; g.fillStyle = '#fff'; g.shadowBlur = 3; g.shadowColor = '#000'; most = Math.max(most, fx.stats.layers); g.fillText(`${n} ${t}s ${d}m  spr ${fx.stats.sprites} layers ${fx.stats.layers.toFixed(1)} bits ${fx.stats.debris}`, i++ * W + 6, row * H + 15); } row++; } cost.sort((a, b) => a - b); said.push(`${n}: update median ${cost[cost.length >> 1].toFixed(2)} p95 ${cost[(cost.length * 0.95) | 0].toFixed(2)} max ${cost.at(-1).toFixed(2)} ms, most layers ${most.toFixed(1)}`); }
+  return said.join('\n');
+};
+window.one = (name, t, eye, look, fov = 55) => { aim([eye, look, fov]); play(name)(t); fx.update({ ...f, dt: 0, realDt: 0 }); draw(); out.width = W; out.height = H; g.drawImage(eng.renderer.domElement, 0, 0, W, H); return JSON.stringify(fx.stats); };
+Object.assign(window, { fx, eng, f, aim, draw, setLight, PRESETS }); for (let i = 0; i < 2; i++) { aim(EYE[40]); draw(); }
+if (Q.get('r')) console.log('[fx] ' + run(Q.get('r'), list('t', '.05,.3,1,3,8').map(Number), list('d', '40,150').map(Number))); window.__ready = true;
+</script>

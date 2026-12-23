@@ -1,6 +1,6 @@
 /** Rigid bodies (Rapier) and everything on wheels: traffic, wake-ups, crash damage, the donut, street furniture. */
 import type * as Rapier from '@dimforge/rapier3d-deterministic-compat';
-import { GRAVITY, SIM_DT, WATER_Y } from '../config.ts';
+import { GRAVITY, SHIP, SIM_DT, WATER_Y } from '../config.ts';
 import type { BodyKind, BodyState, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
 import { HURT, VEHICLES } from './catalog.ts';
 import { inTunnel, laneX } from './city.ts';
@@ -114,8 +114,8 @@ export class Physics {
     return true;
   }
   rocketPart(i: number, mass: number, hz: number, x: number, y: number, z: number, q: Quat, vx: number, vy: number, vz: number, ax: number, ay: number, az: number): Body {
-    const b = this.add(new Body(this.nextId++, 'rocket', i, mass, 2.3, 2.3, hz, x, y, z, q)); b.burning = true;
-    this.spawn(b, R.ColliderDesc.cylinder(hz, 2.3).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), vx, vy, vz, ax, ay, az, G_ROCKET, 0.6, 0.22, true);
+    const b = this.add(new Body(this.nextId++, 'rocket', i, mass, SHIP.RADIUS, SHIP.RADIUS, hz, x, y, z, q)); b.burning = true;
+    this.spawn(b, R.ColliderDesc.cylinder(hz, SHIP.RADIUS).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), vx, vy, vz, ax, ay, az, G_ROCKET, 0.6, 0.22, true);
     b.rb!.setAngularDamping(1.1); return b;
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
@@ -135,6 +135,8 @@ export class Physics {
     const t = this.tv; t.x = b.vel[0]; t.y = b.vel[1]; t.z = b.vel[2]; b.rb.setLinvel(t, true); b.asleep = false; b.slow = 0;
     if (spin) { const r = this.sim.rng; b.rb.angvel(t); t.x += r.range(-spin, spin); t.y += r.range(-spin, spin); t.z += r.range(-spin, spin); b.rb.setAngvel(t, true); }
   }
+  /** Turn it, without anybody mistaking that for a collision. */
+  spin(b: Body, x: number, y: number, z: number): void { if (!b.rb) return; const t = this.tv; b.rb.angvel(t); t.x += x; t.y += y; t.z += z; b.rb.setAngvel(t, true); }
   setVel(b: Body, vx: number, vy: number, vz: number): void { this.push(b, vx - b.vel[0], vy - b.vel[1], vz - b.vel[2]); }
 
   // ───────────── static world ─────────────
