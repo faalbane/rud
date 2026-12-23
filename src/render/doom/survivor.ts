@@ -4,6 +4,7 @@ import type { DoomCause, Quality } from '../../types.ts';
 import { sharedModels } from '../space/util.ts';
 import type { Slices } from '../moon/geo.ts';
 import { type DoomUniforms } from './globe.ts';
+import { oncePicture } from '../../boot/once.ts';
 
 const VERT = /* glsl */ `attribute vec4 aSurf; varying vec4 vC; varying vec4 vS; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying vec3 vP;
 void main() { vC = color; vS = aSurf; vP = position; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vU = uv; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -36,14 +37,14 @@ const rounded = (w: number, h: number, r: number, d: number, bevel = 0.05) => { 
 
 /** The form. Everything in capitals, one box ticked. */
 function form(): THREE.CanvasTexture {
-  const c = document.createElement('canvas'), W = 768, H = 1024; c.width = W; c.height = H; const x = c.getContext('2d')!, ink = '#1b1c1f', t = (s: string, px: number, X: number, Y: number, w = 700, a: CanvasTextAlign = 'left') => { x.font = `${w} ${px}px "Barlow Condensed","Arial Narrow",Arial,sans-serif`; x.textAlign = a; x.fillText(s, X, Y); };
+  const c = document.createElement('canvas'), W = 768, H = 1024; c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true })!, ink = '#1b1c1f', t = (s: string, px: number, X: number, Y: number, w = 700, a: CanvasTextAlign = 'left') => { x.font = `${w} ${px}px "Barlow Condensed","Arial Narrow",Arial,sans-serif`; x.textAlign = a; x.fillText(s, X, Y); };
   x.fillStyle = '#efece2'; x.fillRect(0, 0, W, H); x.fillStyle = ink; x.strokeStyle = ink;
   t('R.U.D. MUTUAL', 84, 56, 176, 800); t('ORBITAL LIABILITY DIVISION', 32, 58, 220, 500); x.fillRect(56, 242, W - 112, 6);
   t('INSURED PROPERTY', 30, 56, 300, 500); t('EARTH (1)', 96, 56, 386, 800); x.lineWidth = 3; x.beginPath(); x.moveTo(56, 416); x.lineTo(W - 56, 416); x.stroke();
   t('EXTENT OF DAMAGE', 30, 56, 466, 500); ['MINOR', 'COSMETIC', 'TOTAL LOSS'].forEach((s, i) => { const Y = 530 + i * 84; x.lineWidth = 6; x.strokeRect(60, Y - 46, 50, 50); t(s, 68, 140, Y, i === 2 ? 800 : 600); });
   x.strokeStyle = '#c3341f'; x.lineWidth = 15; x.lineCap = 'round'; x.beginPath(); x.moveTo(58, 676); x.lineTo(84, 706); x.lineTo(142, 622); x.stroke(); x.beginPath(); x.ellipse(300, 676, 205, 46, -0.03, 0.2, 6.6); x.lineWidth = 7; x.stroke();
   x.strokeStyle = ink; x.lineWidth = 3; x.beginPath(); x.moveTo(56, 790); x.lineTo(W - 56, 790); x.stroke(); t('DEDUCTIBLE', 30, 56, 836, 500); t('$250', 74, 56, 906, 800); t('PAGE 1 OF 1', 26, W - 56, 980, 500, 'right'); t('SIGNED', 30, 400, 836, 500); x.beginPath(); x.moveTo(400, 906); x.lineTo(W - 56, 906); x.stroke();
-  const m = new THREE.CanvasTexture(c); m.anisotropy = 8; return m;
+  const m = oncePicture(new THREE.CanvasTexture(c)); m.anisotropy = 8; return m;
 }
 
 /** Clipboard: 11 x 15 m of pressed board, a curling form with a dog-eared corner, a chrome clip, and a very small pen on a string. */
