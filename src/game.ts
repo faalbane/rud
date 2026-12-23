@@ -22,6 +22,7 @@ import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
 import type { Lobby } from './boot/lobby.ts';
 import { sure } from './boot/net.ts';
+import { Echo } from './boot/echo.ts';
 import { poster } from './boot/poster.ts';
 import { settings } from './boot/settings.ts';
 import { sound } from './boot/sound.ts';
@@ -245,12 +246,12 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
   private loop = (): void => {
-    if (this.frozen || this.raf || document.hidden) return; this.then = this.heard = performance.now();
-    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then, beat = t - this.heard; this.heard = t; if (this.lazy(ms) && !this.clip) { display.tick(beat); return; } this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
+    if (this.frozen || this.raf || document.hidden) return; this.then = this.heard = performance.now(); this.echo ??= new Echo(this.engine.renderer.getContext() as WebGL2RenderingContext);
+    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then, beat = t - this.heard; this.heard = t; if (!this.clip && (this.lazy(ms) || this.echo.full(t))) { display.tick(beat); return; } this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
       this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour', beat); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
     this.raf = requestAnimationFrame(f);
   };
-  private heard = 0; /** When somebody last touched the page. */ private felt = 0;
+  private echo!: Echo; private heard = 0; /** When somebody last touched the page. */ private felt = 0;
   /** On a phone every picture is warmth, and a warm phone gets slow. Where nobody plays, half as many do: behind the bill, and behind the menu once it has not been touched for a while. In play sixty a second, whatever the display could show. */
   private lazy(ms: number): boolean { return PHONE && ms < (this.state === 'invoice' || (this.state === 'home' && performance.now() - this.felt > 20_000) ? 30 : 10.5); }
   /** How much may be done behind this picture. */
