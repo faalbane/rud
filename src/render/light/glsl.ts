@@ -49,7 +49,8 @@ vec4 rudCloudFlat(vec2 o, vec3 d) {
 export const CODE_GLSL = /* glsl */ `
 #ifndef RUD_CODE
 #define RUD_CODE
-vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0; }
+float rudGrain() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }
+vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c)) + rudGrain() / 1023.0; }
 #endif
 `;
 export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999); e *= e; return e / (1.0 - e); }`;
