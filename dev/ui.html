@@ -7,7 +7,7 @@
 /** UI bench: every state of the HUD and of the screens without engine, simulation or WebGL, over any picture.
  *   /dev/ui.html?s=lock&bg=/some/frame.jpg      or, in place: bench('s=lock&touch=1&t=2.5')
  *   s     HUD: orbit lock far behind burn low falling sat (a satellite is hit) blimp pickup leak ring dock (gap=90, bad=1, done=contact|failed) moon entry dive nowhere crash ready last wave medal (t=0.5) x4 pile tour away (its subject is behind the camera) end settled lost doom clip replay
- *   pin   the place you are heading for waits at this height of the picture (.337 as at the horizon in the game, for most of a flight)
+ *   pin   the place you are heading for waits at this height of the picture (.337 as at the horizon in the game, for most of a flight); to=paris with s=lock
  *         screens: invoice (kind=gold|silver|first|none|lost|friend|doom|other) board (tab=2|doom|recent) maker (the clip screen) boot share (the picture for a post, its texts in the console)
  *         checks: input (steering law, key ramp) paper (no stamp may cover an amount)
  *   t     seconds into the state (default 2.6); touch=1; fresh=1 = first flight, hints on; inset=1 = notch; mult=4
@@ -48,7 +48,7 @@ const cams = {
 };
 /** Name of the state -> [simulation, camera, events by second, frame extras]. */
 const STATES = {
-  orbit: () => [overEarth(base(), 30, -42, 312), 'globe', {}], lock: () => [lock(overEarth(base(), 33, -52, 'newyork'), 'newyork'), 'globe', { 0.6: { t: 'lock', place: 2 } }], far: () => { const s = base(); s.rocket.fuel = 0.12; return [lock(overEarth(s, 38, 20, 'tokyo'), 'tokyo', false), 'globe', { 0.6: { t: 'lock', place: 7 } }]; },
+  orbit: () => [overEarth(base(), 30, -42, 312), 'globe', {}], lock: () => { const id = Q.get('to') ?? 'newyork'; return [lock(overEarth(base(), 33, -52, id), id), 'globe', { 0.6: { t: 'lock', place: ATLAS.find((q) => q.id === id).n } }]; }, far: () => { const s = base(); s.rocket.fuel = 0.12; return [lock(overEarth(s, 38, 20, 'tokyo'), 'tokyo', false), 'globe', { 0.6: { t: 'lock', place: 7 } }]; },
   sat: () => { const s = lock(overEarth(base(), 33, -52, 'newyork'), 'newyork'); s.space.satellites = [{ id: 0, type: 'dish' }]; s.satelliteHit = new Uint8Array(4096).fill(1); return [s, 'globe', { 0.2: { t: 'lock', place: 2 }, 1.7: { t: 'satellite', id: 0, value: 57_600_000, pos: [0, 0, 0] } }]; },
   behind: () => [overEarth(base(), 34, -60, 120), 'globe', {}], burn: () => { const s = lock(overEarth(base(), 33, -52, 'newyork'), 'newyork'); s.rocket.burning = true; s.rocket.speed = 1900; pad.burn = true; return [s, 'globe', { 0.2: { t: 'lock', place: 2 } }]; }, low: () => { const s = base(); s.rocket.fuel = 0.09; return [lock(overEarth(s, 37, -64, 'newyork', 1500, -0.3), 'newyork'), 'globe', { 0.2: { t: 'lock', place: 2 } }]; },
   falling: () => { const s = base(); s.rocket.fuel = 0; overEarth(s, 40, -20, 'paris', 1600, -0.35); s.globe.range = 34; s.globe.falling = true; return [lock(s, 'paris'), 'globe', { 0.4: { t: 'dry' } }]; }, pickup: () => [overEarth(base(), 30, -42, 312), 'globe', { 1.8: { t: 'pickup', id: 0, type: 'x2', pos: [0, 0, 0], label: '×2', space: true } }], leak: () => { const s = overEarth(base(), 30, -42, 312); s.leak = 1; return [s, 'globe', {}]; },
