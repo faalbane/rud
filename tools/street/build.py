@@ -1,5 +1,5 @@
 """Builds everything streetside needs: python tools/street/build.py [out dir], then node tools/street/pack.mjs. About a minute, nothing but numpy, numba, scipy and Pillow.
-Writes surfaces.webp (10 layers of 512 under each other), leaves.webp (leaf clusters and impostors) and the raw streams pack.mjs squeezes into street.glb.
+Writes surfaces.webp (10 layers of 512 under each other), leaves.webp (leaf clusters and impostors) and the raw streams pack.mjs squeezes into street.bin.
 A cluster is 64 triangles with their own vertices, so that one instanced draw can show any mixture of models (see src/render/street/shader.ts)."""
 import json, os, sys, time
 import numpy as np
