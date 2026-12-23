@@ -136,7 +136,10 @@ void main() {
         in_ = mix(in_, cloth * (sky * 0.75 + uSunColor * 0.3183099 * max(dot(N, uSunDir), 0.0) * 0.45 * rudSelf) + cloth * lamp * 0.22, on);
       }
       float far = smoothstep(0.25, 0.9, lod); vec3 g = vC3.rgb;
-      if (broken) { float j = texture(tMat, vec3(m * vec2(1.3, 1.9) + r.xy, 16.0)).z, rim = min(min(m.x, 1.0 - m.x) * size.x, min(m.y, 1.0 - m.y) * size.y); pane *= step(rim + (j - 0.5) * 1.6, 0.42) * (1.0 - far); in_ *= 0.55; }
+      if (broken) { // shards stay in the frame: triangles of twelve directions round a point near the middle, each as long as its own dice
+        vec2 c = m - 0.5 - 0.35 * (r.xy - 0.5); float w = atan(c.y * size.y, c.x * size.x) * 1.9099 + r.x * 6.0, t = fract(w), k = fract(sin(floor(w) * 12.99 + r.y * 78.2) * 43758.5), tip = 0.2 + 0.6 * fract(k * 7.3), rim = min(min(m.x, 1.0 - m.x) * size.x, min(m.y, 1.0 - m.y) * size.y);
+        pane *= step(rim, (0.05 + 0.9 * k * k) * min(t / tip, (1.0 - t) / (1.0 - tip))) * (1.0 - far); in_ *= 0.55;
+      }
       vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
       s.normal = normalize(mix(s.normal, N, far * 0.6 * pane));
     }

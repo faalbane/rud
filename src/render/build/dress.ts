@@ -88,11 +88,23 @@ function onWalls(p: Pen): void {
       for (let q = 0; q < p.b.storeys; q++) { const row = v * p.b.storeys + q; if (row < 1) continue; if (u === col0) { const [ax, az] = onFace(s, f, plane, (u + 0.5) * w - half, 0); p.part('escape', cell, ax, row * sh, az, Math.min(1, w / 6), sh / 3.75, 1, { yaw: yaw, group: 1 }); }
         for (let k = 0; k < bays; k++) { const col = u * bays + k, h = dice(col, row, sd * 8 + f + 3000); if (d0(h) < ac) { const [ax, az] = onFace(s, f, plane, (col + 0.5) * bw - half + (look.plan === 'tokyo' ? 0.8 : 0), look.plan === 'tokyo' ? 0.42 : 0.18); p.part('window_ac', cell, ax, row * sh + (look.plan === 'tokyo' ? 0.1 : 1.0), az, 1, 1, 1, { yaw, group: 3 }); } } } } }
 }
+const ATTIC = 4.2, INSET = 2.0, ZINC = pack(0.24, 0.265, 0.29); // the grey roofs of Paris: steep below, dormers in every other bay, flat on top, chimneys on the party walls
+/** The steep part over n cells of face f, from column u0 on. */
+export function slopes(p: Pen, f: number, plane: number, y: number, u0: number, n: number, cell: number, flags = 0): void {
+  const { s } = p.b, w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, yaw = FACES[f].q, [x, z] = onFace(s, f, plane, (u0 + n / 2) * w - half, 0.1); p.part('slope_seam', cell, x, y + 0.1, z, n * w, ATTIC, INSET, { yaw, tint: ZINC, flags });
+  const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = (u0 * bays) & 1; k < n * bays; k += 2) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, -0.1); p.part('dormer', cell, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: ZINC, group: 1, flags }); }
+}
+/** What closes the attic where the roof next to it is gone: the masonry of a party wall. */
+export function partyWall(p: Pen, f: number, plane: number, y: number, u: number, cell: number): void {
+  const { s, look } = p.b, w = f < 2 ? s.sz : s.sx, nu = f < 2 ? s.nz : s.nx, lo = u ? 0 : INSET, hi = u < nu - 1 ? 0 : INSET, along = w - lo - hi, [x, z] = onFace(s, f, plane, (u + 0.5 - nu / 2) * w + (lo - hi) / 2, -0.2); // the slopes close what is left at the eaves
+  p.part('box_brick', cell, x, y + ATTIC / 2, z, f < 2 ? 0.3 : along, ATTIC, f < 2 ? along : 0.3, { tint: colour(look.wall) });
+}
 function mansard(p: Pen): void {
-  const { s, look } = p.b, h = 4.2, inset = 2.0, zinc = pack(0.24, 0.265, 0.29); // the grey roofs of Paris: steep below, dormers in every bay, chimneys on the party walls
-  edges(s, (f, plane, top, u0, n, cell) => { const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, y = top * s.sy, yaw = FACES[f].q, mid = (u0 + n / 2) * w - half, [x, z] = onFace(s, f, plane, mid, 0.1); p.part('slope_seam', cell, x, y + 0.1, z, n * w, h, inset, { yaw, tint: zinc, flags: MERGED });
-    const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = (u0 * bays) & 1; k < n * bays; k += 2) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, -0.1); p.part('dormer', cell, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: zinc, group: 1, flags: MERGED }); } });
-  for (const r of roofs(s)) { const x = (r.ix + 0.5 - s.nx / 2) * s.sx, z = (r.iz + 0.5 - s.nz / 2) * s.sz, y = (r.iy + 1) * s.sy, hh = dice(r.ix, r.iz, s.id); p.part('box_seam', r.cell, x, y + h - 0.1, z, s.sx, 0.35, s.sz, { tint: zinc }); if (d0(hh) < 0.55) p.part('pots', r.cell, x, y + h - 0.6, z, 1, 1.1, 1, { yaw: d1(hh) < 0.5 ? 0 : Math.PI / 2, tint: colour(look.wall), group: 1 }); }
+  const { s, look } = p.b; edges(s, (f, plane, top, u0, n, cell) => slopes(p, f, plane, top * s.sy, u0, n, cell, MERGED));
+  for (const r of roofs(s)) {
+    const rim = (dx: number, dz: number): number => (has(s, r.ix + dx, r.iy, r.iz + dz) ? 0 : INSET - 0.1), x0 = rim(-1, 0), x1 = s.sx - rim(1, 0), z0 = rim(0, -1), z1 = s.sz - rim(0, 1), x = (r.ix - s.nx / 2) * s.sx, z = (r.iz - s.nz / 2) * s.sz, y = (r.iy + 1) * s.sy, hh = dice(r.ix, r.iz, s.id);
+    p.part('box_seam', r.cell, x + (x0 + x1) / 2, y + ATTIC - 0.1, z + (z0 + z1) / 2, x1 - x0, 0.35, z1 - z0, { tint: ZINC }); if (d0(hh) < 0.55) p.part('pots', r.cell, x + s.sx / 2, y + ATTIC - 0.6, z + s.sz / 2, 1, 1.1, 1, { yaw: d1(hh) < 0.5 ? 0 : Math.PI / 2, tint: colour(look.wall), group: 1 });
+  }
 }
 function houseRoof(p: Pen): void {
   const { s, look } = p.b, W = s.nx * s.sx, D = s.nz * s.sz, y = s.ny * s.sy, k = dice(s.id, s.seed, 5), clay = look.plan === 'mission' || look.plan === 'stucco', kind = clay ? 'claytile' : 'shingle', c: Vec3 = clay ? [0.34, 0.14, 0.075] : [[0.075, 0.073, 0.07], [0.13, 0.10, 0.08], [0.10, 0.115, 0.13], [0.17, 0.085, 0.06]][k & 3] as Vec3, along = W >= D, L = along ? W : D, B = along ? D : W, rise = B * (clay ? 0.22 : 0.34), cell = s.cell0 + local(s, 0, s.ny - 1, 0);
