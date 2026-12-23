@@ -19,3 +19,7 @@ test('the crash clock: fifteen seconds of the player, slow at first, slow while 
   assert.ok(run(0) > 0.7); run(7); const slow = run(7); assert.ok(slow > 0.3 && slow < 0.37, String(slow));
   let n = 0; while (s.settledStep < 0 && n++ < 3000) s.tick({ ...idle, sx: 3 }); assert.ok(s.crashSeconds >= CRASH.SECONDS && s.crashSeconds <= CRASH.SECONDS + CRASH.GRACE + 0.3, String(s.crashSeconds)); assert.equal(s.crashLeft, -1); s.free();
 });
+test('same place, same line, same hands: the same crash, bit for bit, whatever happened before it', () => {
+  const run = () => { const s = dive({ place: 1, at: [20, 1, 40], yaw: 0.3, pitch: -0.3, speed: 520 }); let h = ''; for (let k = 0; k < 420; k++) { const a = Math.floor(k / 60) % 4; s.tick({ sx: a === 1 ? 7 : a === 3 ? -4 : 0, sy: a === 2 ? 7 : 0, burn: false, boom: s.boomReady && k % 9 === 0 }); if (k % 70 === 0) h += s.hash() + ' '; } const out = h + s.total; s.free(); return out; };
+  assert.equal(run(), run());
+});

@@ -35,7 +35,7 @@ export interface StageModule extends PlaceModule {
 }
 /** Handed to every module. early(): the materials hang on meshes, the files are still on their way: the driver may begin. */
 export interface EarlyCtx extends StageCtx { early(o: THREE.Object3D): void }
-interface Part { slot: Slot; rank: number; city: boolean; m: StageModule | null; made: Promise<void> | null; /** Every program has been drawn. */ built: boolean; /** Place it is filled with, -1 = none, or half of one. */ place: number; filling: Promise<void> | null }
+interface Part { slot: Slot; rank: number; city: boolean; m: StageModule | null; made: Promise<void> | null; /** Every program has been drawn. */ built: boolean; /** Place it is filled with, -1 = none, or half of one. */ place: number; /** Place it could not be filled with. */ lame: number; filling: Promise<void> | null }
 
 const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/index.ts', './sky/index.ts', './land/index.ts', './build/index.ts', './cars/index.ts', './street/index.ts']) as Record<string, () => Promise<Record<string, PlaceModuleFactory>>>;
 /** File, factory, and its turn: ranks up to 9 belong to the place somebody is falling towards. */
@@ -56,10 +56,10 @@ export class Stage {
   /** The Moon will not come (offline, say): never wait for it. */
   stranded = false;
 
-  /** off = compile and draw everything when it is first seen (still pictures for tests). */
-  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false) {
+  /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
+  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false, private only: readonly string[] | null = null) {
     this.engine = new Engine(canvas, tier); this.work = new Backlog(this.engine.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(this.engine, this.work, off);
-    this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], city: SLOTS[slot][3], m: null, made: null, built: false, place: -1, filling: null }])) as Record<Slot, Part>;
+    this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], city: SLOTS[slot][3], m: null, made: null, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ export class Stage {
   /** Everything else. Resolves when the last lamp stands. */
   async rest(): Promise<void> {
     const E = this.engine as Engine & { warm?(): Work }; if (E.warm) void this.work.add('lenses', LENS, E.warm()).catch((e: unknown) => console.warn('[stage] lenses', e));
-    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made); // files side by side, the rest in turn
+    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     for (const r of await Promise.allSettled(all.map((s) => this.make(s)))) if (r.status === 'rejected') console.warn('[stage]', r.reason);
   }
   /** Which modules are version 3's own. */
@@ -76,11 +76,15 @@ export class Stage {
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
-      const m: StageModule = FILES[file] ? await (await again(FILES[file]))[name](c) : await (await again(() => import('./standins.ts'))).standin(slot, c, this.engine);
+      const m: StageModule = FILES[file] ? await (await again(FILES[file]))[name](c) : await (await again(() => import('./standins.ts'))).standin(slot, c);
       p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); await this.fill(p);
     })());
   }
-  private fill(p: Part): Promise<void> { return (p.filling ??= this.work.add(p.slot, p.rank, this.filling(p)).finally(() => { p.filling = null; if (p.city && p.place !== this.want) void this.fill(p); })); }
+  /** A module that cannot take a place (lame) is left out of the picture there; trying it again and again would only stop the page. */
+  private fill(p: Part): Promise<void> {
+    return (p.filling ??= this.work.add(p.slot, p.rank, this.filling(p)).then(() => { p.lame = 0; }, (e: unknown) => { p.lame = this.want; console.error(`[stage] ${p.slot} cannot take place ${this.want}`, e); })
+      .finally(() => { p.filling = null; if (p.city && p.place !== this.want && p.lame !== this.want) void this.fill(p); }));
+  }
   /** Programs, then the numbers of the place, then everything onto the card. Starts over when somebody wants another place in the meantime. */
   private *filling(p: Part): Work {
     const m = p.m!; if (!p.built) yield* this.warm.ask(m.object, p.slot);
@@ -92,7 +96,7 @@ export class Stage {
 
   /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
   prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.city && p.m) void this.fill(p); }
-  get ready(): number { return Object.values(this.parts).every((p) => p.built && (!p.city || p.place === this.want)) ? this.want : -1; }
+  get ready(): number { return Object.values(this.parts).every((p) => (p.city && p.lame === this.want) || (p.built && (!p.city || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
   async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.all(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
@@ -108,10 +112,10 @@ export class Stage {
   missing(s: SimView): boolean { const m = !this.stranded && ((s.world === 'moon' && !this.moon) || (!!s.doom && !this.doom)); if (m) void this.extras(); return m; }
 
   // ── Every frame ──────────────────────────────────────────────────────────────────────────────
-  /** Camera, modules, lens, picture. `pose` may still move the camera after the director has. */
-  present(f: FrameCtx, events: readonly SimEvent[], dir: Director, pose?: () => void): void {
+  /** Camera, modules, lens, picture. */
+  present(f: FrameCtx, events: readonly SimEvent[], dir: Director): void {
     const E = this.engine, P = E.post, { sim } = f, D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
-    if (end) dir.film = null; else { dir.update(f, events); pose?.(); }
+    if (end) dir.film = null; else dir.update(f, events);
     this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
     if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
     for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }

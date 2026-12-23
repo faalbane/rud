@@ -42,6 +42,7 @@ export class Wreck {
     if (kind === 'water') { sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 3 }); this.sunk = true; r.live = false; r.vel[0] = r.vel[1] = r.vel[2] = 0; return; }
     if (sp > MACH1 * 1.15) for (let k = 1; k < 6; k++) sim.boomTrail(x - dx * k * 30, y - dy * k * 30, z - dz * k * 30, sp / MACH1, k * 3); // its own noise catches up with it
     if (cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'silo') sim.siloHit(x, y, z, sp);
+    sim.phys.traffic.bang(x, z);
     const px = x + dx * (flat ? 0 : 5), py = Math.max(1.5, y + dy * (flat ? 0 : 5)), pz = z + dz * (flat ? 0 : 5);
     sim.detonate('impact', px, py, pz, (3 + 2.2 * norm) * bite, (34 + 12 * norm) * (0.55 + 0.45 * bite), false);
     if (flat && dy > -0.62) this.rail(x, z, v, y > 6);

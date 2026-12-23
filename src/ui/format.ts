@@ -12,6 +12,15 @@ export function moneyShort(n: number): string {
   const f = (v: number, u: string) => `$${(v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)).replace(/\.0+$/, '')}${u}`;
   return n >= 1e9 ? f(n / 1e9, 'B') : n >= 1e6 ? f(n / 1e6, 'M') : n >= 1e4 ? f(n / 1e3, 'K') : money(n);
 }
+/** $214 billion for signs and cards: at most three digits, a space before the letter so that it reads as a word. */
+export const insured = (n: number): string => { const [v, u] = n >= 1e9 ? [n / 1e9, 'B'] : n >= 1e6 ? [n / 1e6, 'M'] : [n / 1e3, 'K']; return `$${v >= 10 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')} ${u}`; };
+/** "$120 million", "$1.2 billion": spoken, for the distance to a medal. */
+export function moneyWords(n: number): string {
+  const f = (v: number, u: string) => `$${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, '')} ${u}`; return n >= 999.5e6 ? f(n / 1e9, 'billion') : n >= 1e6 ? f(n / 1e6, 'million') : money(Math.ceil(n));
+}
+export const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
+/** The next goal of a place and what is still missing, or null with gold in hand. */
+export const nextGoal = (total: number, medals: readonly number[]): { tier: 1 | 2 | 3; missing: number } | null => { const i = medals.findIndex((m) => m > total); return i < 0 ? null : { tier: (i + 1) as 1 | 2 | 3, missing: medals[i] - total }; };
 /** What a score reads as: dollars, or for a run that ended the planet, how long the planet lasted. */
 export const tally = (score: number): string => (isDoom(score) ? formatDoom(score) : money(score));
 /** How far apart two scores are, in words that fit after "by". */
@@ -19,7 +28,7 @@ export function gapText(a: number, b: number): string {
   const da = isDoom(a), db = isDoom(b);
   return da !== db ? 'one planet' : da ? `${(Math.abs(a - b) / 60).toFixed(2)}s` : moneyShort(Math.abs(a - b));
 }
-export const multiplierText = (m: number): string => `×${m % 1 ? m.toFixed(1) : m}`;
+export const multiplierText = (m: number): string => `×${+m.toFixed(2)}`;
 
 export interface Rank { index: number; title: string; stamp: string; quip: string; }
 /** Your own ship is $74M, so a field is a Minor Anomaly; an average first run lands around $1.6B, a good one between $5B and $20B, and only a multiplied one goes past that. */

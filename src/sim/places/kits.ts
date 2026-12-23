@@ -1,5 +1,5 @@
 /** Set pieces with a chain reaction of their own. Each takes its block (some take two by two, named by the north-west one) and works in coordinates relative to the middle of it, turned as the map says. */
-import type { KitId, KitUse, VehicleType } from '../../types.ts';
+import type { KitId, KitUse, StructureDef, VehicleType } from '../../types.ts';
 import { dcos, dsin, PI } from '../dmath.ts';
 import { type Builder, COMMUTER, type Opts, setback } from './builder.ts';
 
@@ -9,6 +9,16 @@ const TRUCKS: readonly (readonly [VehicleType, number])[] = [['boxtruck', 4], ['
 /** Storage tank: w wide, h high. Two of them set each other off up to about 45 m apart. */
 export const tank = (b: Builder, dx: number, dz: number, w: number, h: number, power: number, o: Opts = {}) =>
   b.add('tank', dx, dz, 1, 1, 1, w, h, w, { name: 'Storage Tank', explosive: { kind: 'tank', power, radius: power * 13 + 14, delay: 0.16 }, cell: Math.round((140_000 * w * h) / 2), ...o });
+/** Spherical pressure tank on legs. */
+export const sphere = (b: Builder, dx: number, dz: number, w: number, power: number, o: Opts = {}) => b.add('tank', dx, dz, 1, 1, 1, w, w + 2, w, { name: 'Pressure Tank', look: 'sphere', explosive: { kind: 'propane', power, radius: power * 13 + 14, delay: 0.2 }, cell: Math.round(90_000 * w * w), ...o });
+/** Parked aircraft, 16 m, nose along local -X. Full tank, naturally. */
+export const jet = (b: Builder, dx: number, dz: number, yaw: number, y = 0, o: Opts = {}) => b.add('canopy', dx, dz, 3, 1, 3, 5.4, 4, 5, { name: 'Parked Jet', note: 'Unit price: classified', look: 'jet', mat: 'steel', tint: [0.42, 0.44, 0.46], y, yaw, hp: 0.3, cell: 14_000_000, explosive: { kind: 'gas', power: 1.7, radius: 27, delay: 0.1 }, mask: (ix, _y, iz) => ix === 1 || iz === 1, ...o });
+/** Parked disc, 18 m. Nobody knows what it runs on, but it goes up very well. */
+export const saucer = (b: Builder, dx: number, dz: number, o: Opts = {}) => b.add('canopy', dx, dz, 3, 1, 3, 6, 4.4, 6, { name: 'Unlicensed Aircraft', note: 'Origin: "Ohio"', look: 'saucer', mat: 'steel', tint: [0.6, 0.62, 0.64], hp: 0.5, cell: 90_000_000, explosive: { kind: 'mint', power: 4.4, radius: 62, delay: 0.5 }, mask: (ix, _y, iz) => ix === 1 || iz === 1, ...o });
+/** Earth-covered arch, door towards local -X. */
+export const bunker = (b: Builder, dx: number, dz: number, yaw: number, o: Opts = {}) => b.add('brutalist', dx, dz, 3, 1, 2, 6.5, 6.5, 6.5, { name: 'Bunker', look: 'bunker', yaw, tint: [0.5, 0.45, 0.36], hp: 0.8, worth: 3, explosive: { kind: 'tnt', power: 2.7, radius: 36, delay: 0.1 }, ...o });
+/** `a` goes up, and `after` seconds later so does the next, and so on down the list. */
+export const fuse = (list: readonly StructureDef[], after: number, both = false): void => { list.forEach((s, i) => { const next = [list[i + 1], both ? list[i - 1] : undefined].filter((q): q is StructureDef => !!q).map((q) => ({ id: q.id, after })); if (s.explosive && next.length) s.explosive = { ...s.explosive, lights: [...(s.explosive.lights ?? []), ...next] }; }); };
 /** Canopy with pumps, the shop behind it, a few customers' cars. */
 export function gas(b: Builder, k: KitUse): void {
   b.kit(k, 'lot'); b.add('canopy', 6, 14, 3, 1, 2, 8, 6, 8, { name: k.name ?? 'Gas Station', note: k.note ?? '$6.49 / gallon', hero: true, tint: [0.85, 0.2, 0.12], explosive: { kind: 'gas', power: 2.7, radius: 36, delay: 0.14 } });
@@ -63,12 +73,12 @@ function dealership(b: Builder, k: KitUse): void {
   b.kit(k, 'lot'); b.bldg('retail', 0, -20, 50, 20, 7.4, { name: 'Supercar Dealership', note: '0% APR', hero: true, tint: [0.7, 0.7, 0.72], worth: 2 });
   for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) b.car('sports', -25 + i * 7, 4 + j * 10, PI * 0.12); b.prop('tubeman', -32, 34); b.prop('tubeman', 32, 34); b.zone('dealership', k.name ?? 'SUPERCARS', k.note ?? '24 of them. For now.', 0, 0, 40, 0.6, 'car');
 }
-/** Stacks of containers on the block, cranes and a ship on its +Z side (turn it towards the water). */
-function port(b: Builder, k: KitUse): void {
+/** Stacks of containers on the block, cranes and a ship on its +Z side (turn it towards the water), the ship `off` metres along the quay. */
+export function port(b: Builder, k: KitUse, off = 0): void {
   b.kit(k, 'port'); for (let i = 0; i < 8; i++) b.add('container', -27 + (i % 4) * 18, -14 + (i > 3 ? 32 : 0), 1, 4, 2, 6.1, 2.6, 12.2, { name: 'Shipping Containers', note: i === 2 ? 'Your package was in there' : undefined, mask: (_x, iy, iz) => iy < 2 + ((i * 5 + iz * 3) % 3) });
   for (let i = 0; i < 2; i++) b.add('crane', -26 + i * 52, 46, 1, 7, 2, 7, 8, 9, { name: 'Gantry Crane', note: 'Lead time: 4 years', hero: i === 1 });
-  b.add('ship', 0, 80, 18, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: k.note ?? 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 14 });
-  for (let i = 0; i < 6; i++) b.car('forklift', -30 + i * 12, 34, b.rng.range(0, 6)); b.lot(TRUCKS, 0, -33, 4, 1, 18.4, 9, 0.9, PI / 2); b.zone('port', k.name ?? 'PORT', 'Free shipping', 0, 20, 70, 0.6, 'port');
+  b.add('ship', off, 82, 15, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: k.note ?? 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 12 });
+  for (let i = 0; i < 10; i++) b.car('forklift', -30 + (i % 5) * 14, i > 4 ? 38 : 33.5, b.rng.range(0, 6)); b.lot(TRUCKS, 0, -33, 4, 1, 18.4, 9, 0.9, PI / 2); b.zone('port', k.name ?? 'PORT', 'Free shipping', 0, 20, 70, 0.6, 'port');
 }
 /** Grey ship, bow towards local -X. */
 export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3,

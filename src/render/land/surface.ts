@@ -4,7 +4,7 @@ import { MAT, type GroundMaps } from './maps.ts';
 
 /** Levels of the damage map: squares of this width (m) around the action, 1024 texels each. */
 export const HURT = [64, 192, 576, 1728] as const;
-export interface LandUniforms extends Record<string, THREE.IUniform> { tMat: THREE.IUniform; tNoise: THREE.IUniform; tGlyph: THREE.IUniform; tLand: THREE.IUniform; uLand: { value: THREE.Vector4 }; tHurt: THREE.IUniform; uHurt: { value: THREE.Vector4[] }; uHurts: { value: number }; tWet: THREE.IUniform; uWet: { value: THREE.Vector4 } }
+export interface LandUniforms extends Record<string, THREE.IUniform> { tMat: THREE.IUniform; tNoise: THREE.IUniform; tGlyph: THREE.IUniform; tLand: THREE.IUniform; tCover: THREE.IUniform; uLand: { value: THREE.Vector4 }; tHurt: THREE.IUniform; uHurt: { value: THREE.Vector4[] }; uHurts: { value: number }; tWet: THREE.IUniform; uWet: { value: THREE.Vector4 } }
 
 export const layerDefines = (): Record<string, string> => Object.fromEntries(Object.entries(MAT).map(([k, i]) => ['M_' + k, String(i)]));
 export const mapUniforms = (m: GroundMaps) => ({ tMat: { value: m.tMat }, tNoise: { value: m.tNoise }, tGlyph: { value: m.tGlyph }, uLay: { value: m.uLay }, uLo: { value: m.uLo }, uHi: { value: m.uHi } });
@@ -15,6 +15,41 @@ uniform sampler2D tLand; uniform vec4 uLand; // 1 / width of the field, 0.5, n, 
 vec4 landAt(vec2 p) { return textureLod(tLand, p * uLand.x + 0.5, 0.0); }
 float shoreOf(vec4 l) { return (l.r * 255.0 - 128.0) * 2.0; }
 float heightOf(vec4 l) { return l.g * 510.0; }
+/** How far open ground lies below its height field near the water, as wildY() in height.ts. */
+float wildDrop(vec4 l) { float s = shoreOf(l); return s >= 16.0 ? 0.0 : 3.0 * (1.0 - l.b) * pow(clamp(1.0 - s / 16.0, 0.0, 1.0), 1.25) + (s < 0.0 ? min(3.0, -s * 0.2) : 0.0); }
+`;
+/** What grows where nobody has built: the two strongest covers of this point, one laid over the other with a ragged edge. Needs MATERIAL_GLSL, FILTER_GLSL and LAND_FIELD_GLSL. */
+export const WILD_GLSL = /* glsl */ `
+uniform sampler2D tCover; // r trees, g grass, b field, a bare; whatever is missing to 1 (with the town) is ice
+struct Wild { int la, lb; vec3 ta, tb; float kb; };
+/** k: 0 town, 1 trees, 2 grass, 3 field, 4 bare, 5 ice. */
+void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
+  if (k == 5) { l = M_snow; t = vec3(1.0); return; }
+  if (k == 4) { l = M_playa; t = mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r); return; }
+  if (k == 3) { // parcels, each its own crop, rows ploughed along it
+    vec2 q = mat2(0.921, 0.390, -0.390, 0.921) * P / vec2(148.0, 86.0); q.x += floor(q.y) * 0.37; vec2 id = floor(q); float h = h21(id + 17.0), g = h21(id + 71.0); vec2 e = (0.5 - abs(q - id - 0.5)) * vec2(148.0, 86.0); float row = h > 0.5 ? (q.y - id.y) * 86.0 : (q.x - id.x) * 148.0, w = f * 1.2;
+    l = g < 0.42 ? M_dirt : M_meadow; t = g < 0.24 ? vec3(0.98, 0.88, 0.78) : g < 0.42 ? vec3(0.72, 0.63, 0.55) : g < 0.68 ? vec3(0.72, 0.98, 0.55) : g < 0.86 ? vec3(2.3, 1.75, 1.05) : vec3(1.35, 1.35, 0.85);
+    t *= 1.0 - 0.34 * dash(row + 0.01, g < 0.42 ? 0.9 : 1.8, g < 0.42 ? 0.40 : 0.55, w); t *= 0.90 + 0.2 * dash(row, 24.0, 12.0, w); float edge = min(e.x, e.y); t = mix(vec3(0.70, 0.78, 0.55), t, smoothstep(0.6, 1.4, edge + nA.g)); if (edge < 1.0) l = M_meadow; return;
+  }
+  if (k == 1) { l = M_dirt; t = mix(vec3(0.40, 0.36, 0.24), vec3(0.58, 0.50, 0.36), nA.r) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)); return; }
+  if (k == 0) { // back yards and works yards, each its own floor
+    vec2 z = vec2(24.0, 32.0), q = P / z, id = floor(q); q -= id; if (h21(id + 3.0) > 0.5) { q.y *= 2.0; id.y += floor(q.y) * 0.37; q.y = fract(q.y); z.y *= 0.5; } float h = h21(id + 29.0), g = h21(id + 53.0); vec2 e = (0.5 - abs(q - 0.5)) * z; float edge = min(e.x, e.y);
+    l = h < 0.30 ? M_concrete : h < 0.52 ? M_asphaltOld : h < 0.66 ? M_gravel : h < 0.84 ? M_grass : M_dirt; t = (h < 0.30 ? vec3(0.72, 0.70, 0.66) : h < 0.52 ? vec3(1.0) : h < 0.66 ? vec3(1.15, 1.08, 1.0) : h < 0.84 ? vec3(1.10, 1.02, 0.85) : vec3(0.95, 0.9, 0.85)) * (0.86 + 0.24 * g) * (1.0 - 0.45 * bar(edge, 0.18, f)); if (edge < 0.7 + nA.g * 0.5) { l = M_meadow; t = vec3(0.9, 0.95, 0.8); } return;
+  }
+  l = M_meadow; t = mix(vec3(0.86, 1.0, 0.78), vec3(1.30, 1.16, 0.86), nB.r);
+}
+/** l = landAt, steep = rise over run, natural = 1 where a beach may be. */
+Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
+  vec4 c = textureLod(tCover, P * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), w[6] = float[6](l.b, c.r, c.g, c.b, c.a, ice), o = 0.55; int a = 0, b = 0; float wa = -1.0, wb = -1.0;
+  for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + o * (fract(nB.g * 1.7 + nA.g * 0.5 + float(i) * 0.37) - 0.5) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
+  Wild r; cover_(a, P, nA, nB, f, r.la, r.ta); cover_(b, P, nA, nB, f, r.lb, r.tb); r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(0.16, 0.0, wa - wb);
+  if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
+    if (a == 2) { r.lb = M_dirt; r.tb = vec3(1.02, 0.94, 0.84); r.kb = smoothstep(0.62, 0.76, nB.r * 0.55 + nA.r * 0.35); }
+    else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.30, 1.12, 0.92); r.kb = smoothstep(0.56, 0.72, nB.g * 0.6 + nA.g * 0.35); } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
+  float sh = shoreOf(l), beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(22.0, 12.0, sh + (nB.r - 0.5) * 18.0) * (1.0 - ice); if (beach > 0.5) { if (beach < 0.98) { r.lb = r.la; r.tb = r.ta; r.kb = 2.0 - 2.0 * beach; } else r.kb = 0.0; r.la = M_sand; r.ta = vec3(0.98, 0.96, 0.93); }
+  float rock = smoothstep(0.42, 0.72, steep + (nB.g - 0.5) * 0.5); if (rock > 0.01) { r.lb = M_rock; r.tb = ice > 0.5 ? vec3(0.62, 0.66, 0.74) : vec3(1.0, 0.95, 0.88); r.kb = rock; }
+  return r;
+}
 `;
 /** Vertex and fragment shaders: what the crash has done. r soot and rubber, g dust and rubble, b broken glass, a dents (0.5 = the rim, 1 = the bottom). */
 export const HURT_GLSL = /* glsl */ `
@@ -68,14 +103,14 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   return (1.0 - du * 0.85) * (1.0 - torn) * (1.0 - grit);
 }
 /** Spilled fuel: r = metres inside / 8 + 0.5, g = heat. */
-uniform sampler2D tWet; uniform vec4 uWet; // middle x, z, 1 / width, 1 = there is any
+uniform sampler2D tWet; uniform vec4 uWet; uniform float uNow; // middle x, z, 1 / width, 1 = there is any
 vec2 poolAt(vec2 P) { if (uWet.w < 0.5) return vec2(-4.0, 0.0); vec2 u = (P - uWet.xy) * uWet.z; if (max(abs(u.x), abs(u.y)) > 0.495) return vec2(-4.0, 0.0); vec4 t = textureLod(tWet, u + 0.5, 0.0); return vec2((t.r - 0.5) * 8.0, t.g); }
 /** Returns how strong a mirror the pool makes of this point. */
 float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA) {
   vec2 q = poolAt(P); if (q.x < -0.6) return 0.0; float k = smoothstep(-0.10, 0.10, q.x), rim = smoothstep(-0.55, 0.0, q.x);
   float film = clamp(q.x * 1.3, 0.0, 1.0), n = fract(q.x * 0.55 + nA.r * 1.6); vec3 oil = 0.5 + 0.5 * cos(6.2831 * (n + vec3(0.0, 0.33, 0.67)));
   s.albedo *= mix(1.0, 0.34, rim); s.albedo += oil * 0.018 * k * film; s.rough = mix(s.rough, 0.045, k); sl *= 1.0 - 0.96 * k; sl += (nA.rg - 0.5) * 0.02 * k;
-  if (q.y > 0.01) { s.emit += vec3(9.0, 2.6, 0.45) * q.y * (0.25 + 1.4 * smoothstep(0.45, 0.8, nA.r + 0.25 * sin(uTime * 7.0 + nA.g * 30.0))) * k; k *= 1.0 - q.y; }
+  if (q.y > 0.01) { s.emit += vec3(9.0, 2.6, 0.45) * q.y * (0.25 + 1.4 * smoothstep(0.45, 0.8, nA.r + 0.25 * sin(uNow * 7.0 + nA.g * 30.0))) * k; k *= 1.0 - q.y; }
   return k;
 }
 `;

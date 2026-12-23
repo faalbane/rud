@@ -1,4 +1,4 @@
-/** The steering law, the same on the globe, in the dive and over the Moon: the ship goes where the nose points, and the faster it goes, the wider it turns. Let go of the engine to turn tighter. */
+/** The steering law, the same on the globe and in the dive: the ship goes where the nose points, and the faster it goes, the wider it turns. Let go of the engine to turn tighter. */
 import { SIM_DT, STEER } from '../config.ts';
 import { dexp } from './dmath.ts';
 
@@ -34,11 +34,9 @@ export class Helm {
     this.bank += (STEER.BANK * DEG * clamp1((this.turn + this.helpX) / top) - this.bank) * BANK;
   }
   /** Ease the help towards what is wanted; a touch of the stick takes it away at once. */
-  help(x: number, y: number, idle: number = STEER.IDLE): void {
-    this.helpX += ((this.idleX > idle ? x : 0) - this.helpX) * (this.idleX ? SOFT : FIRM);
-    this.helpY += ((this.idleY > STEER.IDLE ? y : 0) - this.helpY) * (this.idleY ? SOFT : FIRM);
-  }
+  help(x: number, y: number): void { this.across(x, this.idleX > STEER.IDLE); this.helpY += ((this.idleY > STEER.IDLE ? y : 0) - this.helpY) * (this.idleY ? SOFT : FIRM); }
+  across(x: number, on: boolean): void { this.helpX += ((on ? x : 0) - this.helpX) * (on || this.idleX ? SOFT : FIRM); }
   still(): void { this.turn = this.climb = this.helpX = this.helpY = 0; }
 }
-const BANK = ease(9), SOFT = ease(7), FIRM = ease(25);
+const BANK = ease(9), SOFT = ease(9), FIRM = ease(25);
 const clamp1 = (v: number) => (v < -1 ? -1 : v > 1 ? 1 : v);
