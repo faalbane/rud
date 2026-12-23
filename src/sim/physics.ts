@@ -266,7 +266,7 @@ export class Physics {
     for (let x = -r; x <= r; x += 4) for (let z = -r; z <= r; z += 4) {
       const t = T.at(b.pos[0] + x, b.pos[2] + z); if (t < 0) continue;
       if (!up) for (let k = S.head[t]; k >= 0; k = S.next[k]) { const v = S.id[k]; if (this.awake[v]) continue; const d = this.st.layout.vehicles[v], s = this.specs[v]; if (b.pos[1] - b.hy < s.h && this.reach(b, d.x, d.z, dsin(d.yaw), dcos(d.yaw), s)) this.wake(v, 0, 0, 0, 0, 0, 0); }
-      const w = T.when[up + t] >= step - 3 ? T.who[up + t] - 1 : -1; if (w < 0 || w === self) continue; const o = this.bodies[w]; if (o.driver && b.pos[1] - b.hy < o.pos[1] + o.hy && this.reach(b, o.pos[0], o.pos[2], 2 * o.quat[1] * o.quat[3], 1 - 2 * o.quat[1] * o.quat[1], o.spec!)) this.solid(o);
+      const w = T.when[up + t] >= step - 3 ? T.who[up + t] - 1 : -1; if (w < 0 || w === self) continue; const o = this.bodies[w]; if (o.driver && b.pos[1] - b.hy < o.pos[1] + o.hy && this.reach(b, o.pos[0], o.pos[2], 2 * o.quat[1] * o.quat[3], 1 - 2 * o.quat[1] * o.quat[1], o.spec!)) { if (o.driver.wave >= 0 && o.driver.v > 5 && b.kind !== 'rocket' && b.mass < o.mass * 0.4) this.traffic.shove(o, o.driver, b); else this.solid(o); }
     }
   }
   /** Will b touch a vehicle at (x, z) that points along (lx, lz) within a tick or two? */
@@ -364,7 +364,7 @@ export class Physics {
     for (let i = 0, n = this.bodies.length; i < n; i++) {
       const b = this.bodies[i]; if (b.hidden || b.kind === 'rocket' || b === this.donut || b.kind === 'ring') continue;
       const dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (q < r0 || q >= r1 || b.kicked === sim.step) continue; if (!b.rb) this.solid(b); this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
+      if (q < r0 || q >= r1 || b.kicked === sim.step) continue; if (!b.rb) { if (b.driver && b.driver.wave >= 0 && b.mass > 9 && power * (1 - q / RR) < 0.6) continue; this.solid(b); } // a bus that is expected does not stop for a puff of air this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
     }
     if (this.donut) { const b = this.donut, dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q >= r0 && q < r1) { const k = Math.min(34, 13 * power * (1 - q / RR) + 6) / (q + 0.1); this.wakeDonut(dx * k, Math.min(16, 4 + power * 3), dz * k); } }
     const P = L.props; for (const i of near.props) {

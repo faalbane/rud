@@ -22,8 +22,12 @@ struct Wild { int la, lb; vec3 ta, tb; float kb, soft; };
 vec3 mean_(int l) { return mix(uLo[l], uHi[l], uAvg[l].x); }
 /** k: 0 town, 1 trees, 2 grass, 3 field, 4 bare, 5 ice. */
 void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
+  if (k == 5 && uLand.y > 0.75) { // a dry lake: clay with a crust of salt, cracked, veined by the last water, and the tracks of those who could not resist
+    l = M_playa; float y = dot(P, vec2(0.34, 0.94)) + 26.0 * sin(dot(P, vec2(0.94, -0.34)) / 140.0); vec3 m = mix(mix(vec3(0.47, 0.415, 0.33), vec3(0.60, 0.55, 0.46), smoothstep(0.0, 0.09, abs(nB.r - 0.5))), vec3(0.66, 0.62, 0.54), 0.8 * smoothstep(0.62, 0.80, nB.g));
+    t = m * (1.0 - 0.30 * bar(abs(mod(y, 118.0) - 59.0) - 0.9, 0.17, f)) / mean_(l); return;
+  }
   if (k == 5) { l = M_snow; t = vec3(1.0); return; }
-  if (k == 4) { l = M_playa; t = mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r); return; }
+  if (k == 4) { bool dry = uLand.y > 0.75; l = dry ? M_playa : M_dirt; t = dry ? mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r) : mix(vec3(0.95, 0.94, 0.90), vec3(1.45, 1.38, 1.26), nB.r); return; }
   if (k == 3) { // parcels, each its own crop, rows ploughed along it
     vec2 q = mat2(0.921, 0.390, -0.390, 0.921) * P / vec2(148.0, 86.0); q.x += floor(q.y) * 0.37; vec2 id = floor(q); float h = h21(id + 17.0), g = h21(id + 71.0); vec2 e = (0.5 - abs(q - id - 0.5)) * vec2(148.0, 86.0); float row = h > 0.5 ? (q.y - id.y) * 86.0 : (q.x - id.x) * 148.0, w = f * 1.2;
     l = g < 0.42 ? M_dirt : M_meadow; t = g < 0.24 ? vec3(0.98, 0.88, 0.78) : g < 0.42 ? vec3(0.72, 0.63, 0.55) : g < 0.68 ? vec3(0.72, 0.98, 0.55) : g < 0.86 ? vec3(2.3, 1.75, 1.05) : vec3(1.35, 1.35, 0.85);
@@ -32,31 +36,33 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
   if (k == 1) { l = M_dirt; t = mix(vec3(0.40, 0.36, 0.24), vec3(0.58, 0.50, 0.36), nA.r) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)); return; }
   if (k == 0) { // the outer town. A house stands on every point of the land field (buildings), so every cell is its garden; a lane between every second pair of rows, a cross street every fifth column
     vec2 q = P * uLand.x * 128.0 + 64.0, id = floor(q), p = (q - id - 0.5) * 25.0, r = vec2(h21(id + 3.3), h21(id + 7.9)) - 0.5; float h = h21(id + 29.0), g = h21(id + 53.0), front = 12.5 - p.y * (mod(id.y, 2.0) * -2.0 + 1.0), c = mod(id.x, 5.0), hand = g > 0.5 ? 1.0 : -1.0;
-    if (uLand.z > 0.5) h *= 0.72; l = h < 0.72 ? M_grass : h < 0.86 ? M_concrete : M_gravel; // in the country nobody paves his yard
-    vec3 m = mean_(l) * (h < 0.72 ? mix(vec3(0.92, 0.94, 0.80), vec3(1.55, 1.24, 0.90), smoothstep(0.2, 0.9, g * 0.55 + nB.r * 0.35 + uLand.y * 0.4)) : h < 0.86 ? vec3(0.56, 0.54, 0.50) : vec3(0.94, 0.86, 0.76)) * (0.88 + 0.24 * g);
+    if (uLand.z > 0.5) h *= 0.72; bool dry = uLand.y > 0.75; l = dry ? (h < 0.5 ? M_playa : M_gravel) : h < 0.72 ? M_grass : h < 0.86 ? M_concrete : M_gravel; // in the country nobody paves his yard, in the desert nobody waters it
+    vec3 m = mean_(l) * (dry ? vec3(0.92, 0.86, 0.80) : h < 0.72 ? mix(vec3(0.92, 0.94, 0.80), vec3(1.55, 1.24, 0.90), smoothstep(0.2, 0.9, g * 0.55 + nB.r * 0.35 + uLand.y * 0.4)) : h < 0.86 ? vec3(0.56, 0.54, 0.50) : vec3(0.94, 0.86, 0.76)) * (0.88 + 0.24 * g);
     m = mix(m, vec3(0.034, 0.050, 0.019), smoothstep(0.12, 0.35, f) * max(inside(length(p - vec2(hand * -8.0, p.y - front + 21.0 + 3.0 * r.y)) - 2.3 - r.x, f), inside(length(vec2(p.x - hand * 9.0, front - 18.0) - r * 5.0) - 2.6 + r.y, f)) * 0.9); // trees, for whoever looks from far away
     m *= 1.0 - 0.45 * bar(min(25.0 - front, 12.5 - abs(p.x)), 0.30, f); float dr = inside(box(vec2(p.x - hand * 8.4, front - 7.0), vec2(1.35, 5.0)), f), way = inside(min(front, c < 0.5 ? 12.5 + p.x : c > 3.5 ? 12.5 - p.x : 99.0) - 2.8, f);
     m = mix(mix(m, vec3(0.255, 0.245, 0.225), dr), vec3(0.108, 0.105, 0.100), way); if (max(dr, way) > 0.5) l = M_asphaltOld; t = m / mean_(l); return;
   }
-  l = M_meadow; t = mix(mix(vec3(0.86, 1.0, 0.78), vec3(1.30, 1.16, 0.86), nB.r), mix(vec3(2.50, 2.00, 3.00), vec3(1.95, 1.72, 3.10), smoothstep(0.35, 0.65, nB.g)), uLand.y); // dry: straw and sagebrush
+  l = M_meadow; t = mix(mix(vec3(0.86, 1.0, 0.78), vec3(1.30, 1.16, 0.86), nB.r), vec3(2.10, 1.80, 1.60), uLand.y * 0.8); // where it seldom rains the grass is straw
 }
 /** How the clouds of the two noises push the border of each cover about. */
 const vec4 WAY[6] = vec4[6](vec4(1.1, -0.6, 0.6, 0.3), vec4(-1.0, 0.9, -0.5, 0.6), vec4(0.5, 1.1, 0.6, -0.6), vec4(0.2, -0.2, 0.1, 0.1), vec4(-0.8, -1.0, 0.6, 0.5), vec4(0.9, 0.3, -0.8, 0.6));
 /** l = landAt, steep = rise over run. */
 Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
-  vec4 nC = texture2D(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0); nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
-  vec4 c = textureLod(tCover, P * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), w[6] = float[6](l.b, c.r, c.g, c.b, c.a, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
+  vec4 nC = texture2D(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0), n0 = nB; nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
+  bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0, w[6] = float[6](l.b, c.r, c.g - scrub, c.b, c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
   for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + dot(vec4(nB.rg, nA.rg) - 0.5, WAY[i]) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
-  Wild r; for (int i = 0; i < 2; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0; // a loop, so that the driver compiles it once
-  r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(mix(0.16, 0.42, uLand.y), 0.0, wa - wb); // scrub thins out, a meadow has an edge
- 
-  if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
+  Wild r; for (int i = 0; i < uTimes.x; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0;
+  r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(mix(0.16, 0.42, uLand.y), 0.0, wa - wb); // the desert knows no borders, a meadow has an edge
+  if (scrub > 0.01 && a == 4 && r.kb < 0.01) { // sagebrush stands in clumps with sand in between, and thins out
+    float d = scrub * (0.16 + 0.62 * smoothstep(0.25, 0.75, nB.g)), s = clamp(0.05 + f * 0.10, 0.05, 0.6), n = (n0.g * 0.50 + nC.g * 0.32 + n0.a * 0.18 - 0.115) * 1.64; r.ta *= 1.0 - 0.12 * scrub;
+    r.lb = M_meadow; r.tb = mix(vec3(0.130, 0.120, 0.072), vec3(0.205, 0.185, 0.115), nA.g) / mean_(M_meadow); r.kb = mix(smoothstep(1.0 - d - s, 1.0 - d + s, n), d, smoothstep(1.5, 6.0, f)); r.soft = 0.4;
+  } else  if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
     if (a == 2) { float n = nB.r * 0.62 + nA.r * 0.38; r.ta = mix(r.ta, vec3(1.42, 1.12, 0.80), 0.75 * smoothstep(0.44, 0.74, n)); r.lb = M_dirt; r.tb = vec3(0.74, 0.65, 0.53); r.kb = 0.72 * smoothstep(0.62, 0.92, n); r.soft = 1.0; }
     else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.42, 1.20, 0.96); r.kb = 0.85 * smoothstep(0.50, 0.74, nB.g * 0.62 + nA.g * 0.36); r.soft = 0.6; } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
   // the shore: a beach by the sea (uLand.w = its share), a bank of stones and mud by rivers and lakes
   float sh = shoreOf(l), sea = uLand.w, edge = sh + (nB.r - 0.5) * mix(9.0, 20.0, sea) + (nA.r - 0.5) * 5.0, beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(mix(6.5, 24.0, sea), mix(2.5, 13.0, sea), edge) * (1.0 - ice);
   if (beach > 0.02) { bool stones = sea < 0.5 && nB.g + nA.a * 0.3 > 0.42; int m = sea > 0.5 ? M_sand : stones ? M_rubble : M_dirt; vec3 t = sea > 0.5 ? vec3(0.92, 0.89, 0.84) * (0.88 + 0.2 * nA.g) : stones ? vec3(0.48, 0.46, 0.42) : vec3(0.70, 0.64, 0.52); r.soft = 0.0; if (beach > 0.5) { r.lb = r.la; r.tb = r.ta; r.kb = 1.0 - beach; r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; r.kb = beach; } }
-  float rock = smoothstep(0.42, 0.72, steep + (nB.g - 0.5) * 0.5); if (rock > 0.01) { r.soft = 0.0; r.lb = M_rock; r.tb = ice > 0.5 ? vec3(0.62, 0.66, 0.74) : vec3(1.0, 0.95, 0.88); r.kb = rock; }
+  float rock = smoothstep(0.42, 0.72, steep + (nB.g - 0.5) * 0.5); if (rock > 0.01) { r.soft = 0.0; r.lb = M_rock; r.tb = ice > 0.5 && !dry ? vec3(0.62, 0.66, 0.74) : vec3(1.0, 0.95, 0.88); r.kb = rock; }
   return r;
 }
 `;
@@ -75,10 +81,14 @@ vec4 hurtAt(vec2 p, float f, out int i) {
 /** Height of dented ground, metres: a bowl inside a low rim. */
 float dent(float a) { return a < 0.004 ? 0.0 : 0.30 * smoothstep(0.0, 0.42, a) * smoothstep(0.72, 0.46, a) - 0.62 * smoothstep(0.52, 1.0, a); }
 `;
+/** Fragment shaders with tNoise and uRim: metres beyond the ragged line (at most 'deep' + 20 from the rim) from which on the coast is the one in the picture of the Earth; negative until the sharp picture of the place is there, the coarse ones are kilometres off. */
+export const RIM_GLSL = /* glsl */ `
+float beyond(vec2 p, float deep) { return uGroundK.x < 0.98 ? -1.0 : max(abs(p.x), abs(p.y)) - uRim.y + 20.0 + deep * textureLod(tNoise, p / 610.0 + 0.37, 1.0).r; }
+`;
 /** Fragment shaders with tNoise: the ground of this point is still the picture of the Earth (grow.ts). */
 export const NOT_YET_GLSL = /* glsl */ `
 uniform vec2 uGrow;
-bool notYet(vec2 p) { return uGrow.x < 9e3 && smoothstep(uGrow.x - uGrow.y, uGrow.x, length(p) + (textureLod(tNoise, p / 800.0, 1.0).r - 0.5) * 1100.0) > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+bool notYet(vec2 p) { return uGrow.x < 9e3 && smoothstep(uGrow.x - uGrow.y, uGrow.x, length(p) + (textureLod(tNoise, p / 800.0, 1.0).r - 0.5) * 700.0) > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 `;
 export const FILTER_GLSL = /* glsl */ `
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -93,6 +103,7 @@ float box(vec2 p, vec2 h) { vec2 q = abs(p) - h; return length(max(q, 0.0)) + mi
 export const MATERIAL_GLSL = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray tMat; uniform sampler2D tNoise; uniform vec4 uLay[16]; uniform vec3 uLo[16], uHi[16]; uniform vec2 uAvg[16];
+uniform ivec3 uTimes; // 2, 4, 8: how often loops run. From outside, so that no driver writes them out: the program stays a fifth shorter and is ready that much sooner
 struct Mat { float tone; vec2 slope; float h; };
 /** Where a pixel covers a fifth of a tile and more only the mean is left: from the air nothing is read, and no tile shows. */
 Mat mat(int l, vec2 p, vec2 dx, vec2 dy) {
@@ -110,9 +121,9 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   Mat r = mat(M_rubble, P, dx, dy), k = mat(M_plates, P * 1.31, dx * 1.31, dy * 1.31); float fine = clamp(1.4 - f * 9.0, 0.0, 1.0);
   // broken ground: plates along the rim, stones and earth in the hollow
   float e = d.a, torn = smoothstep(0.10, 0.34, e + (k.h - 0.5) * 0.22 * fine), pit = smoothstep(0.50, 0.66, e + (r.h - 0.5) * 0.25);
-  if (e > 0.01) { float h = 0.6 * max(uHurt[at].w, f), o[4]; for (int i = 0; i < 4; i++) o[i] = dent(hurtLevel(P + h * vec2(ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0)), at).a); float a = o[0] - o[1], b = o[2] - o[3];
+  if (e > 0.01) { float h = 0.6 * max(uHurt[at].w, f); vec2 g = vec2(0.0), d1 = vec2(1.0, 0.0); for (int i = 0; i < uTimes.y; i++) { g += d1 * dent(hurtLevel(P + h * d1, at).a); d1 = vec2(-d1.y, d1.x); }
     vec3 broken = mix(uLo[M_plates], uHi[M_plates], k.tone) * 1.15, earth = mix(uLo[M_dirt], uHi[M_dirt], r.tone * 0.8 + 0.1 * nA.r);
-    s.albedo = mix(mix(s.albedo, broken, torn), earth, pit); s.rough = mix(s.rough, 0.93, torn); sl = mix(sl, k.slope * 1.4, torn); sl = mix(sl, r.slope, pit); sl += vec2(a, b) / (2.0 * h) * 0.9; s.ao *= mix(1.0, 0.45 + 0.55 * k.h, torn) * mix(1.0, 0.75, smoothstep(0.55, 1.0, e)); }
+    s.albedo = mix(mix(s.albedo, broken, torn), earth, pit); s.rough = mix(s.rough, 0.93, torn); sl = mix(sl, k.slope * 1.4, torn); sl = mix(sl, r.slope, pit); sl += g / (2.0 * h) * 0.9; s.ao *= mix(1.0, 0.45 + 0.55 * k.h, torn) * mix(1.0, 0.75, smoothstep(0.55, 1.0, e)); }
   // dust lies where it is low, rubble where there is much of it
   float du = smoothstep(0.04, 0.62, d.g + (nA.g - 0.5) * 0.34 * step(0.01, d.g)), grit = smoothstep(0.40, 0.80, d.g + (nA.r - 0.5) * 0.35 + (r.h - 0.5) * 0.7);
   s.albedo = mix(s.albedo, vec3(0.335, 0.312, 0.275) * (0.72 + 0.42 * nA.g) * (0.9 + 0.2 * r.tone), du * 0.80); s.albedo = mix(s.albedo, mix(uLo[M_rubble], uHi[M_rubble], r.tone) * mix(vec3(1.0), vec3(1.02, 0.80, 0.68), 0.75 * smoothstep(0.62, 0.86, nB.r)), grit); /* bricks here and there */ s.rough = mix(s.rough, 0.95, du); sl = mix(sl, r.slope * 1.15, grit); s.ao *= mix(1.0, 0.35 + 0.65 * smoothstep(0.1, 0.6, r.h), grit);
@@ -120,20 +131,42 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   float so = clamp(d.r * (0.78 + 0.5 * nA.g + 0.35 * (r.tone - 0.5) * fine), 0.0, 1.0), ash = smoothstep(0.50, 0.86, nA.r * 0.62 + r.tone * 0.40); so = smoothstep(0.05, 0.98, so) * (1.0 - 0.45 * grit); // ash on it, and the dust of a house that fell later
   s.albedo = mix(s.albedo, vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * ash, so * 0.95); s.rough = mix(s.rough, 0.88, so * 0.7);
   // glass: crumbs the size of a fingernail, thickest in heaps, a few larger pieces between them
-  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < 2; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); float n = h21(id + float(i) * 37.0), a = n * 40.0; vec2 c = fract(g) - 0.5 - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(h21(id + 13.1), h21(id + 17.7)) - 0.5; } }
-    float far = d.b * (0.35 + 0.9 * nA.g) * 0.42 * smoothstep(0.008, 0.03, f); s.albedo = mix(s.albedo, vec3(0.30, 0.38, 0.36), gl * 0.45 + far * 0.5); s.rough = mix(mix(s.rough, 0.40, far), 0.07, gl); sl = mix(sl, tip * 0.5, gl); }
+  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < uTimes.x; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); float n = h21(id + float(i) * 37.0), a = n * 40.0; vec2 c = fract(g) - 0.5 - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(h21(id + 13.1), h21(id + 17.7)) - 0.5; } }
+    float far = d.b * (0.35 + 0.9 * nA.g) * 0.42 * smoothstep(0.008, 0.03, f); s.albedo = mix(s.albedo, vec3(0.32, 0.36, 0.355), gl * 0.45 + far * 0.28); s.rough = mix(mix(s.rough, 0.40, far), 0.07, gl); sl = mix(sl, tip * 0.5, gl); }
   return (1.0 - du * 0.85) * (1.0 - torn) * (1.0 - grit);
 }
 /** What was spilled. x: metres inside a pool of fuel, y: its heat, z: metres inside a pool of water. */
 uniform sampler2D tWet; uniform vec4 uWet; uniform float uNow; // middle x, z, 1 / width, 1 = there is any
 vec3 poolAt(vec2 P) { if (uWet.w < 0.5) return vec3(-4.0, 0.0, -4.0); vec2 u = (P - uWet.xy) * uWet.z; if (max(abs(u.x), abs(u.y)) > 0.495) return vec3(-4.0, 0.0, -4.0); vec4 t = textureLod(tWet, u + 0.5, 0.0); return vec3((t.r - 0.5) * 8.0, t.g, (t.b - 0.5) * 8.0); }
-/** Returns how strong a mirror the pool makes of this point. */
-float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA) {
+/** How low the ground lies, 0..1, without the grain of the stone: water gathers in broad hollows, only its edge follows the grain. */
+float hollow(vec2 P, vec4 nA) { return textureLod(tNoise, (P + (nA.rg - 0.5) * 0.40) / 37.0, 3.0).g; }
+#ifdef FLAMES
+/** Flames over burning fuel: upright sheets that stand still in the world, a metre apart, across the view; the line of sight is followed through them from the ground up to the eye. So the flames stand up, lick and hide what lies behind them, and yet are only a colour of the ground: nothing to sort, nothing to pay where nothing burns. rgb = light, a = how much of the ground is hidden. Only for the street, out in the fields a glow has to do. */
+uniform vec3 uFire; // all that burns: middle x, z, how far it reaches (0 = nothing)
+vec4 flames(vec2 P, float heat, float inside_, vec2 way, float up, float fine) {
+  bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r, lod = max(3.7, log2(fine * 284.0)); sl = dir * max(abs(sl), 0.05);
+  vec4 n = textureLod(tNoise, (P + vec2(0.4, -0.9) * t) / 5.2, 4.0); float low = 0.9 * smoothstep(0.52, 0.82, n.r * 0.6 + n.g * 0.4) * smoothstep(0.0, 0.9, inside_) * heat * (0.30 + 0.70 * smoothstep(0.45, 0.9, up)), first = dir * ceil((dir * c0 - 0.36)); vec4 c = vec4(mix(vec3(1.2, 0.20, 0.012), vec3(2.4, 0.80, 0.10), low) * low, low); // seen from above: burning vapour close to the ground
+  for (int i = 0; i < uTimes.z; i++) {
+    float k = first + dir * float(i), y = (k + 0.30 * sin(la * 0.8 + k * 2.1 + t * 0.7) + 0.05 * sin(la * 2.9 - k * 1.3 - t * 1.9) - c0) / sl; if (y < 0.0 || y > 3.4) continue;
+    vec3 q = poolAt(P + way * y); float r = fract(k * 0.618), top = (0.4 + 3.6 * big) * smoothstep(-0.2, 2.2, q.x) * q.y * (0.75 + 0.5 * r); if (top < 0.25) continue;
+    n = textureLod(tNoise, vec2(la + ls * y + 0.10 * y * sin(t * 5.0 + r * 40.0 + y * 2.2 + la * 0.9), y * 0.42 - t * 1.5) / 3.6 + r * vec2(8.6, 4.7), lod); float v = y / top, d = n.r * 0.55 + n.g * 0.45 - 0.335 - 0.40 * v, a = 0.80 * smoothstep(0.0, 0.20, d) * smoothstep(0.25, 0.75, top) * smoothstep(0.0, 0.5, y + 0.25 * (n.r - 0.5));
+    c = mix(c, vec4(mix(vec3(1.30, 0.20, 0.012), vec3(3.0, 1.15, 0.17), clamp(smoothstep(0.05, 0.42, d) * (1.05 - 0.85 * v), 0.0, 1.0)), 1.0), a);
+  }
+  return c;
+}
+#endif
+/** Returns how strong a mirror the pool makes of this point. fine: metres per pixel across the view. */
+float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA, float fine) {
   vec3 q = poolAt(P); float k = 0.0;
-  if (q.z > -0.9) { float w = smoothstep(-0.9, 0.0, q.z + (nA.g - 0.5) * 0.9); k = smoothstep(0.25, 0.8, q.z * 0.5 + nA.r) * w; s.albedo *= mix(1.0, 0.50, w); s.rough = mix(mix(s.rough, 0.24, w), 0.03, k); sl *= 1.0 - 0.95 * k; sl += (texture2D(tNoise, P / 2.3 + vec2(uNow * 0.09, 0.0)).rg - 0.5) * 0.05 * k; }
-  if (q.x < -0.6) return k; float in_ = smoothstep(-0.10, 0.10, q.x), rim = smoothstep(-0.55, 0.0, q.x), film = clamp(q.x * 1.3, 0.0, 1.0), n = fract(q.x * 0.55 + nA.r * 1.6); vec3 oil = 0.5 + 0.5 * cos(6.2831 * (n + vec3(0.0, 0.33, 0.67)));
-  s.albedo *= mix(1.0, 0.34, rim); s.albedo += oil * 0.018 * in_ * film; s.rough = mix(s.rough, 0.045, in_); sl *= 1.0 - 0.96 * in_; sl += (nA.rg - 0.5) * 0.02 * in_; k = max(k, in_);
-  if (q.y > 0.01) { vec4 a = texture2D(tNoise, P / 5.1 + vec2(uNow * 0.21, -uNow * 0.13)), b = texture2D(tNoise, P / 2.9 - vec2(uNow * 0.17, uNow * 0.29)); float e = smoothstep(0.42, 0.80, a.r * 0.6 + b.g * 0.55), hot = q.y * in_; s.emit += mix(vec3(0.9, 0.16, 0.02), vec3(11.0, 4.2, 0.9), e * e) * hot * (0.25 + e); k *= 1.0 - 0.85 * hot; } // a film of flame, dark red between the tongues
+  if (q.z > -0.9) { float w = smoothstep(-0.9, 0.0, q.z + (nA.g - 0.5) * 0.9); k = smoothstep(0.52, 0.60, q.z * 0.30 + hollow(P, nA)) * w; s.albedo *= mix(1.0, 0.50, w); s.rough = mix(mix(s.rough, 0.24, w), 0.03, k); sl *= (1.0 - 0.6 * w) * (1.0 - 0.95 * k); sl += (texture2D(tNoise, P / 2.3 + vec2(uNow * 0.09, 0.0)).rg - 0.5) * 0.05 * k; }
+  if (q.x > -0.6) { float in_ = smoothstep(-0.10, 0.10, q.x), rim = smoothstep(-0.55, 0.0, q.x), film = smoothstep(0.0, 0.3, q.x) * mix(1.0, 0.25, smoothstep(0.7, 2.2, q.x)); vec3 oil = 0.5 + 0.5 * cos(6.2831 * (q.x * 0.55 + textureLod(tNoise, P / 9.0 + uNow * 0.004, 4.0).r * 2.2 + vec3(0.0, 0.33, 0.67))); // the colours of a thin film: along the edge, in broad bands
+  s.albedo *= mix(1.0, 0.34, rim); s.albedo += oil * 0.014 * in_ * film; s.rough = mix(s.rough, 0.045, in_); sl *= 1.0 - 0.96 * in_; sl += (nA.rg - 0.5) * 0.02 * in_; k = max(k, in_); }
+#ifdef FLAMES
+  if (uFire.z > 0.0) { vec3 E = cameraPosition - vec3(P.x, 0.0, P.y); float up = max(E.y / length(E), 0.05); vec2 way = E.xz / (length(E) * up); s.emit += s.albedo * vec3(0.95, 0.30, 0.05) * q.y * q.y; // it lights the street around it
+    if (length(P - uFire.xy) < uFire.z + 3.4 * length(way)) { vec4 c = flames(P, q.y, q.x, way, up, fine); float left = 1.0 - c.a; s.emit = s.emit * left + c.rgb; s.albedo *= left; k *= left; } }
+#else
+  s.emit += vec3(1.1, 0.25, 0.03) * q.y * smoothstep(-0.1, 0.1, q.x);
+#endif
   return k;
 }
 `;

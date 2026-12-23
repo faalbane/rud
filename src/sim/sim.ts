@@ -3,7 +3,7 @@ import { CRASH, DOOM_SHOW, FAILSAFE, LAUNCH, STACK, INPUT_EVERY, SIM_DT, ORBIT }
 import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
 import { buildLayout, layoutOf, nowhereAt, PLACES, spaceLayout } from './places/index.ts';
 import { laneX } from './city.ts';
-import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
+import { clamp, datan2, dcos, dsin, TAU, smooth } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { EMPTY } from './empty.ts';
 import { Flight } from './flight.ts';
@@ -199,10 +199,13 @@ export class RudSim implements RecordingSim {
     if (this.finished()) this.settle();
   }
   /** How fast the world runs: slow at the hit, slow while somebody steers, slowest while a crashbreaker goes up. The clock of the crash runs in seconds of the player. */
+  /** How long somebody has been holding the stick, seconds of the player; letting go winds it back. */
+  private held = 0;
   private pace(): void {
-    const t = this.sinceImpact * SIM_DT, w = this.wreck, c = this.crashSeconds, play = this.rocket.live && c < CRASH.SECONDS; let to = 1;
+    const t = this.sinceImpact * SIM_DT, w = this.wreck, c = this.crashSeconds, play = this.rocket.live && c < CRASH.SECONDS, holds = play && w.idle < 2 * INPUT_EVERY; let to = 1;
+    this.held = clamp(this.held + (holds ? SIM_DT : -SIM_DT) / this.timeScale, 0, CRASH.STEER_EASE);
     if (t < CRASH.SLOW_TO && !w.sunk) { this.timeScale = t < CRASH.SLOW_FROM ? 1 : CRASH.SLOW; this.crashSeconds += SIM_DT / this.timeScale; return; }
-    if (play && c < this.boomSlow) to = CRASH.BOOM_SLOW; else if (play && w.idle < 2 * INPUT_EVERY) to = CRASH.STEER_SLOW;
+    if (play && c < this.boomSlow) to = CRASH.BOOM_SLOW; else if (holds) to = CRASH.STEER_SLOW + (CRASH.STEER_EASY - CRASH.STEER_SLOW) * smooth(0.6, CRASH.STEER_EASE, this.held);
     if (this.step < this.dipUntil) to = Math.min(to, this.dipTo);
     this.timeScale += (to - this.timeScale) * Math.min(1, SIM_DT / this.timeScale * (to < this.timeScale ? 18 : 5));
     this.crashSeconds += SIM_DT / this.timeScale;
@@ -510,7 +513,7 @@ export class RudSim implements RecordingSim {
   hash(): number {
     let h = 0x811c9dc5; const f = new Float64Array(1), u = new Uint32Array(f.buffer);
     const add = (x: number) => { f[0] = x; h = Math.imul(h ^ u[0], 0x01000193); h = Math.imul(h ^ u[1], 0x01000193); h ^= h >>> 15; };
-    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); const g = this.globe, d = this.flight; if (g) { g.at.forEach(add); g.frame.forEach(add); add(g.height); } else { add(d.yaw); add(d.pitch); add(d.speed); } for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
+    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.held); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); const g = this.globe, d = this.flight; if (g) { g.at.forEach(add); g.frame.forEach(add); add(g.height); } else { add(d.yaw); add(d.pitch); add(d.speed); } for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
     for (const b of this.phys.bodies) { b.pos.forEach(add); b.quat.forEach(add); add(b.dmg); add(b.squash); }
     for (const c of this.destruct.clusters) { c.pos.forEach(add); add(c.cells.length); }
     return h >>> 0;
