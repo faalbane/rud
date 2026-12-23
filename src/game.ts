@@ -83,7 +83,7 @@ export class Game implements GameHost, ReplayHost {
     performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = tierAsked(); this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('pointerdown', () => { this.felt = performance.now(); }, true); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
-    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
+    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); yield sound.stirred; sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
     await scene;
 
