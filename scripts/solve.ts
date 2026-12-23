@@ -28,7 +28,7 @@ const idle = (): InputFrame => ({ sx: 0, sy: 0, burn: false, boom: false }), bit
 /** One tunable number: start value, how far a mutation may push it, and its limits. */
 interface Dial { at: number; by: number; lo: number; hi: number }
 const D = (at: number, by: number, lo = -1e9, hi = 1e9): Dial => ({ at, by, lo, hi });
-interface Quest { start: Start; dials: Dial[]; /** Longest run worth waiting for, steps. */ steps: number; bot(p: number[]): Hand; /** How close a run without a doom came; higher is better, always below zero. */ near(s: RudSim, best: number): number }
+export interface Quest { start: Start; dials: Dial[]; /** Longest run worth waiting for, steps. */ steps: number; bot(p: number[]): Hand; /** How close a run without a doom came; higher is better, always below zero. */ near(s: RudSim, best: number): number }
 
 /** On the globe: nose on a point of ball space, as the crow flies. */
 function towards(s: RudSim, at: Vec3, o: InputFrame): void {
@@ -40,10 +40,11 @@ function shove(s: RudSim, x: number, z: number, o: InputFrame, lead: number): vo
   const w = s.wreck, r = s.rocket, ex = x - r.pos[0] - r.vel[0] * lead, ez = z - r.pos[2] - r.vel[2] * lead, l = Math.hypot(ex, ez) + 1, bx = ex / l, bz = ez / l;
   o.sx = q7(1.4 * (-w.hz * bx + w.hx * bz)); o.sy = q7(1.4 * (w.hx * bx + w.hz * bz));
 }
-const P: Vec3 = [0, 0, 0], quests: Record<DoomCause, Quest> = {
+const P: Vec3 = [0, 0, 0];
+export const quests: Record<DoomCause, Quest> = {
   silo: {
     start: LAUNCH, steps: 2700,
-    dials: [D(plant.x, 14), D(12, 10, 1, 60), D(plant.z, 14), D(900, 500, 0, 1600), D(0.4, 0.3, 0, 2.5), D(60, 70, 0, 500), D(35, 20, 5, 140), D(0, 10), D(0, 10), D(0, 1, -1, 1)],
+    dials: [D(plant.x, 14), D(12.6, 10, 1, 60), D(plant.z - 4, 14), D(1250, 500, 0, 1600), D(0.4, 0.3, 0, 2.5), D(72, 70, 0, 500), D(36.7, 20, 5, 140), D(-5.4, 10), D(0, 10), D(-0.3, 1, -1, 1)],
     bot: (d) => (s) => {
       const o = idle(), r = s.rocket;
       if (s.phase === 'orbit') { const spy = spies.find((q) => !s.satelliteHit[q.id]); if (spy) { satelliteAt(spy, s.time + 0.1, P); towards(s, P, o); o.burn = true; } else { o.sx = lv(bearingOf(s.globe!.up, s.globe!.ahead, home) * 4 / Helm.top(STEER.GLOBE, r.speed)); o.burn = angleOf(s.globe!.up, home) > 0.3; } }
@@ -103,21 +104,21 @@ function human(bot: Hand, g: Rng): Hand {
 
 interface Found { cause: DoomCause; step: number; seconds: number; code: string }
 /** A run's worth: dooms are positive and faster is better. */
-function attempt(q: Quest, bot: Hand): { worth: number; sim: RudSim } {
+export function attempt(q: Quest, bot: Hand): { worth: number; sim: RudSim } {
   const s = createSim(q.start) as RudSim; let worth = -1e9, landed = false;
   while (s.phase !== 'settled' && !s.doom && s.step < q.steps) { s.tick(bot(s)); s.drain(); if (s.world === 'moon' && landed) continue; if (s.step % 3 === 0 || s.sinceImpact === 0) worth = q.near(s, worth); landed = s.sinceImpact >= 0; }
   if (s.doom) worth = 10000 - s.doom.step; return { worth, sim: s };
 }
 /** Play the ending out so that the replay is complete. */
 function finish(s: RudSim): string { while (s.phase !== 'settled') { s.tick(idle()); s.drain(); } return encodeReplay(makeReplay(s, 'Solver')); }
+export const mutate = (q: Quest, g: Rng, from: number[], heat: number): number[] => from.map((v, i) => { const d = q.dials[i]; return g.chance(0.45) ? clamp(v + (g.next() + g.next() + g.next() - 1.5) * d.by * heat, d.lo, d.hi) : v; });
 function climb(cause: DoomCause, seed: number, seconds: number): void {
   const q = quests[cause], g = new Rng(seed * 7919 + 13), end = Date.now() + seconds * 1000; let best = q.dials.map((d) => d.at), top = -1e9, n = 0, stale = 0, record = -1e9, dooms = 0;
-  const mutate = (from: number[], heat: number) => from.map((v, i) => { const d = q.dials[i]; return g.chance(0.45) ? clamp(v + (g.next() + g.next() + g.next() - 1.5) * d.by * heat, d.lo, d.hi) : v; });
   while (Date.now() < end) {
-    const heat = stale > 60 ? 2 : stale > 25 ? 1.2 : stale > 10 ? 0.4 : 0.8, dials = n ? mutate(best, heat) : seed % 3 ? mutate(best, 1.5) : best, { worth, sim } = attempt(q, q.bot(dials)); n++; if (worth > 0) dooms++;
+    const heat = stale > 60 ? 2 : stale > 25 ? 1.2 : stale > 10 ? 0.4 : 0.8, dials = n ? mutate(q, g, best, heat) : seed % 3 ? mutate(q, g, best, 1.5) : best, { worth, sim } = attempt(q, q.bot(dials)); n++; if (worth > 0) dooms++;
     if (worth > top) { top = worth; best = dials; stale = 0; } else stale++;
     if (worth > record) { record = worth; process.stdout.write(`${JSON.stringify({ worth, n, dials: dials.map((v) => +v.toFixed(2)), ...(worth > 0 && { cause: sim.doom!.cause, step: sim.doom!.step, code: finish(sim) }) })}\n`); }
-    sim.free(); if (stale > 140 && top < 0) { top = -1e9; stale = 0; best = mutate(q.dials.map((d) => d.at), 2); }
+    sim.free(); if (stale > 140 && top < 0) { top = -1e9; stale = 0; best = mutate(q, g, q.dials.map((d) => d.at), 2); }
   }
   process.stdout.write(`${JSON.stringify({ runs: n, dooms })}\n`);
 }
@@ -138,17 +139,20 @@ async function search(cause: DoomCause, seconds: number, workers: number): Promi
 }
 function replays(f: Found): boolean { try { const r = runReplay(f.code); return r.ok && r.score === doomScore(f.step); } catch { return false; } }
 
-const a = process.argv.slice(2), opt = (n: string, d: number) => (a.includes(n) ? +a[a.indexOf(n) + 1] : d), every = ['silo', 'donut', 'moon'] as const, asked = every.filter((c) => a.includes(c)); await initPhysics();
-if (a[0] === '--climb') climb(a[1] as DoomCause, +a[2], +a[3]);
-else if (a.includes('--skilled')) for (const c of asked.length ? asked : every) {
-  const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0];
-  for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, human(q.bot(known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.5, q.dials[i].lo, q.dials[i].hi))), g)); if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
-  console.log(`${c}: of ${n} skilled attempts`, JSON.stringify(cost), 'failsafes down', JSON.stringify(down));
-} else {
-  const kept = existsSync(FIXTURE) ? (JSON.parse(readFileSync(FIXTURE, 'utf8')) as { version?: number; runs: Found[] }) : { runs: [] }, all = kept.version === GAME.SIM_VERSION ? kept.runs.filter(replays) : [];
-  for (const c of asked.length ? asked : every) {
-    const f = await search(c, opt('--seconds', 120), opt('--workers', 3)); if (!f) continue; if (!replays(f)) throw new Error(`the replay of ${c} does not reproduce`);
-    const old = all.findIndex((q) => q.cause === f.cause); if (old < 0) all.push(f); else if (f.step < all[old].step) all[old] = f;
+async function main(): Promise<void> {
+  const a = process.argv.slice(2), opt = (n: string, d: number) => (a.includes(n) ? +a[a.indexOf(n) + 1] : d), every = ['silo', 'donut', 'moon'] as const, asked = every.filter((c) => a.includes(c)); await initPhysics();
+  if (a[0] === '--climb') climb(a[1] as DoomCause, +a[2], +a[3]);
+  else if (a.includes('--skilled')) for (const c of asked.length ? asked : every) {
+    const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0];
+    for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, human(q.bot(known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.5, q.dials[i].lo, q.dials[i].hi))), g)); if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
+    console.log(`${c}: of ${n} skilled attempts`, JSON.stringify(cost), 'failsafes down', JSON.stringify(down));
+  } else {
+    const kept = existsSync(FIXTURE) ? (JSON.parse(readFileSync(FIXTURE, 'utf8')) as { version?: number; runs: Found[] }) : { runs: [] }, all = kept.version === GAME.SIM_VERSION ? kept.runs.filter(replays) : [];
+    for (const c of asked.length ? asked : every) {
+      const f = await search(c, opt('--seconds', 120), opt('--workers', 3)); if (!f) continue; if (!replays(f)) throw new Error(`the replay of ${c} does not reproduce`);
+      const old = all.findIndex((q) => q.cause === f.cause); if (old < 0) all.push(f); else if (f.step < all[old].step) all[old] = f;
+    }
+    if (a.includes('--save')) writeFileSync(FIXTURE, JSON.stringify({ note: 'Regression fixtures for the rare endings. After any change to the simulation: scripts/solve.ts --save.', version: GAME.SIM_VERSION, runs: all }, null, 1) + '\n');
   }
-  if (a.includes('--save')) writeFileSync(FIXTURE, JSON.stringify({ note: 'Regression fixtures for the rare endings. After any change to the simulation: scripts/solve.ts --save.', version: GAME.SIM_VERSION, runs: all }, null, 1) + '\n');
 }
+if (process.argv[1]?.includes('solve')) await main();
