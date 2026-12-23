@@ -7,7 +7,6 @@ import { GRAVITY } from '../../config.ts';
 import { rudMaterial } from '../light/index.ts';
 import { caster, FLIGHT } from './caster.ts';
 import type { Ground } from './ground.ts';
-import { BLAST, BLAST_GLSL } from './lamps.ts';
 
 export const BRICK = 0, LUMP = 1, SLAB = 2, SPLINTER = 3, SHEET = 4, SHARD = 5, ROD = 6, TUFT = 7, PAPER = 8, ANGLE = 9;
 /** Surface: stone and everything rough, wood, metal, glass, soft. */
@@ -36,7 +35,7 @@ const VERT = `${FLIGHT}
 varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat;
 void main() { if (!debris(vW, vL)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vTint = d6; vMat = floor(d5.x / 16.0 + 0.01); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
 const FRAG = `
-uniform sampler2D tN; varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat; ${BLAST_GLSL}
+uniform sampler2D tN; varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat;
 void main() {
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW))), q = abs(cross(dFdx(vL), dFdy(vL))); vec2 uv = q.y > q.x && q.y > q.z ? vL.xz : q.x > q.z ? vL.zy : vL.xy; vec4 g = texture2D(tN, uv * 0.9 + vTint.w * 7.0);
   Surf s = rudSurf(vTint.rgb, n); s.ao = 0.85;
@@ -45,7 +44,7 @@ void main() {
   else if (vMat < 2.5) { float bare = smoothstep(0.55, 0.72, g.r); s.albedo = mix(s.albedo, vec3(0.50, 0.50, 0.52), bare) * (0.7 + 0.4 * g.a); s.metal = bare; s.rough = 0.38 + 0.2 * g.a; s.normal = normalize(n + (g.g - 0.5) * 0.35); }
   else if (vMat < 3.5) { s.albedo = vTint.rgb * 0.35; s.rough = 0.09; s.coat = 0.6; }
   else { s.albedo *= 0.8 + 0.35 * g.r; s.rough = 1.0; }
-  vec3 c = rudShade(s, vW); c += s.albedo * 0.3183 * rudBlast(vW, s.normal) * rudFog(vec3(1.0), vW, cameraPosition, 1.0).g; gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }`;
 
 /** One pool: a ring of records, the oldest makes room. */
@@ -70,7 +69,7 @@ export class Debris {
   /** Where and when the last piece thrown comes down for the first time. */
   readonly down = { x: 0, y: 0, z: 0, t: 0, v: 0 };
   constructor(cap: number, private readonly ground: Ground) {
-    const mat = rudMaterial({ name: 'fx debris', vertex: VERT, fragment: FRAG, uniforms: { ...this.u, ...BLAST, uLeast: { value: 0 } }, rest: { side: THREE.DoubleSide } }), few = Math.round(cap * 0.16); this.big = new Pool(few, mat); this.small = new Pool(cap - few, mat);
+    const mat = rudMaterial({ name: 'fx debris', vertex: VERT, fragment: FRAG, uniforms: { ...this.u, uLeast: { value: 0 } }, rest: { side: THREE.DoubleSide } }), few = Math.round(cap * 0.16); this.big = new Pool(few, mat); this.small = new Pool(cap - few, mat);
     this.big.mesh.castShadow = true; this.big.mesh.customDepthMaterial = caster(false, { ...this.u, uLeast: { value: 0.5 } });
     this.group.add(this.big.mesh, this.small.mesh);
   }
@@ -82,7 +81,7 @@ export class Debris {
     for (let h = 0.05; t < 9; h = Math.min(0.28, h * 1.12)) { // step along until it meets something
       t += h; const e = (1 - Math.exp(-k * t)) / k, X = x + wx * t + (vx - wx) * e, Y = y + fall * t + (vy - fall) * e, Z = z + wz * t + (vz - wz) * e, top = G.top(X, Z), was = G.top(px, pz), land = G.land(X, Z);
       if (top > Y + 0.8 && was <= py + 0.8) { const side = G.top(X, pz) > Y + 0.8; nx = side ? -Math.sign(X - px) : 0; nz = side ? 0 : -Math.sign(Z - pz); T1 = t - h * 0.5; floor = G.land(px, pz); break; } // a wall
-      floor = top <= py + 0.8 ? Math.max(top, land) : land; if (Y <= floor) { T1 = t - h * Math.min(1, (floor - Y) / Math.max(py - Y, 1e-3)); px = X; pz = Z; break; }
+      floor = top <= py + 0.8 ? Math.max(top > land + 2 ? Math.min(top, G.top(X + 1.8, Z), G.top(X - 1.8, Z), G.top(X, Z + 1.8), G.top(X, Z - 1.8)) : top, land) : land; if (Y <= floor) { T1 = t - h * Math.min(1, (floor - Y) / Math.max(py - Y, 1e-3)); px = X; pz = Z; break; }
       px = X; py = Y; pz = Z;
     }
     const e = Math.exp(-k * T1), q = (1 - e) / k, ax = x + wx * T1 + (vx - wx) * q, az = z + wz * T1 + (vz - wz) * q, wall = nx !== 0 || nz !== 0, ay = wall ? y + fall * T1 + (vy - fall) * q : floor, hx = wx + (vx - wx) * e, hy = fall + (vy - fall) * e, hz = wz + (vz - wz) * e;
