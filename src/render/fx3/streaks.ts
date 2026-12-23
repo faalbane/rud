@@ -23,9 +23,10 @@ vec3 at(float t) {
   return p;
 }
 void main() {
+  float fine = clamp(uFxSize.y / 860.0, 1.0, 2.8), far = 46.0 / uBox.x; // as thick on the fine screen of a phone as on a coarse one
   float s = position.y, fade, w, life = i1.w, t = uClock - i0.w, u = t / life; vec3 p, q, c; float solid = 0.0, go = 0.0;
   if (uRush.w > 0.0) { // grit in the air around the camera: fixed in the world, repeated in a box that travels along. How far it has travelled is counted outside: high up the way of one picture is many boxes long
-    vec3 cell = i0.xyz * uBox, d = mod(cell - uDrift, uBox) - uBox * 0.5; go = smoothstep(240.0, 620.0, length(uRush.xyz)); p = cameraPosition + d; p = mix(p, p - uRush.xyz * (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go), s); q = p + uRush.xyz * 0.01;
+    vec3 cell = i0.xyz * uBox, d = mod(cell - uDrift, uBox) - uBox * 0.5; go = smoothstep(240.0, 620.0, length(uRush.xyz)); p = cameraPosition + d; p = mix(p, p - uRush.xyz * (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go) * far, s); q = p + uRush.xyz * 0.01;
     vec3 e = abs(d) / (uBox * 0.5); fade = uRush.w * smoothstep(1.0, 0.7, max(e.x, max(e.y, e.z))); w = (0.008 + 0.022 * i4.w * i4.w) * (1.0 + go); c = i2.rgb * (1.0 + 1.6 * go); if (p.y < uFloor + 0.1) fade = 0.0;
     vec4 v = projectionMatrix * viewMatrix * vec4(cameraPosition + d, 1.0); fade *= smoothstep(0.22, 0.62, length(v.xy / max(v.w, 0.1)) * 0.75); solid = 0.55 + 0.35 * go; // the middle of the picture stays free
   } else {
@@ -37,10 +38,10 @@ void main() {
   }
   vec4 a = viewMatrix * vec4(p, 1.0), b = viewMatrix * vec4(q, 1.0); if (fade <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   // a line that passes the lens has one end behind it: cut it off there. (To throw away one corner only would draw a line across the picture.)
-  float near = -a.z; if (near < 0.5 && uRush.w > 0.0) { vec3 r = (viewMatrix * vec4(uRush.xyz, 0.0)).xyz; float t = (near - 0.5) / (abs(r.z) > 1e-3 ? r.z : 1e-3), l = (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go); if (t < l * (s - 1.0) || t > l * s) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } a.xyz += r * t; b.xyz += r * t; near = 0.5; }
+  float near = -a.z; if (near < 0.5 && uRush.w > 0.0) { vec3 r = (viewMatrix * vec4(uRush.xyz, 0.0)).xyz; float t = (near - 0.5) / (abs(r.z) > 1e-3 ? r.z : 1e-3), l = (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go) * far; if (t < l * (s - 1.0) || t > l * s) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } a.xyz += r * t; b.xyz += r * t; near = 0.5; }
   a.z = min(a.z, -0.4);
   vec2 d = b.xy / max(-b.z, 0.5) - a.xy / max(-a.z, 0.5); float l = length(d); d = l > 1e-6 ? d / l : vec2(0.0, 1.0);
-  float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, (0.85 + 0.75 * go * i4.w) / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
+  float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, (0.85 + 0.75 * go * i4.w) * fine / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
   vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * clamp(w / ww, 0.02, 1.0) * (1.0 - s) * smoothstep(0.4, 3.0, near);
   if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; lit = mix(lit, vec3(1.25, 1.3, 1.35) * dot(lit, vec3(0.33)), 0.7 * go); /* cloud, not sand */ c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, min(0.9, k * 3.0)); // a spark hides the sky behind it: orange light added to blue would be pink
@@ -78,6 +79,8 @@ export class Streaks {
   }
   /** Where the lens is on its way through the grit. The sum is kept small, or it would lose its centimetres. */
   travel(to: THREE.Vector3): void { const b = this.box; to.set(to.x - Math.floor(to.x / b.x) * b.x, to.y - Math.floor(to.y / b.y) * b.y, to.z - Math.floor(to.z / b.z) * b.z); this.drift.copy(to); }
+  /** A picture held upright is narrow: the air close to the lens has to do it, and longer lines. */
+  shape(aspect: number): void { const k = aspect < 1 ? 0.74 : 1; this.box.set(46 * k, 26, 46 * k); }
   /** The world has been turned (event 'arrive'), and what rushes past with it. */
   turn(yaw: number): void { this.shown.applyAxisAngle(this.mesh.up, yaw); }
   /** on: what rushes past the lens goes on. */

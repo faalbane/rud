@@ -1,7 +1,8 @@
 /** The one AudioContext, and everything a browser can do to it. */
+import { isMobile, isWebKit } from '../render/quality.ts';
 import { settings } from './settings.ts';
 
-let nothing: HTMLAudioElement | null = null, woken = false, at = 0, since = 0, nudged = 0;
+let nothing: HTMLAudioElement | null = null, call: HTMLAudioElement | null = null, woken = false, at = 0, since = 0, nudged = 0;
 /** Half a second of silence. */
 const silence = (): string => { const n = 4000, le = (v: number, k: number) => String.fromCharCode(...Array.from({ length: k }, (_, i) => (v >> (8 * i)) & 255)); return 'data:audio/wav;base64,' + btoa(`RIFF${le(36 + n, 4)}WAVEfmt ${le(16, 4)}${le(1, 2)}${le(1, 2)}${le(8000, 4)}${le(8000, 4)}${le(1, 2)}${le(8, 2)}data${le(n, 4)}${'\x80'.repeat(n)}`); };
 /**
@@ -16,9 +17,20 @@ function aloud(on: boolean): void {
 
 export const sound = {
   ctx: null as AudioContext | null,
-  /** The first one waits until the browser has woken the sound card: a tenth of a second here, half of one on the Mac of the tests. So it is opened while the still stands, not between the key and the rocket. It sleeps until somebody touches something.
+  /**
+   * What takes so long about opening a sound card is that the browser first starts its own process for sound and asks it what is plugged in, and the page stands still until it knows: 26 ms on Windows, a tenth of a second
+   * here, up to a whole one on the Mac of the tests, 0.4 s in Safari. An <audio> element that has silence to load sets the same going behind the page, and then open() takes 1 to 5 ms (tools/lab/audio.mjs). Nothing is played.
+   * Not on a phone: there it would only load after a touch, and the sound of an iPhone is a science of its own (aloud(), above).
+   */
+  wake(): void {
+    if (sound.ctx || call || (isWebKit() && isMobile())) return; const a = (call = new Audio()); a.preload = 'auto'; a.src = silence();
+    sound.stirred = new Promise((ok) => { a.onloadeddata = a.onerror = () => ok(); setTimeout(ok, 4000); }); a.load();
+  },
+  /** That is through; whoever can wait with open() waits for it. */
+  stirred: Promise.resolve() as Promise<void>,
+  /** Opened while the still stands, not between the key and the rocket. It sleeps until somebody touches something.
    *  A fiftieth of a second ahead: with 'interactive' (a two hundredth) the sound of a busy Mac had eight holes a minute, with this none, and nobody sees that the bang is 40 ms later. */
-  open(): AudioContext | null { if (!sound.ctx) try { sound.ctx = new AudioContext({ latencyHint: 0.02 }); performance.mark('rud:sound'); } catch { return null; } return sound.ctx; },
+  open(): AudioContext | null { if (!sound.ctx) try { sound.ctx = new AudioContext({ latencyHint: 0.02 }); performance.mark('rud:sound'); } catch { return null; } call = null; return sound.ctx; },
   /** Call from a gesture: browsers only allow sound after one, and it may well be LAUNCH, pressed long before the game is here. iOS also needs it again after every interruption. */
   unlock(): AudioContext | null { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return null; const ctx = sound.open(); woken ||= !!ctx; sound.run(); return ctx; },
   /** Whenever something changes: it runs while somebody can hear it, not behind another tab and not with the sound off. */

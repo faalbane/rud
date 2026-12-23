@@ -73,9 +73,12 @@ export class Messages {
     if (m.line) { const t = Math.max(right && st.tall ? 14 : 15, (small || right ? 2.3 : 2.7) * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, right ? Math.min(max, 46 * q) : max).forEach((l, i) => { text(c, l, x, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align, a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
     c.restore(); taken(h + 5.6 * q); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(side ? x0 - 4 : W / 2 - w / 2, y0 - 4, side === 'left' ? st.ml + w : w, h + 10);
   }
+  private low = { x: 0, y: 0, w: 0, h: 0 };
+  /** What was picked up stands low in the middle, where it stood a moment ago: price tags, which are drawn before it, keep clear. */
+  hold(st: Stage): void { const L = this.low; if (!this.got) L.w = 0; else if (L.w) st.take(L.x, L.y, L.w, L.h); }
   /** Rises out of the lower edge, where the thing went; round the globe beside the flight line. */
   private taken(c: Ctx, st: Stage, now: number, y: number, a: number, x: number | null): void {
-    const m = this.got; if (!m) return; const age = now - m.at, { W, q, dpr } = st, z = Math.min((st.tall ? 5.6 : 5.2) * q, (x === null ? W - st.ml - st.mr : W - st.mr - x) / slamWidth(m.big)); if (age > m.hold + 0.2) { this.got = null; return; } if (x !== null) st.take(x - 4, y - z, slamWidth(m.big) * z + 8, z * 1.25);
+    const m = this.got; if (!m) return; const age = now - m.at, { W, q, dpr } = st, z = Math.min((st.tall ? 5.6 : 5.2) * q, (x === null ? W - st.ml - st.mr : W - st.mr - x) / slamWidth(m.big)); if (age > m.hold + 0.2) { this.got = null; return; } if (x !== null) st.take(x - 4, y - z, slamWidth(m.big) * z + 8, z * 1.25); else { const w = slamWidth(m.big) * z, L = this.low; L.x = W / 2 - w / 2 - 6; L.y = y - z; L.w = w + 12; L.h = z * 1.3; }
     c.save(); c.globalAlpha *= a * Math.min(1, age * 12) * (1 - smooth((age - m.hold) / 0.2)); slam(c, dpr, m.big, x ?? W / 2, y + (1 - easeOut(age / 0.16)) * z * 0.7, z, m.style, { align: x === null ? 'center' : 'left' }); c.restore();
   }
   /** What was picked up is being named. */ get taking(): boolean { return !!this.got && this.now - this.got.at < this.got.hold + 0.2; }
