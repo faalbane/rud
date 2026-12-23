@@ -28,7 +28,7 @@ export function gapText(a: number, b: number): string {
   const da = isDoom(a), db = isDoom(b);
   return da !== db ? 'one planet' : da ? `${(Math.abs(a - b) / 60).toFixed(2)}s` : moneyShort(Math.abs(a - b));
 }
-export const multiplierText = (m: number): string => `×${m % 1 ? m.toFixed(1) : m}`;
+export const multiplierText = (m: number): string => `×${+m.toFixed(2)}`;
 
 export interface Rank { index: number; title: string; stamp: string; quip: string; }
 /** Your own ship is $74M, so a field is a Minor Anomaly; an average first run lands around $1.6B, a good one between $5B and $20B, and only a multiplied one goes past that. */
