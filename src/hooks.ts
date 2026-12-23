@@ -35,7 +35,7 @@ export function expose(g: Game): void {
   };
 
   Object.assign(window, { __rud: {
-    game: g, get stage() { return g.stage; }, state, step, freeze: (on = true) => g.freeze(on), pilot,
+    game: g, get stage() { return g.stage; }, state, step, /** The performance report, as it goes onto the clipboard. */ report: () => g.report(), freeze: (on = true) => g.freeze(on), pilot,
     /** LAUNCH, and fly by itself. */
     autopilot(zone: string | [number, number] = 'downtown', o: { place?: number; burn?: boolean; booms?: boolean } = {}) { g.autopilot = pilot(zone, o); g.start(o.place); return state(); },
     dropIn(place: number, zone: string | [number, number] = 'downtown', o = {}) { g.autopilot = pilot(zone, o); g.dropIn(place); return state(); }, retry() { g.retry(); return state(); },
