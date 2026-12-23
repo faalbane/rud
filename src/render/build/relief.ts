@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Assets } from './assets.ts';
 import { accentOf } from './dress.ts';
-import { BAY_ROW, MODE, PLAN_ROW } from './glsl.ts';
+import { MODE } from './glsl.ts';
 import { bits, type Store, W } from './store.ts';
 import { d0, dice } from './styles.ts';
 import { type Block, cellBehind, colour, FACES, gridOf, has, local, onFaceXZ, planeOf, SIDES } from './town.ts';
@@ -34,6 +34,6 @@ export class Relief {
         }
       }
     }
-    this.reach = full ? R * 0.9 : Math.min(FAR, R * 1.04); if (full || (R < FAR && n < view * 0.85)) this.at.x = 1e9; this.st.seen = n; if (n) { this.st.buf.clearUpdateRanges(); this.st.buf.addUpdateRange(0, n * W); this.st.buf.needsUpdate = true; } void BAY_ROW; void PLAN_ROW;
+    this.reach = full ? R * 0.9 : Math.min(FAR, R * 1.04); if (full || (R < FAR && n < view * 0.85)) this.at.x = 1e9; this.st.seen = n; if (n) { this.st.buf.clearUpdateRanges(); this.st.buf.addUpdateRange(0, n * W); this.st.buf.needsUpdate = true; }
   }
 }

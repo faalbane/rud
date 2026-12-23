@@ -1,6 +1,6 @@
 /** What makes an ordinary building out of walls: corners, parapets, cornices, roofs full of machines, awnings, signs, fire escapes, air conditioners. Every part belongs to a cell and goes when it goes. */
 import type { StructureDef, Vec3 } from '../../types.ts';
-import { MERGED, MODE } from './glsl.ts';
+import { MERGED } from './glsl.ts';
 import { HERO_SIGN, SHOPS } from './signs.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { cellBehind, colour, type Extra, FACES, gridOf, has, local, pack, type Pen, planeOf, SIDES } from './town.ts';
@@ -67,7 +67,7 @@ function onWalls(p: Pen): void {
 function mansard(p: Pen): void {
   const { s, look } = p.b, h = 4.2, inset = 2.0, zinc = pack(0.24, 0.265, 0.29); // the grey roofs of Paris: steep below, dormers in every bay, chimneys on the party walls
   edges(s, (f, plane, top, u0, n, cell) => { const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, y = top * s.sy, yaw = FACES[f].q, mid = (u0 + n / 2) * w - half, [x, z] = onFace(s, f, plane, mid, 0.1); p.part('slope_seam', cell, x, y + 0.1, z, n * w, h, inset, { yaw, tint: zinc, flags: MERGED });
-    const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = 0; k < n * bays; k++) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, 0.05 - 0.15); p.part('dormer', cell + 0, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: zinc, group: 1, flags: MERGED }); } });
+    const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = (u0 * bays) & 1; k < n * bays; k += 2) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, -0.1); p.part('dormer', cell, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: zinc, group: 1, flags: MERGED }); } });
   for (const r of roofs(s)) { const x = (r.ix + 0.5 - s.nx / 2) * s.sx, z = (r.iz + 0.5 - s.nz / 2) * s.sz, y = (r.iy + 1) * s.sy, hh = dice(r.ix, r.iz, s.id); p.part('box_seam', r.cell, x, y + h - 0.1, z, s.sx, 0.35, s.sz, { tint: zinc }); if (d0(hh) < 0.55) p.part('pots', r.cell, x, y + h - 0.6, z, 1, 1.1, 1, { yaw: d1(hh) < 0.5 ? 0 : Math.PI / 2, tint: colour(look.wall), group: 1 }); }
 }
 function houseRoof(p: Pen): void {
@@ -76,7 +76,7 @@ function houseRoof(p: Pen): void {
   if (s.style === 'house') p.part('gutter', cell, 0, y - 0.03, 0, L + 1.2, 1, B + 1.2, { yaw: along ? 0 : Math.PI / 2, group: 2 });
 }
 function name(p: Pen, hero: number): void { // landmarks carry their name along the top
-  const { s } = p.b; if (hero < 0) return; const f = s.nx * s.sx >= s.nz * s.sz ? 4 : 0; for (const side of [f, f + 1]) { const w = (side < 2 ? s.nz * s.sz : s.nx * s.sx) * 0.62, plane = side < 2 ? s.nx / 2 : s.nz / 2, [x, z] = onFace(s, side, plane, 0, 0.9), n = FACES[side].n, ix = n[0] > 0 ? s.nx - 1 : n[0] < 0 ? 0 : s.nx >> 1, iz = n[2] > 0 ? s.nz - 1 : n[2] < 0 ? 0 : s.nz >> 1; if (!has(s, ix, s.ny - 1, iz)) continue; p.part('letters', s.cell0 + local(s, ix, s.ny - 1, iz), x, s.ny * s.sy - 1.6, z, w, w / 8 * 1.0, 0.2, { yaw: FACES[side].q, extra: HERO_SIGN + hero, group: 1, mode: MODE.sign }); }
+  const { s } = p.b; if (hero < 0) return; const f = s.nx * s.sx >= s.nz * s.sz ? 4 : 0; for (const side of [f, f + 1]) { const w = (side < 2 ? s.nz * s.sz : s.nx * s.sx) * 0.62, plane = side < 2 ? s.nx / 2 : s.nz / 2, [x, z] = onFace(s, side, plane, 0, 0.9), n = FACES[side].n, ix = n[0] > 0 ? s.nx - 1 : n[0] < 0 ? 0 : s.nx >> 1, iz = n[2] > 0 ? s.nz - 1 : n[2] < 0 ? 0 : s.nz >> 1; if (!has(s, ix, s.ny - 1, iz)) continue; p.part('letters', s.cell0 + local(s, ix, s.ny - 1, iz), x, s.ny * s.sy - 1.6, z, w, w / 8 * 1.0, 0.2, { yaw: FACES[side].q, extra: HERO_SIGN + hero, group: 1 }); }
 }
 export function dress(p: Pen, hero: number): void {
   const { s, look } = p.b; if (s.look === 'mansard') { rim(p); mansard(p); } else { rim(p); if (s.style === 'house' || s.look === 'mission') houseRoof(p); else if (look.plan !== 'blank') roofPlant(p); }
