@@ -72,7 +72,7 @@ export class Space implements PlaceModule {
   sharp: THREE.Texture | null = null; private trip = new Trip(); private since = Infinity; private from: Vec3 = [0, 1, 0]; private x = new THREE.Vector3(); private y = new THREE.Vector3();
   private travel(f: FrameCtx, t: number): void {
     const { eye, trip } = this, u = this.earth.u; if (t < this.since) this.from = [...eye.up]; this.since = t; const d = trip.set(f.sim.rocket.quat, t); eye.leave(d.f, d.w, d.r, this.from, 0.30 * t, earthAt(t)); this.light.hold(d.sun, eye); this.glow.mesh.visible = false;
-    const B = eye.toBall; this.luna(this.v.copy(d.f).applyMatrix3(B), this.x.copy(d.r).applyMatrix3(B).negate(), this.y.copy(d.w).applyMatrix3(B), moonAt(t)); if (this.sharp?.image) { u.tMoon.value = this.sharp; u.uDisc.value.set(0.5, 362); }
+    const B = eye.toBall; this.luna(this.v.copy(d.f).applyMatrix3(B), this.x.copy(d.r).applyMatrix3(B).negate(), this.y.copy(d.w).applyMatrix3(B), moonAt(t)); if (this.sharp?.version) { u.tMoon.value = this.sharp; u.uDisc.value.set(0.5, (this.sharp.image as { height: number }).height / Math.SQRT2 / 2); }
   }
   /** Direction of the Moon, left and up on its disc, and its distance in its radii. */
   private luna(m: THREE.Vector3, x: THREE.Vector3 | null, y: THREE.Vector3 | null, far: number): void { const u = this.earth.u; u.uMoon.value.set(m.x, m.y, m.z, far); if (x) u.uMoonX.value.copy(x); if (y) u.uMoonY.value.copy(y); if (far > 60 && u.tMoon.value !== this.disc) { u.tMoon.value = this.disc; u.uDisc.value.set(...DISC); } }

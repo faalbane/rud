@@ -91,7 +91,7 @@ export class Game implements GameHost, ReplayHost {
     const S = this.stage, wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)); this.prepare(this.chosen()); const rest = S.rest();
     await Promise.race([rest, wait(2500)]); void loadAudioAssets().then(() => { if (sound.ctx) this.tune(sound.ctx); }).catch(() => {}); // the files of the town go first; createAudio asks again if this fails
     await rest; while (S.ready < 0) await wait(50); performance.mark('rud:ready');
-    if (this.frozen) return; await S.extras(); const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
+    if (this.frozen) return; const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
   private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
