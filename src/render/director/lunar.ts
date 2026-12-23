@@ -45,7 +45,7 @@ export class LunarCrash {
     this.hub.to(T, 4.5, dt); this.az.to(this.wantAz, 1.8, dt); this.el.to(this.wantEl, 1.8, dt); this.r.to(want, 2.2, dt); this.place(this.az.x, this.el.x, this.r.x, this.hub.p, P); P.x = clamp(P.x, -WALL, WALL); P.y = Math.max(P.y, probe.ground(P.x, P.z) + 9);
     const l = P.distanceTo(T), gap = (1 - probe.ray(sim, P.x, P.y, P.z, T.x, T.y + 6, T.z)) * l, inside = probe.roof(sim, P.x, P.y, P.z, 3) > -Infinity; this.blind = gap > 30 || inside ? this.blind + dt : Math.max(0, this.blind - 2 * dt);
     if ((this.blind > 0.45 || inside) && this.calm > 0.9) { const free = this.choose(sim, probe, want, aspect, 6); if (free) { this.place(this.wantAz, this.wantEl, want, T, this.a); const w = this.wide; if (inside || probe.ray(sim, P.x, P.y, P.z, this.a.x, this.a.y, this.a.z) < 1) { this.wide = want; this.jump(); this.wide = w; } this.calm = 0; } }
-    r.p.copy(P); A.copy(this.hub.p); A.y += l * 0.05; return this.look(A, 56);
+    r.p.copy(P); A.copy(this.hub.p); A.y += l * (0.05 + (aspect < 1 ? 0.27 : 0.15) * (1 - go)); /* the ring stands on the place of the hit: at first both are to be seen, below the headline */ return this.look(A, 56);
   }
   private look(at: THREE.Vector3, fov: number): Rig { const r = this.rig, d = this.a.copy(at).sub(r.p); headTo(r, Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)), 0); r.fov = fov; return r; }
 }

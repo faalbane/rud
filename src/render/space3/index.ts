@@ -44,7 +44,7 @@ export class Space implements PlaceModule {
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
   setQuality(_q: Quality): void {}
-  onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
+  onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); else if (e.t === 'impact') this.hardware.crash(e, f); else if (e.t === 'boom') this.hardware.blast(e.pos, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
     const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }

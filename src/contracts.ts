@@ -23,6 +23,7 @@ export interface HudFrame {
   camera: THREE.PerspectiveCamera; mode: CameraMode;
   w: number; h: number;             // CSS pixels of the canvas (ctx is pre-scaled for DPR)
   realDt: number; time: number;     // unscaled seconds
+  /** Where between its last two steps the simulation is drawn, 0..1: at 1,200 m/s that is 20 metres. */ alpha: number;
   tour: TourState | null;
   touch: boolean;                   // draw touch controls instead of key hints
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
