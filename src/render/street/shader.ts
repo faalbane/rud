@@ -110,6 +110,8 @@ void main() {
   vW = T0.xyz + wp;
 #ifdef DEPTH
   if (vM.y > 90.0 && !KIND(${K.mesh})) vW -= V * 0.10; // leaves shade each other through the map, not themselves
+#else
+  if (vM.y > 90.0) vU.w *= smoothstep(1.4, 4.2, distance(uEye, vW)); // a tree that comes flying past the lens opens before it: nobody wants to look at the inside of a crown
 #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`;
@@ -189,7 +191,7 @@ type U = Record<string, THREE.IUniform>;
 const KEEP = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendEquation: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation } as const;
 export function materials(uniforms: U): { solid: THREE.ShaderMaterial; leaf: THREE.ShaderMaterial; depth: THREE.ShaderMaterial } {
   return {
-    solid: rudMaterial({ name: 'street', vertex: `#define SOLID\n${VERTEX}`, fragment: SOLID_FRAGMENT, uniforms }),
+    solid: rudMaterial({ name: 'street things', vertex: `#define SOLID\n${VERTEX}`, fragment: SOLID_FRAGMENT, uniforms }),
     leaf: rudMaterial({ name: 'street leaf', vertex: VERTEX, fragment: LEAF_FRAGMENT, uniforms, rest: { side: THREE.DoubleSide, alphaToCoverage: true, ...KEEP } }),
     depth: rudDepth('street depth', `#define DEPTH\n${VERTEX}`, uniforms, DEPTH_FRAGMENT),
   };

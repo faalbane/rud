@@ -20,7 +20,7 @@ const known = new Map<string, number>();
 export async function cue(place: number, zone: string | [number, number], o: Reel = {}): Promise<{ hit: number }> {
   const R = W.__rud, g = R.game, h = await hand(o.hands ?? 'off', o.seed), fly = R.pilot(zone, { place, burn: o.burn }), key = `${place} ${zone} ${o.burn}`, from = o.from ?? -0.5, go = () => { R.dropIn(place, zone); g.autopilot = (s: SimView) => (s.sinceImpact >= 0 ? h(s) : fly(s)); };
   await R.all(place); let hit = known.get(key); if (hit === undefined) { go(); R.until((s: any) => s.sinceImpact >= 0); hit = step(g.s.sim) - g.s.sim.sinceImpact; known.set(key, hit!); }
-  go(); if (from < 0) R.until((s: any) => step(s) >= hit! + from * 60); else R.until((s: any) => s.crashSeconds >= from); return { hit: hit! };
+  go(); if (from < 0) R.until((s: any) => step(s) >= hit! + from * 60); else R.until((s: any) => s.sinceImpact >= 0 && s.crashSeconds >= from); return { hit: hit! };
 }
 /** n pictures, `every` seconds apart, on one sheet as large as the screen's own pixels. */
 export async function reel(place: number, zone: string | [number, number], o: Reel = {}): Promise<string> {
