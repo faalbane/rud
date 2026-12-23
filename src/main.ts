@@ -17,7 +17,7 @@ const painted = async (): Promise<void> => {
 
 async function main(): Promise<void> {
   secondChance();
-  const lobby = openLobby(get('ui')); get('boot').remove(); flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
+  quality.display.watch(); const lobby = openLobby(get('ui')); get('boot').remove(); flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
   try {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});
