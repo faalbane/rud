@@ -23,11 +23,11 @@ export type Work = Generator<Step, void, unknown>;
 export type Pace = 'blank' | 'held' | 'menu' | 'flight' | 'dive' | 'crash' | 'tour' | 'still';
 /**
  * least, most: ms of the main thread per frame; in between, whatever the game itself leaves free of a sixtieth of a second. gap: pause between two first draws, ms.
- * rank: what may be worked on, up to this one; first: and of those, what may be drawn for the first time (nobody flies through a hitch for a Moon he may never see).
+ * rank: what may be worked on, up to this one (nobody flies through a hitch for a Moon he may never see).
  */
-const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number; first: number }> = {
-  blank: { least: 10, most: 10, gap: 0, rank: 99, first: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99, first: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99, first: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 99, first: 9 },
-  dive: { least: 3, most: 8, gap: 100, rank: 9, first: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9, first: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 99, first: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99, first: 99 },
+const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number }> = {
+  blank: { least: 10, most: 10, gap: 0, rank: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 9 },
+  dive: { least: 3, most: 8, gap: 100, rank: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99 },
 };
 /** What a frame may cost the main thread, all in all: the browser wants a few of the 16.7 ms for itself. */
 const FRAME = 11;
@@ -74,9 +74,9 @@ export class Backlog {
   private async pump(): Promise<void> { while (this.pace_ === 'blank' && this.jobs.length) { const did = this.slice(PACES.blank.most); await (did ? turn() : pause(document.hidden ? 60 : 2)); } this.pumping = false; }
 
   private slice(ms: number): boolean {
-    const { rank, first } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
+    const { rank } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
     if (this.pace_ === 'flight' && this.due < 60) gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left())));
-    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= (x.next === 'program' ? first : rank) && this.may(x.next, gap && x.rank >= IDLE ? Math.max(gap, CALM) : gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
+    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, gap && x.rank >= IDLE ? Math.max(gap, CALM) : gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
     return did;
   }
   private may(s: Step, gap: number): boolean { return typeof s !== 'string' || (!this.fence && (s === 'card' || performance.now() - this.drew >= gap)); }

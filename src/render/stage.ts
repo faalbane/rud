@@ -78,6 +78,7 @@ export class Stage {
     const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     // In the order of need, never more than a few at a time: a laptop has four quick cores, and decoding, parsing and shader building want all of them.
     const going = new Set<Promise<void>>(); for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); const p: Promise<void> = this.make(s).catch(() => {}).finally(() => going.delete(p)); going.add(p); } await Promise.all(going);
+    for (const s of ['space', 'ship'] as const) void this.work.add(`${s}: models`, HIDDEN, this.warm.ready(this.parts[s].m!.object, s)).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); // what came after them by itself
   }
   /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */
   private make(slot: Slot): Promise<void> {
