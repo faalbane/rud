@@ -1,5 +1,6 @@
 /** The ship in every world: hull with folding fins and swivelling engines, exhaust, the glow and the vapour the air puts around it, and the three pieces it becomes. Fire and smoke behind the pieces belong to fx3. */
 import * as THREE from 'three';
+import { launched } from '../../boot/warm.ts';
 import type { BodyState, Quality, SimEvent } from '../../types.ts';
 import { caster } from '../fx3/caster.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
@@ -19,8 +20,8 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   (c as { early?(o: THREE.Object3D): void }).early?.(object);
   const [[whole], skin, form, mask] = await Promise.all([loadShapes('ship.glb'), loadPicture('skin-s.webp', true, aniso), loadPicture('form-s.webp', false, aniso), loadPicture('mask-s.webp', false, aniso)]);
   body.geometry = whole; u.tSkin.value = skin; u.tForm.value = form; u.tMask.value = mask; pieces.forEach((p) => { p.geometry = whole; });
-  void loadShapes('wreck.glb', true).then((g) => g.forEach((s, i) => { pieces[i].geometry = s; })).catch((e: unknown) => console.warn('[ship] pieces', e));
-  if (!low) void (async () => { for (const [slot, name] of [[u.tSkin, 'skin'], [u.tForm, 'form'], [u.tMask, 'mask']] as const) { const t = await sharpen(renderer, `${name}.webp`, slot === u.tSkin, aniso), old = slot.value; slot.value = t; old.dispose(); } })().catch((e: unknown) => console.warn('[ship] sharp pictures', e)); // 86 kB show the ship at once, the other 480 follow
+  void launched.then(() => loadShapes('wreck.glb', true)).then((g) => g.forEach((s, i) => { pieces[i].geometry = s; })).catch((e: unknown) => console.warn('[ship] pieces', e));
+  if (!low) void (async () => { await launched; for (const [slot, name] of [[u.tSkin, 'skin'], [u.tForm, 'form'], [u.tMask, 'mask']] as const) { const t = await sharpen(renderer, `${name}.webp`, slot === u.tSkin, aniso), old = slot.value; slot.value = t; old.dispose(); } })().catch((e: unknown) => console.warn('[ship] sharp pictures', e)); // 86 kB show the ship at once, the other 480 follow
 
   const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, at = new THREE.Vector3(), q = new THREE.Quaternion(), back = new THREE.Quaternion(); let time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, vapour = 0, embers = 0, wasWrecked = false;
   const place = (o: THREE.Object3D, b: { pos: readonly number[]; prev: readonly number[]; quat: readonly number[]; prevQuat: readonly number[] }, a: number): void => { o.position.set(b.prev[0], b.prev[1], b.prev[2]).lerp(at.set(b.pos[0], b.pos[1], b.pos[2]), a); o.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(q.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), a); };
@@ -42,7 +43,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
       u.uHeat.value = heat; u.uChar.value = char; u.uFlame.value = burn * flick * (0.45 + 0.55 * air); bells.value = Math.max(burn * 1.25, ease(bells.value, 0, 0.6, dt) * 0.98);
       const v = plume, on = burn > 0.01; v.mesh.visible = on; if (on) { v.look.set(burn * flick, air, 0, 0); v.box.x = 4 + 10 * (1 - air); local(v, f); }
       const glow = heat * smooth(0.05, 0.35, heat); sheath.mesh.visible = glow > 0.01; if (sheath.mesh.visible) { sheath.look.set(glow, air, 0, time); local(sheath, f); }
-      const m = r.mach ?? 0, near = f.phase === 'approach' && flying ? smooth(0.90, 0.99, m) * smooth(1.5, 1.06, m) : 0; vapour = ease(vapour, 0, 0.9, dt); const fog = Math.min(1, Math.max(near, vapour * (f.phase === 'approach' && flying ? 1 : 0)) * (0.8 + 0.3 * Math.sin(time * 5.1) * Math.sin(time * 2.3))); cone.mesh.visible = fog > 0.02; if (cone.mesh.visible) { cone.look.set(fog, 1, 0, 0); local(cone, f); }
+      const m = r.mach ?? 0, near = f.phase === 'approach' && flying ? smooth(0.90, 0.99, m) * smooth(1.5, 1.06, m) : 0; vapour = ease(vapour, 0, 0.9, dt); const fog = Math.min(1, Math.max(near, vapour * (f.phase === 'approach' && flying ? 1 : 0)) * (0.6 + 0.25 * Math.sin(time * 5.1) * Math.sin(time * 2.3))); cone.mesh.visible = fog > 0.02; if (cone.mesh.visible) { cone.look.set(fog, 1, 0, 0); local(cone, f); }
       at.set(0, 0, 15).applyQuaternion(ship.quaternion).add(ship.position); shimmer.x = at.x; shimmer.y = at.y; shimmer.z = at.z; shimmer.strength = burn * air * 0.25;
     },
     reset(): void { burn = heat = char = vapour = embers = 0; bells.value = 0; torn.value = 0; wasWrecked = false; u.uFold.value = 1; u.uFin.value.set(0, 0, 0, 0); u.uGimbal.value.set(0, 0); u.uChar.value = u.uHeat.value = u.uFlame.value = 0; shimmer.strength = 0; for (const p of pieces) p.visible = false; },

@@ -78,13 +78,15 @@ vec2 rudOpen(vec3 wp, vec3 n) { vec4 t = rudTown(wp, n); return vec2(rudShare(t,
 /** Colour of the light that comes back from walls and streets, as a share of the sun's. */
 #define RUD_BOUNCE vec3(0.38, 0.33, 0.28)
 /** What stands in the way of the sky is not black: walls in the shade send back a good third of what they get, and that again. In the evening they also send back what lamps and windows give, so a street is warm at the bottom while the roofs are blue. */
-vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit + vec3(0.75, 0.47, 0.24) * (uAir.z * (1.0 - share)); }
+vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit + vec3(0.55, 0.42, 0.24) * (uAir.z * (1.0 - share)); }
 /** Light from everywhere but the sun. */
 vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.x, o.y); }
 
 // ── the sun ──
+/** Is it above the shadows? h = how far up they reach here, metres. Water counts as street, or the quays and its own waves would shade it; and open ground, which lies a hand's breadth above its own shadow when the sun is low, is in the light. */
+float rudAbove(float y, float h, float soft) { return smoothstep(-soft, 0.3, max(y, 0.0) - h); }
 /** Sun on a point of the town by the map of heights alone: one read, about 2 m soft, works in vertex shaders. Clouds included. */
-float rudSunAt(vec3 wp) { vec2 q = wp.xz * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 t = textureLod(tTown, q, 0.0); return max(e.x, e.y) > 0.5 ? 1.0 : smoothstep(-1.5, 1.5, wp.y - t.r) * t.g; }
+float rudSunAt(vec3 wp) { vec2 q = wp.xz * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 t = textureLod(tTown, q, 0.0); return mix(1.0, rudAbove(wp.y, t.r, 1.5) * t.g, smoothstep(0.5, 0.47, max(e.x, e.y))); }
 /** One map: 3 x 3 texels under a tent, in four hardware-filtered reads (Castano 2013). t = texels from the centre, z = height towards the sun. (Depth is kept as a float on most cards, so nobody else cuts off what lies behind the map.) */
 float rudPcf(int i, vec2 t, float z) {
   float half_ = uShadowC[i].w, px = 0.5 / half_, r = min((uShadowD[i].x - z) * uShadowD[i].y, 0.9999); vec2 u = t + half_, b = floor(u + 0.5), f = u + 0.5 - b; b -= 0.5;
@@ -93,11 +95,11 @@ float rudPcf(int i, vec2 t, float z) {
 }
 /** 0 in the shadow of the sun, 1 in the light. The crisp map if the point lies in it, else the wide one, else the heights of the town. One map is read, not two that are blended: noise breaks up the borders between them. */
 float rudShadow(vec3 wp, vec3 n) {
-  vec2 q = (wp.xz + n.xz * 3.0) * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 h = textureLod(tTown, q, 0.0); bool in_ = max(e.x, e.y) < 0.5; float cloud = in_ ? h.g : 1.0;
+  vec2 q = (wp.xz + n.xz * 3.0) * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 h = textureLod(tTown, q, 0.0); float in_ = smoothstep(0.5, 0.47, max(e.x, e.y)), cloud = mix(1.0, h.g, in_);
   if (uShadowD[0].z < 0.5) return cloud;
   vec3 p = uShadowM * wp, m = uShadowM * n; m *= sqrt(max(1.0 - m.z * m.z, 0.0)) * 1.6 + 0.15; float k = 0.88 + 0.1 * fract(dot(fract(wp * 7.31), vec3(13.7, 17.1, 15.3))); int i = 0;
   vec3 a = p + m * uShadowD[0].w; a.xy = (a.xy - uShadowC[0].xy) * uShadowC[0].z;
-  if (max(abs(a.x), abs(a.y)) > uShadowC[0].w * k) { i = 1; a = p + m * uShadowD[1].w; a.xy = (a.xy - uShadowC[1].xy) * uShadowC[1].z; if (uShadowD[1].z < 0.5 || max(abs(a.x), abs(a.y)) > uShadowC[1].w * k) return in_ ? smoothstep(-1.0, 1.0, wp.y - h.r) * cloud : 1.0; }
+  if (max(abs(a.x), abs(a.y)) > uShadowC[0].w * k) { i = 1; a = p + m * uShadowD[1].w; a.xy = (a.xy - uShadowC[1].xy) * uShadowC[1].z; if (uShadowD[1].z < 0.5 || max(abs(a.x), abs(a.y)) > uShadowC[1].w * k) return mix(1.0, rudAbove(wp.y, h.r, 1.0), in_) * cloud; }
   return rudPcf(i, a.xy, a.z) * cloud;
 }
 
@@ -140,7 +142,7 @@ Surf rudSurf(vec3 albedo, vec3 n) { return Surf(albedo, n, 0.8, 0.0, 1.0, vec3(0
 float rudSelf = 1.0;
 /** The whole surface, haze included. */
 vec3 rudShade(Surf s, vec3 wp) {
-  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = max(dot(N, V), 1e-3), nl = max(dot(N, uSunDir), 0.0), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
+  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = clamp(dot(N, V), 1e-3, 1.0), nl = max(dot(N, uSunDir), 0.0), nh = clamp(dot(N, H), 0.0, 1.0), vh = clamp(dot(V, H), 0.0, 1.0);
   vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = nl > 0.0 ? uSunColor * (nl * rudSelf * rudShadow(wp, N)) : vec3(0.0); vec4 t = rudTown(wp, N); float open = rudShare(t, N), fr = pow(1.0 - vh, 5.0);
   // Crevices of bright things are lit by the thing itself (Jimenez 2016); reflections die out in them, rough ones first (Lagarde 2014).
   vec3 ao = max(vec3(s.ao), ((s.ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * s.ao + (2.7552 * s.albedo + 0.6903)) * s.ao);

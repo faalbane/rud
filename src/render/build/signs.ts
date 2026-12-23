@@ -30,10 +30,11 @@ const ADVERTS: ((g: Ctx, w: number, h: number) => void)[] = [
 let sheet: { c: HTMLCanvasElement; g: Ctx } | null = null, data: Uint8Array<ArrayBuffer>, tex: THREE.DataArrayTexture;
 /** Canvas rows run down, texture rows up. */
 function keep(layer: number): void { const px = sheet!.g.getImageData(0, 0, W, H).data, base = layer * W * H * 4; for (let y = 0; y < H; y++) data.set(px.subarray(y * W * 4, (y + 1) * W * 4), base + (H - 1 - y) * W * 4); tex.addLayerUpdate(layer); }
-export function signs(r: THREE.WebGLRenderer): THREE.DataArrayTexture {
+/** A layer per frame: fonts and measuring take their time. */
+export async function signs(r: THREE.WebGLRenderer, breath: () => Promise<void>): Promise<THREE.DataArrayTexture> {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true })!; g.textAlign = 'center'; g.textBaseline = 'middle'; sheet = { c, g }; data = new Uint8Array(W * H * 4 * LAYERS); tex = new THREE.DataArrayTexture(data, W, H, LAYERS); tex.name = 'build signs'; tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
-  for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let i = 0; i < 16; i++) shop(g, l * 16 + i, (i & 1) * 512, (7 - (i >> 1)) * 64); keep(l); }
-  for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let a = 0; a < 4; a++) { g.save(); g.beginPath(); g.rect((a & 1) * 512, (1 - (a >> 1)) * 256, 512, 256); g.clip(); g.translate((a & 1) * 512, (1 - (a >> 1)) * 256); ADVERTS[l * 4 + a](g, 512, 256); g.restore(); } keep(ADS_LAYER + l); }
+  for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let i = 0; i < 16; i++) shop(g, l * 16 + i, (i & 1) * 512, (7 - (i >> 1)) * 64); keep(l); await breath(); }
+  for (let l = 0; l < 2; l++) { g.clearRect(0, 0, W, H); for (let a = 0; a < 4; a++) { g.save(); g.beginPath(); g.rect((a & 1) * 512, (1 - (a >> 1)) * 256, 512, 256); g.clip(); g.translate((a & 1) * 512, (1 - (a >> 1)) * 256); ADVERTS[l * 4 + a](g, 512, 256); g.restore(); } keep(ADS_LAYER + l); await breath(); }
   g.clearRect(0, 0, W, H); keep(4); tex.needsUpdate = true; r.initTexture(tex); return tex;
 }
 /** The names on the landmarks of this place, up to sixteen, dark letters or light ones on a clear ground. */
