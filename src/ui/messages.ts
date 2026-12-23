@@ -1,4 +1,4 @@
-/** One message at a time: a few words and at most one dry line. Large over the globe, small at the upper edge while things break (the middle belongs to the crash). What was picked up is said at the lower edge, in two words, and gone within a second. */
+/** One message at a time: a few words and at most one dry line. Large beside the ship while flying, small at the upper edge while things break (the middle belongs to the ship, and then to the crash). What was picked up is said at the lower edge, in two words, and gone within a second. */
 import type { HudFrame } from '../contracts.ts';
 import type { SimEvent } from '../types.ts';
 import { isNowhere } from './atlas.ts';
@@ -12,7 +12,8 @@ type Say = Partial<Omit<Msg, 'big' | 'at'>>;
 /** What the insurance has to say about things that were up there. By satellite type. */
 const ORBIT: Record<string, string> = { comsat: 'Four hundred channels. All of them static.', spy: 'Officially a weather satellite.', telescope: 'It saw you coming.', cubesat: 'That was somebody’s thesis.', station: 'Breakfast is no longer included.', dish: 'Your video call has dropped. So has the satellite.', roadster: 'It had one careful owner.', ringship: 'That was not docking.', toolbag: 'We have been looking for that.' };
 const SKY: Record<string, string> = { blimp: 'The blimp has been discontinued.', weatherballoon: 'It was, in fact, a weather balloon.', drone: 'Your parcel has been delayed.', banner: 'The banner said WILL YOU MARRY ME.' };
-const plain = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
+/** How many cars, how many bangs in a row are worth a word, and which. */
+const PILE: Record<number, string> = { 12: 'One claim form.', 30: 'Nobody exchanged details.', 60: 'Traffic is expected to improve.' }, CHAIN: Record<number, string> = { 5: '', 12: 'This was explained on the label.', 25: 'The fire department has gone home.' };
 /** Bangs that go off because something else did. */
 const LINKED = new Set(['tank', 'gas', 'vehicle', 'transformer', 'fireworks', 'propane', 'tnt', 'reactor']);
 
@@ -27,7 +28,7 @@ export class Messages {
   }
 
   on(f: HudFrame, e: SimEvent, now: number): void {
-    this.now = now; const { sim } = f, S = sim.space, city = sim.world === 'city'; if (f.tour) return;
+    this.now = now; const { sim } = f, S = sim.space; if (f.tour) return;
     switch (e.t) {
       case 'dry': this.say('TANK EMPTY', 'Gravity has the throttle. You have the steering.', { style: 'red', rank: 5, hold: 2.6 }); break;
       case 'arrive': if (isNowhere(e.place)) this.say('NOWHERE IN PARTICULAR', 'There is very little here to insure.', { style: 'white', rank: 3, hold: 2.6, k: 0.8 }); break;
@@ -48,9 +49,9 @@ export class Messages {
       case 'moonNudge': if (now - this.nudged > 1.4) { this.nudged = now; this.say(e.value >= 0.985 ? 'IT GAVE WAY' : 'THE MOON MOVED', e.value >= 0.985 ? 'That was holding the Moon up.' : e.value > 0.65 ? 'One firm push short of a very bad day.' : 'Tides unaffected. For now.', { style: 'white', rank: 4, k: 0.8 }); } break;
       case 'silo': if (e.state === 'dented') this.say('DENTED', e.failsafes ? 'It beeped. Grain should not beep.' : 'Unusually robust grain.', { style: 'white', rank: 4, k: 0.9 }); break;
       case 'explosion': {
-        if (LINKED.has(e.kind)) { this.chain = now - this.chainAt < 3.5 ? this.chain + 1 : 1; this.chainAt = now; if (this.chain === 5 || this.chain === 12 || this.chain === 25) this.say(`CHAIN REACTION ×${this.chain}`, '', { rank: 2, k: 0.85, hold: 1.2 }); }
+        if (LINKED.has(e.kind)) { this.chain = now - this.chainAt < 3.5 ? this.chain + 1 : 1; this.chainAt = now; if (CHAIN[this.chain] !== undefined) this.say(`CHAIN REACTION ×${this.chain}`, CHAIN[this.chain], { rank: 2, k: 0.85, hold: 1.2 }); }
         if (e.kind === 'reactor' || (e.kind === 'tnt' && e.power > 4)) this.tremor(3.4 + Math.log10(e.power) * 2.9, e.kind === 'reactor' ? 'Clean energy. Briefly.' : 'Everything in there worked as advertised.'); break; }
-      case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (this.pile === 12 || this.pile === 30 || this.pile === 60) this.say(`PILE-UP ×${this.pile}`, 'One claim form.', { rank: 2, k: 0.85, hold: 1.3 }); } break;
+      case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (PILE[this.pile]) this.say(`PILE-UP ×${this.pile}`, PILE[this.pile], { rank: 2, k: 0.85, hold: 1.3 }); } break;
       case 'impact': this.clear(); break;
       case 'phase': if (e.phase === 'settled' || e.phase === 'entry') this.clear(); break;
     }
@@ -60,12 +61,12 @@ export class Messages {
   /** The ground moved. Once per movement, whoever reports it first. */
   private tremor(size: number, line: string): void { if (this.now - this.shook < 3) return; this.shook = this.now; this.say(`MAGNITUDE ${size.toFixed(1)}`, line, { style: 'red', rank: 3, hold: 2 }); }
 
-  /** Draws it and speaks for its area. small: something is breaking, keep to the edge. low: base line of what was picked up. */
-  draw(c: Ctx, st: Stage, now: number, y0: number, a: number, small: boolean, low: number): void {
-    this.now = now; if (a > 0.01) this.taken(c, st, now, low, a); let m = this.cur; if (m && now - m.at > m.hold + 0.25) { m = this.cur = this.next; this.next = null; if (m) m.at = now; } if (!m || a <= 0.01) return; const { W, q, dpr } = st, age = now - m.at, inn = easeOut(age / 0.14), out = smooth((age - m.hold) / 0.22), max = W - st.ml - st.mr, z = Math.min((small ? (st.tall ? 6.4 : 5.8) : st.tall ? 8.4 : 9.4) * q * m.k, max / slamWidth(m.big)), shake = age < 0.2 && !CALM ? (0.2 - age) * z * 0.3 : 0;
-    c.save(); c.globalAlpha *= a * Math.min(1, age * 14) * (1 - out); c.save(); c.translate(W / 2 + Math.sin(now * 90) * shake, y0 + z * 0.74 + Math.cos(now * 77) * shake); const s = lerp(small ? 1.5 : 1.9, 1, inn); c.scale(s, s); slam(c, dpr, m.big, 0, 0, z, m.style, { align: 'center' }); if (age < 0.08) slam(c, dpr, m.big, 0, 0, z, 'white', { align: 'center' }); c.restore(); let h = z;
-    if (m.line) { const t = Math.max(15, (small ? 2.3 : 2.7) * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, max).forEach((l, i) => { text(c, l, W / 2, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align: 'center', a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
-    c.restore(); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(W / 2 - w / 2, y0 - 4, w, h + 10);
+  /** Draws it and speaks for its area. small: something is breaking, keep to the edge. low: base line of what was picked up. left: beside the ship instead of over it. */
+  draw(c: Ctx, st: Stage, now: number, y0: number, a: number, small: boolean, low: number, left: boolean): void {
+    this.now = now; if (a > 0.01) this.taken(c, st, now, low, a); let m = this.cur; if (m && now - m.at > m.hold + 0.25) { m = this.cur = this.next; this.next = null; if (m) m.at = now; } if (!m || a <= 0.01) return; const { W, q, dpr } = st, age = now - m.at, inn = easeOut(age / 0.14), out = smooth((age - m.hold) / 0.22), max = left && !st.tall ? W * 0.41 - st.ml : W - st.ml - st.mr, z = Math.min((small ? (st.tall ? 6.4 : 5.8) : st.tall ? 8.4 : 8.6) * q * m.k, max / slamWidth(m.big)), shake = age < 0.2 && !CALM ? (0.2 - age) * z * 0.3 : 0, x = left ? st.ml : W / 2, align = left ? 'left' as const : 'center' as const;
+    c.save(); c.globalAlpha *= a * Math.min(1, age * 14) * (1 - out); c.save(); c.translate(x + Math.sin(now * 90) * shake, y0 + z * 0.74 + Math.cos(now * 77) * shake); const s = lerp(small ? 1.5 : left ? 1.3 : 1.9, 1, inn); c.scale(s, s); slam(c, dpr, m.big, 0, 0, z, m.style, { align }); if (age < 0.08) slam(c, dpr, m.big, 0, 0, z, 'white', { align }); c.restore(); let h = z;
+    if (m.line) { const t = Math.max(15, (small ? 2.3 : 2.7) * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, max).forEach((l, i) => { text(c, l, x, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align, a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
+    c.restore(); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(left ? 0 : W / 2 - w / 2, y0 - 4, left ? st.ml + w : w, h + 10);
   }
   /** Rises out of the lower edge, where the thing went. */
   private taken(c: Ctx, st: Stage, now: number, y: number, a: number): void {
