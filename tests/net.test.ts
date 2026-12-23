@@ -158,6 +158,13 @@ test('two people at the same moment, and both see both', async () => {
   assert.deepEqual((await settledTop(full())).map((e) => e.name), ['BERT', 'ANNA']); good.db.clear();
 });
 
+test('nonsense in a list costs nobody the rest of it, and without a line the board shows what is on the device', async () => {
+  mem.clear(); good.db.clear(); const row = (n: number, more: object = {}) => ({ id: n.toString(16).padStart(32, '0'), name: 'P' + n, score: n * 1e9, at: n, code: 'c' + n, verified: true, where: 2, pub: 'p' + n, ...more }), odd = [row(9), null, 7, 'x', { id: 5 }, row(8, { score: 'many' }), row(7, { name: { evil: 1 }, code: 5 }), row(6, { at: null }), row(5)];
+  const list = files({ top: odd, doom: [null], recent: odd, places: { 2: odd, 3: 5 }, ranks: { top: [9e9, 'x', null, 5e9], doom: 7, places: null }, ask: { top: 'a' }, bad: [5], hide: 7, day: 'x', out: { a: 1 } }), lb = full({ files: list }), b = createBoard({ files: list, db: good.url, deep: async () => lb, settled: 0 });
+  assert.deepEqual((await lb.top()).map((e) => e.name), ['P9', 'ANONYMOUS', 'P5']); assert.equal((await lb.at(2)).length, 3); assert.deepEqual((await b.top(5)).map((e) => e.score), [9e9, 7e9, 5e9]); assert.equal(await b.rank(6e9), 2); assert.equal((await lb.recent()).length, 3);
+  const r = run(36, 4000), code = encodeReplay(r), never = createBoard({ files: nobody, db: '', deep: () => new Promise(() => {}), wait: 60 }); assert.equal((await never.submit(r, code)).ok, false); assert.deepEqual((await never.top()).map((e) => e.score), [4000]); await assert.rejects(never.at(3), /no line/); mem.clear();
+});
+
 test('pages of junk hide nothing', async () => {
   good.db.clear(); const f = firebaseFeed(good.url), r = flown(5, 6e9), code = encodeReplay(r); for (let i = 0; i < 1100; i++) good.db.set(i.toString(16).padStart(32, '0'), { n: 'J', s: 5, t: 1000 + i, c: 'AAAAAAAAAAAA', p: player });
   await f.add({ name: 'HONEST', score: 6e9, code, player }); const all = await f.all(0); assert.deepEqual(all.runs.map((x) => x.name), ['HONEST']); assert.ok(Math.abs(all.readTo - Date.now() / 1000) < 5);
