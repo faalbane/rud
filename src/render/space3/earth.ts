@@ -16,7 +16,7 @@ const VERT = /* glsl */ `uniform mat4 uUnproject; uniform vec3 uLid; varying vec
 const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
 varying vec3 vRay; varying float vLid;
 uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoonX, uMoonY; uniform vec4 uMoon, uNight; uniform vec2 uDisc; uniform float uTime, uDrift; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
-uniform float uCity, uFall, uGrain, uDusk, uTown; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uDusk: how high the sun (sine) may stand where the lamps go on; uLid.y: how solid the lid over the town is; uTown: metres of the town as it will be per game metre now, 0 over the globe
+uniform float uCity, uFall, uGrain, uDusk, uTown; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uDusk: how high the sun (sine) may stand where the lamps go on; uLid.y: 1 = the lid over the town is solid, otherwise minus the kilometres from the middle that it is open; uTown: metres of the town as it will be per game metre now, 0 over the globe
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
 // What the first picture needs is half of the program. Direct3D's compiler gets that half first and the whole when LAUNCH works (src/boot/warm.ts): without the view from inside a town, the pictures of the place ahead and the lightning.
@@ -138,7 +138,7 @@ void main() {
     vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, CITY); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   col = mix(beyond, col, cover);
-  if (melts && grain() > uLid.y * 3.0 - 2.0 + length(wp.xz) / 1150.0) discard; gl_FragColor = vec4(col, 1.0); // the town comes through from its middle outwards; its rim last, when it has nearly the size of the ground around it: nobody sees that it is a square
+  float lid = 1.0; if (melts) { float r = length(wp.xz); lid = smoothstep(-600.0, 0.0, r + uLid.y * 1000.0 + (textureLod(tBillow, wp.xz / 1900.0, 2.0).r - 0.5) * min(r * 0.5, 400.0)); } gl_FragColor = vec4(col, lid); // the town comes through from its middle outwards, blended and not in dots; its rim last, when it has nearly the size of the ground around it: nobody sees that it is a square
 }`;
 
 /** The Moon as it always hangs there: middle of its picture to the edge of the visible half, texels. */
@@ -155,9 +155,9 @@ export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
   // drawn after the sky's dome, which is in the list of transparent things too; the lid, the same thing at another depth, after everything
   const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), lid = u.uLid.value; mat.userData.plain = 0.5;
   const make = (z: number, order: number, name: string): THREE.Mesh => { const m = new THREE.Mesh(triangle(z), mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; m.name = name; return m; }, mesh = make(0, -999, 'earth'), over = make(1, 999, 'earth over the town'); over.visible = false;
-  /** How much of the town shows, 0..1. A town is thousands of times larger than its place on the globe when the fall begins, so until both have the same size the ground lies over it like a lid, everything nearer than LID metres (the ship) excepted. While it is solid it is also what the lens measures (corner shade, blur). */
-  const uncover = (show: number, camera: THREE.PerspectiveCamera): void => {
-    const P = camera.projectionMatrix.elements; lid.set(Math.min(1, P[14] / LID - P[10]), 1 - show, (lid.z + 1) % 64); mesh.visible = show > 0; over.visible = show < 1; mat.depthWrite = show <= 0;
+  /** How far from its middle the town shows, in metres (opening() in ground.ts). A town is thousands of times larger than its place on the globe when the fall begins, so until both have the same size the ground lies over it like a lid, everything nearer than LID metres (the ship) excepted. While it is solid it is also what the lens measures (corner shade, blur). */
+  const uncover = (open: number, camera: THREE.PerspectiveCamera): void => {
+    const P = camera.projectionMatrix.elements; lid.set(Math.min(1, P[14] / LID - P[10]), open > 0 ? -open / 1000 : 1, (lid.z + 1) % 64); mesh.visible = open > 0; over.visible = open < 1e5; mat.depthWrite = open <= 0; mat.blending = open > 0 && open < 1e5 ? THREE.NormalBlending : THREE.NoBlending;
   };
   return { mesh, over, u, uncover };
 }
