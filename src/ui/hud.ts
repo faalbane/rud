@@ -38,15 +38,15 @@ function vocabulary({ W, q, tall, p, u, ml, mr }: Stage): Parameters<typeof warm
 export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
   /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
-  let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
-  const reset = () => { for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
+  let now = 0, warmed = 0, /** Until then no signs over the globe: something worth looking at is going on. */ mute = -1, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
+  const reset = () => { for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; mute = crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
 
   const events = (f: HudFrame) => {
     const { sim } = f;
     for (const e of f.events) {
       said.on(f, e, now); signs.on(e, now); tally.on(e, now); if (!f.tour) tags.on(e, now);
       if (e.t === 'arrive') arriveAt = now; else if (e.t === 'impact') crashAt = now; else if (e.t === 'boomReady') stuck = pad.burn; else if (e.t === 'phase' && (e.phase === 'approach' || e.phase === 'lunar')) flags.clear();
-      else if (e.t === 'dock') { if (e.state === 'start') { dock.start(now); said.clear(); } else { dock.loaded(sim.fuelMax ?? 1); dock.end(now, e.state === 'contact'); } } else if (e.t === 'moonNudge') gauges.nudge(now); else if (e.t === 'meltdown') { gauges.melt(e.pos); said.clear(); } else if (e.t === 'failsafe') gauges.failsafe(e.label, e.down, now);
+      else if (e.t === 'dock') { if (e.state === 'start') { dock.start(now); said.clear(); } else { dock.loaded(sim.fuelMax ?? 1); dock.end(now, e.state === 'contact'); if (e.state === 'contact') mute = now + 1.9; } } else if (e.t === 'satellite') { if (e.value >= 1e9) mute = now + 1.2; } else if (e.t === 'moonNudge') gauges.nudge(now); else if (e.t === 'meltdown') { gauges.melt(e.pos); said.clear(); } else if (e.t === 'failsafe') gauges.failsafe(e.label, e.down, now);
       else if (e.t === 'damage' && sim.sinceImpact >= 0 && !f.tour) flags.damage(now, e.key, e.label, e.add, e.value, e.pos, !!sim.ledger.get(e.key)?.hero, e.key[0] === 's' ? wreckIn(sim, +e.key.slice(1)) : null);
     }
   };
@@ -127,7 +127,7 @@ export function createHud(): Hud {
     let left = 0; if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; left = by + z; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); left = by + t * 0.7; } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
     else { const bx = x + r + 3.6 * q, bw = 36 * q, h = 1.7 * q, by = H - st.mb - 5.2 * q; cockpit.gauge(c, st, f, bx, by, bw, h); cockpit.figures(c, st, f, bx, by - 3.4 * q, z); st.take(bx - 6, by - 9.4 * q, bw + 12, 15 * q); }
     const ring = f.sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked, at: Vec3 | null = hidden ? null : ringAt(f, [ring.x, ring.y, ring.z]); map.draw(c, g, sim.space, at, x, y, r, 1);
-    signs.draw(c, st, f, 1, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); tags.globe(c, st, f, 1); c.restore();
+    const say = smooth((now - mute) / 0.5); signs.draw(c, st, f, say, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); tags.globe(c, st, f, say); c.restore();
   }
   /** The Endurable moves; the flight says where it is if it can. */
   function ringAt(f: HudFrame, d: Vec3): Vec3 { const g = f.sim.globe as unknown as { ring?: { at: Vec3 } | null } | null; return g?.ring?.at ?? d; }
