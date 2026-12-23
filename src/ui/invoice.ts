@@ -24,8 +24,10 @@ export const adjuster = {
   fine: (_h: number): string => 'Payment due: immediately.',
 };
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
-/** The real-world comparison for a run; stable for its code, so invoice, image and post agree. */
-export const scaleOf = (s: { total: number; code: string }): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, hash(s.code) >>> 4).replace(/(\d)x /, '$1× '));
+/** What everything on the bill is drawn from: the run, not its code, because that changes with the name on it. The picture for a post has to say what the paper said. */
+export const seedOf = (s: Pick<RunSummary, 'total' | 'damage' | 'place' | 'stats'>): number => hash([s.total, s.damage, s.place, s.stats.impactSpeed, s.stats.vehicles, s.stats.props].join('|'));
+/** The real-world comparison for a run. */
+export const scaleOf = (s: Pick<RunSummary, 'total' | 'damage' | 'place' | 'stats'>): string => (isDoom(s.total) ? 'everything. There was only one' : compareTotal(s.total, seedOf(s) >>> 4).replace(/(\d)x /, '$1× '));
 /** The figure at the bottom of the bill. */
 const grand = (total: number): string => (isDoom(total) ? 'EVERYTHING' : money(total));
 const subtotal = (m: InvoiceModel): string => (isDoom(m.total) ? 'Academic' : money(m.subtotal));
@@ -46,7 +48,7 @@ function speedOf(v: number, place: number, doom: boolean): string {
 /** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
 export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): InvoiceModel {
   type Row = InvoiceRow & { /** How much its remark is worth: the paper has no room for all of them. */ grade: number };
-  const groups = new Map<string, Row>(), doom = isDoom(s.total), h = hash(s.code || String(s.total)); let sealed = 0;
+  const groups = new Map<string, Row>(), doom = isDoom(s.total), h = seedOf(s); let sealed = 0;
   for (const was of s.ledger) {
     const it = secret(was, doom) ? { ...was, label: marker(was.label), note: was.value > 5e7 ? NOTES[sealed++ % NOTES.length] : undefined } : { ...was, label: was.key === 'b:compound' ? was.label.replace('totalled twice', 'wrecks') : was.label, note: adjuster.remark(was, h) };
     const g = groups.get(it.label); if (g) { g.qty++; g.value += it.value; g.note ??= it.note; continue; }
