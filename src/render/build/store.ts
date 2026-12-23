@@ -64,21 +64,21 @@ export class Store {
 
   // ── what is drawn ──
   /** How far every instance reaches from its place, metres; 0 = not looked at yet, 1e9 = it bends or is written by somebody else. */
-  private rad = new Float32Array(0); private box: (first: number) => Float32Array | null = () => null; private cells: Uint8Array = new Uint8Array(0); private xf: Float32Array = new Float32Array(0);
+  private rad = new Float32Array(0); /** Its second longest side, metres: how wide a ledge looks from far away. Below zero: crumbs, strips and ledges, whose shadow in the crisp map nobody misses on a small screen (lean). */ private wide = new Float32Array(0); lean = false; private box: (first: number) => Float32Array | null = () => null; private cells: Uint8Array = new Uint8Array(0); private xf: Float32Array = new Float32Array(0);
   /** Everything stands. box: smallest and largest corner of a list of quads. cells: which of them still stand (tCell); xf: where those are that have moved (tXf). */
   *measure(box: (first: number) => Float32Array | null, cells: Uint8Array, xf: Float32Array): Generator<void, void, void> {
-    if (!this.rad.length) this.rad = new Float32Array(this.viewAt); this.box = box; this.cells = cells; this.xf = xf; for (let i = 0; i < this.n; i++) { this.reach(i); if ((i & 4095) === 4095) yield; } this.rad.fill(0, this.fixed);
+    if (!this.rad.length) { this.rad = new Float32Array(this.viewAt); this.wide = new Float32Array(this.viewAt); } this.box = box; this.cells = cells; this.xf = xf; for (let i = 0; i < this.n; i++) { this.reach(i); if ((i & 4095) === 4095) yield; } this.rad.fill(0, this.fixed);
   }
   private reach(i: number): number {
     const { f } = this, o = i * W, a1 = this.u[o + 1], mode = (a1 >>> 16) & 255, b = mode === MODE.plain || mode === MODE.part || mode === MODE.dust ? this.box(a1 & 0xffff) : null; if (!b) return (this.rad[i] = 1e9);
-    const x = Math.max(-b[0], b[3]) * Math.abs(f[o + 7]), y = Math.max(-b[1], b[4]) * Math.abs(f[o + 8]), z = Math.max(-b[2], b[5]) * Math.abs(f[o + 9]); return (this.rad[i] = Math.max(1e-9 /* nothing there yet, but looked at */, Math.sqrt(x * x + y * y + z * z)));
+    const x = Math.max(-b[0], b[3]) * Math.abs(f[o + 7]), y = Math.max(-b[1], b[4]) * Math.abs(f[o + 8]), z = Math.max(-b[2], b[5]) * Math.abs(f[o + 9]), w = (b[3] - b[0]) * Math.abs(f[o + 7]), h = (b[4] - b[1]) * Math.abs(f[o + 8]), d = (b[5] - b[2]) * Math.abs(f[o + 9]), m = w + h + d - Math.max(w, h, d) - Math.min(w, h, d); this.wide[i] = h < 0.5 || m < 0.4 || (h < 1.1 && h < 0.25 * Math.min(w, d)) ? -m : m; return (this.rad[i] = Math.max(1e-9 /* nothing there yet, but looked at */, Math.sqrt(x * x + y * y + z * z)));
   }
   /**
    * Copies whatever of these units still stands and lies inside four planes (P: normal and distance, four times) to `at`, in the order given, and says how many that were. The first lod[unit] groups. What rides a falling part of a building may be anywhere and always comes along; loose bodies are looked up, with SPARE metres to go until somebody looks again.
-   * slope: how much wider the planes open per metre from the eye E. least: smallest radius per metre of distance that is worth drawing; small: smallest radius at all.
+   * slope: how much wider the planes open per metre from the eye E. least: smallest radius per metre of distance that is worth drawing, and the least width too (in pixels: 2 across, a ledge 2 wide on small cards, 0.7 on others); small: smallest radius at all (for shadows).
    */
   gather(units: Uint16Array, to: number, lod: Uint8Array, P: Float64Array, E: Float64Array, slope: number, least: number, small: number, at: number, room: number): number {
-    const { u, f, rad, cells, xf } = this, end = at + room, ex = E[0], ey = E[1], ez = E[2], a0 = P[0], b0 = P[1], c0 = P[2], d0 = P[3], a1 = P[4], b1 = P[5], c1 = P[6], d1 = P[7], a2 = P[8], b2 = P[9], c2 = P[10], d2 = P[11], a3 = P[12], b3 = P[13], c3 = P[14], d3 = P[15]; let o = at;
+    const { u, f, rad, cells, xf, wide } = this, lean = this.lean && small > 0, thin = small > 0 ? 0 : least * (this.lean ? 2 : 0.7), end = at + room, ex = E[0], ey = E[1], ez = E[2], a0 = P[0], b0 = P[1], c0 = P[2], d0 = P[3], a1 = P[4], b1 = P[5], c1 = P[6], d1 = P[7], a2 = P[8], b2 = P[9], c2 = P[10], d2 = P[11], a3 = P[12], b3 = P[13], c3 = P[14], d3 = P[15]; let o = at;
     for (let k = 0; k < to; k++) {
       const i = units[k], l = lod[i]; let g = 0, p = -1;
       for (;;) { // the groups of the building, then its pages
@@ -90,7 +90,7 @@ export class Store {
               let r = rad[j] || this.reach(j); if (r > 1e8 || (slot && slot < 255)) continue; let x = f[q + 4], y = f[q + 5], z = f[q + 6]; const small_ = r < small;
               if (slot) { const t = slot * 16, A = xf[t], B = xf[t + 1], C = xf[t + 2], D = xf[t + 3]; x -= xf[t + 4]; y -= xf[t + 5]; z -= xf[t + 6]; const p0 = B * z - C * y + D * x, p1 = C * x - A * z + D * y, p2 = A * y - B * x + D * z; x += 2 * (B * p2 - C * p1) + xf[t + 8]; y += 2 * (C * p0 - A * p2) + xf[t + 9]; z += 2 * (A * p1 - B * p0) + xf[t + 10]; r += SPARE; }
               const X = x - ex, Y = y - ey, Z = z - ez, d = Math.sqrt(X * X + Y * Y + Z * Z), m = -r - d * slope;
-              if (!small_ && r >= d * least && a0 * x + b0 * y + c0 * z + d0 >= m && a1 * x + b1 * y + c1 * z + d1 >= m && a2 * x + b2 * y + c2 * z + d2 >= m && a3 * x + b3 * y + c3 * z + d3 >= m) continue;
+              if (!small_ && !(lean && wide[j] < 0) && Math.abs(wide[j]) >= d * thin && r >= d * least && a0 * x + b0 * y + c0 * z + d0 >= m && a1 * x + b1 * y + c1 * z + d1 >= m && a2 * x + b2 * y + c2 * z + d2 >= m && a3 * x + b3 * y + c3 * z + d3 >= m) continue;
             }
           }
           let n = j - run; if (n > 0) { if (o + n > end) { this.lost++; n = end - o; } u.copyWithin(o * W, run * W, (run + n) * W); o += n; } run = j + 1;

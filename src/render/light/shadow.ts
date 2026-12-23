@@ -38,8 +38,10 @@ const WHOLE = 700;
 const pick = (want: number, now: number): number => { const s = SIZES.find((x) => x >= want) ?? SIZES[SIZES.length - 1]; return s > now || want < now * 0.68 ? s : now; };
 
 export class Shadows {
-  /** Everything that casts, collected once per frame by the engine. */
-  readonly casters: Caster[] = [];
+  /** Everything that casts, collected once per frame by the engine; and what of it is the ship. */
+  readonly casters: Caster[] = []; readonly ship: Caster[] = [];
+  /** Follow a sun that is turning in steps. Off for stills. */
+  patient = true; private calm = 0; private readonly seen = new THREE.Vector3();
   readonly plain = new THREE.ShaderMaterial({ name: 'depth', vertexShader: PLAIN, fragmentShader: NO_COLOR, side: THREE.DoubleSide });
   /** Somebody was left out because his program was not finished yet: draw again soon. */
   private short = false; private firsts = 0; private size = 0; private maps: WebGLFramebuffer[] = []; private raw: WebGLTexture | null = null;
@@ -72,22 +74,26 @@ export class Shadows {
   forget(): void { this.age.fill(1e9); }
 
   /**
-   * Two boxes for this frame. near: centre and half size of what must be crisp; far: same for the rest, half size 0 = not needed. every: redraw the far one after that many frames.
+   * Two boxes for this frame. near: centre and half size of what must be crisp (alone: high in the air, where nothing but the ship itself can throw a shadow); far: same for the rest, half size 0 = not needed.
+   * every: redraw after that many frames, `moved` = something has fallen: the far one a little earlier.
    * A box that is still good (the light has not moved, its centre is close enough) is left alone together with its matrix, so nothing swims.
    */
-  update(near: { at: THREE.Vector3; r: number }, far: { at: THREE.Vector3; r: number }, everyNear: number, everyFar: number, moved: boolean): void {
-    if (!this.size) return; const { X, Y, Z, t } = this; Z.copy(LIGHT.uSunDir.value); if (Z.y < 0.03) { Z.y = 0.03; Z.normalize(); } X.crossVectors(t.set(0, 1, 0), Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(Z, X); if (this.sun.distanceToSquared(Z) > 1e-9) { this.sun.copy(Z); this.forget(); } LIGHT.uShadowM.value.set(X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z);
+  update(near: { at: THREE.Vector3; r: number; alone?: boolean }, far: { at: THREE.Vector3; r: number }, everyNear: number, everyFar: number, moved: boolean): void {
+    if (!this.size) return; const { X, Y, Z, t } = this; Z.copy(LIGHT.uSunDir.value); if (Z.y < 0.03) { Z.y = 0.03; Z.normalize(); }
+    // While the hour changes the sun turns a little in every picture. The shadows follow in steps of a degree and a half and come to rest with it: to draw the town anew every time would cost more than the picture.
+    this.calm = this.seen.distanceToSquared(Z) > 1e-9 ? 0 : this.calm + 1; this.seen.copy(Z); const off = this.sun.distanceToSquared(Z); if (off > (this.patient && this.calm < 6 ? 7e-4 : 1e-9)) { this.sun.copy(Z); this.forget(); } else Z.copy(this.sun);
+    X.crossVectors(t.set(0, 1, 0), Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(Z, X); LIGHT.uShadowM.value.set(X.x, X.y, X.z, Y.x, Y.y, Y.z, Z.x, Z.y, Z.z);
     const todo: number[] = []; [near, far].forEach((b, i) => {
       const D = LIGHT.uShadowD.value[i], C = LIGHT.uShadowC.value[i]; if (b.r <= 0) { D.z = 0; this.age[i] = 1e9; return; }
       const r = pick(b.r, this.half[i]), texel = (2 * r) / this.size, step = texel * Math.max(1, Math.round((r * 0.08) / texel)), x = Math.round(b.at.dot(X) / step) * step, y = Math.round(b.at.dot(Y) / step) * step, z = b.at.dot(Z), a = this.at[i], out = Math.max(Math.abs(x - a.x), Math.abs(y - a.y), Math.abs(z - a.z) * 0.25) > r * 0.1;
-      this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? 3 : 1)))) return;
+      this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? Math.max(3, Math.floor(everyFar * 0.75)) : everyNear)))) return;
       this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
       // Up-sun as far as the tallest tower can throw a shadow, both ways as far as level ground runs through the box: the lower the sun, the further.
       const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.userData.texel = texel; cam.updateProjectionMatrix();
       cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
     });
-    if (todo.length) { this.short = false; this.run(() => { for (const i of todo) this.draw(this.cam[i], this.maps[i], this.size, i ? (this.half[1] / this.size) * 2 : 0); }); if (this.short) for (const i of todo) this.age[i] = 1e9; }
+    if (todo.length) { this.short = false; const alone = near.alone === true, what = alone && !todo.includes(1) ? this.ship : this.casters; this.run(() => { for (const i of todo) this.draw(this.cam[i], this.maps[i], this.size, i ? (this.half[1] / this.size) * 2 : 0, alone && !i ? this.ship : this.casters); }, what); if (this.short) for (const i of todo) this.age[i] = 1e9; }
   }
 
   /**

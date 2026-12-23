@@ -87,7 +87,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
-  const again = () => { if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
+  const again = () => { if (current === 'invoice' && performance.now() - shownAt < 450) return; /* the thumb was still after the crashbreaker */ if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => soon(() => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); });
   /** The picture for a post, made once per run and name, and which of the words go with it. */
