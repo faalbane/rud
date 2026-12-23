@@ -55,12 +55,12 @@ function above(c: Ctx, st: Stage, f: HudFrame, l: Lesson, down = 0): void {
 }
 /** Figures since GO until what the hands have is no longer said; the coach has a word from then on. */
 export const SAID = 1.9;
-/** While the run is counted in, and a moment longer: what the hands have. By touch above either thumb, otherwise as keys at the lower edge, where the coach speaks later on. (left = figures until GO, below zero: since) */
-export function hands(c: Ctx, st: Stage, f: HudFrame, left: number): void {
+/** While the run is counted in, and a moment longer: what the hands have. By touch above either thumb, otherwise as keys at the lower edge, where the coach speaks later on. (left = figures until GO, below zero: since; from = where the instruments at the lower left end) */
+export function hands(c: Ctx, st: Stage, f: HudFrame, left: number, from: number): void {
   const a = easeOut((3 - left) / 0.5) * clamp((SAID + left) / 0.5); if (a <= 0) return; c.save(); c.globalAlpha *= a; if (f.touch) { above(c, st, f, 'turn'); above(c, st, f, 'burn'); c.restore(); return; }
-  const z = Math.max(19, 4 * st.q), cap = z * 1.18, gap = cap * 0.14, parts: [string, number][] = [['W', cap], ['A', cap], ['S', cap], ['D', cap], ['STEER', 0], ['SPACE', cap * 2.3], ['BURN', 0]], wide = (k: number) => parts.reduce((n, [word, w]) => n + (w ? w * k + gap * k : (slamWidth(word) * z + cap * (word === 'STEER' ? 1.1 : 0.25)) * k), 0), k = Math.min(1, (st.W - st.ml - st.mr) / wide(1)), y = st.H - st.mb - 1.2 * st.q; let x = (st.W - wide(k)) / 2;
+  const z = Math.max(19, 4 * st.q), cap = z * 1.18, gap = cap * 0.14, parts: [string, number][] = [['W', cap], ['A', cap], ['S', cap], ['D', cap], ['STEER', 0], ['SPACE', cap * 2.3], ['BURN', 0]], wide = (k: number) => parts.reduce((n, [word, w]) => n + (w ? w * k + gap * k : (slamWidth(word) * z + cap * (word === 'STEER' ? 1.1 : 0.25)) * k), 0), k = Math.min(1, (st.W - Math.max(st.ml, from) - st.mr) / wide(1)), y = st.H - st.mb - 1.2 * st.q, x0 = Math.max((st.W - wide(k)) / 2, from); let x = x0;
   for (const [word, w] of parts) if (w) { keycap(c, word, x, y - cap * 0.86 * k, w * k, cap * k, word === 'SPACE' ? pad.burn : word === 'A' ? pad.keys.left : word === 'D' ? pad.keys.right : word === 'W' ? pad.keys.up : pad.keys.down, false); x += (w + gap) * k; } else { slam(c, st.dpr, word, x + cap * 0.12 * k, y, z * k, 'sign'); x += (slamWidth(word) * z + cap * (word === 'STEER' ? 1.1 : 0.25)) * k; }
-  c.restore(); st.take(st.W / 2 - wide(k) / 2 - 6, y - cap, wide(k) + 12, cap * 1.4);
+  c.restore(); st.take(x0 - 6, y - cap, wide(k) + 12, cap * 1.4);
 }
 /** A ring that leaves a control, one with every figure: this one, now. (t = how far it has come, 0 to 1) */
 function beckon(c: Ctx, t: number, x: number, y: number, r: number): void { c.save(); c.globalAlpha *= (1 - t) * 0.9; c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r + 26 * easeOut(t), 0, TAU); c.stroke(); c.restore(); }
