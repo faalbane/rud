@@ -1,0 +1,10 @@
+[
+  { "page": "/dev/place.html?p=1&q=high&light=gold&v=none", "shots": [
+    { "name": "street", "eval": "cam(3,3.2,214, -14,4,120, 62)", "cost": true, "say": true },
+    { "name": "cars", "eval": "cam(-2.4,1.5,206, 1.7,0.8,196, 50)", "cost": true },
+    { "name": "dive", "eval": "cam(0,420,900, 0,40,100, 60)", "cost": true }
+  ] },
+  { "page": "/dev/place.html?p=1&q=medium&light=gold&v=none", "shots": [
+    { "name": "crash", "eval": "await fly('downtown', { boom: false, secs: 3.5 }); const r = sim.rocket.pos; return cam(r[0] + 14, 5, r[2] + 16, r[0], 2, r[2], 60)", "cost": true }
+  ] }
+]

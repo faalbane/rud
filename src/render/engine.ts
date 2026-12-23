@@ -1,54 +1,62 @@
-/** Renderer, scene, shadow rig, render targets, dynamic resolution. Knows nothing about game rules; src/boot/warm.ts gets the driver ready for it. */
+/** Renderer, scene, the order of a frame, render targets, dynamic resolution. Knows nothing about game rules. What the light does is in light/, what the lens does in post.ts. */
 import * as THREE from 'three';
+import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
-import { LIGHT, onLight, SkyCube } from './light/index.ts';
+import { encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight } from './light/index.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
-import { DEPTH_UNIFORMS, LAYER_FX } from './passes.ts';
+import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
 import { isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
 
-/** Half-extents (m) the shadow box may take; discrete so texels never crawl while the camera breathes. */
-const SHADOW_SIZES = [85, 130, 200, 310, 480, 720];
+/** Modules (by the name of their object) the town consists of: they darken its streets and stand in its mirrors. */
+const SOLID = new Set(['land', 'buildings', 'terrain', 'ground', 'structures', 'stand-in']), MIRRORED = new Set([...SOLID, 'sky', 'water']);
+/** Ten bits per channel, written with rudEncode(). (three has no name of its own for this format and takes the one of WebGL.) */
+const TEN = { format: THREE.RGBAFormat, type: 'UNSIGNED_INT_2_10_10_10_REV' as unknown as THREE.TextureDataType, internalFormat: 'RGB10_A2' as const, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+const HALF = { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false } as const;
+const sceneTarget = (w: number, h: number, samples: number): THREE.WebGLRenderTarget => { const d = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); d.minFilter = d.magFilter = THREE.NearestFilter; return new THREE.WebGLRenderTarget(w, h, { ...TEN, samples, depthTexture: d }); };
+const fxTarget = (w: number, h: number): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(w, h, { ...HALF, depthBuffer: false });
+const drop = (t: THREE.WebGLRenderTarget | null | undefined): void => { t?.depthTexture?.dispose(); t?.dispose(); };
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 30000);
+  /** Sun and sky for three's own materials. */
   readonly sun: THREE.DirectionalLight; readonly hemi: THREE.HemisphereLight;
-  readonly chain: PostChain;
+  readonly chain: PostChain; readonly shadows: Shadows; town!: TownLight; mirrors!: Mirrors;
   readonly governor = new ResolutionGovernor(17);
   quality: Quality; spec: PipelineSpec;
   /** Draw statistics of the last frame. */
   readonly stats = { calls: 0, triangles: 0, scale: 1, w: 0, h: 0 };
   /** Set when lots of geometry moved this frame, to force a shadow refresh. */
   shadowDirty = true;
+  /** Something is being loaded or compiled behind the picture: slow frames say nothing about the graphics card now, the picture keeps its size. */
+  hold = false;
+  /** Finish light volume and reflections within the frame that needs them, however long it takes. For test pages and stills. */
+  eager = typeof location !== 'undefined' && location.pathname.startsWith('/dev/');
   onLost: (() => void) | null = null; onRestored: (() => void) | null = null;
 
   private modules: RenderModule[] = []; private lamps: { light: THREE.Light; of: THREE.Object3D }[] = [];
-  private hdr!: THREE.WebGLRenderTarget; private fx!: THREE.WebGLRenderTarget;
+  private hdr!: THREE.WebGLRenderTarget; private fx!: THREE.WebGLRenderTarget; private shot: THREE.WebGLRenderTarget | null = null; private small: { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; samples: number } | null = null;
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
-  private frame = 0; private shadowLevel = 2; private shadowAt = new THREE.Vector3(1e9, 0, 0);
-  private light = { x: new THREE.Vector3(), y: new THREE.Vector3(), z: SUN_DIR.clone() }; private tmp = new THREE.Vector3();
-  /** The sky as mirrors see it. */
-  private readonly cube: SkyCube; private relit = true;
+  private relit = true; private before: { p: LightPreset; sun: THREE.Vector3 } | null = null; private readonly lastSun = new THREE.Vector3();
+  private readonly solids: THREE.Mesh[] = []; private readonly near = { at: new THREE.Vector3(), r: 0 }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
+  private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     const r = this.renderer; r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
-    r.debug.checkShaderErrors = import.meta.env.DEV;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    r.debug.checkShaderErrors = import.meta.env.DEV; r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false; // three's own shadow pass never runs; `enabled` still switches ours
     r.extensions.get('EXT_color_buffer_float'); r.extensions.get('EXT_color_buffer_half_float'); r.extensions.get('OES_texture_float_linear');
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.onLost?.(); });
     canvas.addEventListener('webglcontextrestored', () => this.onRestored?.());
 
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
-    const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; sun.layers.enable(LAYER_FX); hemi.layers.enable(LAYER_FX);
+    const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; for (const l of [sun, hemi]) { l.layers.enable(LAYER_FX); l.layers.enable(LAYER_MIRROR); }
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.aim(SUN_DIR); this.cube = new SkyCube(r); onLight.push(() => { this.relit = true; });
-    this.chain = new PostChain(r);
-    this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
-    this.applyTier();
+    this.shadows = new Shadows(r); this.chain = new PostChain(r); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
+    onLight.push(() => { this.relit = true; }); this.applyTier();
   }
 
   get post(): PostState { return this.chain.state; }
@@ -58,16 +66,17 @@ export class Engine {
    * each world must see the same ones, or the driver gets to build everything a second time, in the middle of a crash.
    */
   add(m: RenderModule): void {
-    this.modules.push(m); shareLight(m.object); this.scene.add(m.object); const own: THREE.Light[] = []; m.object.traverse((o) => { if ((o as THREE.Light).isLight) own.push(o as THREE.Light); });
-    for (const light of own) { light.layers.enable(LAYER_FX); this.scene.add(light); this.lamps.push({ light, of: m.object }); }
+    this.modules.push(m); shareLight(m.object); this.scene.add(m.object); const own: THREE.Light[] = []; m.object.traverse((o) => { if ((o as THREE.Light).isLight) own.push(o as THREE.Light); this.encode(o); });
+    for (const l of own) { l.layers.enable(LAYER_FX); l.layers.enable(LAYER_MIRROR); this.scene.add(l); this.lamps.push({ light: l, of: m.object }); }
   }
+  private encode(o: THREE.Object3D): void { const m = (o as THREE.Mesh).material; if (!m || !(o.layers.mask & 1)) return; if (Array.isArray(m)) m.forEach(encodeOutput); else encodeOutput(m); }
 
-  /** Axes of the shadow box for a sun in this direction. */
-  private aim(d: THREE.Vector3): void { const L = this.light; L.z.copy(d); L.x.crossVectors(this.tmp.set(0, 1, 0), L.z).normalize(); L.y.crossVectors(L.z, L.x); this.shadowDirty = true; }
-  /** Someone else's sun (the Moon has its own); null = back to dusk over the city. Never changes the number of lights, so no shader recompiles. */
+  /** Someone else's sun (the Moon has its own); null = back to the light there was. Never changes the number of lights, so no shader recompiles. */
   relight(s: { dir: THREE.Vector3; color: THREE.Color; intensity: number; sky: THREE.Color; ground: THREE.Color; ambient: number } | null): void {
-    const { sun, hemi } = this, dir = s ? s.dir : SUN_DIR; if (this.light.z.distanceToSquared(dir) > 1e-7) this.aim(dir);
-    sun.color.copy(s ? s.color : SUN_COLOR); sun.intensity = s ? s.intensity : SUN_INTENSITY; hemi.color.copy(s ? s.sky : SKY_AMBIENT); hemi.groundColor.copy(s ? s.ground : GROUND_AMBIENT); hemi.intensity = s ? s.ambient : AMBIENT_INTENSITY;
+    if (!s) { if (this.before) { const b = this.before; this.before = null; setLight(b.p, b.sun); } return; }
+    if (!this.before) { this.before = { p: light.now, sun: SUN_DIR.clone() }; this.lastSun.set(9, 9, 9); }
+    const c = s.color, k = s.intensity, now = light.now.sun; if (this.lastSun.distanceToSquared(s.dir) < 1e-6 && Math.abs(now[0] - c.r * k) < 0.02) return; this.lastSun.copy(s.dir);
+    setLight({ ...PRESETS.moon, sun: [c.r * k, c.g * k, c.b * k] }, s.dir);
   }
 
   setTier(t: QualityTier): void {
@@ -77,12 +86,10 @@ export class Engine {
   }
 
   private applyTier(): void {
-    const { sun, quality: q } = this;
-    sun.castShadow = q.shadow > 0;
-    if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(q.shadow, q.shadow); }
-    sun.shadow.radius = q.tier === 'low' ? 1.2 : 2.2;
-    this.governor.reset(q.tier === 'low' ? 24 : 17);
-    this.chain.configure(q, this.spec); this.shadowDirty = true; this.allocate();
+    const { quality: q, spec, renderer: r } = this; this.shadows.configure(q.shadow);
+    if (this.mirrors?.size !== spec.mirror) { this.mirrors?.dispose(); this.mirrors = new Mirrors(r, spec.mirror); this.mirrors.shoot = (eye) => this.shoot(eye); drop(this.shot); this.shot = null; }
+    if (this.town?.size !== spec.town) { this.town?.dispose(); this.town = new TownLight(r, this.shadows, spec.town); }
+    this.relit = true; this.governor.reset(q.tier === 'low' ? 24 : 17); this.chain.configure(q, spec); this.shadowDirty = true; this.allocate();
   }
 
   setSize(cssW: number, cssH: number, dpr: number): void {
@@ -102,68 +109,68 @@ export class Engine {
       w = Math.round(this.cssW * out); h = Math.round(this.cssH * out); scale = (px / out) * this.governor.scale;
     }
     r.setPixelRatio(1); r.setSize(w, h, false);
-    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale));
-    this.hdr?.depthTexture?.dispose(); this.hdr?.dispose(); this.fx?.dispose();
-    const depth = new THREE.DepthTexture(iw, ih, THREE.UnsignedIntType); depth.minFilter = depth.magFilter = THREE.NearestFilter;
-    this.hdr = new THREE.WebGLRenderTarget(iw, ih, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples: spec.msaa, depthTexture: depth, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-    const fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale));
-    this.fx = new THREE.WebGLRenderTarget(fw, fh, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-    DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = depth;
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.chain.resize(iw, ih, w, h);
+    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)), fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale));
+    drop(this.hdr); drop(this.fx); this.hdr = sceneTarget(iw, ih, spec.msaa); this.fx = fxTarget(fw, fh);
+    DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = this.hdr.depthTexture;
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h);
     Object.assign(this.stats, { scale, w: iw, h: ih });
   }
 
   /** Call with raw frame intervals while playing, and the share of them our own code took. */
-  adapt(frameMs: number, ownMs: number): void { if (!this.fixed && this.governor.sample(frameMs, ownMs)) this.allocate(); }
+  adapt(frameMs: number, ownMs: number): void { if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs)) this.allocate(); }
 
-  /** Three would make this map itself, but only in the middle of the first frame: too late for the materials that read it through LIGHT. */
-  private shadowTarget(S: number): void {
-    const s = this.sun.shadow; if (!s.map) { const d = new THREE.DepthTexture(S, S, THREE.UnsignedIntType); d.format = THREE.DepthFormat; d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; s.map = new THREE.WebGLRenderTarget(S, S, { depthTexture: d }); }
-    LIGHT.tShadow.value = s.map.depthTexture;
+  /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
+  private collect(hidden = false): void {
+    const C = this.shadows.casters, S = this.solids; C.length = S.length = 0;
+    for (const o of this.scene.children) { const n = o.name, keep = o.visible; if (hidden && SOLID.has(n)) o.visible = true; if (o.visible) this.walk(o, SOLID.has(n), (o.userData.mirror as boolean | undefined) ?? MIRRORED.has(n)); o.visible = keep; }
+  }
+  private walk(o: THREE.Object3D, solid: boolean, mirrored: boolean): void {
+    const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
+    for (const c of o.children) if (c.visible) this.walk(c, solid, mirrored);
   }
 
-  /** One shadow box around what the camera looks at, snapped to texels in light space. */
-  private fitShadow(f: FrameCtx): void {
-    const { sun, light } = this, S = this.quality.shadow; if (!S) { LIGHT.uShadowP.value.w = 0; return; }
-    const dist = f.camera.position.distanceTo(f.focus), want = dist * 0.62 + 45;
-    let lv = SHADOW_SIZES.findIndex((s) => s >= want); if (lv < 0) lv = SHADOW_SIZES.length - 1;
-    if (lv > this.shadowLevel || (lv < this.shadowLevel && want < SHADOW_SIZES[lv] * 0.9)) { this.shadowLevel = lv; this.shadowDirty = true; }
-    const r = SHADOW_SIZES[this.shadowLevel], texel = (2 * r) / S, step = texel * Math.max(1, Math.round((r * 0.12) / texel));
-    // Lean the box towards the area in front of the camera, but never lose the city once it is large.
-    const c = this.tmp.copy(f.focus); if (r >= 480) c.set(c.x * 0.25, 20, THREE.MathUtils.clamp(c.z, -120, 120));
-    const lx = Math.round(c.dot(light.x) / step) * step, ly = Math.round(c.dot(light.y) / step) * step, lz = c.dot(light.z);
-    if (Math.abs(lx - this.shadowAt.x) > 1e-3 || Math.abs(ly - this.shadowAt.y) > 1e-3) this.shadowDirty = true;
-    if (!this.shadowDirty && this.frame % this.spec.shadowEvery !== 0) return;
-    this.shadowAt.set(lx, ly, lz); this.shadowDirty = false;
-    const T = 1700; // how far up-sun casters may stand: the sun is 9 degrees high, so a 237 m tower throws 1.5 km
-    sun.target.position.set(0, 0, 0).addScaledVector(light.x, lx).addScaledVector(light.y, ly).addScaledVector(light.z, lz);
-    sun.position.copy(sun.target.position).addScaledVector(light.z, T);
-    const cam = sun.shadow.camera; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 1; cam.far = T + r * 1.3 + 260; cam.updateProjectionMatrix();
-    sun.shadow.bias = -0.35 / (cam.far - cam.near) - (texel * 0.4) / (cam.far - cam.near); sun.shadow.normalBias = Math.min(1.2, texel * 1.7 + 0.03);
-    sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); this.shadowTarget(S);
-    sun.shadow.updateMatrices(sun); LIGHT.uShadowM.value.copy(sun.shadow.matrix); LIGHT.uShadowP.value.set(1 / S, sun.shadow.normalBias, -sun.shadow.bias, 1);
-    this.renderer.shadowMap.needsUpdate = true;
+  /** Where the two shadow maps go: crisp around what the picture is about, wide around that; high up the wide one holds the whole town; in orbit there is only the ship. */
+  private boxes(f: FrameCtx): void {
+    const { near, far, fwd, ship, camera } = this, c = camera.position, a = f.sim.rocket.pos, b = f.sim.rocket.prev; ship.set(b[0] + (a[0] - b[0]) * f.alpha, b[1] + (a[1] - b[1]) * f.alpha, b[2] + (a[2] - b[2]) * f.alpha);
+    const toShip = c.distanceTo(ship); if (!this.renderer.shadowMap.enabled) { near.r = far.r = 0; return; }
+    if (f.sim.world !== 'city') { near.at.copy(ship); near.r = Math.min(Math.max(20, toShip * 0.55), 60); far.r = 0; if (f.sim.world === 'moon') { far.at.copy(ship); far.r = 380; } return; }
+    const d = Math.max(4, c.distanceTo(f.focus)), up = THREE.MathUtils.smoothstep(c.y, 20, 130), low = Math.min(d, 160); camera.getWorldDirection(fwd);
+    if (c.y > 130 && toShip < 130 && ship.y > 90) { near.at.copy(ship); near.r = 20; } else { near.r = Math.min(280, Math.max(24, 0.35 * THREE.MathUtils.lerp(low, d, up) + 14)); near.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(near.r * 0.8, d, up)); near.at.y = Math.max(0, Math.min(near.at.y, 60)); }
+    far.r = Math.min(960, Math.max(150, near.r * 4, c.y * 1.25 + 160)); if (far.r > 700) far.at.set(town.x, 20, town.z); else { far.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(far.r * 0.6, d, up)); far.at.y = 20; }
+  }
+
+  /** Shadows every frame; light volume and reflections a small piece at a time. */
+  private lighting(f: FrameCtx): void {
+    const { shadows, mirrors, town: T, spec } = this, city = f.sim.world === 'city', dt = f.realDt;
+    if (this.relit) { this.relit = false; this.sun.color.copy(SUN_COLOR); this.sun.intensity = SUN_INTENSITY; this.hemi.color.copy(SKY_AMBIENT); this.hemi.groundColor.copy(GROUND_AMBIENT); this.hemi.intensity = AMBIENT_INTENSITY; this.sun.position.copy(SUN_DIR).multiplyScalar(1000); mirrors.renewSky(); if (city) T.renew(); this.spotAt.x = 1e9; }
+    this.boxes(f); shadows.update(this.near, this.far, spec.shadowNear, spec.shadowFar, this.shadowDirty);
+    // Fallen towers let the light in, but nobody counts the seconds until they do.
+    this.sinceTown += dt; this.sinceSpot += dt; if (this.shadowDirty) this.fallen = Math.max(this.fallen, 0.001); this.shadowDirty = false; if (this.fallen > 0 && (this.fallen += dt) > 0.5 && this.sinceTown > 2) { this.fallen = 0; this.sinceTown = 0; if (city) { T.renew(); this.spotAt.x = 1e9; } }
+    const c = this.camera.position; if (city && c.y < 90) { const d = c.distanceTo(f.focus), s = this.spot.copy(c).lerp(f.focus, Math.min(0.5, 9 / Math.max(d, 1))); s.y = Math.max(2.2, Math.min(s.y, 40)); if (s.distanceToSquared(this.spotAt) > 36 && this.sinceSpot > 0.7) { this.spotAt.copy(s); this.sinceSpot = 0; mirrors.renewStreet(s); } } else { mirrors.noStreet(); this.spotAt.x = 1e9; }
+    if (this.eager) { if (city) while (T.step()); while (mirrors.step()); } else if (this.turn++ & 1 || !city || !T.step()) mirrors.step();
+  }
+  /** Finish everything the light has to work out for a place, a small piece per next(). Call it when all modules have loaded it and before anybody sees it. */
+  *settle(): Generator<void, void, void> { this.scene.updateMatrixWorld(); this.collect(true); this.town.solids = this.solids; this.town.renew(); while (this.town.step()) { yield; this.collect(true); } while (this.mirrors.step()) yield; }
+
+  /** One face of the street for the mirrors, in the formats of the real picture. */
+  private shoot(eye: THREE.PerspectiveCamera): THREE.Texture {
+    const r = this.renderer, n = this.spec.mirror * 2, was = r.getRenderTarget(); this.shot ??= sceneTarget(n, n, this.spec.msaa); eye.layers.set(LAYER_MIRROR); r.setRenderTarget(this.shot); r.setClearColor(0, 1); r.clear(true, true, false); LIGHT.uPlanet.value.w = 1; r.render(this.scene, eye); LIGHT.uPlanet.value.w = 0; r.setRenderTarget(was); return this.shot.texture;
   }
 
   /** Render everything. Modules must have been updated already. */
   render(f: FrameCtx, target: THREE.WebGLRenderTarget | null = null): void {
-    const { renderer: r, scene, camera } = this;
-    r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
-    if (this.relit) { this.relit = false; this.relight(null); this.cube.draw(); }
-    camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far);
-    for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
-    this.fitShadow(f); scene.updateMatrixWorld();
-    camera.layers.set(0);
-    r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
-    camera.layers.set(LAYER_FX);
-    r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera);
-    camera.layers.set(0);
+    const { renderer: r, scene, camera } = this; r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
+    camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
+    if (f.sim.world === 'orbit') { const k = GLOBE.R / (GLOBE.R + Math.max(200, camera.position.y)); setPlanet(Math.sqrt(1 - k * k)); } else setPlanet(null);
+    scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; this.lighting(f);
+    camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
+    camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera); camera.layers.set(0);
     this.stats.calls = r.info.render.calls; this.stats.triangles = r.info.render.triangles;
     this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target);
-    this.frame++;
   }
 
-  /** Every program of the post chain, whether this frame needs it or not. */
-  get lenses(): THREE.Material[] { return Object.values((this.chain as unknown as { mats?: Record<string, THREE.Material> }).mats ?? {}); }
+  /** Every program of light and lens, whether this frame needs it or not. */
+  get lenses(): THREE.Material[] { return [this.mirrors.material, ...Object.values(this.chain.mats), this.town.material, this.shadows.plain]; }
+  /** Targets of 4 x 4 pixels in exactly the formats of the real ones: draw something into them and the driver has built its pipeline. */
+  get twins(): { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget } { if (this.small?.samples !== this.spec.msaa) { drop(this.small?.hdr); drop(this.small?.fx); this.small = { hdr: sceneTarget(4, 4, this.spec.msaa), fx: fxTarget(4, 4), samples: this.spec.msaa }; } return this.small!; }
 }

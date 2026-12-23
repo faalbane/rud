@@ -1,0 +1,81 @@
+/** Where streets, plots and the ground are, as they are drawn. Pure, no three.js: for everybody who puts something on the ground. */
+import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
+import { streetsOf } from '../../sim/places/streets.ts';
+import { COVER, type BlockKind, type PlaceLayout } from '../../types.ts';
+
+/** Height of pavements and plots above the carriageway, metres. The simulation's ground is y = 0. */
+export const KERB = 0.15;
+/** Half a street, corner radius of the kerb, width of the pavement. */
+export const HALF = 10, CORNER = 3, WALK = 4.5;
+/** Along a street, from the middle of the crossing: zebra crossing from, to; stop line. */
+export const ZEBRA: readonly [number, number] = [12.5, 15.9], STOP = 17.1;
+const TOWN = COVER.indexOf('town');
+
+/** What the ground of a tile is laid out as. The first nine are BlockKind; wild: open country; quay: the strip between a street and the water. */
+export const KINDS = ['city', 'park', 'stadium', 'refinery', 'port', 'lot', 'suburb', 'plaza', 'substation', 'wild', 'quay'] as const;
+export type TileKind = (typeof KINDS)[number];
+
+const cache = new WeakMap<PlaceLayout, Plots>();
+/** Which squares of the grid (carried on beyond the block map wherever there is a town) have streets around them. */
+export class Plots {
+  /** Squares before the first column and row, and how many there are each way. */
+  readonly c0: number; readonly r0: number; readonly nc: number; readonly nr: number;
+  /** Per square: index into KINDS, or -1 = no street touches it, only terrain. */ readonly kind: Int8Array;
+  /** Per square, bits: street in the west 1, east 2, north 4, south 8. */ readonly sides: Uint8Array;
+  constructor(readonly l: PlaceLayout) {
+    const g = l.grid, H = landHalf(l.land) - 4, c0 = (this.c0 = Math.ceil((-H - g.x0) / g.pitch)), r0 = (this.r0 = Math.ceil((-H - g.z0) / g.pitch)), nc = (this.nc = Math.floor((H - g.x0) / g.pitch) - c0), nr = (this.nr = Math.floor((H - g.z0) / g.pitch) - r0);
+    this.kind = new Int8Array(nc * nr).fill(-1); this.sides = new Uint8Array(nc * nr);
+    // what each square would like to be
+    const want = new Int8Array(nc * nr).fill(-1), stadium = KINDS.indexOf('stadium'); for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) want[c + nc * r] = this.wish(c + c0, r + r0);
+    const at = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? -1 : want[c + nc * r]), mark = (c: number, r: number, bit: number) => { if (c >= 0 && r >= 0 && c < nc && r < nr) this.sides[c + nc * r] |= bit; };
+    // the streets of the plan, and beyond it one around every square of town
+    for (const s of streetsOf(l)) { const o = s.axis === 0 ? g.x0 : g.z0; for (let k = Math.round((s.lo - o) / g.pitch); k < Math.round((s.hi - o) / g.pitch); k++) if (s.axis === 0) { mark(k - c0, s.i - 1 - r0, 8); mark(k - c0, s.i - r0, 4); } else { mark(s.i - 1 - c0, k - r0, 2); mark(s.i - c0, k - r0, 1); } }
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) { const C = c + c0, R = r + r0; if (at(c, r) < 0 || (C >= 0 && R >= 0 && C < g.cols && R < g.rows)) continue; mark(c, r, 15); mark(c - 1, r, 2); mark(c + 1, r, 1); mark(c, r - 1, 8); mark(c, r + 1, 4); }
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+      const me = at(c, r), k = c + nc * r; if (me === stadium) this.sides[k] &= ~((at(c - 1, r) === me ? 1 : 0) | (at(c + 1, r) === me ? 2 : 0) | (at(c, r - 1) === me ? 4 : 0) | (at(c, r + 1) === me ? 8 : 0)); // no street through a stadium
+      const s = (a: number, b: number) => (a < 0 || b < 0 || a >= nc || b >= nr ? 0 : this.sides[a + nc * b]), corner = me < 0 && !this.sides[k] && ((s(c - 1, r) & 12) || (s(c + 1, r) & 12) || (s(c, r - 1) & 3) || (s(c, r + 1) & 3)); // a square without a street of its own may still have the corner of one in it
+      this.kind[k] = me >= 0 ? me : this.sides[k] || corner ? (this.quay(c + c0, r + r0) ? 10 : 9) : -1;
+    }
+  }
+  /** Block (c, r) of the map, counted from its own first block: a street kind, or -1 for water and open country. */
+  private wish(c: number, r: number): number {
+    const { l } = this, g = l.grid; if (c >= 0 && r >= 0 && c < g.cols && r < g.rows) { const ch = l.def.blocks[r]?.[c]; return ch === '~' || ch === '.' || ch === ',' || ch === ' ' || ch === undefined ? -1 : KINDS.indexOf(l.blocks[c + g.cols * r]); }
+    const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch, at = (dx: number, dz: number) => COVER[coverAt(l.land, x + dx, z + dz)] === 'town' && shoreAt(l.land, x + dx, z + dz) > 16;
+    if (!at(0, 0) || !at(-46, -46) || !at(46, -46) || !at(-46, 46) || !at(46, 46)) return -1;
+    let lo = 1e9, hi = -1e9; for (const dx of [-48, 0, 48]) for (const dz of [-48, 0, 48]) { const h = heightAt(l.land, x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (hi - lo > 26) return -1; // too steep for a street
+    const h = hash(c * 31 + 7, r * 17 + l.seed); return h < 0.05 ? 1 : h < 0.5 ? 6 : h < 0.62 ? 5 : 0;
+  }
+  /** Around the block map, streets that end at the water have a quay there; where the plan says open country ('.') it is a beach. */
+  private quay(c: number, r: number): boolean { const { l } = this, g = l.grid; if (l.def.blocks[r]?.[c] === '.' || c < -1 || r < -1 || c > g.cols || r > g.rows) return false; const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch; let s = 1e9; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) s = Math.min(s, shoreAt(l.land, x + i * 24, z + j * 24)); return s < 3; }
+  static of(l: PlaceLayout): Plots { let p = cache.get(l); if (!p) cache.set(l, (p = new Plots(l))); return p; }
+}
+export const hash = (a: number, b: number): number => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+
+/** Share of town in the cover around a point, 0..1, without steps. */
+export function townAt(l: PlaceLayout, x: number, z: number): number {
+  const f = l.land, m = f.n - 1, u = Math.min(m - 1e-4, Math.max(0, x / f.cell + m / 2)), v = Math.min(m - 1e-4, Math.max(0, z / f.cell + m / 2)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + f.n * j, t = (n: number) => (f.cover[n] === TOWN ? 1 : 0);
+  return (t(k) * (1 - a) + t(k + 1) * a) * (1 - b) + (t(k + f.n) * (1 - a) + t(k + f.n + 1) * a) * b;
+}
+/** Open ground, away from the squares of the town. The last 16 m of natural land slope down into the water (y = -3) and on below it. */
+export function wildY(l: PlaceLayout, x: number, z: number): number {
+  const s = shoreAt(l.land, x, z), y = heightAt(l.land, x, z); return s >= 16 ? y : y - 3 * (1 - townAt(l, x, z)) * Math.min(1, 1 - s / 16) ** 1.25 - (s < 0 ? Math.min(3, -s * 0.2) : 0);
+}
+
+/** Height of the ground as it is drawn at (x, z): 0 on a carriageway, KERB on pavements and plots, hills outside the town, beaches down to the water. */
+export function groundY(l: PlaceLayout, x: number, z: number): number {
+  const g = l.grid, P = Plots.of(l), u = (x - g.x0) / g.pitch, v = (z - g.z0) / g.pitch, c = Math.floor(u) - P.c0, r = Math.floor(v) - P.r0, y = heightAt(l.land, x, z);
+  if (c >= 0 && r >= 0 && c < P.nc && r < P.nr) {
+    const k = P.kind[c + P.nc * r], s = P.sides[c + P.nc * r];
+    if (k >= 0) {
+      if (k === 9) return wildY(l, x, z); const bx = (u - Math.floor(u) - 0.5) * g.pitch, bz = (v - Math.floor(v) - 0.5) * g.pitch, ex = s & (bx < 0 ? 1 : 2) ? 48 - HALF : 60, ez = s & (bz < 0 ? 4 : 8) ? 48 - HALF : 60, R = ex < 50 && ez < 50 ? CORNER : 0;
+      const qx = Math.abs(bx) - ex + R, qz = Math.abs(bz) - ez + R; return y + (Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - R < 0 ? KERB : 0);
+    }
+  }
+  return wildY(l, x, z);
+}
+/** The squares outside the block map that streets lead around: middle, and what the plot is. */
+export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind }[] {
+  const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind }[] = [];
+  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows)) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind }); }
+  return out;
+}

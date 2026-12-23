@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><title>Shader lab</title>
+<style>body{margin:0;background:#111;color:#ddd;font:14px monospace}canvas{display:block}</style><canvas id="c" width="1440" height="900"></canvas><pre id="log"></pre>
+<script type="module">
+// What does a shader program cost before it draws, and what does a pixel cost afterwards? Raw WebGL 2, no library. Results: window.__lab.
+const out = (window.__lab = { done: false, steps: [] }), log = (k, v) => { out.steps.push([k, v]); document.getElementById('log').textContent += `${k}: ${JSON.stringify(v)}\n`; console.log('[lab]', k, JSON.stringify(v)); };
+const gl = document.getElementById('c').getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' }), par = gl.getExtension('KHR_parallel_shader_compile'), DONE = 0x91B1; gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
+const dbg = gl.getExtension('WEBGL_debug_renderer_info'); log('gpu', gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); log('parallel', !!par);
+const now = () => performance.now(), frame = () => new Promise((ok) => requestAnimationFrame(ok)), px = new Uint8Array(4), pf = new Float32Array(4);
+/** Everything asked for so far has really happened. */
+const settle = (float) => (float ? gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pf) : gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px));
+const target = (w, h, fmt, samples, depth) => {
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+  if (depth) { const d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, depth, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); }
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) log('target incomplete', [w, h, fmt, samples]);
+  const tex = gl.createTexture(), rf = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, rf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { w, h, fb, rf, float: fmt === gl.RGBA16F, bind() { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); }, finish() { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rf); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, rf); settle(this.float); } };
+};
+const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const start = (vs, fs) => { const p = gl.createProgram(); p.v = shader(gl.VERTEX_SHADER, vs); p.f = shader(gl.FRAGMENT_SHADER, fs); gl.attachShader(p, p.v); gl.attachShader(p, p.f); gl.linkProgram(p); return p; };
+/** Resolves when the driver says the program is there, never blocks. */
+const linked = async (p) => { const t = now(); if (par) while (!gl.getProgramParameter(p, DONE)) { await new Promise((ok) => setTimeout(ok, 1)); if (now() - t > 20000) break; } return now() - t; };
+const okay = (p, name) => { if (gl.getProgramParameter(p, gl.LINK_STATUS)) return true; log('LINK ' + name, (gl.getShaderInfoLog(p.f) || gl.getShaderInfoLog(p.v) || gl.getProgramInfoLog(p) || '').slice(0, 300)); return false; };
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.disable(gl.CULL_FACE);
+const dummy2 = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, dummy2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+/** Give every sampler a unit and a texture of the right kind, so that a draw is a draw. */
+const dress = (p) => {
+  gl.useProgram(p); const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); let unit = 0;
+  for (let i = 0; i < n; i++) {
+    const u = gl.getActiveUniform(p, i), kinds = { [gl.SAMPLER_2D]: gl.TEXTURE_2D, [gl.SAMPLER_CUBE]: gl.TEXTURE_CUBE_MAP, [gl.SAMPLER_3D]: gl.TEXTURE_3D, [gl.SAMPLER_2D_ARRAY]: gl.TEXTURE_2D_ARRAY, [gl.SAMPLER_2D_SHADOW]: gl.TEXTURE_2D, [gl.SAMPLER_2D_ARRAY_SHADOW]: gl.TEXTURE_2D_ARRAY, [gl.UNSIGNED_INT_SAMPLER_2D]: gl.TEXTURE_2D, [gl.INT_SAMPLER_2D]: gl.TEXTURE_2D }, k = kinds[u.type]; if (!k) continue;
+    for (let j = 0; j < u.size; j++) { const l = gl.getUniformLocation(p, u.size > 1 ? u.name.replace('[0]', `[${j}]`) : u.name); gl.uniform1i(l, unit); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(k, tex(u.type, k)); unit = (unit + 1) % 16; }
+  }
+};
+const made = new Map(), tex = (type, k) => {
+  if (made.has(type)) return made.get(type); const t = gl.createTexture(); gl.bindTexture(k, t); const shadow = type === gl.SAMPLER_2D_SHADOW || type === gl.SAMPLER_2D_ARRAY_SHADOW;
+  if (shadow && k === gl.TEXTURE_2D) gl.texStorage2D(k, 1, gl.DEPTH_COMPONENT32F, 1024, 1024); else if (shadow) gl.texStorage3D(k, 1, gl.DEPTH_COMPONENT32F, 1024, 1024, 2); else if (type === gl.UNSIGNED_INT_SAMPLER_2D) gl.texStorage2D(k, 1, gl.R32UI, 64, 64); else if (type === gl.INT_SAMPLER_2D) gl.texStorage2D(k, 1, gl.R32I, 64, 64);
+  else if (k === gl.TEXTURE_2D || k === gl.TEXTURE_CUBE_MAP) gl.texStorage2D(k, k === gl.TEXTURE_2D ? 11 : 8, k === gl.TEXTURE_2D ? gl.RGBA8 : gl.RGBA16F, k === gl.TEXTURE_2D ? 1024 : 128, k === gl.TEXTURE_2D ? 1024 : 128); else gl.texStorage3D(k, k === gl.TEXTURE_3D ? 1 : 11, k === gl.TEXTURE_3D ? gl.RG8 : gl.RGBA8, k === gl.TEXTURE_3D ? 128 : 1024, k === gl.TEXTURE_3D ? 128 : 1024, k === gl.TEXTURE_3D ? 24 : 8);
+  const near = type === gl.UNSIGNED_INT_SAMPLER_2D || type === gl.INT_SAMPLER_2D; gl.texParameteri(k, gl.TEXTURE_MIN_FILTER, near ? gl.NEAREST : shadow || k === gl.TEXTURE_3D ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(k, gl.TEXTURE_MAG_FILTER, near ? gl.NEAREST : gl.LINEAR); if (shadow) { gl.texParameteri(k, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(k, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); }
+  made.set(type, t); return t;
+};
+const shoot = (p, t, state = {}) => { t.bind(); gl.useProgram(p); state.blend ? (gl.enable(gl.BLEND), gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)) : gl.disable(gl.BLEND); state.depth ? (gl.enable(gl.DEPTH_TEST), gl.depthFunc(gl.LEQUAL)) : gl.disable(gl.DEPTH_TEST); const a = now(); gl.drawArrays(gl.TRIANGLES, 0, 3); t.finish(); return now() - a; };
+const r1 = (x) => Math.round(x * 10) / 10, med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+
+async function main() {
+  const list = await (await fetch('programs.json')).json(), hdr = target(64, 64, gl.RGBA16F, 4, gl.DEPTH_COMPONENT24), flat = target(64, 64, gl.RGBA8, 0, 0), hdr1 = target(64, 64, gl.RGBA16F, 0, gl.DEPTH_COMPONENT24);
+  const warm = start('#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}', '#version 300 es\nprecision highp float;out vec4 o;void main(){o=vec4(.5);}'); await linked(warm); for (const t of [hdr, flat, hdr1]) for (let i = 0; i < 3; i++) shoot(warm, t);
+  log('columns', ['name', 'fragment source bytes', 'asked ms (blocks js)', 'driver done after ms (does not block)', 'first draw ms', 'same again ms', 'other target ms', 'with blending ms']);
+  const rows = []; for (const x of list) {
+    const a = now(), p = start(x.vs, x.fs), asked = now() - a, wait = await linked(p); if (!okay(p, x.name)) continue; dress(p); await frame();
+    const first = shoot(p, hdr), again = med([shoot(p, hdr), shoot(p, hdr), shoot(p, hdr)]), other = shoot(p, hdr1), blend = shoot(p, hdr1, { blend: true }); const row = [x.name, x.fs.length, r1(asked), r1(wait), r1(first), r1(again), r1(other), r1(blend)]; rows.push(row); log('program', row); await frame();
+  }
+  const sum = (i) => r1(rows.reduce((s, r) => s + r[i], 0)); log('sum', { n: rows.length, asked: sum(2), waited: sum(3), firstDraw: sum(4), otherTarget: sum(6), blending: sum(7) });
+  // all at once: does the driver build programs side by side?
+  const t0 = now(), many = list.slice(0, 24).map((x, i) => start(x.vs, x.fs.replace('void main', `const float unique${i} = ${i}.5;\nvoid main`))); const asked = now() - t0; for (const p of many) await linked(p); log('24 at once', { asked: r1(asked), all: r1(now() - t0) });
+  { const t = now(); let n = 0; for (const p of many) if (gl.getProgramParameter(p, gl.LINK_STATUS)) { dress(p); hdr.bind(); gl.drawArrays(gl.TRIANGLES, 0, 3); n++; } hdr.finish(); log('and their first draws in one go', { n, ms: r1(now() - t) }); }
+  // what a pixel costs: full screen passes at 2.56 million pixels
+  const big = target(2048, 1250, gl.RGBA16F, 0, 0), big4 = target(2048, 1250, gl.RGBA16F, 4, 0), VS = '#version 300 es\nout vec2 u;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);u=p*.5+.5;gl_Position=vec4(p,0,1);}', H = '#version 300 es\nprecision highp float;precision highp sampler3D;precision highp sampler2DArray;precision highp sampler2DShadow;in vec2 u;out vec4 o;';
+  const reads = (decl, call, n) => `${H}${decl}void main(){vec4 s=vec4(0);${Array.from({ length: n }, (_, i) => `s+=${call.replaceAll('#', `${(i * 0.137 + 0.05).toFixed(3)}`)};`).join('')}o=s;}`;
+  for (const [name, fs] of [['nothing', `${H}void main(){o=vec4(u,0,1);}`], ['8 reads 2D', reads('uniform sampler2D a;', 'texture(a,u*3.+#)', 8)], ['16 reads 2D', reads('uniform sampler2D a;', 'texture(a,u*3.+#)', 16)], ['8 reads array', reads('uniform sampler2DArray a;', 'texture(a,vec3(u*3.+#,2.))', 8)], ['8 reads cube', reads('uniform samplerCube a;', 'textureLod(a,vec3(u-.5,#),2.)', 8)], ['8 reads 3D', reads('uniform sampler3D a;', 'texture(a,vec3(u,#))', 8)], ['8 reads shadow', reads('uniform sampler2DShadow a;', 'vec4(texture(a,vec3(u+#,.5)))', 8)], ['16 dependent reads', `${H}uniform sampler2D a;void main(){vec4 s=vec4(u,0,0);for(int i=0;i<16;i++)s=texture(a,s.xy*.5+u);o=s;}`]]) {
+    const p = start(VS, fs); await linked(p); if (!okay(p, name)) continue; dress(p); shoot(p, big); shoot(p, big4); const one = [], four = []; for (let i = 0; i < 9; i++) { one.push(shoot(p, big)); four.push(shoot(p, big4)); if (i % 3 === 2) await frame(); } log('2.56 MP ' + name, { ms: r1(med(one)), msaa4: r1(med(four)) });
+  }
+  // what our own surfaces cost per pixel
+  for (const x of list.filter((x) => x.fill)) { const p = start(x.vs, x.fs); await linked(p); if (!okay(p, x.name)) continue; dress(p); for (const [n, v] of Object.entries(x.fill)) { const l = gl.getUniformLocation(p, n); if (l) v.length === 16 ? gl.uniformMatrix4fv(l, false, v) : gl['uniform' + (n === 'uSH' ? 3 : v.length === 12 ? 3 : v.length) + 'fv'](l, v); } shoot(p, big); shoot(p, big4); const one = [], four = []; for (let i = 0; i < 9; i++) { one.push(shoot(p, big)); four.push(shoot(p, big4)); if (i % 3 === 2) await frame(); } log('2.56 MP ' + x.name, { ms: r1(med(one)), msaa4: r1(med(four)) }); }
+  // uploads: a world map in one go or in strips, and its mip maps
+  for (const [w, h] of [[4096, 2048], [8192, 4096]]) { const data = new Uint8Array(w * h * 4), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, Math.log2(w) + 1, gl.RGBA8, w, h); hdr.bind(); let a = now(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data); const js = now() - a; dress(warm); hdr.finish(); const all = now() - a; a = now(); gl.generateMipmap(gl.TEXTURE_2D); hdr.finish(); const mips = now() - a; a = now(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, 128, gl.RGBA, gl.UNSIGNED_BYTE, data); hdr.finish(); log(`upload ${w}x${h}`, { js: r1(js), all: r1(all), mips: r1(mips), strip128: r1(now() - a) }); gl.deleteTexture(t); await frame(); }
+}
+main().catch((e) => log('ERROR', String(e?.stack ?? e))).finally(() => { out.done = true; });
+</script>

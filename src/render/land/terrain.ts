@@ -1,0 +1,129 @@
+/**
+ * The ground between and around the squares of the town, and the walls where a town ends at the water. One mesh, written by load(): 24 m to a square on open
+ * ground, 6 m where the land slopes into the water, nothing where a street square lies. The picture comes from the same materials as the streets; towards the
+ * rim it turns into the picture of the Earth that the space package draws beyond.
+ */
+import * as THREE from 'three';
+import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
+import type { PlaceLayout } from '../../types.ts';
+import { rudMaterial } from '../light/index.ts';
+import { GROUND, GROUND_GLSL } from './earth.ts';
+import { KERB, Plots, townAt, wildY } from './height.ts';
+import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+
+const VERTEX = /* glsl */ `
+attribute vec4 aWhat; varying vec3 vW, vN; varying vec3 vK; flat varying float vPart;
+${HURT_GLSL}
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPart = aWhat.w; vK = aWhat.xyz; if (vPart < 0.5 && uHurts > 0.5 && hurtEdge(w.xz, 2) < 0.99) w.y += dent(hurtLevel(w.xz, 2).a); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const FRAGMENT = /* glsl */ `
+varying vec3 vW, vN, vK; flat varying float vPart; uniform int uStyle; uniform vec4 uRim; // 0 = from here on, 1 = to there the picture of the Earth takes over, 2 = its share before that
+${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}${GROUND_GLSL}
+void main() {
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN); int part = int(vPart + 0.5);
+  vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float shore = shoreOf(l), steep = length(N.xz) / max(N.y, 0.05);
+  int la = M_concrete, lb = M_dirt; vec3 ta = vec3(1.0), tb = vec3(1.0), pc = vec3(0.74, 0.735, 0.71); vec2 pa = P, dax = dx, day = dy; float kb = 0.0, dark = 1.0, ro = 0.0, pk = 0.0, ao = 1.0, wall = 0.0, rim = 0.0, damp = 0.0;
+  if (part == 0) { Wild w = wild(P, l, steep, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; vec2 e = abs(P); rim = mix(uRim.z, 1.0, smoothstep(uRim.x, uRim.y, max(e.x, e.y))); damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b); }
+  else if (part == 1) { // quay wall: blocks of stone or cast concrete, green up to the high-water mark
+    wall = 1.0; pa = vK.xy; dax = dFdx(vK.xy); day = dFdy(vK.xy); vec2 w = max(abs(dax) + abs(day), vec2(4e-4)); vec2 z = uStyle == 1 ? vec2(1.35, 0.52) : uStyle == 2 ? vec2(1.1, 0.62) : vec2(6.0, 4.0); float row = floor(pa.y / z.y), off = uStyle == 0 ? 0.0 : mod(row, 2.0) * 0.5 * z.x; vec2 id = vec2(floor((pa.x + off) / z.x), row);
+    la = uStyle == 0 ? M_concrete : M_granite; float top = step(0.7, N.y); ta = (uStyle == 0 ? vec3(0.62, 0.60, 0.56) : vec3(0.74, 0.70, 0.62)) * (0.86 + 0.28 * h21(id)); float j = max(dash(pa.x + off + 900.0 * z.x, z.x, 0.022, w.x), dash(pa.y + 90.0 * z.y, z.y, 0.020, w.y) * (1.0 - top)); dark *= 1.0 - 0.65 * j; pa += (vec2(h21(id + 3.0), h21(id + 8.0)) - 0.5) * 2.0 * step(0.5, float(uStyle));
+    float hm = vW.y + 2.05 + (nA.r - 0.5) * 0.7; damp = smoothstep(0.35, -0.2, hm); ta = mix(ta, vec3(0.20, 0.26, 0.13), 0.85 * smoothstep(0.15, -0.55, hm)); dark *= 1.0 - 0.30 * smoothstep(0.45, 0.75, texture2D(tNoise, vec2(vK.x / 9.0, vK.y / 60.0)).r) * (1.0 - top); ao = mix(0.75, 1.0, smoothstep(-3.0, 0.0, vW.y)); }
+  else { // runway: vK.x across, vK.y along from the middle, vK.z half the length
+    float ax = abs(vK.x), al = vK.z - abs(vK.y), hw = 12.0; vec2 w = max(vec2(length(vec2(dFdx(vK.x), dFdy(vK.x))), length(vec2(dFdx(vK.y), dFdy(vK.y)))), vec2(4e-4)); la = M_asphaltOld; ta = vec3(1.10); lb = M_asphaltNew; kb = smoothstep(0.52, 0.56, nB.r); dark *= 1.0 - 0.6 * dash(vK.x + 60.0, 3.75, 0.014, w.x) - 0.5 * inside(nA.b * 0.2 - 0.004, f) * clamp(0.02 / f, 0.0, 1.0);
+    pk = bar(ax, 0.45, w.x) * dash(vK.y + 300.0, 30.0, 18.0, w.y) * step(34.0, al) + bar(ax - hw + 1.2, 0.45, w.x) + bar(al - 11.0, 7.5, w.y) * dash(ax + 0.45, 1.8, 0.9, w.x) * step(ax, 9.4) * step(0.6, ax); pk += bar(ax - 5.0, 1.5, w.x) * (bar(al - 62.0, 7.0, w.y) + bar(al - 100.0, 7.0, w.y)); dark *= 1.0 - 0.62 * exp(-pow((ax - 2.4) * 0.42, 2.0)) * smoothstep(20.0, 48.0, al) * smoothstep(120.0, 60.0, al) * (0.6 + 0.6 * nA.r); dark *= 1.0 - 0.3 * nA.a; }
+  Mat A = mat(la, pa, dax, day); mat2 r2 = mat2(0.7986, 0.6018, -0.6018, 0.7986) * 0.231; Mat A2 = mat(la, r2 * pa + 3.3, r2 * dax, r2 * day); float tone = mix(A.tone, A2.tone, 0.42), h = mix(A.h, A2.h, 0.3); vec2 sl = mix(A.slope, (A2.slope * r2) / 0.231, 0.35);
+  vec3 col = mix(uLo[la], uHi[la], tone) * ta; float rough = mix(uLay[la].z, uLay[la].w, tone);
+  if (kb > 0.004) { bool cliff = lb == M_rock; vec2 q = cliff && steep > 0.9 ? vec2(dot(P, normalize(vec2(-N.z, N.x))), vW.y * 1.2) : P; mat2 rq = cliff ? mat2(1.0) : mat2(0.6, 0.8, -0.8, 0.6); Mat B = mat(lb, rq * q, rq * dx, rq * dy); float k = smoothstep(0.0, 1.0, clamp(kb * 1.5 - 0.25 + (B.h - h) * 0.6 * (1.0 - abs(kb * 2.0 - 1.0)), 0.0, 1.0)); if (cliff) { Mat C = mat(M_rock, q * 0.11, dx * 0.11, dy * 0.11); B.tone = mix(B.tone, C.tone, 0.5); B.slope = B.slope * 0.7 + C.slope * 0.9; }
+    col = mix(col, mix(uLo[lb], uHi[lb], B.tone) * tb, k); sl = mix(sl, B.slope * rq, k); h = mix(h, B.h, k); rough = mix(rough, mix(uLay[lb].z, uLay[lb].w, B.tone), k); }
+  if (part == 0 && steep > 0.05) { Mat G = mat(M_rock, P * 0.034, dx * 0.034, dy * 0.034); float k = smoothstep(0.05, 0.35, steep); sl += G.slope * 0.55 * k; col *= mix(1.0, 0.62 + 0.76 * G.tone, k * 0.8); } // gullies: what a hill is made of, seen from afar
+  col *= dark * (0.80 + 0.26 * nB.r + 0.16 * nA.g);
+  if (pk > 0.003) { float left = smoothstep(0.20, 0.52, h * 0.5 + tone * 0.25 + (nB.g - 0.5) * 0.5 + 0.22); pk = clamp(pk, 0.0, 1.0) * left; col = mix(col, pc * (0.78 + 0.25 * tone), pk); rough = mix(rough, 0.6, pk); }
+  if (rim > 0.002) { vec3 e = rudGround(P); col = mix(col, e * mix(1.0, clamp(tone * 2.0, 0.6, 1.5), 1.0 - smoothstep(0.7, 1.0, rim)), rim); }
+  Surf s = rudSurf(col, N); s.rough = clamp(rough + ro, 0.04, 1.0); s.ao = ao * mix(1.0, 0.6 + 0.4 * smoothstep(0.0, 0.5, h), 0.5); float wet = max(damp, uAir.w * (la == M_grass || la == M_meadow ? 0.4 : 0.9)); s.albedo *= mix(1.0, 0.50, wet); s.rough = mix(s.rough, 0.30, wet * 0.85); sl *= mix(1.0, 0.6, wet);
+  if (part != 1) { if (uHurts > 0.5) wound(s, sl, P, dx, dy, f, nA, nB); pool(s, sl, P, nA); s.normal = normalize(N + vec3(-sl.x, 0.0, -sl.y)); }
+  else { vec3 t = N.y > 0.7 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-N.z, 0.0, N.x)); s.normal = normalize(N - t * sl.x * 0.8 - vec3(0.0, sl.y * 0.8, 0.0)); }
+  s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f), 0.03, 1.0);
+  gl_FragColor = vec4(rudShade(s, vW), 1.0);
+}`;
+export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>): THREE.ShaderMaterial => rudMaterial({ name: 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: layerDefines(), rest });
+
+const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000;
+/** Buffers that are allocated once and written again for every place. */
+class Buffers {
+  readonly geo = new THREE.BufferGeometry(); readonly pos: Float32Array; readonly nor: Float32Array; readonly what: Float32Array; readonly idx: Uint32Array; v = 0; i = 0;
+  constructor(v: number, i: number) {
+    this.pos = new Float32Array(v * 3); this.nor = new Float32Array(v * 3); this.what = new Float32Array(v * 4); this.idx = new Uint32Array(i);
+    for (const [n, a, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['aWhat', this.what, 4]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(a, k)); this.geo.setIndex(new THREE.BufferAttribute(this.idx, 1)); this.geo.setDrawRange(0, 0); this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2400);
+  }
+  put(x: number, y: number, z: number, nx: number, ny: number, nz: number, a = 0, b = 0, c = 0, part = 0): number { const k = this.v++, l = Math.hypot(nx, ny, nz) || 1; this.pos[k * 3] = x; this.pos[k * 3 + 1] = y; this.pos[k * 3 + 2] = z; this.nor[k * 3] = nx / l; this.nor[k * 3 + 1] = ny / l; this.nor[k * 3 + 2] = nz / l; this.what[k * 4] = a; this.what[k * 4 + 1] = b; this.what[k * 4 + 2] = c; this.what[k * 4 + 3] = part; return k; }
+  tri(a: number, b: number, c: number): void { this.idx[this.i++] = a; this.idx[this.i++] = b; this.idx[this.i++] = c; }
+  done(): void { for (const n of ['position', 'normal', 'aWhat']) { const a = this.geo.getAttribute(n) as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.v * a.itemSize); a.needsUpdate = true; } const i = this.geo.index!; i.clearUpdateRanges(); i.addUpdateRange(0, this.i); i.needsUpdate = true; this.geo.setDrawRange(0, this.i); }
+}
+
+export class Terrain {
+  readonly land: THREE.Mesh; readonly walls: THREE.Mesh; readonly runways: THREE.Mesh; readonly uRim = { value: new THREE.Vector4(1200, 1520, 0, 0) };
+  /** This place has water. */ wet = false;
+  private readonly L = new Buffers(MAXV, MAXI); private readonly W = new Buffers(WALLV, WALLI); private readonly R = new Buffers(600, 3000);
+  constructor(uniforms: Record<string, THREE.IUniform>) {
+    const m = terrainMaterial({ ...uniforms, uRim: this.uRim }), over = terrainMaterial({ ...uniforms, uRim: this.uRim }, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    this.land = new THREE.Mesh(this.L.geo, m); this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
+  }
+  *load(l: PlaceLayout): Generator<void> {
+    const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.v = L.i = W.v = W.i = R.v = R.i = 0;
+    const X = (i: number) => Math.min(H, Math.max(-H, g.x0 + (i + i0) * CELL)), Z = (j: number) => Math.min(H, Math.max(-H, g.z0 + (j + j0) * CELL)), y = (x: number, z: number) => wildY(l, x, z);
+    /** Kind of every cell: 0 nothing to draw, 1 coarse, 2 fine. */
+    const sort = this.sort, node = this.node; sort.fill(0); node.fill(-1); this.wet = false; let hilly = 0;
+    for (let j = 0; j < nj; j++) {
+      for (let i = 0; i < ni; i++) {
+        const c = Math.floor((i + i0) / 4) - P.c0, r = Math.floor((j + j0) / 4) - P.r0; if (c >= 0 && r >= 0 && c < P.nc && r < P.nr && P.kind[c + P.nc * r] >= 0) { if (!this.wet && shoreAt(l.land, X(i), Z(j)) < 0) this.wet = true; continue; }
+        const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1), a = shoreAt(l.land, x0, z0), b = shoreAt(l.land, x1, z0), d = shoreAt(l.land, x0, z1), e = shoreAt(l.land, x1, z1), hi = Math.max(a, b, d, e), lo = Math.min(a, b, d, e); if (lo < 0) this.wet = true; if (hi < -30) continue; sort[i + ni * j] = lo < 18 ? 2 : 1; hilly = Math.max(hilly, heightAt(l.land, x0, z0));
+      }
+      if (j % 16 === 15) yield;
+    }
+    const point = (x: number, z: number, h: number) => { const e = 9; return L.put(x, h, z, y(x - e, z) - y(x + e, z), 2 * e, y(x, z - e) - y(x, z + e)); };
+    const corner = (i: number, j: number) => { const k = i + (ni + 1) * j; if (node[k] < 0) node[k] = point(X(i), Z(j), y(X(i), Z(j))); return node[k]; }, coarse = (i: number, j: number) => i >= 0 && j >= 0 && i < ni && j < nj && sort[i + ni * j] === 1, N = 4;
+    for (let j = 0; j < nj; j++) {
+      for (let i = 0; i < ni; i++) {
+        const k = sort[i + ni * j]; if (!k) continue;
+        if (k === 1) { if (L.i + 6 > MAXI) break; const a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1); if (Math.abs(L.pos[a * 3 + 1] - L.pos[d * 3 + 1]) < Math.abs(L.pos[b * 3 + 1] - L.pos[c * 3 + 1])) { L.tri(a, c, d); L.tri(a, d, b); } else { L.tri(a, c, b); L.tri(b, c, d); } continue; }
+        if (L.v + 25 > MAXV || L.i + 96 > MAXI) break;
+        const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1), first = L.v, y00 = y(x0, z0), y10 = y(x1, z0), y01 = y(x0, z1), y11 = y(x1, z1), w = coarse(i - 1, j), e = coarse(i + 1, j), n = coarse(i, j - 1), s = coarse(i, j + 1); // along a coarse neighbour the fine edge must be as straight as his
+        for (let q = 0; q <= N; q++) for (let p = 0; p <= N; p++) { const u = p / N, v = q / N, x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * v; let h = y(x, z); if (p === 0 && w) h = y00 + (y01 - y00) * v; else if (p === N && e) h = y10 + (y11 - y10) * v; else if (q === 0 && n) h = y00 + (y10 - y00) * u; else if (q === N && s) h = y01 + (y11 - y01) * u; point(x, z, h); }
+        for (let q = 0; q < N; q++) for (let p = 0; p < N; p++) { const a = first + p + q * (N + 1); L.tri(a, a + N + 1, a + N + 2); L.tri(a, a + N + 2, a + 1); }
+      }
+      if (j % 6 === 5) yield;
+    }
+    yield; yield* this.quays(l); this.runway(l);
+    this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();
+  }
+  private readonly sort = new Uint8Array(20000); private readonly node = new Int32Array(20000);
+  /** Walls along the line where a paved place meets the water: a coping stone, the wall down to below the water. On natural shores they sink into the beach. */
+  private *quays(l: PlaceLayout): Generator<void> {
+    const { W } = this, f = l.land, half = landHalf(f), S = f.cell / 4, s = (x: number, z: number) => shoreAt(f, x, z), P = Plots.of(l), g = l.grid;
+    const paved = (x: number, z: number) => { const c = Math.floor((x - g.x0) / g.pitch) - P.c0, r = Math.floor((z - g.z0) / g.pitch) - P.r0; if (c < 0 || r < 0 || c >= P.nc || r >= P.nr) return 0; const k = P.kind[c + P.nc * r]; return k >= 0 && k !== 9 ? 1 : 0; };
+    const ends: number[] = [];
+    const seg = (ax: number, az: number, bx: number, bz: number) => {
+      if (W.v + 16 > WALLV) return; const len = Math.hypot(bx - ax, bz - az), u = ax + az * 0.7, e = 1.5; if (len < 0.05) return; // the water is where shore falls
+      const nrm = (x: number, z: number): [number, number] => { const nx = s(x - e, z) - s(x + e, z), nz = s(x, z - e) - s(x, z + e), m = Math.hypot(nx, nz) || 1; return [nx / m, nz / m]; };
+      const A = nrm(ax, az), B = nrm(bx, bz), top = (x: number, z: number, n: [number, number]) => { const X = x - n[0] * 2, Z = z - n[1] * 2, k = Math.max(paved(X, Z), townAt(l, X, Z)); return k < 0.5 ? -9 : heightAt(f, X, Z) + KERB + 0.02; }, ta = top(ax, az, A), tb = top(bx, bz, B); if (ta < -5 && tb < -5) return; const ya = Math.max(ta, -3.4), yb = Math.max(tb, -3.4);
+      const at = (x: number, z: number, n: [number, number], y: number, off: number, nx: number, ny: number, nz: number, v: number, w: number) => W.put(x + n[0] * off, y, z + n[1] * off, nx, ny, nz, v, w, 0, 1), v0 = u, v1 = u + len, quad = (a: number, b: number, c: number, d: number) => { W.tri(a, c, b); W.tri(b, c, d); };
+      const rows: [number, number, number, number, number][] = [[-0.62, 0, 0, 1, -0.62], [-0.04, 0, 0, 1, -0.04], [0.02, -0.05, 1, 0.55, 0.02], [0.02, -0.38, 1, 0, 0.35], [-0.10, -0.40, 1, 0, 0.42], [-0.06, -6.2, 1, 0, 6.2]]; let pa = -1, pb = -1; // offset from the line, below the top, normal outwards and up, texture
+      for (const [off, dy, no, nu, w] of rows) { const a = at(ax, az, A, ya + dy, off, A[0] * no, nu, A[1] * no, v0, w), b = at(bx, bz, B, yb + dy, off, B[0] * no, nu, B[1] * no, v1, w); if (pa >= 0) quad(pa, pb, a, b); pa = a; pb = b; }
+    };
+    for (let j = 0; j < f.n - 1; j++) {
+      for (let i = 0; i < f.n - 1; i++) {
+        const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) continue; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += Math.max(paved(x0 + p * f.cell, z0 + q * f.cell), townAt(l, x0 + p * f.cell, z0 + q * f.cell)); if (any < 0.3) continue;
+        for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
+          const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
+          for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }
+          for (let e = 0; e + 3 < ends.length; e += 4) { let [ax, az, bx, bz] = [ends[e], ends[e + 1], ends[e + 2], ends[e + 3]]; const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = s(mx - 1, mz) - s(mx + 1, mz), nz = s(mx, mz - 1) - s(mx, mz + 1); if ((bx - ax) * nz - (bz - az) * nx < 0) [ax, az, bx, bz] = [bx, bz, ax, az]; seg(ax, az, bx, bz); }
+        }
+      }
+      if (j % 8 === 7) yield;
+    }
+  }
+  /** Strips for aircraft: RoadUse 'runway' and the one of the desert base. */
+  private runway(l: PlaceLayout): void {
+    const { R } = this, strip = (x: number, z: number, yaw: number, len: number, wid: number, y: number) => { const c = Math.cos(yaw), s = Math.sin(yaw), n = 12; if (R.v + 2 * (n + 1) > 600) return; const first = R.v; for (let i = 0; i <= n; i++) { const v = (i / n - 0.5) * len; for (const u of [-wid / 2, wid / 2]) R.put(x + u * c + v * s, y + heightAt(l.land, x, z) + 0.02, z - u * s + v * c, 0, 1, 0, u, v, len / 2, 2); } for (let i = 0; i < n; i++) { const a = first + i * 2; R.tri(a, a + 2, a + 1); R.tri(a + 1, a + 2, a + 3); } };
+    for (const r of l.roads) if (r.kind === 'runway') { const m = (r.lo + r.hi) / 2; if (r.axis === 0) strip(m, r.line, Math.PI / 2, r.hi - r.lo, r.width, r.y); else strip(r.line, m, 0, r.hi - r.lo, r.width, r.y); } if (l.base) { const r = l.base.runway; strip(r.x, r.z, r.yaw, r.length, r.width, 0); }
+  }
+}

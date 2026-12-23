@@ -97,7 +97,7 @@ export const replayInput = (frames: readonly InputFrame[], step: number): InputF
 export interface RunResult { ok: boolean; score: number; claimed: number; steps: number; stats: RunStats; name: string; /** What ended the world, if anything did. */ doom: DoomCause | null }
 /** Re-simulate a replay headlessly. ok = same sim version, same score, same length. Needs `await initPhysics()` first; throws on malformed codes. */
 export function runReplay(code: string): RunResult {
-  const r = decodeReplay(code), sim = createSim();
+  const r = decodeReplay(code), sim = createSim(r.start);
   try {
     while (sim.phase !== 'settled' && sim.step < r.steps) { sim.tick(replayInput(r.frames, sim.step)); sim.drain(); }
     return { ok: r.v === GAME.SIM_VERSION && sim.phase === 'settled' && sim.step === r.steps && sim.total === r.score, score: sim.total, claimed: r.score, steps: sim.step, stats: { ...sim.stats }, name: r.name, doom: sim.doom?.cause ?? null };

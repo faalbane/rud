@@ -1,15 +1,32 @@
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { laneX } from '../src/sim/city.ts'; import { layoutOf } from '../src/sim/places/index.ts';
-import { CITY } from '../src/config.ts';
+/** Draws places as pictures: node --import tsx scripts/map.ts [n ...]  ->  shots/map-<id>.svg, and says what is wrong with them. */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { laneX } from '../src/sim/city.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
-const c = layoutOf(1); const col: Record<string,string> = { glass:'#4aa3ff', concrete:'#bbb', brick:'#b5543a', deco:'#e0b060', brutalist:'#777', retail:'#5fc08a', warehouse:'#7f8fa0', parking:'#999', stadium:'#fff', deck:'#666', tank:'#f44', container:'#c70', billboard:'#fff', canopy:'#f80', house:'#cda', crane:'#f60', ship:'#358', greenhouse:'#7f9' };
-let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-620 -500 1240 1040" width="1240" height="1040" style="background:#1a1f26"><rect x="-620" y="${CITY.SHORE_Z}" width="1240" height="100" fill="#0a2a44"/>`;
-for (let i=0;i<=10;i++) s+=`<rect x="${-490+i*96}" y="-480" width="20" height="900" fill="#333"/>`; for (let j=0;j<=8;j++) s+=`<rect x="-576" y="${-394+j*96}" width="1152" height="20" fill="#333"/>`;
-for (const b of c.structures) { const w=b.nx*b.sx,d=b.nz*b.sz; s+=`<g transform="translate(${b.x},${b.z}) rotate(${-b.yaw*180/Math.PI})"><rect x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" fill="${col[b.style]}" fill-opacity="${0.35+Math.min(.65,b.ny/24)}" stroke="#000" stroke-width=".6"/></g>`; }
-for (const v of c.vehicles) { const L=VEHICLES[v.type].l,W=VEHICLES[v.type].w; const x=v.axis===0&&v.mode?laneX(v,0):v.x, z=v.axis===2&&v.mode?laneX(v,0):v.z; s+=`<rect x="${-W/2}" y="${-L/2}" width="${W}" height="${L}" fill="#ff0" transform="translate(${x},${z}) rotate(${-v.yaw*180/Math.PI})"/>`; }
-for (const p of c.props) s+=`<circle cx="${p.x}" cy="${p.z}" r="1.2" fill="${p.type==='tree'||p.type==='palm'?'#2c4':'#f6f'}"/>`;
-for (const z of c.zones) s+=`<circle cx="${z.x}" cy="${z.z}" r="${z.r}" fill="none" stroke="#fff" stroke-dasharray="4"/><text x="${z.x}" y="${z.z}" fill="#fff" font-size="12" text-anchor="middle">${z.name}</text>`;
-s+=`<circle cx="${c.donut.x}" cy="${c.donut.z}" r="8" fill="#f8c"/></svg>`; mkdirSync('shots',{recursive:true}); writeFileSync('shots/map.svg', s);
-// overlap test (axis-aligned only)
-let bad=0; const S=c.structures.filter(b=>b.yaw===0&&b.style!=='deck'); for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++){const a=S[i],b=S[j]; if(Math.abs(a.x-b.x)<(a.nx*a.sx+b.nx*b.sx)/2-.3&&Math.abs(a.z-b.z)<(a.nz*a.sz+b.nz*b.sz)/2-.3){bad++;console.log('overlap',a.name,a.x|0,a.z|0,'/',b.name,b.x|0,b.z|0)}} console.log('structure overlaps',bad);
-let inb=0; for(const v of c.vehicles.filter(v=>v.mode===0&&v.y<5)) for(const b of S) if(b.y<3&&b.style!=='canopy'&&Math.abs(v.x-b.x)<b.nx*b.sx/2+.8&&Math.abs(v.z-b.z)<b.nz*b.sz/2+2){inb++;console.log('car in',b.name,v.type,v.x|0,v.z|0);break} console.log('parked cars inside buildings',inb);
+import { layoutOf, PLACES, streetsOf } from '../src/sim/places/index.ts';
+import { coverAt, heightAt, landHalf, shoreAt } from '../src/sim/places/land.ts';
+import { audit, reach } from './audit.ts';
+
+const FILL: Record<string, string> = { glass: '#4aa3ff', concrete: '#c9c6bf', brick: '#b5543a', deco: '#e0b060', brutalist: '#777', retail: '#5fc08a', warehouse: '#8d9db0', parking: '#999', stadium: '#fff', deck: '#5b5f66', tank: '#ff4a3c', container: '#c70', billboard: '#fff', canopy: '#ff8a00', house: '#cda', crane: '#ff6a1a', ship: '#3f6fa0', greenhouse: '#7f9', cooling: '#ddd', dome: '#eee', silo: '#fff' };
+const GROUND = ['#16405c', '#3b3d40', '#2c4a2c', '#46583a', '#6d6a3f', '#7d6f56', '#dfe8ee'], esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+for (const n of process.argv.length > 2 ? process.argv.slice(2).map(Number) : PLACES.map((p) => p.n)) {
+  const t0 = performance.now(), L = layoutOf(n), ms = performance.now() - t0, b = L.bounds, x0 = b.x0 - 60, z0 = b.z0 - 60, W = b.x1 + 60 - x0, H = b.z1 + 60 - z0, half = landHalf(L.land), out: string[] = [];
+  const at = (x: number, z: number, yaw: number, w: number, d: number, extra: string) => out.push(`<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" transform="translate(${x.toFixed(1)},${z.toFixed(1)}) rotate(${((-yaw * 180) / Math.PI).toFixed(1)})" ${extra}/>`);
+  for (let z = Math.floor(z0 / 8) * 8; z < z0 + H; z += 8) for (let x = Math.floor(x0 / 8) * 8, from = x, last = ''; x <= x0 + W + 8; x += 8) { const wet = shoreAt(L.land, x + 4, z + 4) < 0, h = heightAt(L.land, x + 4, z + 4), c = Math.abs(x) > half || Math.abs(z) > half || x > x0 + W ? '' : wet ? GROUND[0] : h > 4 ? `hsl(35,22%,${(24 + Math.min(h, 120) / 3).toFixed(0)}%)` : GROUND[coverAt(L.land, x + 4, z + 4) || 1]; if (c !== last) { if (last) out.push(`<rect x="${from}" y="${z}" width="${x - from}" height="8.3" fill="${last}"/>`); from = x; last = c; } }
+  for (const s of streetsOf(L)) out.push(s.axis === 0 ? `<rect x="${s.lo}" y="${s.line - 10}" width="${s.hi - s.lo}" height="20" fill="#1d1f22"/>` : `<rect x="${s.line - 10}" y="${s.lo}" width="20" height="${s.hi - s.lo}" fill="#1d1f22"/>`);
+  for (const t of L.tunnels) out.push(t.axis === 0 ? `<rect x="${t.lo}" y="${t.line - 9}" width="${t.hi - t.lo}" height="18" fill="#000" stroke="#0ff" stroke-width=".7"/>` : `<rect x="${t.line - 9}" y="${t.lo}" width="18" height="${t.hi - t.lo}" fill="#000" stroke="#0ff" stroke-width=".7"/>`);
+  for (const s of [...L.structures].sort((p, q) => p.y + p.ny * p.sy - q.y - q.ny * q.sy)) {
+    const h = s.ny * s.sy, solid = (ix: number, iz: number) => { for (let iy = 0; iy < s.ny; iy++) if (!s.mask || s.mask[ix + s.nx * (iz + s.nz * iy)]) return true; return false; };
+    if (s.mask && s.nx * s.nz < 120) { out.push(`<g transform="translate(${s.x.toFixed(1)},${s.z.toFixed(1)}) rotate(${((-s.yaw * 180) / Math.PI).toFixed(1)})" fill="${FILL[s.style]}" fill-opacity="${(0.4 + Math.min(0.6, h / 200)).toFixed(2)}">`); for (let iz = 0; iz < s.nz; iz++) for (let ix = 0; ix < s.nx; ix++) if (solid(ix, iz)) out.push(`<rect x="${((ix - s.nx / 2) * s.sx).toFixed(1)}" y="${((iz - s.nz / 2) * s.sz).toFixed(1)}" width="${s.sx.toFixed(1)}" height="${s.sz.toFixed(1)}"/>`); out.push('</g>'); }
+    at(s.x, s.z, s.yaw, s.nx * s.sx, s.nz * s.sz, `fill="${s.mask && s.nx * s.nz < 120 ? 'none' : FILL[s.style]}" fill-opacity="${(0.4 + Math.min(0.6, h / 200)).toFixed(2)}" stroke="${s.explosive ? '#f00' : s.hero ? '#fff' : '#000'}" stroke-width="${s.explosive ? 1.4 : 0.6}"`);
+    if (s.explosive) out.push(`<circle cx="${s.x}" cy="${s.z}" r="${s.explosive.radius}" fill="none" stroke="#f33" stroke-width=".5" stroke-dasharray="3 3"/>`);
+  }
+  for (const v of L.vehicles) at(v.axis === 0 && v.mode ? laneX(v, 0) : v.x, v.axis === 2 && v.mode ? laneX(v, 0) : v.z, v.yaw, VEHICLES[v.type].w, VEHICLES[v.type].l, `fill="${v.type === 'tanker' ? '#f33' : v.mode === 1 ? '#7f7' : v.mode === 2 ? '#fa3' : '#ff5'}"`);
+  for (const p of L.props) out.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.z.toFixed(1)}" r="1.3" fill="${p.type === 'tree' || p.type === 'palm' ? '#3b5' : '#f6f'}"/>`);
+  for (const z of L.zones) out.push(`<circle cx="${z.x}" cy="${z.z}" r="${z.r}" fill="none" stroke="#fff" stroke-dasharray="5 4"/><text x="${z.x}" y="${z.z + z.r + 13}" fill="#fff" font-size="13" text-anchor="middle" font-family="sans-serif">${esc(z.name)}</text>`);
+  for (const p of L.pickups) out.push(`<circle cx="${p.x}" cy="${p.z}" r="${p.stage === 'approach' ? 40 : 7.5}" fill="${p.type === 'x4' || p.type === 'x2' ? '#0f8' : p.type === 'heartbreaker' ? '#f0a' : p.type === 'crashbreaker' ? '#f80' : p.type === 'fuel' ? '#0cf' : '#fd0'}" fill-opacity=".8" stroke="#000"/><text x="${p.x}" y="${p.z - 10}" fill="#fff" font-size="10" text-anchor="middle" font-family="sans-serif">${p.type} ${p.y.toFixed(0)}</text>`);
+  for (const a of L.airborne) out.push(`<circle cx="${a.x}" cy="${a.z}" r="4" fill="#fff"/>`); for (const v of L.visitors) out.push(`<polyline points="${v.path.map((p) => `${p[0]},${p[2]}`).join(' ')}" fill="none" stroke="#9ff" stroke-width=".6"/>`);
+  mkdirSync('shots', { recursive: true }); writeFileSync(`shots/map-${L.def.id}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${z0} ${W} ${H}" width="${Math.round(W)}" height="${Math.round(H)}" style="background:#0c1a26">${out.join('')}</svg>`);
+  console.log(`${n} ${L.def.name}: ${ms.toFixed(0)} ms, ${L.structures.length} structures, ${L.totalCells} cells, ${L.vehicles.length} vehicles, ${L.props.length} props, worth ${(L.worth / 1e9).toFixed(1)} B, highest ${(b.y1 - 4).toFixed(0)} m; moving ${L.vehicles.filter((v) => v.mode === 1).length}, crawling ${L.vehicles.filter((v) => v.mode === 2).length}`);
+  const [fuel] = L.pickups, course = (Math.atan2(-fuel.x, fuel.z) * 180) / Math.PI; console.log('   straight dives that catch a sign:', L.pickups.filter((p) => p.stage === 'crash').map((p) => `${p.type} ${(100 * reach(L, p, course)).toFixed(0)} %`).join(', '));
+  for (const w of audit(L)) console.log('  ', w);
+}

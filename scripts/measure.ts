@@ -1,0 +1,85 @@
+/**
+ * What a crash is like, in numbers: how long nothing new happens, what the money comes from, whether the wreck stays where the action is, how much of the traffic gets it, what a tick costs.
+ * npx tsx scripts/measure.ts [place] [name filter] [--bot idle|hunter|beginner] [--ledger] [--trace]
+ */
+import { INPUT_EVERY } from '../src/config.ts';
+import type { InputFrame, SimEvent } from '../src/types.ts';
+import { laneX } from '../src/sim/city.ts';
+import { dive, type Dive } from '../src/sim/dive.ts';
+import { layoutOf } from '../src/sim/places/index.ts';
+import { Rng } from '../src/sim/rng.ts';
+import { initPhysics, type RudSim } from '../src/sim/sim.ts';
+
+export type Hand = (s: RudSim) => InputFrame;
+const none = (): InputFrame => ({ sx: 0, sy: 0, burn: false, boom: false }), full = (v: number) => Math.max(-7, Math.min(7, Math.round(v * 7)));
+/** Nobody at the controls. */
+export const idle: Hand = none;
+/** Holds the stick towards the most expensive thing still standing nearby and uses whatever is ready. */
+export const hunter: Hand = (s) => {
+  const o = none(), p = s.rocket.pos, { hx, hz } = s.wreck; if (!s.rocket.live) return o; let best = 0, bx = 0, bz = 0;
+  for (const S of s.layout.structures) { const dx = S.x - p[0], dz = S.z - p[2], d = Math.hypot(dx, dz); if (d > 170 || d < 8) continue; const v = s.destruct.count[S.id] * S.cellValue / (50 + d); if (v > best) { best = v; bx = dx / d; bz = dz / d; } }
+  if (best) { o.sx = full(-hz * bx + hx * bz); o.sy = full(hx * bx + hz * bz); } o.boom = s.boomReady && s.sinceImpact % 6 < 3; return o;
+};
+/** Presses something, holds it for a second or two, lets go, presses something else. */
+export const beginner = (seed: number): Hand => {
+  const r = new Rng(seed); let until = 0, x = 0, y = 0;
+  return (s) => { if (s.crashSeconds > until) { until = s.crashSeconds + r.range(0.6, 2.2); const k = r.int(0, 5); x = k === 0 ? 7 : k === 1 ? -7 : 0; y = k === 2 || k === 3 ? 7 : k === 4 ? -7 : 0; } return { sx: x, sy: y, burn: false, boom: s.boomReady && s.step % 40 < 3 }; };
+};
+
+export interface Report {
+  name: string; total: number; medal: number; damage: number; /** Player's seconds from the hit to the invoice. */ seconds: number; /** Longest wait for something new in the first ten seconds. */ gap: number; /** New things per second in the first ten. */ news: number;
+  /** Millions, by where they came from. */ money: Record<string, number>; /** Metres from the hit: at the end, and at most. */ rest: number; far: number; /** Of the vehicles within 100 m of the hit: how many there were, how many are wrecks now. */ near: number; share: number;
+  vehicles: number; buildings: number; down: number; booms: number[]; /** Milliseconds per tick. */ tick: number; worst: number; bodies: number; chain: number;
+}
+/** Milliseconds of processor time: the machine may be busy with other things. */
+const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+const HEAVY = ['bus', 'semi', 'tanker', 'mixer', 'garbage', 'schoolbus', 'boxtruck'];
+/** Something the player would call "and then". */
+function news(e: SimEvent, s: RudSim, seen: Set<string>): string | null {
+  const once = (k: string) => (seen.has(k) ? null : (seen.add(k), k));
+  if (e.t === 'explosion') return e.radius >= 11 && e.kind !== 'fuel' ? e.kind : null;
+  if (e.t === 'cluster') return e.cells >= 30 ? once('c' + e.s) : null; if (e.t === 'clusterHit') return e.crushed >= 3 ? once('h' + e.id) : null;
+  if (e.t === 'boom' || e.t === 'boomReady' || e.t === 'medal' || e.t === 'wave' || e.t === 'ignite' || e.t === 'pickup' || e.t === 'spill' || e.t === 'slam') return e.t;
+  if (e.t === 'damage') return e.first && e.key[0] === 's' ? once(e.key) : null;
+  return e.t === 'vehicle' && e.first && HEAVY.includes(s.layout.vehicles[e.id].type) ? once('v' + e.id) : null;
+}
+export function watch(s: RudSim, hand: Hand, name = '', trace = false): Report {
+  const x0 = s.wreck.ox, z0 = s.wreck.oz, near: number[] = [];
+  for (const v of s.layout.vehicles) { const a = v.mode ? laneX(v, s.time) : 0, dx = (v.mode && v.axis === 0 ? a : v.x) - x0, dz = (v.mode && v.axis === 2 ? a : v.z) - z0; if (dx * dx + dz * dz < 1e4) near.push(v.id); }
+  const seen = new Set<string>(), booms: number[] = [], at: number[] = [0], log: string[] = []; let o = none(), far = 0, spent = 0, worst = 0, n = 0, bodies = 0;
+  while (s.settledStep < 0 && s.phase !== 'doom' && n++ < 4000) {
+    if (s.step % INPUT_EVERY === 0) o = hand(s); const t = cpu(); s.tick(o); const ms = cpu() - t; spent += ms; if (ms > worst) worst = ms; bodies = Math.max(bodies, s.phys.activeCount);
+    const p = s.rocket.pos, d = Math.hypot(p[0] - x0, p[2] - z0), heard: string[] = []; far = Math.max(far, d);
+    for (const e of s.drain()) { if (e.t === 'boom') booms.push(+s.crashSeconds.toFixed(1)); const k = news(e, s, seen); if (k) { heard.push(k); if (s.crashSeconds > at[at.length - 1] + 0.12) at.push(s.crashSeconds); } }
+    if (trace && (heard.length || n % 30 === 0)) log.push([s.crashSeconds.toFixed(2) + ' s', 'x' + s.timeScale.toFixed(2), (s.total / 1e6).toFixed(0) + ' M', 'v' + s.stats.vehicles, 'd' + d.toFixed(0), 'y' + p[1].toFixed(0), s.rocket.speed.toFixed(0) + ' m/s', 'boom ' + s.boomIn, 'act ' + s.phys.activeCount, ...heard].join('  '));
+  }
+  if (trace) console.log(log.join('\n')); const early = at.filter((t) => t <= 10), ends = [...early, 10]; let gap = 0; for (let k = 1; k < ends.length; k++) gap = Math.max(gap, ends[k] - ends[k - 1]);
+  const money: Record<string, number> = {}; for (const i of s.ledger.values()) { const k = i.kind === 'bonus' ? i.key.slice(2) : i.kind; money[k] = (money[k] ?? 0) + i.value / 1e6; } for (const k in money) money[k] = +money[k].toFixed(1);
+  const p = s.rocket.pos; let w = 0; for (const v of near) w += s.vehicleWrecked[v];
+  return { name, total: s.total, medal: s.medal, damage: s.damage, seconds: s.crashSeconds, gap, news: early.length / 10, money, rest: Math.hypot(p[0] - x0, p[2] - z0), far, near: near.length, share: near.length ? w / near.length : 0, vehicles: s.stats.vehicles, buildings: s.stats.structures, down: s.stats.collapsed, booms, tick: spent / n, worst, bodies, chain: s.stats.biggestChain };
+}
+/** The obvious target from three sides, everything with a sign on it, and two runs along a street. */
+export function dives(place: number): (Dive & { name: string })[] {
+  const L = layoutOf(place), out: (Dive & { name: string })[] = [];
+  for (const [yaw, n] of [[0, 'S'], [1.2, 'E'], [-2, 'NW']] as const) out.push({ name: 'centre from ' + n, place, at: [0, 30, 0], yaw, pitch: -0.65, speed: 620 });
+  for (const z of L.zones.slice(1)) out.push({ name: z.name, place, at: [z.x, 12, z.z], yaw: 0.35, pitch: -0.6, speed: 560 });
+  const G = L.grid, x = G.x0 + Math.round(-G.x0 / G.pitch) * G.pitch, z = G.z0 + Math.round(-G.z0 / G.pitch) * G.pitch;
+  out.push({ name: 'avenue, low', place, at: [x + 2, 1, 60], yaw: 0.02, pitch: -0.1, speed: 420 }, { name: 'cross street', place, at: [40, 1, z + 2], yaw: 1.57, pitch: -0.16, speed: 260 });
+  return out;
+}
+const cash = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(2) + ' B' : (v / 1e6).toFixed(0) + ' M').padStart(8), num = (v: number, w: number, d = 0) => v.toFixed(d).padStart(w);
+const line = (r: Report, booms: string, tail: string) => [r.name.padEnd(22), cash(r.total), ' ' + r.medal, num(r.seconds, 5, 1), num(r.gap, 4, 1), num(r.news, 4, 1), num(r.rest, 5), num(r.far, 4), num(r.near, 4), num(r.share * 100, 4) + '%', num(r.vehicles, 4), num(r.buildings, 3), num(r.down, 3), booms.padEnd(15), num(r.tick, 5, 2), num(r.worst, 5, 1), num(r.bodies, 4), tail].join(' ');
+
+if (process.argv[1]?.includes('measure')) {
+  const args = process.argv.slice(2), opt = (n: string) => { const k = args.indexOf(n); return k < 0 ? null : args.splice(k, 2)[1]; }, bot = opt('--bot') ?? 'hunter', trace = args.includes('--trace'), ledger = args.includes('--ledger'), rest = args.filter((a) => !a.startsWith('--')), place = +(rest[0] ?? 1), want = rest[1]?.toLowerCase();
+  await initPhysics(); { const s = dive({ place, at: [0, 30, 0] }); for (let k = 0; k < 200; k++) s.tick(none()); s.free(); }
+  console.log(`place ${place}, ${bot}\n${'dive'.padEnd(22)}    total md   sec  gap news  rest  far near wreck  veh bld dwn booms              ms   max  act money (M)`);
+  const all: Report[] = [];
+  for (const d of dives(place)) {
+    if (want && !d.name.toLowerCase().includes(want)) continue; let s: RudSim; try { s = dive(d); } catch { console.log(d.name, 'hits nothing'); continue; }
+    const r = watch(s, bot === 'idle' ? idle : bot === 'beginner' ? beginner(d.name.length) : hunter, d.name, trace); all.push(r);
+    console.log(line(r, r.booms.join(' '), Object.entries(r.money).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + v).join(', ')));
+    if (ledger) for (const i of [...s.ledger.values()].sort((a, b) => b.value - a.value).slice(0, 25)) console.log('    ', cash(i.value), i.label); s.free();
+  }
+  if (all.length > 1) { const avg = { ...all[0], name: 'average' }; for (const k of Object.keys(avg) as (keyof Report)[]) if (typeof avg[k] === 'number') (avg as unknown as Record<string, number>)[k] = all.reduce((a, r) => a + (r[k] as number), 0) / all.length; console.log(line(avg, '', '')); }
+}
