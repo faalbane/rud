@@ -82,10 +82,10 @@ export class Traffic {
 
   // ───────────── driving ─────────────
   step(): void {
-    const { sim, phys, tiles } = this, step = sim.step, V = sim.layout.vehicles; this.conduct();
-    // those who are still following their lane: is something in the way?
+    const { sim, phys, tiles } = this, step = sim.step, V = sim.layout.vehicles, w = sim.rocket.pos, rare = (step & 12) !== 0; this.conduct();
+    // those who are still following their lane: is something in the way? Far from the wreck nobody looks more often than four times a second
     for (let q = step & 3; q < this.moving.length; q += 4) {
-      const i = this.moving[q]; if (phys.awake[i]) continue; const d = V[i], a = laneX(d, sim.time); if (inTunnel(sim.layout, d, a)) continue; const x = d.axis === 0 ? a : d.x, z = d.axis === 2 ? a : d.z, t = tiles.at(x, z); if (t < 0) continue;
+      const i = this.moving[q]; if (phys.awake[i]) continue; const d = V[i], a = laneX(d, sim.time); if (inTunnel(sim.layout, d, a)) continue; const x = d.axis === 0 ? a : d.x, z = d.axis === 2 ? a : d.z; if (rare && (Math.abs(x - w[0]) > 300 || Math.abs(z - w[2]) > 300)) continue; const t = tiles.at(x, z); if (t < 0) continue;
       if (d.y < 5 && tiles.crush[t] >= step - 4 && tiles.crush[t] > 0) { phys.buried(phys.wake(i, 0, 0, 0, 0, 0, 0)); continue; }
       if (this.gap(x, z, d.y, d.axis, d.dir, this.specs[i], -1).far < d.speed * d.speed / (2 * BRAKE) + 14) this.drive(i, d, x, z, d.speed, sim.rng.int(6, 30));
     }
