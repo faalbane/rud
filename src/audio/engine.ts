@@ -2,14 +2,15 @@
 import type { AudioEngine, AudioFrame } from '../contracts.ts';
 import { CRASH, GLOBE } from '../config.ts';
 import type { SimEvent, SimView, VehicleDef, Vec3 } from '../types.ts';
-import { audioAssets, loadAudioAssets, type Assets, type Sound } from './assets.ts';
+import { audioAssets, type Assets, type Sound } from './assets.ts';
 import { clamp, Desk, mixf, smooth } from './desk.ts';
 import { Loop, Mixer, type Bus, type PlayOpts, type Voice } from './mixer.ts';
 import { Score } from './score.ts';
+import { Street } from './street.ts';
 import { Voyage } from './voyage.ts';
 import { Wreckage } from './wreckage.ts';
 
-export { loadAudioAssets, type Assets } from './assets.ts';
+export { audioAssets, loadAudioAssets, prepareAudio, type Assets } from './assets.ts';
 
 type Ev<T extends SimEvent['t']> = Extract<SimEvent, { t: T }>;
 /** Level of the music under the crash: felt, never in front of what breaks. */
@@ -19,44 +20,42 @@ interface Alarm { v: VehicleDef; loop: Loop; from: number; until: number; dying:
 
 /** tap: for the bench in dev/audio.html, which listens to one storey at a time. */
 export function createAudio(ctx: BaseAudioContext, assets?: Assets, tap?: (mix: Mixer) => void): AudioEngine {
-  const mix = new Mixer(ctx), hush = mix.out; tap?.(mix); let e: Engine | null = null, muted = false;
-  const boot = () => { const a = assets ?? audioAssets(); return a ? (e ??= new Engine(mix, a)) : null; };
-  if (!boot()) loadAudioAssets(ctx).catch((err) => console.warn('[audio] no sound today', err));
+  const mix = new Mixer(ctx), hush = mix.out, e = new Engine(mix, assets ?? audioAssets()); tap?.(mix); let muted = false;
   return {
     output: hush,
-    update(f, now) { boot()?.update(f, now); },
-    ui(s) { boot()?.ui(s, ctx.currentTime); },
+    update(f, now) { e.update(f, now); },
+    ui(s) { e.ui(s, ctx.currentTime); },
     setMuted(m) { if (m === muted) return; muted = m; hush.gain.cancelScheduledValues(ctx.currentTime); hush.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.02); },
-    reset(now) { boot()?.reset(now); },
+    reset(now) { e.reset(now); },
   };
 }
 
 class Engine {
-  private d: Desk; private score: Score; private wreck: Wreckage; private trip: Voyage; private loops: Record<'engine' | 'scream' | 'tear' | 'entry' | 'rattle' | 'wind' | 'city', Loop>;
+  private d: Desk; private score: Score; private wreck: Wreckage; private trip: Voyage; private street: Street; private loops: Record<'engine' | 'scream' | 'tear' | 'entry' | 'rattle' | 'wind' | 'city' | 'surf', Loop>;
   // run state
-  private crashT = -1; private slow = 0; private burn = 0; private burnFor = 0; private riser: Voice | null = null; private beat = 0; private wasSlow = 0; private music = -1; private sec = 0; private lastFuel = 1; private leak = 0;
-  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = ''; /** The highest medal still to be announced, and when. */ private award = 0; private awardAt = 0;
+  private crashT = -1; private dive = 0; private slow = 0; private burn = 0; private burnFor = 0; private riser: Voice | null = null; private beat = 0; private wasSlow = 0; private music = -1; private sec = 0; private lastFuel = 1; private leak = 0;
+  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = ''; /** Something stands here that can end more than an evening: its sounds are unpacked on the way down. */ private special = false; /** The highest medal still to be announced, and when. */ private award = 0; private awardAt = 0;
 
-  constructor(private mix: Mixer, a: Assets) {
-    const d = (this.d = new Desk(mix, a)); this.score = new Score(mix, a); this.wreck = new Wreckage(d); this.trip = new Voyage(d, this.score);
-    this.loops = { engine: d.loop('engine', { wide: true, tau: 0.03 }), scream: d.loop('scream', { wide: true, tau: 0.05 }), tear: d.loop('tear', { wide: true, tau: 0.08 }), entry: d.loop('entry', { wide: true, tau: 0.1 }), rattle: d.loop('rattle', { wide: true, tau: 0.08 }), wind: d.loop('wind', { wide: true, tau: 0.15 }), city: d.loop('city', { wide: true, tau: 0.4 }) };
+  constructor(private mix: Mixer, private a: Assets) {
+    const d = (this.d = new Desk(mix, a)); this.score = new Score(mix, a); this.wreck = new Wreckage(d); this.trip = new Voyage(d, this.score); this.street = new Street(d);
+    this.loops = { engine: d.loop('engine', { wide: true, tau: 0.03 }), scream: d.loop('scream', { wide: true, tau: 0.05 }), tear: d.loop('tear', { wide: true, tau: 0.08 }), entry: d.loop('entry', { wide: true, tau: 0.1 }), rattle: d.loop('rattle', { wide: true, tau: 0.08 }), wind: d.loop('wind', { wide: true, tau: 0.15 }), city: d.loop('city', { wide: true, tau: 0.4 }), surf: d.loop('surf', { wide: true, tau: 0.5 }) };
   }
 
   reset(now: number): void {
-    this.d.reset(now); this.wreck.reset(); this.trip.reset(); for (const a of this.alarms) a.loop.stop(now); this.score.stop(now, 0.03); this.mix.open(now);
-    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.scene = ''; this.T = 99; this.dive = 0;
+    this.d.reset(now); this.wreck.reset(); this.trip.reset(); this.street.reset(); for (const a of this.alarms) a.loop.stop(now); this.score.stop(now, 0.03); this.mix.open(now);
+    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.scene = ''; this.dive = 0;
   }
 
   ui(s: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now: number): void {
     const p = (k: Sound, gain: number, o: PlayOpts = {}) => { this.d.one(k, now, { bus: 'ui', gain, prio: 5, ...o }); };
-    if (s === 'hover') { if (this.d.every('hover', 0.04, now)) p('hover', 0.5); } else if (s === 'click') p('click', 0.8); else if (s === 'tick') p('tick', 0.5); else if (s === 'cash') p('cash', 0.55); else if (s === 'print') p('printer', 0.6);
+    if (s === 'hover') { if (this.d.every('hover', 0.04, now)) p('hover', 0.5); } else if (s === 'click') p('click', 0.8); else if (s === 'tick') p(this.d.pick('tick'), 0.5); else if (s === 'cash') p('cash', 0.55); else if (s === 'print') p('printer', 0.6);
     else { p('stamp', 1); if (s === 'record') { p('record', 0.75, { delay: 0.22 }); this.mix.duck(now + 0.15, 0.75, 1.9, 0.5); } }
   }
 
   update(f: AudioFrame, now: number): void {
     const { sim, realDt: dt } = f, { d, mix } = this; d.look(f.cam); const moon = sim.world === 'moon';
     const billed = f.screen === 'invoice' || f.screen === 'clip' || (f.screen === 'board' && f.mode === 'tour'), scene = f.mode === 'menu' ? 'menu' : sim.doom ? 'doom' : billed ? 'bill' : f.tour ? 'tour' : sim.phase === 'settled' ? 'crash' : sim.phase;
-    if (scene !== this.scene) this.enter(scene, now, moon);
+    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim.globe); if (scene === 'approach') this.street.arrive(sim.place); }
     if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
@@ -79,11 +78,12 @@ class Engine {
 
   /** Out there the music is far away: it comes closer when there is somewhere to go. */
   private launch(now: number, attack: number): void { this.score.hit(now, 0.46, 0, attack); this.mix.musicCut.jump(7000, now); this.mix.musicCut.to(2600, now, 1.2); }
-  private enter(scene: string, now: number, moon: boolean): void {
-    const was = this.scene, S = this.score; this.scene = scene;
-    if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9, false); this.mix.musicCut.jump(900, now); }
-    else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else this.launch(now, 0.02); }
-    else if (scene === 'approach') { S.hit(now, 0.26, 0.3, 0.003, was === ''); this.mix.musicCut.jump(20000, now); }
+  private enter(scene: string, now: number, moon: boolean, G: SimView['globe']): void {
+    const was = this.scene, S = this.score; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
+    if (scene === 'docking' || scene === 'lunar' || scene === 'doom' || (scene === 'approach' && this.special)) void this.a.want('pads').catch(() => {});
+    if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9); this.mix.musicCut.jump(900, now); }
+    else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else { this.launch(now, 0.35); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } } } // who starts above the roofs has no countdown
+    else if (scene === 'approach') { S.hit(now, 0.26, 0.3); this.mix.musicCut.jump(20000, now); }
     else if (scene === 'docking') { S.stop(now, 0.1); this.mix.musicCut.jump(420, now); }
     else if (scene === 'lunar') { S.stop(now, 0.1); this.mix.musicCut.jump(500, now); }
     else if (scene === 'crash' && moon) S.stop(now);
@@ -136,7 +136,7 @@ class Engine {
       case 'prop': this.prop(sim.layout.props[e.id].type, e, now); break;
       case 'splash': if (d.every('splash', 0.14, now)) d.spot(e.strength > 0.55 ? 'splash' : d.pick('splish'), e.pos, now, clamp(0.2 + e.strength * 0.7, 0.2, 1), { rate: d.rnd(0.85, 1.2), prio: 2 }); break;
       case 'firework': this.firework(e, f, now); break;
-      case 'damage': if (!moon && e.first && this.crashT > 0.6 && e.value >= 2e7 && d.every('till', 0.8, now)) d.hero('cash', now, 0.16, { rate: d.rnd(1, 1.15), prio: 1 }); break;
+      case 'damage': if (!moon && e.first && this.crashT > 0.6 && e.value >= 2e6 && d.every('till', 0.45, now)) d.one(d.pick('coin'), now, { gain: 0.16 + 0.14 * smooth(Math.log10(e.value), 6, 8.5), bus: 'ui', rate: d.rnd(0.94, 1.1), pan: d.locate(e.pos).pan * 0.7, prio: 1 }); break; // every new kind of damage has a price, and it can be heard dropping
     }
   }
   /** Every whole Mach number: the sound drops out from under you for a moment, then comes back angrier. */
@@ -194,18 +194,18 @@ class Engine {
     const { sim } = f, R = sim.rocket, { loops: L } = this, space = scene === 'orbit' || scene === 'entry', air = scene === 'approach', flying = space || air, burning = flying && R.burning && !R.wrecked;
     const G = sim.globe, falling = !!G?.falling, down = G && !sim.dock ? 1 - smooth(G.height, GLOBE.ENTRY * 0.8, GLOBE.START[2]) : 0; // how much air there is on the way down, 1 at the edge of it
     const thick = space ? clamp(Math.max(R.heat * 0.8, down * 0.42)) : 1, port = mixf(1700, 9500, thick ** 1.3), fast = space ? smooth(R.speed, GLOBE.SPEED, GLOBE.BURN_SPEED) : 0; // up there you only hear the ship through the ship: its body carries the lower voices, the air is missing
-    if (burning && this.burn < 0.15 && this.d.every('ignite', 0.4, now)) this.d.one('ignite', now, { gain: space ? 0.62 : 0.7, bus: space ? 'mid' : 'near', prio: 5, world: false, big: true });
+    if (burning && this.burn < 0.15 && this.d.every('ignite', 0.9, now)) this.d.one('ignite', now, { gain: space ? 0.62 : 0.7, bus: space ? 'mid' : 'near', prio: 5, world: false, big: true });
     if (!burning && this.burnFor > 0.35 && flying) this.d.one('cutoff', now, { gain: space ? 0.45 : 0.5, bus: space ? 'mid' : 'near', prio: 4, world: false, big: true });
     this.burnFor = burning ? this.burnFor + dt : 0; this.burn += ((burning ? 1 : 0) - this.burn) * (1 - Math.exp(-dt * (burning ? 9 : 16)));
-    const v = clamp((R.speed - 230) / 290, 0, 1.15), M = air ? R.mach : 0, hyper = smooth(M, 0.9, 3.6), sky = 1 - smooth(R.pos[1], 500, 9000), T = air ? this.T : 9, near = 1 - smooth(T, 0, 2.2); // past Mach 1 the roar is left behind; what remains is the part that travels with you
+    const v = clamp((R.speed - 230) / 290, 0, 1.15), M = air ? R.mach : 0, hyper = smooth(M, 0.9, 3.6), sky = 1 - smooth(R.pos[1], 500, 9000), T = air ? this.street.T : 9, near = 1 - smooth(T, 0, 2.2); // past Mach 1 the roar is left behind; what remains is the part that travels with you
     L.engine.set(now, flying ? this.burn * (space ? 0.17 + 0.16 * fast : (0.17 + 0.1 * near) * (1 - 0.4 * hyper)) : 0, 0.9 + 0.12 * this.burn + 0.12 * fast + (air ? v * 0.05 + 0.24 * hyper : 0), port * (space ? 1 + fast : 1));
     L.scream.set(now, air && !R.wrecked ? hyper * (0.05 + 0.14 * this.burn) : 0, 0.72 + 0.1 * Math.min(M, 5), mixf(5000, 15000, hyper)); L.tear.set(now, air && !R.wrecked ? 0.17 * smooth(M, 0.75, 2.6) * (0.55 + 0.45 * sky) : 0, 0.8 + 0.12 * Math.min(M, 5), mixf(3000, 14000, hyper));
     const heat = flying ? R.heat : 0; L.entry.set(now, scene === 'entry' || heat > 0.02 ? 0.36 * heat ** 1.2 : 0, 0.85 + heat * 0.25, mixf(260, 14000, heat)); L.rattle.set(now, scene === 'entry' ? 0.2 * heat ** 2 : air ? 0.05 * v * v * v : 0, 0.9 + heat * 0.25);
-    const low = air ? smooth(900 - R.pos[1], 0, 800) : 0, quiet = scene === 'tour' ? 0.1 : scene === 'menu' && this.d.cam.y < 3000 && sim.phase !== 'orbit' ? 0.06 : 0; L.wind.set(now, air ? 0.05 + 0.11 * v + 0.1 * low * (0.4 + 0.6 * near) : scene === 'crash' && R.live && R.pos[1] > 14 ? clamp(R.speed / 420, 0, 0.3) : space ? 0.2 * down * (falling ? 1 : 0.6) : quiet, 0.78 + (space ? 0.3 * down : 0) + (air ? 0.45 * v + 0.12 * low + 0.15 * near : 0), air ? mixf(2600, 15000, v) : space ? mixf(420, 3800, down) : 5000);
+    const low = air ? smooth(900 - R.pos[1], 0, 800) : 0, quiet = scene === 'tour' || (scene === 'bill' && !this.street.busy) ? 0.1 + 0.08 * (1 - this.street.busy) : scene === 'menu' && this.d.cam.y < 3000 && sim.phase !== 'orbit' ? 0.06 : 0; L.wind.set(now, air ? 0.05 + 0.11 * v + 0.1 * low * (0.4 + 0.6 * near) : scene === 'crash' && R.live && R.pos[1] > 14 ? clamp(R.speed / 420, 0, 0.3) : space ? 0.2 * down * (falling ? 1 : 0.6) : quiet, 0.78 + (space ? 0.3 * down : 0) + (air ? 0.45 * v + 0.12 * low + 0.15 * near : 0), air ? mixf(2600, 15000, v) : space ? mixf(420, 3800, down) : 5000);
     if (scene === 'entry') { this.score.level(now, mixf(0.4, 0.2, heat), 0, 0.15); this.mix.musicCut.to(mixf(9000, 420, smooth(heat, 0.05, 0.8)), now, 0.12); }
     else if (scene === 'orbit' && G && this.music <= 0) { const goal = !!G.lock && G.lock.reach && !falling; this.score.level(now, falling ? 0.12 : goal ? 0.4 : 0.2, goal ? 0.16 * down : 0, 0.7); if (this.d.every('open', 0.2, now)) this.mix.musicCut.to(falling ? 460 : goal ? 9000 : 1800, now, 0.6); this.fuel(R.fuel, burning, falling, now, dt); }
     // The town runs by itself: ventilation, transformers, a crossing that beeps for nobody.
-    L.city.set(now, air ? 0.16 * smooth(1000 - R.pos[1], 0, 900) : scene === 'crash' ? 0.1 + 0.16 * smooth(this.crashT, 6, 14) : scene === 'tour' ? 0.3 : scene === 'bill' ? 0.3 : 0, 1, scene === 'bill' ? 1500 : 6500);
+    const there = air ? 0.16 * smooth(1000 - R.pos[1], 0, 900) : scene === 'crash' ? 0.1 + 0.16 * smooth(this.crashT, 6, 14) : scene === 'tour' || scene === 'bill' ? 0.3 : 0, wall = scene === 'bill' ? 1500 : 6500; L.city.set(now, there * this.street.busy, 1, wall); L.surf.set(now, 1.3 * there * this.street.sea, 1, wall);
     if (air && !this.hushed) { const up = Math.max(near, 0.5 * smooth(this.dive += dt, 0, 5)); this.score.level(now, 0.26 + 0.1 * up, 0.3 + 0.24 * up, 0.3); } // the closer, the more of everything
     if (air) this.dread(f, now); else if (this.riser && scene !== 'crash') { this.d.v.kill(this.riser, now, 0.1); this.riser = null; }
   }
@@ -213,18 +213,11 @@ class Engine {
   private fuel(level: number, burning: boolean, falling: boolean, now: number, dt: number): void { this.leak = !burning && !falling && level < this.lastFuel - 1e-7 ? this.leak + dt : 0; this.lastFuel = level; if (this.leak > 0.5 && this.d.every('leak', 1.9, now)) this.d.one(this.d.pick('valve'), now, { gain: 0.3, rate: 0.55, bus: 'hero', prio: 3, attack: 0.05 }); }
   /** The riser is played so that its last sample coincides with the hit. Pull up and it lets go. */
   private dread(f: AudioFrame, now: number): void {
-    const T = (this.T = this.strike(f.sim)), s = this.d.a.sounds.riser; if (this.hushed) { if (T > 0.6) this.hushed = false; return; } // missed it by a metre: the world breathes out again
+    const T = this.street.look(f.sim), s = this.d.a.sounds.riser; if (!this.hushed) this.street.pass(f.sim, now, f.realDt); if (this.hushed) { if (T > 0.6) this.hushed = false; return; } // missed it by a metre: the world breathes out again
     // A fifth of a second before contact everything holds its breath, so that the hit lands in a hole.
-    if (T < 0.2) { this.hushed = true; this.mix.duck(now, 0.988, 0.34, 0.12, 0.97, 0.985); if (this.riser) this.d.v.kill(this.riser, now, 0.02); this.riser = null; this.d.one('gasp', now, { gain: 0.3, bus: 'hero', prio: 8 }); return; }
+    if (T < 0.26) { this.hushed = true; this.mix.duck(now, 0.99, 0.4, 0.12, 0.97, 0.985); if (this.riser) this.d.v.kill(this.riser, now, 0.02); this.riser = null; this.d.one('gasp', now, { gain: 0.3, bus: 'hero', prio: 8 }); return; }
     if (this.riser) { const left = this.riser.end - now; if (T > left + 0.7 || left <= 0) { this.d.v.kill(this.riser, now, 0.15); this.riser = null; } return; }
     if (T < s.dur * 0.92 && T > 0.3 && this.d.every('riser', 0.8, now)) this.riser = this.d.one('riser', now, { gain: 0.5, bus: 'hero', prio: 8, offset: s.dur - T, attack: 0.25 });
-  }
-  /** Seconds until something is in the way, along the path as it is now; 99 = not soon. */
-  private T = 99; private dive = 0; private readonly ahead: SimView['layout']['structures'][number][] = [];
-  private strike(sim: SimView): number {
-    const { pos: p, vel: v } = sim.rocket, near = this.ahead; near.length = 0; if (p[1] > 900) return 99; const reach = Math.hypot(v[0], v[2]) * 2 + 60;
-    for (const s of sim.layout.structures) if (Math.abs(s.x - p[0]) < reach && Math.abs(s.z - p[2]) < reach && s.ny * s.sy > 8) near.push(s);
-    for (let t = 0.05; t < 2.6; t += 0.05) { const x = p[0] + v[0] * t, y = p[1] + v[1] * t, z = p[2] + v[2] * t; if (y < 5) return t; for (const s of near) { const r = (s.nx * s.sx + s.nz * s.sz) * 0.27; if (y < s.y + s.ny * s.sy && Math.abs(x - s.x) < r && Math.abs(z - s.z) < r) return t; } } return 99;
   }
 
   // ───────────────────────────── the parking ─────────────────────────────
@@ -252,7 +245,7 @@ class Engine {
     if (!this.honked && T.t > 0.95 && this.alarms.length) { this.honked = true; this.d.one('haircut', now, { gain: 0.4, pan: 0.35, bus: 'mid', prio: 5 }); }
     if (T.shown.length > this.shown) { this.shown = T.shown.length; if (this.slamT < 0 && this.d.every('ding', 0.16, now)) this.d.one('cash', now, { ...hero, gain: 0.42, rate: 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(10, this.shown - 1)] / 24) }); }
     if (this.slamT < 0) {
-      const p = clamp(T.counted / d); this.score.level(now, 0.5 + 0.12 * p, 0.4 * p * p, 0.3); this.mix.musicCut.to(mixf(900, 7000, p), now, 0.25); this.ticks += dt * (11 + 25 * p * p); if (this.ticks >= 1 && T.counted > 0) { this.ticks %= 1; this.d.one('tick', now, { ...hero, prio: 2, gain: 0.18 + 0.16 * p, rate: 0.75 + 0.85 * p }); }
+      const p = clamp(T.counted / d); this.score.level(now, 0.5 + 0.12 * p, 0.4 * p * p, 0.3); this.mix.musicCut.to(mixf(900, 7000, p), now, 0.25); this.ticks += dt * (11 + 25 * p * p); if (this.ticks >= 1 && T.counted > 0) { this.ticks %= 1; this.d.one(this.d.pick('tick'), now, { ...hero, prio: 2, gain: 0.18 + 0.16 * p, rate: 0.75 + 0.85 * p }); }
       if (T.t > 0.5 && (T.counted >= sim.damage * 0.9999 || T.t >= T.duration - 1.2)) { this.slamT = 0; this.score.stop(now, 0.01); this.d.one('slam', now, { ...hero, gain: sim.multiplier > 1 ? 1.2 : 0.9, prio: 9 }); this.mix.duck(now, 0.8, 0.7, 0.5); if (sim.multiplier < 1) this.d.one('womp', now, { ...hero, gain: 0.6, delay: 0.35, prio: 8 }); }
       return;
     }

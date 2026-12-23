@@ -10,7 +10,7 @@ import { Director } from '/src/render/director.ts';
 import { createAudio, loadAudioAssets } from '/src/audio/engine.ts';
 
 const log = (t) => (document.querySelector('#log').textContent += t + '\n');
-await Promise.all([initPhysics(), loadAudioAssets(null)]); const A = await loadAudioAssets(null);
+await initPhysics(); const A = await loadAudioAssets(null);
 window.process ??= { argv: [], env: {} }; const { bots, pilot } = await import('/scripts/playtest.ts'); // the scripted players used for balancing know every trick in the game
 /** The whole game without pictures: scripted player, real sim, real camera. bot: a player from scripts/playtest.ts; or place and zone: dive at the middle of that. doom: end the world `after` seconds into the crash. inject: [[seconds after impact (negative: into the dive), event], ...] for what no bot manages. */
 function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [] } = {}) {

@@ -10,8 +10,8 @@ export const mixf = (a: number, b: number, t: number) => a * (b / a) ** t;
 export interface Place { gain: number; pan: number; bus: Bus; delay: number; d: number }
 export type SpotOpts = PlayOpts & { ref?: number; tag?: string };
 /** Families of takes: base name -> number of variants in the sprites. */
-export type Family = 'slab' | 'glass' | 'crunch' | 'clang' | 'knock' | 'brick' | 'wood' | 'beam' | 'block' | 'slosh' | 'pour' | 'thud' | 'fold' | 'truck' | 'rain' | 'splish' | 'rend' | 'whoomph' | 'tnt' | 'valve' | 'alien' | 'far' | 'zap' | 'bang' | 'whistle' | 'screech' | 'smash' | 'boomS' | 'boomM' | 'boomL';
-const TAKES: Record<Family, number> = { slab: 3, glass: 3, crunch: 5, clang: 3, knock: 3, brick: 2, wood: 3, beam: 3, block: 4, slosh: 2, pour: 2, thud: 3, fold: 4, truck: 3, rain: 2, splish: 2, rend: 2, whoomph: 2, tnt: 4, valve: 3, alien: 2, far: 3, zap: 2, bang: 2, whistle: 2, screech: 2, smash: 2, boomS: 3, boomM: 3, boomL: 3 };
+export type Family = 'slab' | 'glass' | 'crunch' | 'clang' | 'knock' | 'brick' | 'wood' | 'beam' | 'block' | 'slosh' | 'pour' | 'thud' | 'fold' | 'truck' | 'rain' | 'splish' | 'rend' | 'tick' | 'coin' | 'whoosh' | 'radio' | 'whoomph' | 'tnt' | 'valve' | 'alien' | 'far' | 'zap' | 'bang' | 'whistle' | 'screech' | 'smash' | 'boomS' | 'boomM' | 'boomL';
+const TAKES: Record<Family, number> = { slab: 3, glass: 3, crunch: 5, clang: 3, knock: 3, brick: 2, wood: 3, beam: 3, block: 4, slosh: 2, pour: 2, thud: 3, fold: 4, truck: 3, rain: 2, splish: 2, rend: 2, tick: 3, coin: 3, whoosh: 3, radio: 3, whoomph: 2, tnt: 4, valve: 3, alien: 2, far: 3, zap: 2, bang: 2, whistle: 2, screech: 2, smash: 2, boomS: 3, boomM: 3, boomL: 3 };
 
 export class Desk {
   readonly v: Voices; readonly cam = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
