@@ -34,7 +34,7 @@ export async function loadSheets(renderer: THREE.WebGLRenderer, small: boolean):
   const flat = (frag: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms, vertexShader: VERT, fragmentShader: frag });
   const weave = async (c: ImageBitmap, g: ImageBitmap): Promise<THREE.Texture> => {
     const { width: W, height: H } = c, rt = target(W, H, THREE.ClampToEdgeWrapping), mat = flat(WEAVE, { tC: { value: null }, tG: { value: null } });
-    for (let y = 0; y < H; y += ROWS) { const h = Math.min(ROWS, H - y), two = await Promise.all([c, g].map((x) => createImageBitmap(x, 0, y, W, h, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))), [p, q] = two.map((x) => texture(x)); mat.uniforms.tC.value = p; mat.uniforms.tG.value = q; paint(rt, y, h, mat); p.dispose(); q.dispose(); for (const x of two) x.close(); await turn(); }
+    for (let y = 0; y < H; y += ROWS) { const h = Math.min(ROWS, H - y), two = await Promise.all([c, g].map((x) => { const k = x.height / H; return createImageBitmap(x, 0, y * k, x.width, h * k, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); })), [p, q] = two.map((x) => texture(x)); mat.uniforms.tC.value = p; mat.uniforms.tG.value = q; paint(rt, y, h, mat); p.dispose(); q.dispose(); for (const x of two) x.close(); await turn(); }
     mat.dispose(); c.close(); g.close(); return rt.texture;
   };
   const A = await weave(a, o), B = await weave(b, e), tile = target(256, 256, THREE.RepeatWrapping), mat = flat(BILLOW, {}); paint(tile, 0, 256, mat); mat.dispose(); quad.geometry.dispose(); return { a: A, b: B, m: texture(m), n: tile.texture, signs: texture(signs, true) };

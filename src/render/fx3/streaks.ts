@@ -40,7 +40,7 @@ void main() {
   float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, 1.6 / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
   vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * pow(clamp(w / ww, 0.03, 1.0), 0.8) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
-  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, 0.0);
+  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, min(0.8, k)); // a spark hides the sky behind it: orange light added to blue would be pink
   vUvZ = vec3(position.x, s, -a.z); gl_Position = projectionMatrix * a;
 }`;
 const FRAG = /* glsl */ `

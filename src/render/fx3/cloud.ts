@@ -48,7 +48,7 @@ void main() {
   vCol = a2; vAnim = vec4(a3.z, a6.x, a6.y, fract(a4.z)); vLook = vec4(look, a6.z, a6.w, a4.y);
   vSun = vec4(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam), X.y);
   float s = a0.w * 0.4; vec3 col = a4.x * mix(vec3(1.0, 0.40, 0.10), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
-  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.22 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
+  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.45 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
   dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col, toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
@@ -65,25 +65,25 @@ float n1(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i +
 /** Light from direction l (sprite space; shorter than 1 = partly from everywhere) through the baked response. */
 float six(vec3 l, vec3 pos, vec3 neg) { return dot(mix(neg, pos, step(0.0, l)), l * l); }
 /** Glowing soot: dull red, orange, yellow. Never white by itself, that is left to the camera. */
-vec3 ramp(float f, float hue) { vec3 c = vec3(15.0 * pow(f, 1.5), 5.6 * pow(f, 2.15), 1.5 * pow(f, 3.5)); return hue > 0.0 ? mix(c, vec3(3.0 * pow(f, 3.2), 11.0 * pow(f, 1.7), 9.6 * pow(f, 1.6)), hue) : c; }
+vec3 ramp(float f, float hue) { vec3 c = vec3(14.0 * pow(f, 1.85), 3.3 * pow(f, 2.4), 0.6 * pow(f, 4.0)); return hue > 0.0 ? mix(c, vec3(3.0 * pow(f, 3.2), 11.0 * pow(f, 1.7), 9.6 * pow(f, 1.6)), hue) : c; }
 vec2 look2(vec2 p, vec2 corner, vec4 c) { return corner + clamp((p - c.xy) / c.zw * 0.5 + 0.5, 0.006, 0.994) * vR0.zw; }
 void main() {
   vec2 P = vPos.xy; float soft = rudSoft(vPos.z, vPos.w) * smoothstep(0.5, 6.0, vPos.z); if (soft <= 0.0) discard; vec3 col, up = vec3(vSun.w, vFire.w, vFireCol.w); float a;
   if (vLook.x < 4.5) {
-    float t = vAnim.x; vec2 mr = texture2D(tM, look2(P, vR0.xy, vC0)).rg * 2.0 - 1.00392, mv = mr * abs(mr) * ${MOTION.toFixed(5)}, n0 = P * vec2(1.0, vHaze.w) * vLook.z + vAnim.w * vec2(7.31, 3.77);
+    float t = vAnim.x; vec2 mr = texture2D(tM, look2(P, vR0.xy, vC0)).rg * 2.0 - 1.00392, mv = mr * abs(mr) * ${MOTION.toFixed(5)}, n0 = P * vec2(1.0, vHaze.w) * vLook.z + vAnim.w * vec2(7.31, 3.77); float yy = 0.0; if (vHaze.w < 0.5) { yy = (P.y - vC0.y) / vC0.w; P.y = vC0.y + (P.y - vC0.y) * min(1.0, vHaze.w * 1.7); } // a finger: a strip of the cloud, not a squeezed one
     vec4 d1 = texture2D(tN, n0 - mv * (t * vLook.z)), d2 = texture2D(tN, n0 * 2.6 + 0.37); float h = d1.r * 0.62 + d2.r * 0.38; vec2 slope = (d1.gb - 0.5) * 1.3 + (d2.gb - 0.5) * 0.7, p = P + slope * (0.012 + 0.012 * vLook.y);
     vec2 u0 = look2(p - mv * t, vR0.xy, vC0), u1 = look2(p + mv * (1.0 - t), vMisc.zw, vC1);
-    vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t); float wisp = mix(h, d1.a, vLook.y), er = vAnim.z, D = A.a + (wisp - 0.52) * (0.20 + 0.30 * er + 0.12 * vLook.y) * smoothstep(0.02, 0.12, A.a) * (1.0 - A.a);
-    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); float thick = smoothstep(0.08, 0.95, A.a), e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * (0.34 + 1.25 * h) * mix(0.32, 1.25, thick) + vTop.w * thick * (0.30 + 1.35 * h) * (1.0 - smoothstep(0.0, 1.0, length((P - vC0.xy) / vC0.zw))), melt = 0.42 * smoothstep(0.12, 0.7, e); // where it glows it has no edge: one flame runs into the next
-    a = smoothstep(0.07 + er * 0.62, 0.24 + er * 0.70 + vLook.y * 0.42 + melt, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (a * vCol.a < 0.004) discard;
+    vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t); if (vHaze.w < 0.5) A.a *= 1.0 - smoothstep(0.25, 0.95, abs(yy) + (h - 0.5) * 0.9); float wisp = mix(h, d1.a, vLook.y), er = vAnim.z, D = A.a + (wisp - 0.52) * (0.20 + 0.30 * er + 0.12 * vLook.y) * smoothstep(0.02, 0.12, A.a) * (1.0 - A.a);
+    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); float thick = smoothstep(0.08, 0.95, A.a), e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * (0.34 + 1.25 * h) * mix(0.10, 1.25, thick) + vTop.w * thick * (0.30 + 1.35 * h) * (1.0 - smoothstep(0.0, 1.0, length((P - vC0.xy) / vC0.zw))), melt = 0.24 * smoothstep(0.3, 1.0, e); // where it glows it has no edge: one flame runs into the next; the thin rim is soot, not light
+    a = smoothstep(0.07 + er * 0.62, 0.24 + er * 0.70 + vLook.y * 0.42 + melt, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (vLook.x > 3.5) a *= smoothstep(1.0, 0.82, abs(P.x - vC0.x) / vC0.z); if (a * vCol.a < 0.004) discard;
     vec3 pos = vec3(A.r, A.b, B.g), neg = vec3(A.g, B.r, B.b); pos *= pos; neg *= neg;
     // The tile of billows leans the surface a little: that is what keeps a cloud hard-edged and full of folds when it fills the screen.
-    vec3 lean = vec3(-slope * 0.85, 0.0); float side = dot(pos + neg, vec3(1.0 / 6.0)), through = max(-vSun.z, 0.0), cav = 0.62 + 0.62 * h;
+    vec3 lean = vec3(-slope * 0.85 + vec2(0.0, yy * 0.8), 0.0); float side = dot(pos + neg, vec3(1.0 / 6.0)), through = max(-vSun.z, 0.0), cav = 0.62 + 0.62 * h;
     float sun = six(normalize(vSun.xyz + 1e-4), pos, neg) * (1.0 + dot(lean, vSun.xyz) * 1.6) + through * through * (1.0 - a * 0.85) * 0.8;
     vec3 lit = uSunColor * (vMisc.y * max(sun, 0.0) * 1.25);
     lit += (vTop.rgb * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
     float fl = dot(vFire.xyz, vFire.xyz); lit += vFireCol.rgb * (six(vFire.xyz, pos, neg) + side * max(0.0, 1.0 - fl));
-    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(min(e, 1.75), vLook.w) * a; a *= vCol.a; col *= vCol.a;
+    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(min(e, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
   } else {
     float r = length(P), edge = 1.0 - r; if (r >= 1.0) discard; a = 0.0;
     if (vLook.x < 5.5) col = vCol.rgb * edge * edge * (exp(-r * 6.0) + 0.10 * edge);
@@ -137,6 +137,14 @@ export class Cloud {
     }
   }
 
+  /** The crash is over (`since` seconds ago): what still hangs in the air from it goes fast, so that the bill can be read. Fires keep their smoke. */
+  settle(dt: number, since: number): void { const k = Math.exp(-dt * 0.42); for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look < 5 && p.age > since) p.alpha *= k; } }
+  /** What stands between two points: 0 = a free view, 1 = nothing to see. For whoever has to choose a place for a camera. */
+  thickness(a: THREE.Vector3, b: THREE.Vector3): number {
+    const X = b.x - a.x, Y = b.y - a.y, Z = b.z - a.z, l = X * X + Y * Y + Z * Z + 1e-3; let open = 1;
+    for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look > 4 || p.opac < 0.02) continue; const x = p.x - a.x, y = p.y + (p.look ? p.size * 0.35 : 0) - a.y, z = p.z - a.z, t = Math.min(1, Math.max(0, (x * X + y * Y + z * Z) / l)), R = p.size * 0.6, d = ((x - X * t) ** 2 + (y - Y * t) ** 2 + (z - Z * t) ** 2) / (R * R); if (d < 1) open *= 1 - p.opac * Math.min(1, (1 - d) * 1.6) * (1 - 0.6 * Math.max(0, p.age / p.life - 0.5)); }
+    return 1 - open;
+  }
   simulate(dt: number, realDt: number, time: number, air: boolean): void {
     const gr = this.ground; let i = 0;
     while (i < this.n) {
@@ -213,10 +221,12 @@ export class Cloud {
     this.layers = drawn; this.room = Math.min(1, Math.max(0, 1.6 - (1.3 * drawn) / this.limit)); const thin = drawn > this.limit * 1.4 ? Math.sqrt((this.limit * 1.4) / drawn) : 1; // beyond the budget even so: everything thins a little instead of popping
     for (let j = w, q = 0; j < m; j++, q += N) {
       const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], u = Math.max(0, p.age / p.life), book = p.look < 5, roll = !SHELF[p.look]?.floor, dk = 1 - p.dark * u;
-      out[q] = p.x; out[q + 1] = p.y; out[q + 2] = p.z; out[q + 3] = book ? (p.size * p.wide) / SHELF[p.look].ext : p.size; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
+      // A large fire is white for its first few frames only, then the eye wants orange, black and structure; and nothing close to the lens may blind it.
+      const near = Math.min(1, Math.max(0, p.depth / (p.size * 1.6) - 0.2)), big = Math.min(1, Math.max(0, p.size / 7 - 0.6)), hot = (1 - big * (1 - (0.42 + 0.58 * Math.exp(-8 * Math.max(0, p.age))))) * (0.4 + 0.6 * near), size = book ? (p.size * p.wide) / SHELF[p.look].ext : Math.min(p.size, Math.max(1, p.depth) * th * (p.look === 6 ? 1.1 : 1.7));
+      out[q] = p.x; out[q + 1] = p.y; out[q + 2] = p.z; out[q + 3] = size; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
       out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * (S.gain > 0 ? this.between(p, cx, cy, cz) : 1) : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
-      out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = Math.min(255, Math.floor(p.glow * (p.look === 0 ? 270 : 110))) + p.seed * 0.99; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
-      out[q + 24] = p.heat * Math.max(0, 1 - p.cool * u); out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? Math.min(5, 1.6 + p.size * 0.035) : 1;
+      out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = Math.min(255, Math.floor(p.glow * (p.look === 0 ? 215 : 90) * hot * hot)) + p.seed * 0.99; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
+      out[q + 24] = p.heat * Math.max(0, 1 - p.cool * u) * hot; out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? Math.min(5, 1.6 + p.size * 0.035) : 1;
     }
     m -= w; this.nt = 0; this.geo.instanceCount = m; this.mesh.visible = m > 0; if (m) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, m * N); this.buf.needsUpdate = true; }
   }
