@@ -8,6 +8,7 @@ import type { TourState } from '../contracts.ts';
 import type { CameraMode, SimEvent, SimView } from '../types.ts';
 import type { Film } from '../clip/film.ts';
 import { Chase, homePose, heightOf } from './director/chase.ts';
+import { LunarCrash } from './director/lunar.ts';
 import { Crash, type Scene } from './director/crash.ts';
 import { Haze } from './director/haze.ts';
 import { clamp, copyRig, damp, ease, lerp, lookTo, newRig, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
@@ -82,6 +83,7 @@ export class Director {
     else if (this.away) { const t = f.voyage!; if (this.mode !== 'chase') this.mode = 'chase'; if (!this.travelling) { this.travelling = true; this.addTrauma(0.7); } if (!this.fresh || t < 0.02) this.cut = true; this.fresh = true; copyRig(r, this.chase.voyage(s, sim, t, this.tall)); this.focus.copy(s.p); this.rush = 0; }
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }
     else if (!crashing) this.fly(f, r);
+    else if (sim.world === 'moon') this.onMoon(f, r);
     else this.follows(f, r);
     this.hold(dt, r); copyRig(this.last, r); this.shoot(f, r);
   }
@@ -151,7 +153,12 @@ export class Director {
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
+    if (sim.world === 'moon') { this.lunarCrash.begin(sim, this.probe, pos, [vel[0], vel[1], vel[2]], this.camera.aspect); return; } this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
+  }
+  private lunarCrash = new LunarCrash();
+  private onMoon(f: FrameCtx, r: Rig): void {
+    const { sim, realDt: dt } = f, C = this.lunarCrash, B = this.big; if (!this.hit) { this.hit = true; this.fresh = false; C.begin(sim, this.probe, sim.rocket.pos, sim.rocket.vel, this.camera.aspect); } if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic';
+    if (B.until > this.clock && B.size > 300 && C.since > 1.3) { C.leave(B.at); B.until = -1; } copyRig(r, C.update(sim, this.probe, this.s, dt, sim.aim, this.camera.aspect)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = 0.6; this.rush = damp(this.rush, 0, 10, dt);
   }
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
