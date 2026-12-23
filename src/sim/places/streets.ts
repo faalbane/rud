@@ -22,7 +22,7 @@ export function hasStreet(l: Map_, axis: 0 | 2, i: number, k: number): boolean {
   if (l.def.roads.some((r) => byHand(r, axis, line, a))) return true;
   if (k === -1 || k === along) return hasStreet(l, axis, i, k < 0 ? 0 : along - 1) && dry(k < 0 ? a + P - 44 : a, k < 0 ? a + P : a + 44, 8);
   const at = (n: number) => l.def.blocks[axis === 0 ? n : k]?.[axis === 0 ? k : n] ?? ' ', q = at(i - 1), w = at(i); if (lettered(q) || lettered(w)) return true;
-  return (q === ',' || w === ',') && dry(a, a + P, 13);
+  return (q === ',' || w === ',') && q !== '.' && w !== '.' && dry(a, a + P, 13);
 }
 /** Every stretch of street there is. */
 export function streetsOf(l: Map_): readonly Street[] {
@@ -56,18 +56,20 @@ export function lanes(b: Builder, s: Street, density: number): void {
 function push(b: Builder, v: Pick<VehicleDef, 'type' | 'mode' | 'axis' | 'dir' | 'speed' | 'lo' | 'hi' | 'onDeck'>, along: number, across: number, y: number): void {
   b.vehicles.push({ id: b.vehicles.length, ...v, x: v.axis === 0 ? along : across, y, z: v.axis === 0 ? across : along, yaw: heading(v.axis, v.dir), color: b.paint(v.type) });
 }
+/** Out of sight down there. */
+const under = (b: Builder, axis: 0 | 2, line: number, p: number) => b.tunnels.some((t) => t.axis === axis && Math.abs(t.line - line) < 1 && p > t.lo - 6 && p < t.hi + 6);
 /** A queue at the lights: standing cars in all four lanes between two crossings, bumper to bumper where `full` is 1. */
 export function queue(b: Builder, axis: 0 | 2, line: number, from: number, full: number): void {
   for (const lane of LANES) {
     const dir = way(axis, lane, b.def.traffic.left); let q = 17.5 + b.rng.range(0, 2.5);
-    while (q < 76) { const type = b.rng.weighted(b.traffic), L = VEHICLES[type].l; if (q + L > 78) break; if (b.rng.chance(full) && b.vehicles.length < FLEET) { const p = dir > 0 ? from + P - q - L / 2 : from + q + L / 2, x = axis === 0 ? p : line + lane, z = axis === 0 ? line + lane : p; if (!b.taken(x, z, 4) && (!b.wet(x, z) || b.def.roads.some((r) => byHand(r, axis, line, from)))) push(b, { type, mode: 0, axis, dir, speed: 0, lo: 0, hi: 1, onDeck: false }, p, line + lane, 0); } q += L + b.rng.range(1.2, 3.4); }
+    while (q < 76) { const type = b.rng.weighted(b.traffic), L = VEHICLES[type].l; if (q + L > 78) break; if (b.rng.chance(full) && b.vehicles.length < FLEET) { const p = dir > 0 ? from + P - q - L / 2 : from + q + L / 2, x = axis === 0 ? p : line + lane, z = axis === 0 ? line + lane : p; if (!b.taken(x, z, 4) && !under(b, axis, line, p) && (!b.wet(x, z) || b.def.roads.some((r) => byHand(r, axis, line, from)))) push(b, { type, mode: 0, axis, dir, speed: 0, lo: 0, hi: 1, onDeck: false }, p, line + lane, 0); } q += L + b.rng.range(1.2, 3.4); }
   }
 }
 /** An elevated road with a jam that crawls at walking pace: `n` lanes, half of them each way. */
 export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.traffic, gaps: readonly [number, number] = [2.5, 9]): void {
   for (let i = 0; i < r.lanes; i++) {
     const side = i < r.lanes / 2 ? -1 : 1, lane = (i - (r.lanes - 1) / 2) * 3.7 + side * 0.9, dir = way(r.axis, lane, b.def.traffic.left); let p = lo + 4 + b.rng.range(0, 10);
-    for (;;) { const type = b.rng.weighted(traffic), L = VEHICLES[type].l; if (p + L > hi - 7 || b.vehicles.length >= FLEET) break; push(b, { type, mode: 2, axis: r.axis, dir, speed: 1.6, lo, hi, onDeck: true }, p + L / 2, r.line + lane, r.y); const off = Math.abs(p - (lo + hi) / 2); p += L + (b.rng.chance(0.2) ? b.rng.range(12, 30) : b.rng.range(...gaps)) * (off < 200 ? 1 : 1 + 1.7 * Math.min(1, (off - 200) / 250)); }
+    for (;;) { const type = b.rng.weighted(traffic), L = VEHICLES[type].l; if (p + L > hi - 7 || b.vehicles.length >= FLEET) break; push(b, { type, mode: 2, axis: r.axis, dir, speed: 1.6, lo, hi, onDeck: true }, p + L / 2, r.line + lane, r.y); const off = Math.abs(p - (lo + hi) / 2); p += L + (b.rng.chance(0.2) ? b.rng.range(12, 30) : b.rng.range(...gaps)) * (off < 170 ? 1 : 1 + 3.2 * Math.min(1, (off - 170) / 260)); }
   }
 }
 
@@ -75,7 +77,7 @@ export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.
 export function furnish(b: Builder, busy: (x: number, z: number) => number): void {
   const all = streetsOf(b), g = b.grid, stretches = all.reduce((a, s) => a + (s.hi - s.lo) / P, 0), thin = Math.min(1, 165 / stretches);
   const SMALL: readonly (readonly [PropType, number])[] = [['trash', 3], ['bench', 2.4], ['meter', 3], ['mailbox', 1], ['hotdog', 1.3], ['planter', 2], ['scooter', 2.6], ['umbrella', 1.2], ['portapotty', 0.4]];
-  const legend = b.def.legend, under = (axis: 0 | 2, line: number, p: number) => b.tunnels.some((t) => t.axis === axis && Math.abs(t.line - line) < 1 && p > t.lo - 6 && p < t.hi + 6);
+  const legend = b.def.legend;
   // what is left of the fleet decides how full the kerbs are, so that no quarter goes without
   const kerb = (letter: string, B: number) => (legend[letter]?.parked ?? 0.13) * (0.55 + 0.9 * B); let wish = 0;
   for (const s of all) for (let a = s.lo; a < s.hi - 1; a += P) for (const side of [-1, 1]) { const k = Math.round((a - (s.axis === 0 ? g.x0 : g.z0)) / P), n = side < 0 ? s.i - 1 : s.i, letter = b.letter(s.axis === 0 ? k : n, s.axis === 0 ? n : k); if (lettered(letter)) wish += 7.4 * kerb(letter, busy(s.axis === 0 ? a + P / 2 : s.line, s.axis === 0 ? s.line : a + P / 2)); }
@@ -86,7 +88,7 @@ export function furnish(b: Builder, busy: (x: number, z: number) => number): voi
     for (const side of [-1, 1] as const) {
       const c = s.axis === 0 ? k : side < 0 ? s.i - 1 : s.i, r = s.axis === 0 ? (side < 0 ? s.i - 1 : s.i) : k, letter = b.letter(c, r); if (!lettered(letter)) continue;
       const full = kerb(letter, B) * share;
-      for (let q = 0; q < 8; q++) { if (!b.rng.chance(full)) continue; const along = 20.5 + q * 7.6, type = b.rng.weighted(COMMUTER), p = a + along, off = s.line + side * 8.6; if (under(s.axis, s.line, p)) continue; b.car(type, s.axis === 0 ? p : off, s.axis === 0 ? off : p, heading(s.axis, way(s.axis, side * 8.6, b.def.traffic.left))); }
+      for (let q = 0; q < 8; q++) { if (!b.rng.chance(full)) continue; const along = 20.5 + q * 7.6, type = b.rng.weighted(COMMUTER), p = a + along, off = s.line + side * 8.6; if (under(b, s.axis, s.line, p)) continue; b.car(type, s.axis === 0 ? p : off, s.axis === 0 ? off : p, heading(s.axis, way(s.axis, side * 8.6, b.def.traffic.left))); }
       if (b.rng.chance(thin)) put('lamp', side * 11, s.axis === 0 ? 48 : side < 0 ? 30 : 66, s.axis === 0 ? (side > 0 ? PI / 2 : -PI / 2) : side > 0 ? PI : 0);
       if (s.axis === 2 && side > 0 && b.rng.chance(0.6 * thin)) put('hydrant', 11.4, 24, 0);
       const green = legend[letter]?.kind === 'park' || legend[letter]?.kind === 'suburb' ? 0.5 : 0.3; for (let q = 0; q < 4; q++) if (b.rng.chance(green * thin)) put(b.place.palms && (s.axis === 0 || b.rng.chance(0.3)) ? 'palm' : 'tree', side * 12.2, 20 + q * 17 + 6, b.rng.range(0, 6), b.rng.range(0.75, 1.15));

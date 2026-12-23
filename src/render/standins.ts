@@ -36,7 +36,7 @@ export async function standin(slot: Slot, { renderer: r, quality: Q }: StageCtx,
     case 'land': { const [a, b, c] = await Promise.all([import('./city/terrain.ts'), import('./city/ground.ts'), import('./city/water.ts')]); return wrap([a.createTerrain(L, Q), b.createGround(L, Q), c.createWater(L, Q)]); }
     case 'buildings': { const { createStructures } = await import('./city/structures.ts'); return wrap([createStructures(L, M, Q)]); }
     case 'cars': { const { createTraffic } = await import('./city/traffic.ts'); return wrap([createTraffic(L, M, Q)]); }
-    case 'streetside': { const [{ createProps }, { createOddities }] = await Promise.all([import('./city/props.ts'), import('./city/oddities.ts')]); return wrap([createProps(L, M, Q), createOddities(L, Q)]); }
+    case 'streetside': { const { createProps } = await import('./city/props.ts'); return wrap([createProps(L, M, Q)]); } // the old oddities never finish with the rebuilt Los Angeles
   }
 }
 

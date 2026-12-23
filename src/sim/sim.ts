@@ -100,11 +100,9 @@ export class RudSim implements RecordingSim {
   private countFrom = 0; private countHold = -1; private boomSlow = -1;
   /** The multiplier is what was picked up on the way times the best sign found down here. */
   private way = 1; private here = 1;
-  /** Version 2's corridor ends over version 2's city, so that is where it has to start as well. Gone as soon as the flight has a globe. */
-  private corridor: boolean;
 
   constructor(readonly start: Start = LAUNCH) {
-    this.flight = new Flight(this); this.corridor = !('globe' in this.flight); this.open(this.corridor ? layoutOf(1) : EMPTY); if (this.corridor) this.place = 1;
+    this.open(EMPTY); this.flight = new Flight(this);
     this.emit({ t: 'phase', phase: 'orbit' });
   }
   /** Everything there is to break. */
@@ -120,9 +118,9 @@ export class RudSim implements RecordingSim {
   arrive(place: number, from: Vec3, to: Vec3, yaw: number): void {
     this.open(layoutOf(place)); this.place = place; this.emit({ t: 'arrive', place, from: [from[0], from[1], from[2]], to: [to[0], to[1], to[2]], yaw }); this.setPhase('entry');
   }
-  get globe(): GlobeView | null { return (this.flight as { globe?: GlobeView | null }).globe ?? null; }
-  get scale(): number { return (this.flight as { scale?: number }).scale ?? this.layout.def.squeeze; }
-  get origin(): { lat: number; lon: number; turn: number } { return (this.flight as { origin?: { lat: number; lon: number; turn: number } }).origin ?? this.layout.def; }
+  get globe(): GlobeView | null { return this.flight.globe; }
+  get scale(): number { return this.flight.scale; }
+  get origin(): { lat: number; lon: number; turn: number } { return this.flight.origin ?? this.layout.def; }
   get aim(): number { return this.impactStep < 0 || this.moon ? this.rocket.yaw : this.wreck.aim; }
   get crashLeft(): number { return this.impactStep < 0 || this.over ? -1 : Math.max(0, CRASH.SECONDS - this.crashSeconds); }
   get boomIn(): number {
@@ -143,7 +141,7 @@ export class RudSim implements RecordingSim {
   get dock(): DockView | null { return this.flight.dock; }
   get orbital(): readonly OrbitalPiece[] { return this.debris.pieces; }
   get pools(): readonly FuelPool[] { return this.hazard.pools; }
-  get world(): World { return this.moon ? 'moon' : this.corridor ? (this.phase === 'orbit' || this.phase === 'entry' ? 'orbit' : 'city') : this.place ? 'city' : 'orbit'; }
+  get world(): World { return this.moon ? 'moon' : this.place ? 'city' : 'orbit'; }
   get launchIn(): number { return this.launchAt < 0 || this.doom ? -1 : Math.max(0, (this.launchAt - this.step) * SIM_DT); }
   get meltdownIn(): number { return this.meltAt < 0 ? -1 : Math.max(0, (this.meltAt - this.step) * SIM_DT); }
   /** 0..1: late in a crash what still stands has decided to stay standing. */
@@ -294,7 +292,7 @@ export class RudSim implements RecordingSim {
     if (e.kind === 'tank') this.hazard.spill(S.x, 0, S.z, 16, r.range(0.6, 1.6)); else if (e.kind === 'gas' && S.style === 'canopy') this.hazard.spill(S.x, 0, S.z, 12, r.range(0.4, 1.2));
     if (this.is('power', S.id) && ++this.transformers >= Math.min(4, this.layout.roles.power!.length)) this.failsafe('power');
     this.fuse(e.kind, seconds, S.x, S.y + S.ny * S.sy * 0.5, S.z, e.power, e.radius, null);
-    for (const l of (e as { lights?: readonly { id: number; after: number }[] }).lights ?? []) this.fuses.push({ at: this.step + Math.max(1, Math.round((seconds + l.after) / SIM_DT)), kind: e.kind, x: 0, y: 0, z: 0, power: 0, R: 0, body: null, s: l.id });
+    for (const l of e.lights ?? []) this.fuses.push({ at: this.step + Math.max(1, Math.round((seconds + l.after) / SIM_DT)), kind: e.kind, x: 0, y: 0, z: 0, power: 0, R: 0, body: null, s: l.id });
   }
   /** Things that matter to more than the invoice. */
   private consequences(S: StructureDef): void {
@@ -371,7 +369,7 @@ export class RudSim implements RecordingSim {
   vehicleHurt(b: Body, from: number, to: number, impulse: number): void {
     const s = b.spec!, p = b.pos; this.emit({ t: 'vehicle', id: b.ref, body: b.id, pos: [p[0], p[1], p[2]], vel: [b.vel[0], b.vel[1], b.vel[2]], impulse, first: from === 0, crumple: b.crumple });
     if (from < 1.5 && to >= 1.5 && !this.over) { const n = ++this.stats.totalledTwice; if (n >= 3) this.bonus('b:compound', `Compound Damage (${n} totalled twice)`, BONUS.compound * n, p[0], 6, p[2], 'Depreciation, but faster'); }
-    const label = to < 1.5 ? s.label : `${s.label} (${to < 2 ? 'totalled twice' : to < 2.25 ? 'totalled three times' : 'now a cube'})`;
+    const what = to >= 2.25 ? 'now a cube' : to >= 2 ? 'totalled three times' : to >= 1.5 ? 'totalled twice' : to >= 1 ? b.how : '', label = what ? `${s.label} (${what})` : s.label;
     this.bill('v' + b.ref, 'vehicle', label, Math.round(s.value * to) - Math.round(s.value * from), p[0], p[1], p[2], false);
   }
   vehicleScratched(v: number, s: VehicleSpec, x: number, y: number, z: number): void { this.bill('v' + v, 'vehicle', s.label, Math.round(s.value * 0.14), x, y, z, false); }
