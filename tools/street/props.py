@@ -92,7 +92,7 @@ def bench():
         for x in (-.86, .86): [m.add(cyl(.013, .012, 6, STEEL).at(x, .474, -.19 + i * .099)) for i in range(5)]
     return m
 def meter():
-    m = Model('meter', cut=.10); G = M('#565e63', .42, .55, 'metal'); n = seg(10, 5); m.add(cyl(.030, 1.06, n, GALV).at(0, .53, 0)); m.add(cyl(.075, .025, n, GALV).at(0, .012, 0)); m.add(box(.17, .23, .105, G, .028, 2).at(0, 1.17, 0)); m.add(lathe([(.085, 0), (.082, .045), (.060, .09), (.025, .112), (0, .115)], seg(16, 6), G, sharp=70).scale(1, 1, .62).at(0, 1.275, 0)); m.add(pic(.105, .062, 'meter', 0, 1.30, -.0535, rx=-10))
+    m = Model('meter', cut=.10); G = M('#565e63', .42, .55, 'metal'); n = seg(10, 5); m.add(cyl(.030, 1.06, n, GALV).at(0, .53, 0)); m.add(cyl(.075, .025, n, GALV).at(0, .012, 0)); m.add(box(.17, .23, .105, G, .028).at(0, 1.17, 0)); m.add(lathe([(.085, 0), (.082, .045), (.060, .09), (.025, .112), (0, .115)], seg(16, 6), G, sharp=70).scale(1, 1, .62).at(0, 1.275, 0)); m.add(pic(.105, .062, 'meter', 0, 1.30, -.0535, rx=-10))
     if not LOD: m.add(box(.125, .075, .012, BLACK, .004).rot('x', -10).at(0, 1.30, -.046)); m.add(box(.012, .032, .012, BLACK).at(.045, 1.15, -.054)); m.add(cyl(.018, .024, 9, CHROME, 'z').at(-.035, 1.15, -.06)); m.add(box(.13, .05, .006, PL('#d9a21c')).at(0, 1.02, -.034)); m.add(box(.10, .06, .006, ALU).at(0, 1.085, -.054)); m.add(cyl(.040, .05, 10, GALV).at(0, 1.035, 0))
     return m
 def trash():
@@ -102,7 +102,7 @@ def trash():
     if not LOD: rnd = random.Random(2); [m.add(ico(s, 1, PL(c, .8)).warp(lambda V: V * (1 + .25 * np.sin(V[:, [1, 2, 0]] * 60))).at(x, .90, z)) for x, z, c, s in ((.05, .04, '#d8d2c4', .065), (-.07, -.03, '#a8472e', .055), (.02, -.09, '#e6e2d8', .05))]; m.add(lathe([(.034, 0), (.044, .13), (.047, .135), (0, .135)], 10, WHITE).rot('z', 34).at(-.02, .92, .06))
     return m
 def planter():
-    m = Model('planter'); m.add(box(1.5, .50, .62, CONC, .035, 2).warp(lambda V: np.stack([V[:, 0] * (1.0 + .12 * V[:, 1]), V[:, 1], V[:, 2] * (1.0 + .22 * V[:, 1])], 1), 45).at(0, .27, 0)); m.add(box(1.40, .03, .54, SOIL).at(0, .505, 0)); m.add(box(1.30, .05, .46, PL('#4b4a46', .9)).at(0, .02, 0)); rnd = np.random.default_rng(3); C, F = [], []
+    m = Model('planter'); m.add(box(1.5, .50, .62, CONC, .035).warp(lambda V: np.stack([V[:, 0] * (1.0 + .12 * V[:, 1]), V[:, 1], V[:, 2] * (1.0 + .22 * V[:, 1])], 1), 45).at(0, .27, 0)); m.add(box(1.40, .03, .54, SOIL).at(0, .505, 0)); m.add(box(1.30, .05, .46, PL('#4b4a46', .9)).at(0, .02, 0)); rnd = np.random.default_rng(3); C, F = [], []
     for i in range(52): a, e = rnd.random() * 6.28, rnd.uniform(.2, 1.4); d = np.array([math.cos(a) * math.cos(e), math.sin(e), math.sin(a) * math.cos(e)]); c = np.array([(-.46, 0, .46)[i % 3], .55, 0]); C.append(c + d * [.27, .27, .22]); F.append(d + [0, .3, 0])
     cards(m, C, F, .185, ['small'], 5)
     if not LOD: [m.add(ico(.024, 0, PL(('#c9405c', '#e2b93c', '#ece6de')[i % 3], .6)).scale(1, .7, 1).at(rnd.uniform(-.68, .68), .74 + rnd.uniform(-.05, .12), rnd.uniform(-.22, .22))) for i in range(26)]
@@ -123,7 +123,7 @@ def parasol(m, y, Rr, rise, cols, n, val, pole):
         if not LOD: m.add(tube([(0, y + rise * .50, 0), tuple(np.array(P(Rr * .62, a)) - [0, .03, 0])], .007, 4, STEEL)); m.add(tube([tuple(np.array(P(Rr * t, a)) - [0, .012, 0]) for t in (.05, .5, 1.)], .006, 3, STEEL))
     m.add(lathe([(.03, -.02), (.035, .03), (.012, .07), (0, .075)], seg(8, 4), pole).at(0, y + rise, 0))
 def hotdog():
-    m = Model('hotdog'); R_, Y, K = PT('#b3241b', .36, .3), PL('#e0a92a', .4), BLACK; IN = M('#c9cdcf', .28, .9, 'metal'); m.add(box(.80, .60, 1.46, IN, .03, seg(2, 1)).at(0, .72, 0)); m.add(box(.86, .035, 1.62, IN, .010).at(0, 1.035, 0)); m.add([q.rot('y', 90 * s).at(-s * .4035, .76, 0) for s in (1, -1) for q in pic(1.30, .44, 'dogs')])
+    m = Model('hotdog'); R_, Y, K = PT('#b3241b', .36, .3), PL('#e0a92a', .4), BLACK; IN = M('#c9cdcf', .28, .9, 'metal'); m.add(box(.80, .60, 1.46, IN, .03).at(0, .72, 0)); m.add(box(.86, .035, 1.62, IN, .010).at(0, 1.035, 0)); m.add([q.rot('y', 90 * s).at(-s * .4035, .76, 0) for s in (1, -1) for q in pic(1.30, .44, 'dogs')])
     for x in (.45, -.45):
         m.add(torus(.235, .024, seg(24, 10), seg(5, 4), RUBBER, 'x').at(x, .26, .30)); m.add(cyl(.045, .07, seg(10, 5), CHROME, 'x').at(x, .26, .30)); m.add(torus(.212, .010, seg(24, 10), seg(4, 3), CHROME, 'x').at(x, .26, .30))
         if not LOD: [m.add(tube([(x, .26, .30), (x, .26 + .21 * math.sin(a), .30 + .21 * math.cos(a))], .006, 3, CHROME)) for a in np.arange(10) * .6283]
@@ -159,7 +159,7 @@ def portapotty():
     return m
 def billboardpost():
     """City information panel: a paper poster each way behind glass."""
-    m = Model('billboardpost'); W, H = 1.34, 3.05; K = M('#2b3033', .34, .6, 'metal'); m.add(box(W, H - .22, .26, K, .03, seg(2, 1)).at(0, .22 + (H - .22) / 2, 0)); m.add(box(W + .12, .22, .42, CONC, .02).at(0, .11, 0)); m.add(box(W + .04, .05, .30, ALU, .01).at(0, H + .01, 0))
+    m = Model('billboardpost'); W, H = 1.34, 3.05; K = M('#2b3033', .34, .6, 'metal'); m.add(box(W, H - .22, .26, K, .03).at(0, .22 + (H - .22) / 2, 0)); m.add(box(W + .12, .22, .42, CONC, .02).at(0, .11, 0)); m.add(box(W + .04, .05, .30, ALU, .01).at(0, H + .01, 0))
     for n, a in (('ad1', 0), ('ad0', 180)): m.add([q.at(0, 1.66, -.137).rot('y', a) for q in pic(1.14, 1.92, n)]); [m.add(box(*s, ALU, .004).at(*t).rot('y', a)) for s, t in (((1.24, .045, .02), (0, 2.645, -.134)), ((1.24, .045, .02), (0, .675, -.134)), ((.045, 2.0, .02), (.60, 1.66, -.134)), ((.045, 2.0, .02), (-.60, 1.66, -.134)))] if not LOD else None
     return m
 
@@ -227,7 +227,7 @@ def closed():
     for x in (-.9, .9): m.add(box(.06, 1.66, .06, GALV).at(x, .85, .05)); m.add(box(.06, .06, 1.3, GALV).at(x, .03, 0)); m.add(tube([(x, .05, .55), (x, .85, .08)], .02, 5, GALV)); m.add(ico(.17, 1, PL('#7b5a34', .95)).scale(1.25, .55, 1.6).at(x, .12, -.42)); m.add(cyl(.075, .05, seg(14, 6), M('#d98a1a', .2, 0, kind=BEACON), 'z', bev=.01).at(x, 1.80, .03))
     return m
 def suitcase():
-    m = Model('suitcase'); C = M('#ffffff', .4, 0, 'worn', TINT, .12); K = BLACK; m.add(box(.44, .62, .25, C, .05, seg(3, 1)).at(0, .37, 0)); [m.add(box(.012, .52, .258, C, .004).at(x, .37, 0)) for x in ((-.15, -.075, 0, .075, .15) if not LOD else ())]
+    m = Model('suitcase'); C = M('#ffffff', .4, 0, 'worn', TINT, .12); K = BLACK; m.add(box(.44, .62, .25, C, .05).at(0, .37, 0)); [m.add(box(.012, .52, .258, C, .004).at(x, .37, 0)) for x in ((-.15, -.075, 0, .075, .15) if not LOD else ())]
     for x in (-.17, .17): [m.add(cyl(.030, .024, seg(10, 5), RUBBER, 'x').at(x, .030, z)) for z in (-.09, .09)]; m.add(tube([(x * .55, .66, .09), (x * .55, 1.02, .09)], .008, seg(6, 3), ALU))
     m.add(tube([(-.10, 1.02, .09), (.10, 1.02, .09)], .016, seg(7, 4), K)); m.add(box(.448, .62, .010, K, .002).at(0, .37, 0)) if not LOD else None
     if not LOD: m.add(pic(.125, .060, 'tag', .03, .50, -.1275)); m.add(tube([(-.07, .685, 0), (-.06, .715, 0), (.06, .715, 0), (.07, .685, 0)], .010, 5, K))
