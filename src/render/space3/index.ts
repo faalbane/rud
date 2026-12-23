@@ -77,4 +77,5 @@ export class Space implements PlaceModule {
   }
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
+export { headStartMaps } from './head.ts';
 export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); s.rest(); return s; }
