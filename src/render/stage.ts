@@ -67,9 +67,9 @@ export class Stage {
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
-  async home(): Promise<void> { void this.basics(); await Promise.all([this.make('space'), this.make('ship')]); }
+  async home(): Promise<void> { await Promise.all([this.basics(), this.make('space'), this.make('ship')]); }
   /** What light and lens need for a picture without a town. No files, so the driver has it before anything else. */
-  private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')); }
+  private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')).catch((e: unknown) => console.warn('[stage] light', e)); }
   /** And all the rest of it. */
   private lenses(): Promise<void> { return this.work.add('lenses', LENS, this.warm.watch(this.engine.warm() as Work, 'light')).catch((e: unknown) => console.warn('[stage] lenses', e)); }
   /** Everything else. Resolves when the last lamp stands. */
@@ -77,7 +77,7 @@ export class Stage {
     for (const s of ['ship', 'space'] as const) { const o = this.parts[s].m!.object; void this.work.add(`${s}: later`, HIDDEN, this.warm.ready(o, s, true)).then(() => this.work.add(`${s}: shadows`, HIDDEN, this.warm.watch(this.engine.prime(o) as Work, s))).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); } void this.lenses();
     const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     // In the order of need, never more than a few at a time: a laptop has four quick cores, and decoding, parsing and shader building want all of them.
-    const going = new Set<Promise<unknown>>(), done: Promise<void>[] = []; for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); done.push(this.make(s)); const p: Promise<unknown> = this.parts[s].here.finally(() => going.delete(p)); going.add(p); } await Promise.allSettled(done);
+    const going = new Set<Promise<unknown>>(), done: Promise<void>[] = []; for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); done.push(this.make(s).catch(() => {})); const p: Promise<unknown> = this.parts[s].here.finally(() => going.delete(p)); going.add(p); } await Promise.all(done);
     for (const s of ['space', 'ship'] as const) void this.work.add(`${s}: models`, HIDDEN, this.warm.ready(this.parts[s].m!.object, s)).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); // what came after them by itself
   }
   /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */

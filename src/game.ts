@@ -194,7 +194,8 @@ export class Game implements GameHost, ReplayHost {
   };
   /** How much may be done behind this picture. */
   private pacing(): Pace {
-    if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if ((this.s && this.stage.missing(this.s.sim)) || this.curtain === 1) return 'held'; if (p === 'docking' || (this.s?.sim.tli ?? 0) > 0) return 'still'; // on his way to the Moon: now it matters if (st !== 'flight' && st !== 'replay') return RULES[st].pace;
+    if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if ((this.s && this.stage.missing(this.s.sim)) || this.curtain === 1) return 'held'; if (p === 'docking' || (this.s?.sim.tli ?? 0) > 0) return 'still'; // on his way to the Moon: now it matters
+    if (st !== 'flight' && st !== 'replay') return RULES[st].pace;
     if (this.launched < 1) return 'menu'; // the ship has hardly moved yet: the best moment for what would be a hitch later
     return p === 'entry' || p === 'approach' ? 'dive' : p === 'crash' || p === 'settled' ? 'crash' : 'flight';
   }
