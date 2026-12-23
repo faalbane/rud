@@ -106,6 +106,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
   const api: Leaderboard = {
     top: (limit = SHOWN) => ranked(false, limit),
     doom: (limit = SHOWN) => ranked(true, limit),
+    at: async (place, limit = 25) => (await ranked(false, 200)).filter((e) => (e.where ?? 1) === place).slice(0, limit),
     async recent(limit = 50) {
       const [f, p] = await Promise.all([snapshot(), pending()]); if (!listed && !answered && !own().length) throw new Error('nobody answered');
       return merge([f.recent, p.filter((s) => checked.get(s.id)?.ok !== false).map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);

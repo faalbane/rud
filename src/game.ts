@@ -1,6 +1,6 @@
 /** Wires everything together: loading, the run state machine, replays, the clip renderer and the test hooks. */
 import * as THREE from 'three';
-import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
+import { GAME, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { CameraMode, InputFrame, Phase, QualityTier, Quat, Replay, SimEvent, SimView, Vec3, World } from './types.ts';
 import { layoutOf } from './sim/places/index.ts';
@@ -200,7 +200,7 @@ class Game implements GameHost, ReplayHost {
   /** The menu needs a living city (phase 'approach') and a quiet orbit without running a sim: thin views over a pristine one. */
   private makeMenuViews(sim: SimView): void {
     const { layout, multiplier, damage, total, ledger, boomMeter, boomReady, boomsUsed, clusters, bodies, stats, orbital, pools } = sim, u8 = (a: Uint8Array) => a.slice(); // copies: this very sim is flown (and wrecked) next
-    const base = { layout, space: sim.space, spaceTaken: sim.spaceTaken.slice(), place: 1, globe: null, scale: 8, step: 60, time: 1, phaseTime: 20, sinceImpact: -1, timeScale: 1, multiplier, damage, total, ledger: new Map(ledger), boomMeter, boomReady, boomsUsed, clusters: [...clusters], bodies: [...bodies], stats, orbital: [...orbital], pools: [...pools], cellCluster: sim.cellCluster.slice(), cellAlive: u8(sim.cellAlive), vehicleAwake: u8(sim.vehicleAwake), vehicleWrecked: u8(sim.vehicleWrecked), vehicleGlass: u8(sim.vehicleGlass), propGone: u8(sim.propGone), pickupTaken: u8(sim.pickupTaken), satelliteHit: u8(sim.satelliteHit), airborneHit: u8(sim.airborneHit), lunarHit: u8(sim.lunarHit), visitorHit: u8(sim.visitorHit), quake: 0, bipedAt: sim.bipedAt, doom: null, failsafes: 0, meltdownIn: -1, launchIn: -1, dock: null, docked: false, fuelMax: 1, tli: 0, moonMeter: 0 };
+    const base = { layout, space: sim.space, spaceTaken: sim.spaceTaken.slice(), start: LAUNCH, crashLeft: -1, boomIn: -1, boomOf: 25, medal: 0 as const, place: 1, globe: null, scale: 8, step: 60, time: 1, phaseTime: 20, sinceImpact: -1, timeScale: 1, multiplier, damage, total, ledger: new Map(ledger), boomMeter, boomReady, boomsUsed, clusters: [...clusters], bodies: [...bodies], stats, orbital: [...orbital], pools: [...pools], cellCluster: sim.cellCluster.slice(), cellAlive: u8(sim.cellAlive), vehicleAwake: u8(sim.vehicleAwake), vehicleWrecked: u8(sim.vehicleWrecked), vehicleGlass: u8(sim.vehicleGlass), propGone: u8(sim.propGone), pickupTaken: u8(sim.pickupTaken), satelliteHit: u8(sim.satelliteHit), airborneHit: u8(sim.airborneHit), lunarHit: u8(sim.lunarHit), visitorHit: u8(sim.visitorHit), quake: 0, bipedAt: sim.bipedAt, doom: null, failsafes: 0, meltdownIn: -1, launchIn: -1, dock: null, docked: false, fuelMax: 1, tli: 0, moonMeter: 0 };
     const rocket = (p: Vec3) => ({ pos: p, prev: [...p] as Vec3, vel: [0, 0, -900] as Vec3, quat: [0, 0, 0, 1] as Quat, prevQuat: [0, 0, 0, 1] as Quat, yaw: 0, pitch: 0, roll: 0, speed: 900, mach: 0, fuel: 1, burning: false, heat: 0, altKm: 400, wrecked: false, live: true });
     this.menuCity = { ...base, world: 'city', phase: 'approach', rocket: { ...rocket([0, 6000, 14000]), vel: [0, 0, 0], speed: 0 } /* parked: nothing streaks past a menu */ }; this.menuOrbit = { ...base, world: 'orbit', phase: 'orbit', rocket: rocket([0, 0, 0]) };
   }
@@ -226,8 +226,9 @@ class Game implements GameHost, ReplayHost {
     if (this.stranded) { this.stranded = false; void this.loadExtras(); } // the line was dead last time: ask again
     this.drop(); this.s = s; this.dawn = 9; this.resetWorld('chase'); poster.hide(0.25); if (s.film) { s.film.open(); this.director.film = s.film; } this.state = 'run'; this.hudOn = true; this.input.read(); this.input.setEnabled(!s.feed); this.engine.governor.pause();
   }
-  start(): void { if (!this.ready || this.clip) return; this.unlockAudio(); this.begin(session(this.fresh(), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined); }
+  start(_place?: number): void { if (!this.ready || this.clip) return; this.unlockAudio(); this.begin(session(this.fresh(), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined); }
   retry(): void { this.start(); }
+  dropIn(place: number): void { this.start(place); }
   menu(): void {
     if (this.clip) return; this.drop(); this.challenge = this.linked; this.dawn = 9; this.resetWorld('menu'); this.state = 'menu'; this.hudOn = false; this.input.setEnabled(false); this.lobby.menu(this.linked);
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -262,7 +263,7 @@ class Game implements GameHost, ReplayHost {
     if (s.encore) { this.endReplay(); return; } this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false);
     const replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
     const best = prefs.own(classOf(sim.total))?.score ?? 0, isBest = s.mine && sim.total > best;
-    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
+    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: sim.place, medal: sim.medal, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
     this.lastSummary = summary; this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
   }
   lastSummary: RunSummary | null = null;
@@ -335,7 +336,7 @@ class Game implements GameHost, ReplayHost {
 
   private drawHud(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
     ctx.clearRect(0, 0, w, h); this.hudDirty = true;
-    hud.draw(ctx, { sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
+    hud.draw(ctx, { pins: [], sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour }, now);
