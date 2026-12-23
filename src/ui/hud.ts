@@ -65,6 +65,8 @@ export function createHud(): Hud {
   /** How far above the lower edge the last five seconds stand: over the thumbs, or over the crashbreaker of an upright video. */
   const rise = (f: HudFrame, watching: boolean) => (st.tall ? (f.clip ? 17 : f.touch && !watching ? 20 : 8) * st.q : 0);
   /** How large our own ship is on screen: signs keep off it. */
+  /** The ring ship on the Moon is the thing to look at: no price tag lies on it. */
+  const wheel = (f: HudFrame) => { for (const b of f.sim.bodies) if (b.kind === 'ring' && !b.hidden && st.project(b.pos[0], b.pos[1], b.pos[2])) { const r = Math.min(st.H * 0.3, (36 * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d); st.take(st.x - r, st.y - r, r * 2, r * 2); } };
   /** Our own ship in the picture, where it is drawn. */
   const hull = (f: HudFrame, m = 13, most = 0.13) => { const { pos: p, prev: o } = f.sim.rocket, d = Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]) > 90 ? 0 : 1 - f.alpha, ok = st.project(p[0] + (o[0] - p[0]) * d, p[1] + (o[1] - p[1]) * d, p[2] + (o[2] - p[2]) * d), r = ok ? clamp((m * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, st.H * 0.05, st.H * most) : 0; return { x: ok ? st.x : -999, y: ok ? st.y : -999, r }; };
 
@@ -138,7 +140,7 @@ export function createHud(): Hud {
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
     else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - rise(f, watching)); tags.wreck(c, st, f); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
-    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); if (hands && !tour) tags.goals(c, st, f, now); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : tall ? 2 : 3); return at;
+    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); if (hands && !tour) tags.goals(c, st, f, now); if (sim.world === 'moon' && !tour) wheel(f); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : tall ? 2 : 3); return at;
   }
   /** Everything has been counted. */
   function tourDone(f: HudFrame): boolean { const t = f.tour; if (!t) return false; const done = t.counted >= f.sim.damage * 0.9995 || t.t >= t.duration; if (done && doneAt < 0) doneAt = now; if (!done) doneAt = -1; return done; }
