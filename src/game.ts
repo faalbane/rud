@@ -9,7 +9,7 @@ import { dive } from './sim/dive.ts';
 import { crates, loadEngine } from './boot/engine.ts';
 import { createSim, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
-import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
+import { NEUTRAL, advance, expect, free, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { COND, loadFonts, PAINT, SANS } from './ui/fonts.ts';
 import { buzz } from './ui/buzz.ts';
@@ -46,6 +46,8 @@ const PHONE = isMobile();
 /** From here on R means "again". */
 const OVER = new Set<State>(['crash', 'tour', 'invoice']);
 const NONE: SimEvent[] = [];
+/** For tests: twin=no, the page counts everything itself; yes, not even when the autopilot flies; a number, the worker is so many times slower than he is. */
+const TWIN = new URLSearchParams(location.search).get('twin') ?? '';
 /** Whether anybody has touched the page yet. */
 const touched = (): boolean => navigator.userActivation?.hasBeenActive ?? true;
 /** ms a film that came with the page waits for its place; s it stays dark at most because the place is still being built. */
@@ -137,7 +139,7 @@ export class Game implements GameHost, ReplayHost {
   }
   /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {
-    if (place < 1 || place === this.wanted) return; this.wanted = place; const me = this;
+    if (place < 1 || place === this.wanted) return; this.wanted = place; expect(place); const me = this;
     void this.stage.work.add(`plan of ${place}`, 2.5, (function* () { for (const g of [buildLayout(place), preparePhysics(place)]) for (;;) { if (me.wanted !== place) return; if (g.next().done) break; yield; } })()).catch((e: unknown) => console.warn('[game] plan', e));
     this.stage.prepare(place);
   }
@@ -175,7 +177,7 @@ export class Game implements GameHost, ReplayHost {
   private enter(to: State): void { this.state = to; document.documentElement.classList.toggle('crashing', to === 'crash'); const r = RULES[to]; this.input?.setEnabled(r.stick && !this.s?.feed); this.wait = 0; this.times.longest = 0; this.calm = 0; this.engine.governor.pause(); performance.mark(`rud:${to}`); }
   /** Nothing has happened yet. */
   private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.trip = -1; this.events = NONE; this.heat = this.shot.score = this.slack = this.halt = 0; this.awe = -1; this.shot.taken = false; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
-  private drop(): void { this.left = -9; this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
+  private drop(): void { this.left = -9; if (this.s) free(this.s); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; const counted = !s.feed && !this.frozen && !this.autopilot; this.left = counted ? 3 : -9; this.beatOf = home ? START.BEAT : START.AGAIN; if (home) this.director.launch(); else { this.director.reset('chase'); if (counted) this.director.close(START.AGAIN * 3); } this.launched = home || counted ? 0 : 9; poster.hide(0.25);
     this.curtain = 0; if (s.film) { s.film.open(); this.director.film = s.film; this.curtain = 1; this.dark = 0; } this.input.read(); this.enter(s.film ? 'replay' : 'flight'); if (this.stage.stranded) { this.stage.stranded = false; void this.stage.extras(); } // the line was dead last time: ask again
@@ -244,7 +246,7 @@ export class Game implements GameHost, ReplayHost {
   private loop = (): void => {
     if (this.frozen || this.raf || document.hidden) return; this.then = this.heard = performance.now();
     const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then, beat = t - this.heard; this.heard = t; if (this.lazy(ms) && !this.clip) { display.tick(beat); return; } this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
-      this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour', beat); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
+      this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour', beat); this.live = true; this.frame(Math.min(0.1, ms / 1000)); this.live = false; this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
     this.raf = requestAnimationFrame(f);
   };
   private heard = 0; /** When somebody last touched the page. */ private felt = 0;
@@ -257,6 +259,9 @@ export class Game implements GameHost, ReplayHost {
     if (this.launched < 1) return 'menu'; // the ship has hardly moved yet: the best moment for what would be a hitch later
     return p === 'entry' || p === 'approach' || this.slow < 0.9 ? 'dive' : p === 'crash' || p === 'settled' ? 'crash' : 'flight';
   }
+  /** This picture is one of the loop, nobody turns them by hand. */ private live = false; private hired = TWIN === 'no';
+  /** The worker that counts the crash (src/twin): not before everything else is here, at the latest when a run gets close to the ground. Without him the page does it, as it always has. */
+  private twinned(sim: SimView): void { if (this.hired || !this.live || !this.solid || (this.stage.ready < 0 && sim.phase === 'orbit')) return; this.hired = true; void sure('twin/hire.ts', () => import('./twin/hire.ts')).then((m) => m.hire(this.wanted, parseFloat(TWIN) || 1)).catch((e: unknown) => console.warn('[game] twin', e)); }
   /** One presentation frame of `dt` real seconds. */
   frame(dt: number): void {
     const { s } = this, S = this.stage, from = performance.now(); this.clock += dt; S.work.pace = this.pacing(); S.work.due = s && S.ready < 0 ? descent(s.sim) : Infinity; let sim = this.parked, rate = 1, alpha = 0;
@@ -265,7 +270,7 @@ export class Game implements GameHost, ReplayHost {
       if (this.curtain > 0) { if (this.curtain === 1 && s.sim.phase !== 'orbit' && S.ready !== s.sim.place && (this.dark += dt) < DARK) rate = 0; else this.curtain = Math.max(0, this.curtain - dt / 0.4); } // a film opens out of the dark, once there is something to see
       if (this.left > -9 && !S.missing(s.sim)) { const held = this.waiting; this.left = this.autopilot ? -9 : Math.max(-9, this.left - dt / this.beatOf); if (held && !this.waiting) { this.input.read(); /* a key struck and let go again meanwhile is forgotten */ performance.mark('rud:off'); } }
       rate *= this.brake(s.sim, dt); if (this.halt > 0) { this.halt -= dt; if (!film) rate *= STILL; } this.awe = Math.max(-1, this.awe - dt); if (this.awe > 0 && !film) rate *= 1 - CATCH.SHARE * THREE.MathUtils.smoothstep(this.awe, 0, CATCH.SLOW); if (this.waiting) rate = 0; else if (this.launched < 1) { this.launched += dt / 0.5; rate *= 0.25 + 0.75 * THREE.MathUtils.smoothstep(this.launched, 0, 1); } // the ship sets off, it does not jump
-      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha; if (!film && !s.feed && !settings.muted && touched()) buzz(this.events); for (const e of this.events) if (e.t === 'impact' || e.t === 'boom') this.halt = BLOW; else if (e.t === 'satellite' && e.value > CATCH.WORTH && this.awe < -0.4) { this.halt = CATCH.STOP; this.awe = CATCH.SLOW; } else if (e.t === 'tli' && !film && !s.feed) this.trip = 0;
+      this.twinned(s.sim); advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS, this.live && (!this.autopilot || TWIN) ? dt : 0); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha; if (!film && !s.feed && !settings.muted && touched()) buzz(this.events); for (const e of this.events) if (e.t === 'impact' || e.t === 'boom') this.halt = BLOW; else if (e.t === 'satellite' && e.value > CATCH.WORTH && this.awe < -0.4) { this.halt = CATCH.STOP; this.awe = CATCH.SLOW; } else if (e.t === 'tli' && !film && !s.feed) this.trip = 0;
     } else { this.events = NONE; if (this.state === 'home') this.head(this.billed || this.chosen(), dt, 0.5); }
     { const P = this.director.push, i = s && !s.film && s.sim.sinceImpact >= 0 && s.sim.phase === 'crash' ? s.input : NEUTRAL; P.x = i.sx / 7; P.y = i.sy / 7; } this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
     this.grab(sim, dt); if (s) this.follow(s, dt);
@@ -370,9 +375,9 @@ export class Game implements GameHost, ReplayHost {
   private endClip(): void {
     const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.snap.tidy(); for (const k of [c.canvas, c.sheet]) k.width = k.height = 0; /* thirty megabytes that Safari would keep until it cleans up */ this.engine.eager = this.engine.build.impatient = this.frozen; this.engine.setFixed(null); this.resize(); const K = c.keep, mine = K.s; this.state = K.state; this.director.reset('menu'); this.engine.post.cut = true;
     if (!mine) { c.s.sim.free(); this.stage.reset(); this.time = 0; } // was at home or on the board
-    else if (settled(c.s.sim) && c.s.code === mine.code) { mine.sim.free(); c.s.mine = mine.mine; c.s.name = mine.name; this.s = c.s; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
+    else if (settled(c.s.sim) && c.s.code === mine.code) { free(mine); c.s.mine = mine.mine; c.s.name = mine.name; this.s = c.s; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
     else { // a different crash, or cancelled half-way: replay ours at speed behind the invoice
-      const start = mine.sim.start, feed = [...mine.sim.frames], s = session(createSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; mine.sim.free(); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
+      const start = mine.sim.start, feed = [...mine.sim.frames], s = session(createSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; free(mine); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
       while (!settled(s.sim) && s.sim.step < feed.length * INPUT_EVERY + 1200) { for (let i = 0; i < 8 && !settled(s.sim); i++) tick(s, null); this.skim(s, this.director, 0.13); } if (!s.sim.doom) this.director.restOver(s.sim);
     }
     if (this.audio) { this.audio.engine.reset(this.audio.ctx.currentTime); sound.run(); }

@@ -95,8 +95,11 @@ export class Mirror implements RecordingSim {
   }
 
   drain(): SimEvent[] { const e = this.events; this.events = []; return e; }
-  tick(): void { throw new Error('this one is counted elsewhere'); }
-  hash(): number { return 0; }
+  /** The tape to be read next. */
+  tape: Tape | null = null;
+  /** Here a tick is whatever has been counted elsewhere since the last one, be it a step or six. */
+  tick(): void { const t = this.tape; if (t) { this.tape = null; this.read(t); } }
+  hash(): number { throw new Error('ask the worker'); }
   free(): void {}
 }
 const NONE = new Float64Array(0);

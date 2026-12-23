@@ -8,9 +8,11 @@ import { initPhysics } from '../sim/physics.ts';
 import { work } from './crew.ts';
 
 const PIECEWISE = /Chrom(e|ium)\//.test(navigator.userAgent);
+/** The engine as this page has compiled it: whoever needs one as well (src/twin) does not have to do it again. */
+export let compiled: WebAssembly.Module | null = null;
 /** The physics package asks here for its code (vite.config.ts, sharedWasm). */
 (globalThis as { __physics?: (url: string) => Promise<WebAssembly.Module | string> }).__physics = (url) =>
-  WebAssembly.compileStreaming(fetch(url)).then(async (m) => { if (PIECEWISE) await work('step', m, () => {}).catch((e: unknown) => console.warn('[engine] worker', e)); return m; }, () => url);
+  WebAssembly.compileStreaming(fetch(url)).then(async (m) => { if (PIECEWISE) await work('step', m, () => {}).catch((e: unknown) => console.warn('[engine] worker', e)); return (compiled = m); }, () => url);
 
 let R: typeof Rapier;
 export async function loadEngine(): Promise<void> { await initPhysics(); const m = await import('@dimforge/rapier3d-deterministic-compat') as typeof Rapier & { default?: typeof Rapier }; R = m.default ?? m; }
