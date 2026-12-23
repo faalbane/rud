@@ -11,6 +11,12 @@ jobs:
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Judge with the game that is live, not with the one being written
+        run: |
+          live="$(git log -1 --format=%s origin/gh-pages | sed -n 's/^Deploy \([0-9a-f]\{7,40\}\)$/\1/p')"
+          if [ -n "$live" ]; then git checkout -q "$live"; fi
+          git log -1 --format='%h %s'
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci

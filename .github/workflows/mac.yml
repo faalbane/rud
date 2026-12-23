@@ -1,0 +1,171 @@
+# Plays the game on a real Apple graphics chip (GitHub's Mac runners pass one through to their virtual machines) and reports how it ran:
+# start-up, frame times per phase, the resolution and quality tier the game chose by itself, pictures. Lives in .github/workflows/mac.yml, the
+# probe in tools/mac-probe.mjs. Started by hand only; it reads the repository and writes nothing. Free for a public repository.
+#
+#   gh workflow run mac.yml --ref main -f commit=<branch, tag or FULL sha of the game to measure>     (this file has to be on main for that)
+#   gh api repos/OWNER/REPO/actions/runs/RUN/jobs --jq '.jobs[] | "\(.id) \(.name) \(.conclusion)"'       the job "table" has the summary
+#   gh api repos/OWNER/REPO/actions/jobs/JOB/logs > job.log                                            megabytes of pictures as text: into a file
+#   node tools/mac-probe.mjs --unpack job.log --out pictures                                           the pictures, without the artifact
+#
+# The numbers are for comparing versions with each other. A virtual M1 with three cores, whose host is shared, is slower than anybody's
+# MacBook, and other projects saw identical runs come out 20 to 50 percent apart: start it twice before believing a small difference.
+name: Mac probe
+run-name: "Mac probe: ${{ inputs.commit || github.sha }} (${{ inputs.legs }})"
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: 'The game to measure: branch, tag or full commit id (empty = the commit this was started on)', default: '' }
+      legs: { description: 'Any of: chrome safari webkit windows', default: 'chrome safari webkit windows' }
+      query: { description: 'Extra address parameters, such as q=high (empty = automatic quality, as for a visitor)', default: '' }
+      zone: { description: 'Where the autopilot crashes', default: 'refinery' }
+      extra: { description: 'More options for the probe, such as --bench or --trace', default: '' }
+permissions: { contents: read }
+env:
+  FORCE_COLOR: 0
+  PLAYWRIGHT: '1.63.0'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs: { sha: '${{ steps.built.outputs.sha }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.commit || github.sha }}', persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - id: built
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT" && git log -1 --format='%h %s'
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist, retention-days: 3, if-no-files-found: error }
+
+  # Real Chrome: twice in a window on the Mac's virtual 60 Hz screen, with everything automatic; once without a window, best quality held.
+  chrome:
+    needs: build
+    if: contains(inputs.legs, 'chrome')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: chrome-auto, os: macos-26, flags: --headed }
+          # Automatic quality goes by the name of the chip, and a virtual Mac has a name it does not know: say what a MacBook would say.
+          # (Version 2 also times the card and may lower the tier all the same. chrome-high is the leg with equal conditions.)
+          - { leg: chrome-as-m3, os: macos-26, flags: --headed --as=M3 }
+          - { leg: chrome-high, os: macos-15, flags: --query=q=high --steady --bench }
+    name: ${{ matrix.leg }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - &tools
+        uses: actions/checkout@v4
+        with: { persist-credentials: false, sparse-checkout: tools, path: probe }
+      - &node
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - &dist
+        uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - &playwright
+        name: Playwright, without its browsers
+        shell: bash
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
+        run: mkdir -p pw && cd pw && npm init -y >/dev/null && npm i --no-audit --no-fund "playwright@$PLAYWRIGHT"
+      - &mac
+        name: The machine, and a screen large enough for the window
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; uptime
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install displayplacer >/dev/null 2>&1 || true
+          if command -v displayplacer >/dev/null; then
+            id="$(displayplacer list | awk '/Persistent screen id:/ {print $4; exit}')"
+            displayplacer "id:$id res:1920x1080 hz:60 scaling:off origin:(0,0) degree:0" || echo 'the screen stays as it is'
+            displayplacer list | grep -E '^(Resolution|Hertz|Scaling)' || true
+          fi
+          system_profiler SPDisplaysDataType | grep -iE 'chipset|metal|vendor|resolution|refresh' || true
+      - name: Fly
+        env: { PROBE_COMMIT: '${{ needs.build.outputs.sha }}', LEG: '${{ matrix.leg }}', FLAGS: '${{ matrix.flags }}', QUERY: '${{ inputs.query }}', ZONE: '${{ inputs.zone }}', EXTRA: '${{ inputs.extra }}' }
+        run: |
+          mkdir -p out; (sleep 75; screencapture -x out/desktop.png) &
+          # shellcheck disable=SC2086
+          caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser chrome --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures $FLAGS $EXTRA
+      - &keep
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'probe-${{ matrix.leg }}', path: out, retention-days: 30, if-no-files-found: warn }
+
+  # The Safari that comes with macOS, by Apple's own driver. Safari 27.2 on the macOS 15 and 26 images computes WebGL on the graphics card but
+  # shows nothing (actions/runner-images#15474): the probe notices and reads the picture back from the canvas. The Xcode 27 image has 27.0.1.
+  # Playwright's WebKit is the understudy: the same engine, not the same browser.
+  safari:
+    needs: build
+    if: contains(inputs.legs, 'safari') || contains(inputs.legs, 'webkit')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: safari-xcode27, os: xcode-27, browser: safari, group: safari }
+          - { leg: safari-macos15, os: macos-15, browser: safari, group: safari }
+          - { leg: webkit, os: macos-26, browser: webkit, group: webkit }
+    name: ${{ matrix.leg }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env: { WANTED: "${{ contains(inputs.legs, matrix.group) && 'yes' || 'no' }}" }
+    steps:
+      - *tools
+      - *node
+      - *dist
+      - *playwright
+      - *mac
+      - name: Let Safari be driven
+        if: matrix.browser == 'safari' && env.WANTED == 'yes'
+        run: |
+          defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
+          sudo safaridriver --enable
+      - name: Playwright's WebKit
+        if: matrix.browser == 'webkit' && env.WANTED == 'yes'
+        run: cd pw && npx playwright install webkit
+      - name: Fly
+        if: env.WANTED == 'yes'
+        env: { PROBE_COMMIT: '${{ needs.build.outputs.sha }}', LEG: '${{ matrix.leg }}', BROWSER: '${{ matrix.browser }}', QUERY: '${{ inputs.query }}', ZONE: '${{ inputs.zone }}' }
+        run: |
+          mkdir -p out; (sleep 75; screencapture -x out/desktop.png) &
+          caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser "$BROWSER" --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures
+      - name: What Safari said
+        if: always() && matrix.browser == 'safari' && env.WANTED == 'yes'
+        run: log show --predicate 'process == "safaridriver" OR process BEGINSWITH "com.apple.WebKit"' --last 15m --style compact 2>/dev/null | grep -iE 'IOSurface|error|fail|crash' | sort -k4 | uniq -c -f3 | sort -rn | head -40 || true
+      - *keep
+
+  # No graphics card here. Chrome translates every shader to HLSL and has it built by Microsoft's own compiler, as on any Windows PC: good for
+  # compile times and for shaders only that compiler refuses. Frame times mean nothing.
+  windows:
+    needs: build
+    if: contains(inputs.legs, 'windows')
+    strategy: { matrix: { include: [{ leg: windows-compile }] } }
+    name: ${{ matrix.leg }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - *tools
+      - *node
+      - *dist
+      - *playwright
+      - name: Start and compile
+        shell: bash
+        env: { PROBE_COMMIT: '${{ needs.build.outputs.sha }}', LEG: '${{ matrix.leg }}', QUERY: '${{ inputs.query }}' }
+        run: >-
+          node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser chrome --angle d3d11-warp --query "$QUERY" --width 720 --height 395 --dpr 1 --load-only --limit 900 --log-pictures
+      - *keep
+
+  # One table to read first.
+  table:
+    needs: [build, chrome, safari, windows]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *tools
+      - *node
+      - uses: actions/download-artifact@v4
+        with: { pattern: probe-*, path: all }
+      - run: node probe/tools/mac-probe.mjs --compare all
