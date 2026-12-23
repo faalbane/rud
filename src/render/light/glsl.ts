@@ -19,10 +19,10 @@ vec3 rudSky(vec3 d) {
   float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5) + vec3(0.10, 0.062, 0.034) * (uAir.z * exp(-h * 9.0)); // the last: a town's lamps on its own haze
   return c * mix(1.0, 0.7, smoothstep(0.0, -0.3, d.y));
 }
-/** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. */
+/** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. Beyond the town a map is folded up, every metre there stands for eight: so haze thickens with distance. */
 vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) {
   vec3 v = wp - cam; float dist = length(v); vec3 d = v / max(dist, 1e-3); float a = d.y / uAir.y;
-  float od = uAir.x * density * exp(-max(cam.y, 0.0) / uAir.y) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a), f = 1.0 - exp(-max(od, 0.0));
+  float od = uAir.x * density * exp(-max(cam.y, 0.0) / uAir.y) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a) * (1.0 + dist * 2.5e-4), f = 1.0 - exp(-max(od, 0.0));
   return mix(color, rudSky(normalize(vec3(d.x, max(d.y, 0.0), d.z))) * mix(0.55, 1.0, exp(min(d.y, 0.0) * 4.0)), clamp(f, 0.0, 1.0));
 }
 #endif
@@ -38,7 +38,7 @@ float rudCloudIn(vec3 p) { return (textureLod(tCloud, vec3(p.xz * uCloudA.x + uC
 /** The clouds as a mirror shows them, without their depth. Premultiplied; seen from near the ground at xz = o. */
 vec4 rudCloudFlat(vec2 o, vec3 d) {
   if (d.y < 0.03 || uCloudB.w < 0.5) return vec4(0.0); float t = (uCloudB.x + 90.0) / d.y, m = rudCloudIn(vec3(o.x + d.x * t, uCloudB.x + 90.0, o.y + d.z * t)), a = smoothstep(5.0, 60.0, m) * smoothstep(0.03, 0.12, d.y) * 0.95;
-  vec3 lit = uSunColor * 0.26 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.5, c = mix(lit, lit * 0.34, smoothstep(20.0, 140.0, m) * 0.8); return vec4(rudFog(c, vec3(d.x, 0.0, d.z) * t + vec3(0.0, uCloudB.x, 0.0), vec3(0.0), 1.0) * a, a);
+  vec3 lit = uSunColor * 0.26 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.5, c = mix(lit, lit * 0.34, smoothstep(20.0, 140.0, m) * 0.8); return vec4(rudFog(c, vec3(d.x, 0.0, d.z) * t + vec3(0.0, uCloudB.x, 0.0), vec3(0.0), 0.4) * a, a);
 }
 #endif
 `;
@@ -82,22 +82,20 @@ vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.
 // ── the sun ──
 /** Sun on a point of the town by the map of heights alone: one read, about 2 m soft, works in vertex shaders. Clouds included. */
 float rudSunAt(vec3 wp) { vec2 q = wp.xz * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 t = textureLod(tTown, q, 0.0); return max(e.x, e.y) > 0.5 ? 1.0 : smoothstep(-1.5, 1.5, wp.y - t.r) * t.g; }
-/** One map: 3 x 3 texels under a tent, in four hardware-filtered reads (Castano 2013). t = texels from the centre, z = height towards the sun. */
+/** One map: 3 x 3 texels under a tent, in four hardware-filtered reads (Castano 2013). t = texels from the centre, z = height towards the sun. (Depth is kept as a float on most cards, so nobody else cuts off what lies behind the map.) */
 float rudPcf(int i, vec2 t, float z) {
-  float half_ = uShadowC[i].w, px = 0.5 / half_, r = (uShadowD[i].x - z) * uShadowD[i].y; vec2 u = t + half_, b = floor(u + 0.5), f = u + 0.5 - b; b -= 0.5;
+  float half_ = uShadowC[i].w, px = 0.5 / half_, r = min((uShadowD[i].x - z) * uShadowD[i].y, 0.9999); vec2 u = t + half_, b = floor(u + 0.5), f = u + 0.5 - b; b -= 0.5;
   vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, a = (b + (2.0 - f) / w0 - 1.0) * px, c = (b + f / w1 + 1.0) * px; float l = float(i);
   return (w0.x * w0.y * texture(tShadow, vec4(a, l, r)) + w1.x * w0.y * texture(tShadow, vec4(c.x, a.y, l, r)) + w0.x * w1.y * texture(tShadow, vec4(a.x, c.y, l, r)) + w1.x * w1.y * texture(tShadow, vec4(c, l, r))) * 0.0625;
 }
-/** 0 in the shadow of the sun, 1 in the light. Crisp around the subject, softer further out, and beyond both maps by the heights of the town. */
+/** 0 in the shadow of the sun, 1 in the light. The crisp map if the point lies in it, else the wide one, else the heights of the town. One map is read, not two that are blended: noise breaks up the borders between them. */
 float rudShadow(vec3 wp, vec3 n) {
   vec2 q = (wp.xz + n.xz * 3.0) * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 h = textureLod(tTown, q, 0.0); bool in_ = max(e.x, e.y) < 0.5; float cloud = in_ ? h.g : 1.0;
   if (uShadowD[0].z < 0.5) return cloud;
-  vec3 p = uShadowM * wp, m = uShadowM * n; float slope = sqrt(max(1.0 - m.z * m.z, 0.0)) * 1.6 + 0.15, s = 1.0;
-  vec3 a = p + m * slope * uShadowD[0].w, b = p + m * slope * uShadowD[1].w; a.xy = (a.xy - uShadowC[0].xy) * uShadowC[0].z; b.xy = (b.xy - uShadowC[1].xy) * uShadowC[1].z;
-  float ka = max(abs(a.x), abs(a.y)) / uShadowC[0].w, kb = uShadowD[1].z < 0.5 ? 1.0 : max(abs(b.x), abs(b.y)) / uShadowC[1].w;
-  if (ka > 0.86) { s = in_ && kb > 0.86 ? smoothstep(-1.0, 1.0, wp.y - h.r) : 1.0; if (kb < 0.98) s = mix(rudPcf(1, b.xy, b.z), s, smoothstep(0.86, 0.98, kb)); }
-  if (ka < 0.98) s = mix(rudPcf(0, a.xy, a.z), s, smoothstep(0.86, 0.98, ka));
-  return s * cloud;
+  vec3 p = uShadowM * wp, m = uShadowM * n; m *= sqrt(max(1.0 - m.z * m.z, 0.0)) * 1.6 + 0.15; float k = 0.88 + 0.1 * fract(dot(fract(wp * 7.31), vec3(13.7, 17.1, 15.3))); int i = 0;
+  vec3 a = p + m * uShadowD[0].w; a.xy = (a.xy - uShadowC[0].xy) * uShadowC[0].z;
+  if (max(abs(a.x), abs(a.y)) > uShadowC[0].w * k) { i = 1; a = p + m * uShadowD[1].w; a.xy = (a.xy - uShadowC[1].xy) * uShadowC[1].z; if (uShadowD[1].z < 0.5 || max(abs(a.x), abs(a.y)) > uShadowC[1].w * k) return in_ ? smoothstep(-1.0, 1.0, wp.y - h.r) * cloud : 1.0; }
+  return rudPcf(i, a.xy, a.z) * cloud;
 }
 
 // ── reflections ──
@@ -106,7 +104,7 @@ vec3 rudMirror(vec3 wp, vec3 r, float rough, vec4 t) {
   float lod = sqrt(rough) * uEnv.y; vec3 d = wp - uStreet.xyz; float near = uStreet.w * smoothstep(75.0, 40.0, length(d)); vec3 c = vec3(0.0);
   if (near < 1.0) { // the sky, as far as the roofs leave any of it
     c = textureLod(tEnv, r, lod).rgb * uEnv.x; float roofs = 1.0 - t.x - dot(t.zw, normalize(r.xz + 1e-4)), w = 0.05 + 0.5 * rough;
-    c = mix((rudSH(vec3(-r.x, 0.0, -r.z)) * (0.35 + 0.65 * t.x) + uSunColor * t.y * 0.4) * 0.09, c, smoothstep(roofs - w, roofs + w, abs(r.y) + 0.02));
+    c = mix((max(uSH[0] - uSH[2] * r.z - uSH[3] * r.x, 0.0) * (0.35 + 0.65 * t.x) + uSunColor * t.y * 0.4) * 0.09, c, smoothstep(roofs - w, roofs + w, abs(r.y) + 0.02));
   }
   if (near > 0.0) { float b = dot(d, r), k = -b + sqrt(max(b * b + 1600.0 - dot(d, d), 1.0)); c = mix(c, textureLod(tStreet, d + r * k, lod).rgb, near); } // seen from where the picture was taken, on a ball of 40 m
   return c;
@@ -144,10 +142,10 @@ vec3 rudShade(Surf s, vec3 wp) {
   // Crevices of bright things are lit by the thing itself (Jimenez 2016); reflections die out in them, rough ones first (Lagarde 2014).
   vec3 ao = max(vec3(s.ao), ((s.ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * s.ao + (2.7552 * s.albedo + 0.6903)) * s.ao);
   float so = clamp(pow(nv + s.ao, exp2(-16.0 * s.rough - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
-  vec3 c = kd * 0.3183099 * (sun + rudFill(N, open, t.y) * ao + rudBlast(wp, N));
-  c += sun * min(rudGgx(s.rough, nh, nl, nv), 60.0) * (f0 + (1.0 - f0) * fr);
-  vec2 ab = rudBrdf(s.rough, nv); vec3 R = reflect(-V, N); c += rudMirror(wp, R, s.rough, t) * (f0 * ab.x + ab.y) * so;
-  if (s.coat > 0.0) { float f = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * s.coat; c = c * (1.0 - f) + rudMirror(wp, R, 0.03, t) * f * so + sun * min(rudGgx(0.08, nh, nl, nv), 400.0) * (0.04 + 0.96 * fr) * s.coat; }
+  vec3 fill = rudFill(N, open, t.y), c = kd * 0.3183099 * (sun + fill * ao + rudBlast(wp, N)) + sun * min(rudGgx(s.rough, nh, nl, nv), 60.0) * (f0 + (1.0 - f0) * fr);
+  // One look into the mirror: with lacquer it is the lacquer that shows it, and the paint below, dull as it is, only its average.
+  vec2 ab = rudBrdf(s.rough, nv); vec3 own = f0 * ab.x + ab.y; float f = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * s.coat;
+  c = (c + fill * own * (0.3183099 * s.coat * so)) * (1.0 - f) + rudMirror(wp, reflect(-V, N), mix(s.rough, 0.03, s.coat), t) * (own * (1.0 - s.coat) + f) * so + sun * min(rudGgx(0.08, nh, nl, nv), 400.0) * (0.04 + 0.96 * fr) * s.coat;
   return rudFog(c + s.emit, wp, cameraPosition, 1.0);
 }
 #endif
