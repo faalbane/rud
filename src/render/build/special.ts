@@ -58,7 +58,9 @@ function lattice(p: Pen): void {
     const a = H[iy] / R[iy], b = H[iy + 1] / R[iy], X = (ix - cx) * s.sx, Z = (iz - cz) * s.sz, k = (a + b) / 2; p.part('lattice', c, X * a, y, Z * a, s.sx * k, Math.hypot(s.sy, X * (b - a), Z * (b - a)), s.sz * k, { q: aim(X * (b - a), s.sy, Z * (b - a)), tint: band(y), group: iy > 12 ? 1 : 0 });
     if (iy + 1 < s.ny && R[iy + 1] < R[iy] - 0.4 && !one[iy]) p.part('lat_deck', c, X * b * 1.05, y + s.sy, Z * b * 1.05, s.sx * b * 1.06, 8, s.sz * b * 1.06, { tint: red ? WARN : iron });
   });
-  if (cx >= 2) for (let f = 0; f < 4; f++) { const w = (R[0] - 2) * 2 * s.sx, lv = Math.min(2, s.ny - 1), c = [cellOf(s, 0, lv, 0), cellOf(s, s.nx - 1, lv, s.nz - 1)][f & 1]; p.part('lat_arch', has(s, 0, lv, 0) ? c : s.cell0, (f === 0 ? 1 : f === 1 ? -1 : 0) * H[1] * s.sx * 0.93, 0, (f === 2 ? 1 : f === 3 ? -1 : 0) * H[1] * s.sz * 0.93, w * 1.2, s.sy * 2.6, 24, { yaw: f < 2 ? HALF : 0, tint: iron }); }
+  // each arch hangs from the lowest cell over its middle, where the legs have met: when that goes, it goes
+  const crown = (f: number): number => { for (let iy = 0; iy < s.ny; iy++) { const r = Math.round(R[iy] - 0.5), ix = Math.round(cx) + (f === 0 ? r : f === 1 ? -r : 0), iz = Math.round(cz) + (f === 2 ? r : f === 3 ? -r : 0); if (has(s, ix, iy, iz)) return cellOf(s, ix, iy, iz); } return s.cell0; };
+  if (cx >= 2) for (let f = 0; f < 4; f++) { const w = (R[0] - 2) * 2 * s.sx; p.part('lat_arch', crown(f), (f === 0 ? 1 : f === 1 ? -1 : 0) * H[1] * s.sx * 0.93, 0, (f === 2 ? 1 : f === 3 ? -1 : 0) * H[1] * s.sz * 0.93, w * 1.2, s.sy * 2.6, 24, { yaw: f < 2 ? HALF : 0, tint: iron }); }
   let top = s.ny - 1; while (top > 0 && !has(s, Math.floor(cx), top, Math.floor(cz))) top--; const c = cellOf(s, Math.floor(cx), top, Math.floor(cz)); if (one[top]) { p.part('mast', c, 0, (top + 1) * s.sy, 0, 1.4, 1.6, 1.4, {}); p.part('box_beacon', c, 0, (top + 1) * s.sy + 16, 0, 0.5, 0.7, 0.5, { tint: pack(1, 0.06, 0.03) }); p.part('panels', c, 0, (top + 0.4) * s.sy, 0, 2.2, 1.6, 2.2, { group: 1 }); }
 }
 /** Anything that floats. Bow towards local -x (or -z when it is longer that way). */
