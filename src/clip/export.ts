@@ -41,7 +41,7 @@ export async function canExportClip(shape: Shape = { w: 1280, h: 720, fps: 30 })
 const OPUS: AudioEncoderConfig = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 };
 const opus = async () => typeof AudioEncoder !== 'undefined' && !!(await AudioEncoder.isConfigSupported(OPUS).catch(() => null))?.supported;
 /** The host's own complaints (a bad replay code, say) are final: another codec would not help. */
-const begin = (host: ClipHost, o: Options, audio: BaseAudioContext | null) => host.begin(o.code, o.name, o.w, o.h, audio).catch((e) => { throw new ClipError('failed', e instanceof Error ? e.message : 'Could not load the replay.', e); });
+const begin = (host: ClipHost, o: Options, audio: BaseAudioContext | null) => host.begin(o.code, o.name, o.w, o.h, audio, o.signal).catch((e) => { throw new ClipError('failed', e instanceof Error ? e.message : 'Could not load the replay.', e); });
 interface Track<C> { packets: C[]; meta?: unknown }
 interface Sound { data: Uint8Array; t: number; d: number }
 

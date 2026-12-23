@@ -39,12 +39,11 @@ export class Weld {
 export const single = (m: Model): THREE.BufferGeometry => new Weld(m.v, m.I.length, !!m.cut).add(m).done();
 
 const RIM = ['k_hab', 'k_cargo', 'k_drive'] as const;
-/** The Endurable: twelve modules in a ring, a hub (its docking port looks along +Z), four spokes; from close by also what is written on it. One step per kind of part, `out` gets it at the last. */
+/** The Endurable: twelve modules in a ring, a hub (its docking port looks along +Z), four spokes; from close by also what is written on it. One step per part, `out` gets it at the last. */
 export function ringShip(kit: Kit, lod: 0 | 1, out: (g: THREE.BufferGeometry) => void): (() => void)[] {
   let w: Weld; const m = new Map<string, Model>(), get = (k: string): Model => { let x = m.get(k); if (!x) m.set(k, x = kit.model(k)); return x; }, at = (i: number): number => i * Math.PI / 6 - Math.PI / 2;
   const open = (): void => { let v = 0, i = 0; const n = (k: string, times: number): void => { const x = get(k); v += x.v * times; i += x.I.length * times; }; for (const k of RIM) n(`${k}@${lod}`, 4); n(`k_hub@${lod}`, 1); n(`k_spoke@${lod}`, 4); if (!lod) { n('t_name', 4); for (let k = 0; k < 8; k++) n(`t_${k}`, 1); } w = new Weld(v, i, !!lod); };
-  return [open, ...RIM.map((k, r) => () => { for (let i = r; i < 12; i += 3) w.add(get(`${k}@${lod}`), at(i), 0, 36, 0); }), () => {
-    w.add(get(`k_hub@${lod}`)); for (let k = 0; k < 4; k++) w.add(get(`k_spoke@${lod}`), k * Math.PI / 2, 18.7, 0, 0);
+  return [open, ...RIM.flatMap((k, r) => [0, 3, 6, 9].map((i) => () => { w.add(get(`${k}@${lod}`), at(r + i), 0, 36, 0); })), () => { w.add(get(`k_hub@${lod}`)); }, ...[0, 1, 2, 3].map((k) => () => { w.add(get(`k_spoke@${lod}`), k * Math.PI / 2, 18.7, 0, 0); }), () => {
     if (!lod) for (let i = 0; i < 4; i++) { w.add(get('t_name'), at(i * 3 + 2), 0, 38.1, 1.73); for (const k of [0, 1]) w.add(get(`t_${i * 2 + k}`), at(i * 3), k ? 4.6 : -4.6, 38.26, 4.30); } out(w.done());
   }];
 }

@@ -19,7 +19,17 @@ void main() {
 }`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec3 uQuay, uMurk;
+uniform vec2 uMarch;
 ${NOT_YET_GLSL}${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
+/** The town upside down in the water: along the mirrored line of sight over the map of heights (light/town.ts), further with every step. a = how much of it stands in the way of the sky. */
+vec4 skyline(vec3 a, vec3 r, float soft, float s) {
+  float across = max(length(r.xz), 1e-3), up = r.y / across; vec2 d = r.xz / across; vec4 c = vec4(0.0); vec3 n = vec3(-d.x, 0.0, -d.y), sky = rudSH(n) * 0.10, sun = uSunColor * max(dot(n, uSunDir), 0.0) * 0.11, lamps = vec3(0.30, 0.25, 0.19) * uAir.z;
+  for (int i = 0; i < int(uMarch.x); i++) {
+    vec2 p = a.xz + d * s, q = p * uVolA.xz + uVolB.xz; if (c.a > 0.97 || max(abs(q.x - 0.5), abs(q.y - 0.5)) > 0.5) break;
+    vec4 h = textureLod(tTown, q, 0.0); float y = a.y + up * s, w = 0.6 + s * soft, k = smoothstep(-w, w, h.b - y) * smoothstep(1.0, 4.0, h.b); if (h.b > 21.0 && h.b < 48.0) k *= mix(1.0, smoothstep(h.b - 9.0, h.b - 7.0, y), step(shoreOf(landAt(p)), 0.0)); // a bridge has air under it
+    if (k > 0.004) { vec4 e = textureLod(tNoise, p / 83.0, 2.5), g = textureLod(tNoise, vec2(p.x + p.y, p.y - p.x) / 23.0 + y / 160.0, 3.5); c += (1.0 - c.a) * k * vec4((sky + sun * smoothstep(-2.0, 2.0, y - h.r)) * (0.4 + 1.2 * e.r) + lamps * mix(mix(vec3(1.45, 0.90, 0.48), vec3(0.62, 0.98, 1.50), smoothstep(0.45, 0.6, e.b)), vec3(1.7, 0.35, 0.8), smoothstep(0.62, 0.72, e.a)) * (0.12 + 1.15 * smoothstep(0.50, 0.80, g.r) * smoothstep(0.35, 0.70, e.g)), 1.0); } s *= uMarch.y; }
+  return c;
+}
 void main() {
   vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), line = beyond(p, 255.0), out_ = smoothstep(-300.0 - max(600.0 * uRim.w, 800.0 * smoothstep(120.0, 700.0, cameraPosition.y)), -20.0, line + outward(p) - max(abs(p.x), abs(p.y))); // from high up both seas are in one picture: there they need a long way to become each other
   if (line > 0.0) discard; // from the ragged line on the Earth's own sea, and its own coast
@@ -38,7 +48,7 @@ void main() {
   float deep = max(off, 0.0) * 0.20 + 0.05 + town * 4.0; vec3 through = exp(-uMurk * deep * (1.0 + 1.0 / max(V.y, 0.3))), bed = mix(vec3(0.24, 0.20, 0.14), vec3(0.10, 0.10, 0.07), town), body = uDeep * (0.80 + 0.45 * big) * mix(vec3(1.0), vec3(1.55, 1.40, 1.08), smoothstep(110.0, 5.0, off) * (0.6 + 0.8 * g.g)); // stirred up mud along the shore
   float face = clamp(dot(s, V.xz) / max(V.y, 0.35), -0.6, 0.9) * (1.0 - out_); body = mix(body * (1.0 + 1.1 * face), vec3(0.010, 0.030, 0.040), out_ * 0.8); // a wave that leans towards us shows its inside, one that leans away the sky
   vec3 col = (mix(body, bed, through) + vec3(0.004, 0.018, 0.014) * smoothstep(0.5, 0.95, B.b * 0.6 + A.b * 0.4) * vOpen) * (up + sun) * 0.3183;
-  vec3 refl = rudReflect(vW, R, rough);
+  vec3 refl; if (uMarch.x < 0.5) refl = rudReflect(vW, R, rough); else { float by = uStreet.w * smoothstep(75.0, 40.0, length(vW - uStreet.xyz)); vec4 c = F > 0.04 && by < 1.0 ? skyline(vW, R, 0.02 + 0.45 * sg, 8.0) * smoothstep(0.04, 0.09, F) * (1.0 - by) : vec4(0.0); refl = rudMirror(vW, R, rough, vec4(1.4, 0.0, 0.0, 0.0)) * (1.0 - c.a) + c.rgb; }
   // the quay stands upside down in the water
   if (town > 0.05 && off < 40.0 && off > -1.0) { vec2 g = vec2(shoreOf(landAt(p + vec2(3.0, 0.0))) - shoreOf(landAt(p - vec2(3.0, 0.0))), shoreOf(landAt(p + vec2(0.0, 3.0))) - shoreOf(landAt(p - vec2(0.0, 3.0)))) / 6.0; float to = dot(R.xz, g), h = max(off, 0.05) * R.y / max(to, 1e-3), k = town * smoothstep(0.05, 0.2, to) * smoothstep(3.5, 3.0, h) * smoothstep(40.0, 20.0, off); vec2 n = -normalize(g + 1e-5); refl = mix(refl, uQuay * 0.3183 * mix(0.45, 1.0, smoothstep(0.2, 1.2, h)) * (uSunColor * max(dot(vec3(n.x, 0.0, n.y), uSunDir), 0.0) + rudSH(vec3(n.x, 0.0, n.y))), k); }
   col = mix(col, refl, F); vec3 H = normalize(V + uSunDir); float nl = max(dot(N, uSunDir), 0.0); col += uSunColor * sun_ * nl * min(rudGgx(rough, max(dot(N, H), 0.0), nl, nv), 90.0) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
@@ -61,8 +71,10 @@ const BODY: Record<string, readonly number[]> = {
 
 export class Water {
   readonly mesh: THREE.Mesh; private readonly rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)); private next = 0;
-  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() } };
-  constructor(uniforms: Record<string, THREE.IUniform>) {
+  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() }, uMarch: { value: new THREE.Vector2() } };
+  /** steps: how finely the town is looked up that is reflected in the water; 0 = only as dark or bright. */
+  constructor(uniforms: Record<string, THREE.IUniform>, steps: number) {
+    if (steps) this.u.uMarch.value.set(steps, Math.pow(80, 1 / steps));
     const pos: number[] = [0, 0, 0], idx: number[] = [], R = (k: number) => 0.9 * (Math.exp((k / HOOPS) * Math.log(5200 / 0.9 + 1)) - 1) + k * 0.25;
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
     for (let n = 0; n < SPOKES * 2; n++) { const i = n % SPOKES; idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }

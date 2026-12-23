@@ -7,6 +7,7 @@ import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 import type { Eye } from './eye.ts';
 import type { Hardware } from './hardware.ts';
 import { SPOTS } from './places.ts';
+import { oncePicture } from '../../boot/once.ts';
 
 const CENTRE: Vec3 = [0, 0, 0], MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
 /** Colours of the signs; fx3 uses the same ones at a place. */
@@ -49,7 +50,7 @@ function glyphs(): THREE.CanvasTexture {
   const W = 192, c = document.createElement('canvas'); c.width = W * 6; c.height = W; const g = c.getContext('2d', { willReadFrequently: true })!; /* painted by the processor: soft shadows and type would cost the graphics process a second before LAUNCH */ g.fillStyle = '#000'; g.fillRect(0, 0, c.width, W); g.textAlign = 'center'; g.textBaseline = 'middle';
   const put = (i: number, draw: () => void): void => { g.save(); g.beginPath(); g.rect(i * W, 0, W, W); g.clip(); g.translate((i + 0.5) * W, W * 0.53); g.shadowColor = g.fillStyle = '#0f0'; g.shadowBlur = 20; draw(); draw(); g.shadowBlur = 0; g.fillStyle = '#ff0'; draw(); g.restore(); }, text = (s: string, px: number) => () => { g.font = `900 ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`; g.fillText(s, 0, 0, W * 0.94); };
   put(0, text('×2', 150)); put(1, text('×3', 150)); put(2, text('×5', 150)); put(3, text('½', 150)); put(5, text('$', 165)); put(4, () => { g.beginPath(); for (const [x, y] of [[18, -78], [-40, 10], [-5, 10], [-21, 74], [42, -21], [6, -21]]) g.lineTo(x, y); g.closePath(); g.fill(); });
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  const t = oncePicture(new THREE.CanvasTexture(c)); t.anisotropy = 4; return t;
 }
 
 export class Glow {

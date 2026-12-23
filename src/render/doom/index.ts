@@ -16,6 +16,8 @@ import { makeSurvivor, type Survivor } from './survivor.ts';
 export interface DoomModule extends RenderModule {
   /** Builds the scenery in small slices; nothing is made before this. Everything still works without it, after one long frame. */
   preload(): Promise<void>;
+  /** The same, a millisecond or two at a time, for whoever knows what a frame can take (boot/warm.ts). */
+  grow(): Generator<void | Promise<unknown>, void, unknown>;
   /** Call before update(). True while this module owns the camera (position, orientation, fov). */
   camera(f: FrameCtx, cam: THREE.PerspectiveCamera): boolean;
   /** 0..1, for post.flash and the camera/pad rumble. */
@@ -146,6 +148,7 @@ export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
   return {
     object, moon: moonMap(quality),
     preload: async () => { await pump(); await spaceReady(); if (built) silo.warm(); }, // again, in case the models came later than we did
+    *grow() { while (!built) { step(1); yield; } yield spaceReady(); if (built) silo.warm(); },
     camera(f, cam) {
       const t = read(f); if (t < 0) return false; step(1e9); clock = t; shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t);
       if (shot === 'space') spaceCam(t, cam); else cityCam(t, cam); cam.updateMatrixWorld(); return true;
