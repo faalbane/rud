@@ -16,7 +16,7 @@ const VERT = /* glsl */ `uniform mat4 uUnproject; uniform vec3 uLid; varying vec
 const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
 varying vec3 vRay; varying float vLid;
 uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoon, uMoonX, uMoonY; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
-uniform float uCity, uFall, uGrain; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uLid.y: how solid the lid over the town is
+uniform float uCity, uFall, uGrain, uDusk; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uDusk: how high the sun (sine) may stand where the lamps go on; uLid.y: how solid the lid over the town is
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
 
@@ -79,12 +79,12 @@ void main() {
 
   float mu = dot(n, uSun), cv = clamp(-dot(n, D), 0.0, 1.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
   vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
-  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
+  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = mix(smoothstep(uDusk, uDusk - 0.13, mu), step(1e-3, uAir.z), uCity); vec3 alb = vec3(0.0), lamps = vec3(0.0), streets = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
     vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.07, 0.34, steep) * (1.0 - 0.3 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
     float bare = uCity * (1.0 - seen); g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity) + 0.5 * bare) * (1.0 - 0.42 * bare); /* somebody was here before the close-ups were: the map of the world is a lawn from down here */ float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); vec2 dv = clamp(vec2(dFdx(v), dFdy(v)), -0.6, 0.6) * need * (0.22 + 0.55 * rock); vec3 cx = cross(ny, n), cy = cross(n, nx); float det = dot(n, cross(nx, ny));
     relief = normalize(n + (E * slope.x + N * slope.y) * mix(1.25, 0.62, uCity) * (1.0 - need * mix(0.35, 0.70, sand)) - (dv.x * cx + dv.y * cy) * inversesqrt(max(abs(det), 1e-20)) * sign(det)); // what the tile draws stands up into the light too, equally steep from any height: behind it the wide map's softness does not show
-    if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
+    if (night > 0.0) { float l = facts.b * facts.b * rudBuilt(g0, texel); if (uCity > 0.0) streets = rudLamps(wp.xz, dFdx(wp.xz), dFdy(wp.xz)) * l * rim; /* the town's own lamps end long before its rim: from there they come back slowly */ l /= 1.0 + 1.4 * l; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
   if (land < 1.0) {
@@ -113,7 +113,7 @@ void main() {
     }
   }
   if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
-    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
+    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + streets * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
     vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
@@ -125,7 +125,7 @@ const LID = 260;
 export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
   const v3 = () => ({ value: new THREE.Vector3() }), v4 = () => ({ value: new THREE.Vector4() }), m3 = () => ({ value: new THREE.Matrix3() }), v2 = () => ({ value: new THREE.Vector2(0.6, 0.8) }), tex = (t: THREE.Texture) => ({ value: t }), [near, mid, wide, old] = [maps.close[2], maps.close[1], maps.close[0], maps.close[3]];
   const u = {
-    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uGrain: { value: 0.8 }, uLid: v3(), uFall: { value: 0 }, uAim: v4(), uOn: v4(),
+    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uGrain: { value: 0.8 }, uDusk: { value: 0.03 }, uLid: v3(), uFall: { value: 0 }, uAim: v4(), uOn: v4(),
     tDay: tex(maps.day.tex), tFacts: tex(maps.facts.tex), tCloud: tex(maps.cloud.tex), tBillow: tex(maps.billow.tex), tLand: tex(maps.ground.tex), tAir: tex(air), tMoon: tex(moon), tNear: tex(near.sheet.tex), tMid: tex(mid.sheet.tex), tWide: tex(wide.sheet.tex), tOld: tex(old.sheet.tex),
     uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
   };
