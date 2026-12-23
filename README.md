@@ -55,6 +55,7 @@ replays no longer produce the same crash. To hide a player, run or name from the
 
 Made by [Frank Albanese](https://github.com/faalbane). If it made you laugh, you can [buy me a coffee](https://buymeacoffee.com/faalbane).
 
-Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman tables are the standard's, taken in numeric form from FFmpeg.
+Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman tables are the standard's, taken in numeric form from FFmpeg. The edge-following upscaler follows
+[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed; all 8 million were at a mandatory company picnic.

@@ -5,7 +5,7 @@ import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, S
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
-import { PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
+import { isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
 
 /** Half-extents (m) the shadow box may take; discrete so texels never crawl while the camera breathes. */
 const SHADOW_SIZES = [85, 130, 200, 310, 480, 720];
@@ -83,17 +83,20 @@ export class Engine {
   }
 
   setSize(cssW: number, cssH: number, dpr: number): void {
-    this.cssW = Math.max(1, cssW); this.cssH = Math.max(1, cssH); this.dpr = dpr; if (!this.fixed) this.allocate();
+    this.cssW = Math.max(1, cssW); this.cssH = Math.max(1, cssH); this.dpr = dpr; if (!this.fixed) { this.governor.pause(); this.allocate(); }
   }
   /** Exact output size for video export (no dynamic resolution); null returns to the window size. */
-  setFixed(size: { w: number; h: number } | null): void { this.fixed = size; this.allocate(); }
+  setFixed(size: { w: number; h: number } | null): void { this.fixed = size; this.governor.pause(); this.allocate(); }
 
   private allocate(): void {
     const { quality: q, spec, renderer: r } = this;
     let w: number, h: number, scale = 1;
     if (this.fixed) { w = this.fixed.w; h = this.fixed.h; } else {
-      const px = Math.min(this.dpr, q.maxPixelRatio, Math.sqrt((spec.megapixels * 1e6) / (this.cssW * this.cssH)));
-      w = Math.round(this.cssW * px); h = Math.round(this.cssH * px); scale = this.governor.scale;
+      // The canvas gets the display's own pixels, the scene as many as the card can shade; what is in between is up to the last lens.
+      const fit = (mp: number) => Math.sqrt((mp * 1e6) / (this.cssW * this.cssH)), out = Math.min(this.dpr, isMobile() ? 2 : 3, fit(spec.output)), px = Math.min(out, q.maxPixelRatio, fit(spec.megapixels));
+      // Never less than one shaded pixel per CSS pixel, unless not even the full picture has that many.
+      this.governor.limit(px > 1 ? Math.max(0.7, 1 / px) : 0.8);
+      w = Math.round(this.cssW * out); h = Math.round(this.cssH * out); scale = (px / out) * this.governor.scale;
     }
     r.setPixelRatio(1); r.setSize(w, h, false);
     const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale));
@@ -108,8 +111,8 @@ export class Engine {
     Object.assign(this.stats, { scale, w: iw, h: ih });
   }
 
-  /** Call with raw frame intervals while playing. */
-  adapt(frameMs: number): void { if (!this.fixed && this.governor.sample(frameMs)) this.allocate(); }
+  /** Call with raw frame intervals while playing, and the share of them our own code took. */
+  adapt(frameMs: number, ownMs: number): void { if (!this.fixed && this.governor.sample(frameMs, ownMs)) this.allocate(); }
 
   /** One shadow box around what the camera looks at, snapped to texels in light space. */
   private fitShadow(f: FrameCtx): void {

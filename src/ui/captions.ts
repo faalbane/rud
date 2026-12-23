@@ -33,7 +33,7 @@ export const LINES = {
   nudgeMid: ['It moved. Things that size should not.', 'The tides would like a word.', 'Calendars may need adjusting.'],
   nudgeHigh: ['So close. It is thinking about it.', 'It is wobbling like a plate.', 'One firm push short of a very bad day.'],
   nudgeAll: ['That was holding the Moon up.', 'It says here not to touch that.'],
-  entry: ['Entry interface. Please do not touch the walls.', 'Exterior now 1,600 degrees. Interior: also bad.', 'Communications blackout. Finally, some peace.', 'That glow is the warranty.', 'Heat shield performing as budgeted.'],
+  entry: ['Entry interface. Please do not touch the walls.', 'Exterior now 1,600 degrees. Interior: also bad.', 'That glow is the warranty.', 'Heat shield performing as budgeted.'],
   approach: [
     'The city has been evacuated. The parking has not.', 'Landing pad is on the left. You are not going to the left.', 'City in sight. The city would rather not be.',
     'You are cleared to land. Please specify what on.', 'Local time: rush hour.', 'The skyline is as good as it will ever look.', 'Real estate agents are calling it a buyer’s market.', 'Air traffic control has gone home.',

@@ -1,6 +1,6 @@
 /** Wires everything together: loading, the run state machine, replays, the clip renderer and the test hooks. */
 import * as THREE from 'three';
-import { ENTRY, GAME, INPUT_EVERY, SIM_DT } from './config.ts';
+import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { CameraMode, InputFrame, Phase, QualityTier, Quat, Replay, SimEvent, SimView, Vec3, World } from './types.ts';
 import { buildCity } from './sim/city.ts';
@@ -100,12 +100,13 @@ class Game implements GameHost, ReplayHost {
   constructor(private root: HTMLElement, private view: HTMLCanvasElement, private hudCanvas: HTMLCanvasElement, private lobby: Lobby) { this.hudCtx = hudCanvas.getContext('2d')!; this.screens = lobby.screens; this.linked = lobby.link; }
 
   // ── Loading ──────────────────────────────────────────────────────────────────────────────────
-  /** Which half of the world is on the graphics card: with orbit there the flight can start, the city follows while nobody needs it. */
-  private orbitReady = false; private cityReady = false; private cityThere!: () => void; private city = new Promise<void>((ok) => { this.cityThere = ok; });
+  /** Orbit and city are on the graphics card, every shader compiled, every mesh drawn once. Nobody flies before that. */
+  private ready = false;
 
   /**
-   * The opening screen has been up for a while when this starts (src/boot). Order: whatever the first flight needs, then LAUNCH, then the city
-   * in slices, behind the poster or behind the player's back in orbit. Of each half, all shaders are handed to the driver before any is waited for, and all of them before anybody flies.
+   * The opening screen has been up for a while when this starts (src/boot): menu, board and settings work, LAUNCH shows how far this is and
+   * remembers being pressed. All shaders are handed to the driver before any is waited for, so it can compile them side by side while the
+   * main thread builds the next thing. A flight has no loading in it: that would be a stutter, or a wait in the best moment of the game.
    */
   async load(tier: QualityTier): Promise<void> {
     const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null, step = this.lobby.progress; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
@@ -118,44 +119,39 @@ class Game implements GameHost, ReplayHost {
     const lenses = this.warm.submit(new THREE.Group(), E.lenses);
     const models = (this.models = await models_); await fonts; // signs are painted with them
 
-    const C: World[] = ['city'], ANY: World[] = ['orbit', 'city'], add = async (worlds: readonly World[], make: () => RenderModule) => { const m = make(); this.install(m, worlds); await breathe(); return m; };
+    const C: World[] = ['city'], ANY: World[] = ['orbit', 'city'], add = async (worlds: readonly World[], make: () => RenderModule) => { const m = make(); this.install(m, worlds); await breathe(); return m; }, share = (from: number, to: number, text: string) => (p: number) => step(from + (to - from) * p, text);
     const fx = (this.fx = createFx(L, models, Q, E.renderer)), atlases = flames.then(() => fx.preload()).catch(() => fx.preload()); atlases.catch(() => {}); // one dropped image must not ground the flight
-    step(0.4, 'Bribing inspectors');
+    step(0.36, 'Bribing inspectors');
     const near = [await add(['orbit'], () => createOrbit(L, models, Q)), await add(['orbit', 'city', 'moon'], () => (this.rocket = createRocket(models, Q))), await add(ANY, () => (this.pickups = createPickups(L, Q))), await add(ANY, () => fx)], sky = spaceReady().catch(() => {});
     await physics; rehearsePhysics(); await breathe(); this.spare = createSim(L); this.makeMenuViews(this.spare); await breathe();
     this.ctx = { sim: this.menuOrbit, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: Q, phase: 'orbit', focus: this.director.focus };
     for (const m of near) { m.reset?.(); m.update(this.ctx); }
-    const sight = this.firstSight(), rest = near.map((m) => all(m.object).filter((o) => !sight.includes(o))); void this.warm.submit(sight); let drawn = 0;
-    const first = sky.then(async () => { for (let i = 0; i < sight.length; i += 8) { await this.warm.draw(sight.slice(i, i + 8)); drawn = (i + 8) / sight.length; if (far.length === make.length) step(0.7 + 0.26 * drawn, 'Compiling excuses'); } }); first.catch(() => {});
+    for (const m of near) void this.warm.submit(m.object);
 
-    // Everything that takes the main thread for longer than a frame happens now, while the card is busy with the above: once somebody is flying it is too late.
+    const build = share(0.4, 0.62, 'Evacuating the city');
     const make: (() => RenderModule)[] = [() => createSky(L, Q), () => createTerrain(L, Q), () => createGround(L, Q), () => createWater(L, Q), () => createStructures(L, models, Q), () => createTraffic(L, models, Q), () => createProps(L, models, Q), () => createClouds(Q), () => createOddities(L, Q)], far: RenderModule[] = [], bakes = new Map<RenderModule, Rehearsed>();
     const street: FrameCtx = { ...this.ctx, sim: this.menuCity, phase: 'approach' };
-    for (const f of make) { step(0.44 + (0.24 * far.length) / make.length, 'Evacuating the city'); const m = await add(C, f); far.push(m); m.reset?.(); const own = this.warm.rehearse(() => m.update(street)); if (own.length) bakes.set(m, own); void this.warm.haul(m.object).then(() => { m.object.visible = false; }); await breathe(); }
+    for (const f of make) { build(far.length / make.length); const m = await add(C, f); far.push(m); m.reset?.(); const own = this.warm.rehearse(() => m.update(street)); if (own.length) bakes.set(m, own); void this.warm.submit(m.object); void this.warm.haul(m.object).then(() => { m.object.visible = false; }); await breathe(); }
 
-    step(0.7 + 0.26 * drawn, 'Compiling excuses'); await atlases; void loadAudioAssets().catch(() => {}); // sound may arrive during the flight; createAudio asks again if this fails
+    build(1); await atlases; void loadAudioAssets().catch(() => {}); // sound may arrive during the flight; createAudio asks again if this fails
     THREE.Cache.enabled = false; THREE.Cache.clear(); fx.prime(E.camera); fx.reset(); await breathe(); // the busiest loops get to know their numbers
-    await first; await lenses;
-    // One real frame up there: every buffer allocated, every lens used once.
-    this.director.reset('chase'); await this.warm.run(() => { this.pose('orbit'); E.render(this.ctx); }); E.chain.reset();
-    // Now the driver hears of everything else. Not sooner: one that compiles in single file would have done all of it before drawing the first star. Not later: translating a big shader takes longer than a frame.
-    for (const l of rest) void this.warm.submit(l); await Promise.all(far.map((m) => this.warm.submit(m.object)));
+    await lenses; await sky;
+    const polish = share(0.62, 0.98, 'Compiling excuses'), jobs = near.length + bakes.size + far.length + 2; let done = 0; const did = () => polish(++done / jobs);
+    for (const m of near) { await this.warm.draw(m.object); did(); }
+    await this.warm.run(() => { this.mirrors.city = makeEnvMap(E.renderer); }); did();
+    for (const [m, own] of bakes) { await this.warm.perform(own); m.reset?.(); did(); } // every world starts with a reset, that is when the maps are baked for good
+    for (const m of far) { await this.warm.draw(m.object); did(); }
+    // Real frames up there, engine off and on: every buffer allocated, every lens used once. The city gets its own behind the poster, see unveil().
+    this.director.reset('chase'); await this.warm.run(() => { this.pose('orbit'); E.render(this.ctx); }); this.menuOrbit.rocket.burning = true; await this.warm.run(() => { this.ctx.dt = this.ctx.realDt = 0.1; for (let i = 0; i < 4; i++) this.pose('orbit'); E.render(this.ctx); this.ctx.dt = this.ctx.realDt = 0; }); this.menuOrbit.rocket.burning = false; E.chain.reset(); did();
 
     this.input.onAction((a) => this.action(a));
     for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, () => this.unlockAudio(), { passive: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; void this.audio?.ctx.suspend(); this.pace('idle'); } else { void this.audio?.ctx.resume(); this.pace(this.s || this.cityReady ? 'flight' : 'idle'); this.loop(); } }); // nobody is looking: build on at full speed
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; void this.audio?.ctx.suspend(); this.pace(); } else { void this.audio?.ctx.resume(); this.pace(); this.loop(); } });
     addEventListener('hashchange', () => this.route());
     addEventListener('rud:ui', (e) => { this.unlockAudio(); this.audio?.engine.ui((e as CustomEvent).detail); }); // screens announce, the game plays
-    this.state = 'menu'; this.orbitReady = true; this.challenge = this.linked; this.director.reset('menu'); step(1, 'Ready'); performance.mark('rud:launch');
-    if (!this.frozen) { this.lobby.ready(); if (this.state === 'menu') this.route(); this.loop(); } // whoever pressed LAUNCH in the meantime is flying by now
-
-    // Then what may turn up during a flight, then the city.
-    for (const l of rest) await this.warm.draw(l);
-    await this.warm.run(() => { this.mirrors.city = makeEnvMap(E.renderer); }); await spaceReady().catch(() => {});
-    for (const [m, own] of bakes) { await this.warm.perform(own); m.reset?.(); } // every world starts with a reset, that is when the maps are baked for good
-    for (const m of far) await this.warm.draw(m.object);
-    this.cityReady = true; this.cityThere(); performance.mark('rud:city'); this.pace('flight');
-    if (this.frozen) { this.lobby.ready(); if (this.route()) for (let i = 0; i < 3; i++) this.frame(1 / 60); else { this.menu(); this.unveil(); } poster.hide(0); } else if (this.state === 'menu') this.unveil();
+    this.state = 'menu'; this.challenge = this.linked; this.unveil(); await this.warm.breathe(true); this.ready = true; step(1, 'Ready'); performance.mark('rud:launch');
+    this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
+    if (this.state === 'menu') this.route(); if (this.frozen) { for (let i = 0; i < 3; i++) this.frame(1 / 60); poster.hide(0); } else this.loop();
     (window as unknown as { __ready: boolean }).__ready = true; performance.mark('rud:ready');
     if (!this.frozen) setTimeout(() => void this.loadExtras().then(() => this.canClip()).then((ok) => document.documentElement.classList.toggle('no-clip', !ok)), 400); // index.html hides the button nobody could use
   }
@@ -163,35 +159,32 @@ class Game implements GameHost, ReplayHost {
   private pose(w: 'orbit' | 'city'): void {
     const f = this.ctx, sim = w === 'orbit' ? this.menuOrbit : this.menuCity; f.sim = sim; f.phase = sim.phase; f.focus = this.director.focus; this.director.update(f, NONE); this.updateModules(f, NONE); this.director.applyPost(this.engine.post, f);
   }
-  /** The meshes on screen when a flight begins, with the engine off and on. */
-  private firstSight(): Drawable[] {
-    const seen = new Set<Drawable>(), look = () => this.engine.scene.traverseVisible((o) => { if (isDrawable(o) && !under(o, this.fx.object)) seen.add(o); }), R = this.menuOrbit.rocket as { burning: boolean }, f = this.ctx;
-    this.director.reset('chase'); this.pose('orbit'); look(); R.burning = true; f.dt = f.realDt = 0.1; for (let i = 0; i < 4; i++) this.pose('orbit'); look(); R.burning = false; f.dt = f.realDt = 0; this.rocket.reset?.(); return [...seen];
-  }
   /** The city is finished: three frames behind the poster (maps baked, exposure settled), then the painting comes alive. */
   private unveil(): void { this.resetWorld('menu'); this.dawn = 0; for (let i = 0; i < 3; i++) this.frame(1 / 60); poster.hide(1.1); }
   /** Seconds since the poster began to dissolve; the camera sets off only as the painting goes. */
   private dawn = 9;
-  /** How much of the main thread warming up may take. Nothing is being drawn: a lot. */
-  private pace(p: 'idle' | 'flight' | 'hold'): void { this.warm.setPace(this.frozen ? 'idle' : p); }
+  /** How much of the main thread the building of the extras may take: whatever it likes while nothing is being drawn, and nothing at all while somebody is flying, unless this very flight is about to need them. */
+  private pace(): void {
+    const sim = this.state === 'run' || this.state === 'tour' ? this.s?.sim : null, soon = !!sim && (sim.docked || sim.tli > 0 || sim.world === 'moon' || !!sim.doom || sim.failsafes !== 0 || sim.meltdownIn >= 0 || sim.launchIn >= 0);
+    this.warm.setPace(this.frozen || !this.ready || document.hidden ? 'idle' : this.waited || this.urgent ? 'hold' : sim && !soon ? 'off' : 'live');
+  }
   private install(m: RenderModule, worlds: readonly World[]): void { this.where.set(m, worlds); this.modules.push(m); this.engine.add(m); }
-  /** The Moon and the end of the world: hardly any run gets to see them, so they arrive in small slices while the menu is up (or, for the impatient, in orbit). */
+  /** The Moon and the end of the world: hardly any run gets to see them, so they arrive in small slices while a menu or an invoice is up (or, for the impatient, on the way there). */
   loadExtras(): Promise<void> {
     return (this.extras ??= (async () => {
-      const { layout: L, engine: E } = this, [M, D] = await Promise.all([again(() => import('./render/moon/index.ts')), again(() => import('./render/doom/index.ts'))]); await this.city;
+      const { layout: L, engine: E } = this, [M, D] = await Promise.all([again(() => import('./render/moon/index.ts')), again(() => import('./render/doom/index.ts'))]);
       if (!this.moon) { const moon = M.createMoon(L, E.quality, this.models); moon.showDoom = false; await moon.preload(); moon.envMaps(E.renderer); await breathe(); moon.update({ ...this.ctx }); void this.warm.submit(moon.object); await this.warm.draw(moon.object); this.install(moon, ['moon']); this.moon = moon; moon.setQuality?.(E.quality); }
       if (this.doom) return; await breathe(); const doom = D.createDoom(L, E.quality); await doom.preload(); void this.warm.submit(doom.object); await this.warm.draw(doom.object); this.install(doom, ['orbit', 'city', 'moon']); this.doom = doom; doom.setQuality?.(E.quality);
     })().catch((e: unknown) => { console.warn('[game] extras', e); this.stranded = true; this.extras = null; }));
   }
   /** The extras will not come (offline, say): never wait for them. */
   private stranded = false;
-  /** The sim got somewhere the scenery has not arrived yet: hold the clock, on the Moon behind a fade, over the city behind the whiteout of re-entry. */
+  /** The sim got to the Moon, or to the end of the world, before the scenery did: hold the clock behind a fade. */
   private held(sim: SimView): boolean {
-    const dark = !this.stranded && ((sim.world === 'moon' && !this.moon) || (!!sim.doom && !this.doom)), white = !this.cityReady && ((sim.phase === 'entry' && sim.phaseTime >= BLIND) || sim.phase === 'approach'); if (dark) void this.loadExtras();
-    if (dark || white) this.pace('hold'); else if (this.waited) this.pace('flight'); this.blind = white; return dark || white;
+    const dark = !this.stranded && ((sim.world === 'moon' && !this.moon) || (!!sim.doom && !this.doom)); if (dark) void this.loadExtras(); return dark;
   }
-  /** Nothing but white outside, and no city yet. */
-  private blind = false; private waited = 0;
+  /** Seconds the clock has been held; a clip that needs the extras is waiting for them. */
+  private waited = 0; private urgent = false;
   private auto: QualityTier = 'medium';
   /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */
   private linked: Challenge | null;
@@ -226,19 +219,17 @@ class Game implements GameHost, ReplayHost {
   private stock(): void { if (this.spare) return; const go = () => { if (!this.spare && !this.clip) this.spare = createSim(this.layout); }; if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 200); }
   private resetWorld(mode: CameraMode): void {
     for (const m of this.modules) m.reset?.(); this.engine.chain.reset(); this.director.reset(mode); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime);
-    this.time = 0; this.events = []; this.wait = 0; this.skipped = false; this.heat = 0; this.still.score = 0; this.blind = false; this.waited = 0;
+    this.time = 0; this.events = []; this.wait = 0; this.skipped = false; this.heat = 0; this.still.score = 0; this.waited = 0;
   }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     if (this.stranded) { this.stranded = false; void this.loadExtras(); } // the line was dead last time: ask again
-    this.drop(); this.s = s; this.dawn = 9; this.resetWorld('chase'); this.pace('flight'); poster.hide(0.25); if (s.film) { s.film.open(); this.director.film = s.film; } this.state = 'run'; this.hudOn = true; this.input.read(); this.input.setEnabled(!s.feed);
-    if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
+    this.drop(); this.s = s; this.dawn = 9; this.resetWorld('chase'); poster.hide(0.25); if (s.film) { s.film.open(); this.director.film = s.film; } this.state = 'run'; this.hudOn = true; this.input.read(); this.input.setEnabled(!s.feed); this.engine.governor.pause();
   }
-  start(): void { if (!this.orbitReady || this.clip) return; this.unlockAudio(); this.begin(session(this.fresh(), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined); }
+  start(): void { if (!this.ready || this.clip) return; this.unlockAudio(); this.begin(session(this.fresh(), this.name() || 'ANON')); this.screens.show('run', this.challenge ? { challenge: this.challenge } : undefined); }
   retry(): void { this.start(); }
   menu(): void {
     if (this.clip) return; this.drop(); this.challenge = this.linked; this.dawn = 9; this.resetWorld('menu'); this.state = 'menu'; this.hudOn = false; this.input.setEnabled(false); this.lobby.menu(this.linked);
-    if (!this.cityReady) { this.pace('idle'); poster.show(); } // back sooner than the builders
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
   /** Null = flown under other laws of physics (or no replay at all). It would end in a different crash, so it is not shown. */
@@ -267,7 +258,8 @@ class Game implements GameHost, ReplayHost {
     else if (a === 'skip' && this.state === 'tour' && this.director.tour!.t > 0.5) this.skipTour();
   }
   private finish(): void {
-    const s = this.s!, { sim } = s; if (s.encore) { this.endReplay(); return; } this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false);
+    const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
+    if (s.encore) { this.endReplay(); return; } this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false);
     const replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
     const best = prefs.own(classOf(sim.total))?.score ?? 0, isBest = s.mine && sim.total > best;
     const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
@@ -276,30 +268,24 @@ class Game implements GameHost, ReplayHost {
   lastSummary: RunSummary | null = null;
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
-  private loop = (): void => { if (this.frozen || this.raf) return; this.last = performance.now(); const f = (t: number) => { this.raf = requestAnimationFrame(f); const ms = t - this.last; this.last = t; if (ms <= 0) return; if (this.clip) return; if (this.state !== 'menu' && this.cityReady) this.engine.adapt(ms); this.frame(Math.min(0.1, ms / 1000)); }; this.raf = requestAnimationFrame(f); };
+  private loop = (): void => { if (this.frozen || this.raf) return; this.last = performance.now(); const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.last; this.last = t; if (ms <= 0) return; if (this.clip) return; const flying = this.state === 'run' || this.state === 'tour'; if (flying && !this.warm.busy) this.engine.adapt(ms, this.own); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; this.raf = requestAnimationFrame(f); };
 
+  /** Milliseconds our own code took for the last frame: what is slow because of us will not get faster with fewer pixels. */
+  private own = 0;
   /** One presentation frame of `dt` real seconds. */
   frame(dt: number): void {
-    const { s } = this; if (!s && !this.cityReady) { if (this.hudDirty) { this.hudCtx.clearRect(0, 0, this.cssW, this.cssH); this.hudDirty = false; } return; } // the poster is up
-    this.clock += dt; let sim: SimView, scale = 1, alpha = 0;
+    const { s } = this; this.clock += dt; this.pace(); let sim: SimView, scale = 1, alpha = 0;
     if (s) {
       const film = s.film; film?.work(s.sim.step); scale = this.held(s.sim) ? 0 : film && !s.sim.doom && !settled(s.sim) ? film.speed(s.sim.step + s.alpha) : s.sim.timeScale; this.waited = scale ? 0 : this.waited + dt;
-      if (!this.cityReady && s.sim.phase === 'entry' && dt * scale > 0) scale = Math.min(scale, Math.max(0, BLIND - s.sim.phaseTime + 2 * SIM_DT) / dt); // never overshoot the white
       advance(s, dt * scale, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha;
     } else { const v = this.director.menuSpace === 'orbit' ? this.menuOrbit : this.menuCity, m = v as { time: number; step: number }; m.time = this.clock; m.step = Math.floor(this.clock * 60); if (v === this.menuOrbit) { const R = v.rocket; R.prev[2] = R.pos[2]; R.roll = this.clock * 0.05; } this.events = NONE; sim = v; }
     this.present(sim, this.events, alpha, dt, dt * scale, this.director);
     if (s) this.progressRun(s, dt);
     if (this.hudOn) this.drawHud(this.hudCtx, this.hud, sim, dt, this.cssW, this.cssH, this.director, false, s?.name ?? '');
     else if (this.hudDirty) { this.hudCtx.clearRect(0, 0, this.cssW, this.cssH); this.hudDirty = false; }
-    if (this.blind && this.waited > 0.5) this.blackout();
     if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, scale, this.director);
-    if (s && !this.spare && (sim.phase === 'settled' || (sim.phase === 'approach' && sim.phaseTime < 0.1))) this.stock(); // building the next city takes a moment: do it while everything is white, or lies still
+    if (s && !this.spare && sim.phase === 'settled') this.stock(); // building the next city takes a moment: do it while everything lies still
     this.warm.tick();
-  }
-  /** Re-entry takes as long as it takes. */
-  private blackout(): void {
-    const c = this.hudCtx, w = this.cssW, h = this.cssH, u = Math.min(w, h) / 100; c.save(); c.globalAlpha = Math.min(1, (this.waited - 0.5) * 2); c.textAlign = 'center'; c.fillStyle = '#2b1a14'; this.hudDirty = true;
-    c.font = `italic 900 ${6.4 * u}px "Barlow Condensed", "Arial Narrow", sans-serif`; c.fillText('COMMS BLACKOUT', w / 2, h * 0.52); c.font = `500 ${Math.max(12, 2.4 * u)}px "Barlow", Arial, sans-serif`; c.fillText('Normal during re-entry. The city is still being insured.', w / 2, h * 0.52 + 4.6 * u); c.restore();
   }
   private hudDirty = false;
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
@@ -308,7 +294,7 @@ class Game implements GameHost, ReplayHost {
     this.time += simDt; const f = this.ctx, E = this.engine; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase; f.focus = dir.focus; f.quality = E.quality;
     if (dir.mode === 'menu' && this.dawn < 9) { this.dawn += dt; f.realDt = dt * smoothstep(0, 1.6, this.dawn); }
     const D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); if (!end) dir.update(f, events); else dir.film = null;
-    this.updateModules(f, events); if (dir.mode === 'menu') this.pickups.object.visible = false; dir.applyPost(E.post, f); this.applyFx(dir); f.realDt = dt; if (this.blind) E.post.whiteout = 1; if (dir.mode === 'menu' && this.dawn < 4) E.post.fade = 0; // no curtain: the poster was the first frame
+    this.updateModules(f, events); if (dir.mode === 'menu') this.pickups.object.visible = false; dir.applyPost(E.post, f); this.applyFx(dir); f.realDt = dt; if (dir.mode === 'menu' && this.dawn < 4) E.post.fade = 0; // no curtain: the poster was the first frame
     if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) E.post.fade = Math.max(E.post.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
     if (events.length) for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
     E.render(f); this.grabStill(sim, events, dt);
@@ -370,7 +356,11 @@ class Game implements GameHost, ReplayHost {
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────────────────────────
-  private applyTier(): void { this.engine.setTier(settings.tier === 'auto' ? this.auto : settings.tier); this.ctx.quality = this.engine.quality; }
+  /** Other lenses and another number of samples: for the driver everything is new again, so it gets to see it all before the next flight. */
+  private applyTier(): void {
+    const E = this.engine, was = E.quality.tier; E.setTier(settings.tier === 'auto' ? this.auto : settings.tier); this.ctx.quality = E.quality; if (E.quality.tier === was) return;
+    void this.warm.submit(new THREE.Group(), E.lenses); for (const m of this.modules) void this.warm.submit(m.object); for (const m of this.modules) void this.warm.draw(m.object);
+  }
   setTier(t: QualityTier | 'auto'): void { settings.tier = t; this.applyTier(); }
   tier(): { chosen: QualityTier | 'auto'; actual: QualityTier } { return { chosen: settings.tier, actual: this.engine.quality.tier }; }
   setMuted(m: boolean): void { settings.muted = m; this.audio?.engine.setMuted(m); }
@@ -395,7 +385,6 @@ class Game implements GameHost, ReplayHost {
     return {
       begin: async (code, name, w, h, audio) => {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
-        if (!this.cityReady) { this.pace('hold'); await this.city; }
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
         const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; const k = Math.min(w, h) / 540;
         const film = await this.edit(r), hudCanvas = document.createElement('canvas'); hudCanvas.width = w; hudCanvas.height = h; const hudCtx = hudCanvas.getContext('2d')!; hudCtx.setTransform(k, 0, 0, k, 0, 0);
@@ -417,7 +406,7 @@ class Game implements GameHost, ReplayHost {
   /** Dry-run the replay and cut the film, a slice at a time. */
   private async edit(r: Replay): Promise<Film> {
     const film = new Film(this.layout, r.frames, true); while (!film.scout.work(24)) await breathe(); film.open();
-    if (film.scout.lunar >= 0 || film.scout.doom >= 0) { this.pace('hold'); await this.loadExtras(); this.pace('flight'); } return film;
+    if (film.scout.lunar >= 0 || film.scout.doom >= 0) { this.urgent = true; try { await this.loadExtras(); } finally { this.urgent = false; } } return film;
   }
   /** Fast-forward to a step, hidden by a cut. The modules still see every event, so holes, wrecks and smoke are where they should be. */
   private leap(c: ClipRig, to: number): void { const { sim } = c.s; if (to - sim.step > 30) c.hud.skip((to - sim.step) * SIM_DT); while (sim.step < to && !settled(sim)) { let k = 0; for (; k < 5 && sim.step < to && !settled(sim); k++) tick(c.s, null); this.settle(c, k * SIM_DT); } c.s.acc = c.s.alpha = 0; this.engine.post.cut = true; }
@@ -448,7 +437,7 @@ class Game implements GameHost, ReplayHost {
   }
 
   // ── Test hooks ───────────────────────────────────────────────────────────────────────────────
-  freeze(on = true): void { this.frozen = on; this.pace('flight'); if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
+  freeze(on = true): void { this.frozen = on; this.pace(); if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
   get screen(): ScreenId { return this.screens.current; }
   /** Zone-seeking pilot for tests and attract mode. */
   pilot(zone: string, o: { burn?: boolean; booms?: boolean } = {}): (sim: SimView) => InputFrame {
@@ -466,8 +455,6 @@ class Game implements GameHost, ReplayHost {
 }
 const NONE: SimEvent[] = [], AHEAD = new THREE.Vector3();
 const all = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x)) out.push(x); }); return out; }, under = (o: THREE.Object3D | null, top: THREE.Object3D): boolean => { for (; o; o = o.parent) if (o === top) return true; return false; };
-/** From here on re-entry is a white screen (whiteoutAmount in render/space/util.ts). */
-const BLIND = ENTRY.DURATION * 0.95;
 /** One dropped file must not cost the Moon. */
 const again = <T>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get));
 /** Fire and smoke are big pictures. The page's own way of loading them unpacks them on the main thread, a second in which nothing moves; here a worker does it. three's loader looks into its cache first. */

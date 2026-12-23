@@ -8,8 +8,9 @@
  *   draw()    waits for those, uploads every texture and draws every mesh once into a 4x4 picture (and a 4x4 shadow map): the driver has
  *             built its pipelines.
  *
- * Both work in slices, and draw() starts the next one only when the graphics card has swallowed the last. In flight there is at most one
- * slice of a few milliseconds per frame, right after the frame has been drawn.
+ * Both work in slices, and draw() starts the next one only when the graphics card has swallowed the last. All of it happens before anybody
+ * flies: what is compiled in flight is a stutter, however small the slice. Only what hardly anybody gets to see (the Moon, the end of the
+ * world) may have to be built with a picture on screen: in menus, one slice of a few milliseconds per frame.
  */
 import * as THREE from 'three';
 import type { Engine } from '../render/engine.ts';
@@ -19,8 +20,10 @@ export type Drawable = THREE.Mesh & { count?: number };
 /** Some meshes in the scene, or something that has not been added to it yet. */
 type What = THREE.Object3D | readonly Drawable[];
 export type Rehearsed = { scene: THREE.Object3D; camera: THREE.Camera; target: THREE.WebGLRenderTarget | null }[];
-/** Milliseconds of main thread per slice: behind the poster, during a flight, and while a flight is held up by us. */
-const SLICE = { idle: 12, flight: 3, hold: 24 };
+/** idle = nothing is being drawn; live = something is; hold = the picture is standing still and waiting for us; off = not now, somebody is flying. */
+export type Pace = 'idle' | 'live' | 'hold' | 'off';
+/** Milliseconds of main thread per slice. */
+const SLICE: Record<Pace, number> = { idle: 12, live: 3, hold: 24, off: 0 };
 /** A wedged driver must not strand the player. */
 const PATIENCE = 20_000;
 /** What three renders into a shadow map for a material without a side of its own (WebGLShadowMap.js). */
@@ -31,16 +34,17 @@ export const turn = () => new Promise<void>((ok) => { turns.push(ok); channel.po
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 export class Warmer {
-  /** 'flight' = somebody is flying: work only from tick(). */
-  private pace: keyof typeof SLICE = 'idle'; private wake: (() => void) | null = null; private began = 0; private last: Promise<unknown> = Promise.resolve();
+  private pace: Pace = 'idle'; private wake: (() => void) | null = null; private began = 0; private last: Promise<unknown> = Promise.resolve();
   private depth = new Map<string, THREE.MeshDepthMaterial>();
   private small: { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; shadow: THREE.DirectionalLightShadow['map'] } | null = null;
   /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. */
   constructor(private E: Engine, private off = false) {}
 
-  setPace(p: 'idle' | 'flight' | 'hold'): void { this.pace = p; if (p === 'idle') this.tick(); }
+  setPace(p: Pace): void { if (p === this.pace) return; this.pace = p; if (p === 'idle') this.tick(); }
+  /** Something is being built between the frames right now. */
+  get busy(): boolean { return this.jobs > 0 && this.pace !== 'off'; }
   /** Once per frame, after it has been drawn. */
-  tick(): void { const w = this.wake; this.wake = null; w?.(); }
+  tick(): void { if (this.pace === 'off') return; const w = this.wake; this.wake = null; w?.(); }
   private frame(): Promise<void> { return this.pace === 'idle' ? turn() : new Promise((ok) => { this.wake = ok; }); }
 
   /** Ends a slice if its time is up: gives way, and waits until the card has caught up. */
@@ -51,7 +55,8 @@ export class Warmer {
     this.began = performance.now();
   }
   /** One thing at a time, in the order asked. */
-  private queue<T>(work: () => Promise<T>): Promise<T> { const run = this.last.then(() => { this.began = performance.now(); return work(); }); this.last = run.catch(() => {}); return run; }
+  private queue<T>(work: () => Promise<T>): Promise<T> { this.jobs++; const run = this.last.then(() => { this.began = performance.now(); return work(); }).finally(() => { this.jobs--; }); this.last = run.catch(() => {}); return run; }
+  private jobs = 0;
 
   submit(what: What, more: readonly THREE.Material[] = []): Promise<void> {
     if (this.off) return Promise.resolve();
@@ -67,7 +72,7 @@ export class Warmer {
       const list = drawables(what); await this.settled();
       for (const m of new Set(list.flatMap(materials))) for (const x of pictures({ ...this.driver.get(m).uniforms, ...m })) await this.upload(x);
       // Never more at a time than the card swallows in one go: the next batch would ask the driver a question, and the answer has to wait for the last one.
-      for (const layer of [list.filter((m) => m.layers.isEnabled(0)), list.filter((m) => !m.layers.isEnabled(0))]) for (let i = 0; i < layer.length; ) { const batch = layer.slice(i, (i += this.pace === 'flight' ? 1 : 8)); this.inScene(what, () => this.dab(batch)); await this.breathe(true); }
+      for (const layer of [list.filter((m) => m.layers.isEnabled(0)), list.filter((m) => !m.layers.isEnabled(0))]) for (let i = 0; i < layer.length; ) { const batch = layer.slice(i, (i += this.pace === 'live' || this.pace === 'off' ? 1 : 8)); this.inScene(what, () => this.dab(batch)); await this.breathe(true); }
     });
   }
   /** All shaders handed over so far are finished, not just those of one mesh: asking a driver about one program while it is busy with another can hold up the page. */

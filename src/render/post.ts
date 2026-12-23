@@ -233,8 +233,8 @@ void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0
   float avg = textureLod(tExposure, vec2(0.5), 0.0).r; vEv = clamp((-2.55 - avg) * 0.42, -1.5, 0.85) * (1.0 - uSpace * 0.7); }`;
 const FINAL_FRAG = HEAD.replace('in vec2 vUv;', 'in vec2 vUv; flat in float vEv;') + DEPTH + /* glsl */ `
 uniform sampler2D tLit; uniform sampler2D tBloom; uniform sampler2D tStreak; uniform sampler2D tRays;
-uniform vec2 uSize; uniform vec2 uOut; uniform mat4 uPrevVP; uniform float uBlur; uniform float uSharpWithin; uniform float uSharpen;
-uniform float uFlash; uniform float uCA; uniform float uWhite; uniform float uBars; uniform float uFade; uniform float uExposure; uniform float uSpace; uniform float uFocus; uniform float uGrain; uniform float uTime; uniform vec3 uRays; uniform float uRush;
+uniform vec2 uSize; uniform mat4 uPrevVP; uniform float uBlur; uniform float uSharpWithin;
+uniform float uFlash; uniform float uCA; uniform float uWhite; uniform float uFade; uniform float uExposure; uniform float uSpace; uniform float uFocus; uniform float uTime; uniform vec3 uRays; uniform float uRush;
 uniform vec4 uWave[${MAX_WAVES}]; uniform vec2 uWaveK[${MAX_WAVES}];
 /** Lottes' filmic curve on the peak channel with per-channel crosstalk: fire walks deep orange -> amber -> yellow -> white. */
 vec3 toneMap(vec3 c) {
@@ -245,7 +245,7 @@ vec3 toneMap(vec3 c) {
 }
 vec3 fetch(vec2 uv) { return textureLod(tLit, uv, 0.0).rgb; }
 void main() {
-  vec2 uv = vUv; float asp = uOut.x / uOut.y;
+  vec2 uv = vUv; float asp = uSize.x / uSize.y;
   for (int i = 0; i < ${MAX_WAVES}; i++) { vec4 w = uWave[i]; if (w.w <= 0.0) continue; vec2 d = (uv - w.xy) * vec2(asp, 1.0); float l = length(d) + 1e-5, x = (l - w.z) / uWaveK[i].x; if (abs(x) < 1.0) { float k = 1.0 - x * x; uv -= d / l / vec2(asp, 1.0) * k * k * w.w; } }
   vec2 rc = (uv - 0.5) * vec2(asp, 1.0); float r2 = dot(rc, rc); vec2 ca = (uv - 0.5) * uCA * (0.25 + r2);
   vec3 c = vec3(0.0); vec2 vel = vec2(0.0); float n = ign(gl_FragCoord.xy + fract(uTime) * 61.0);
@@ -272,10 +272,7 @@ void main() {
       c += fetch(q) * k; ws += k;
     }
     c /= ws;
-  } else {
-    c = fetch(uv);
-    if (uSharpen > 0.0) { vec2 e = 1.0 / uSize; vec3 nb = (fetch(uv + vec2(e.x, 0)) + fetch(uv - vec2(e.x, 0)) + fetch(uv + vec2(0, e.y)) + fetch(uv - vec2(0, e.y))) * 0.25; vec3 d = c - nb; c = max(c + d * uSharpen / (1.0 + 2.0 * abs(luma(d)) / (luma(nb) + 0.05)), 0.0); }
-  }
+  } else c = fetch(uv);
   vec3 bl = textureLod(tBloom, uv, 0.0).rgb;
   c = mix(c, bl, 0.075 + 0.11 * min(uFlash, 1.0)) + textureLod(tStreak, uv, 0.0).rgb * vec3(0.55, 0.72, 1.0) * 0.16;
 #ifdef GOD_RAYS
@@ -291,6 +288,56 @@ void main() {
   c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), mix(0.4, 0.28, uSpace)); c = c * c;
   c = mix(c, vec3(1.0, 0.985, 0.96), smoothstep(0.72, 1.0, uWhite)); c *= 1.0 - uFade;
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  oColor = vec4(c, 1.0);
+}`;
+
+/**
+ * From the finished picture to the canvas, which has the display's own pixels: more than were shaded. Edges are followed rather than smeared
+ * (UPSCALE 2: a kernel turned along the edge, after AMD's FidelityFX Super Resolution 1.0, MIT licence; UPSCALE 1: five-tap Catmull-Rom for small cards),
+ * then a little sharpening that never overshoots. Grain comes last: it belongs to the display, not to the scene.
+ */
+const PRESENT_FRAG = HEAD + /* glsl */ `uniform sampler2D tPic; uniform vec2 uSize; uniform vec2 uOut; uniform float uSharp; uniform float uGrain; uniform float uTime; uniform float uBars;
+vec3 look(vec2 uv) { return textureLod(tPic, uv, 0.0).rgb; }
+#if UPSCALE == 2
+float light(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
+/** One corner of the pixel's cell: which way the brightness runs there, and whether it is an edge or just a dot. */
+void lean(inout vec2 dir, inout float len, float w, float a, float b, float c, float d, float e) {
+  float x = d - b, y = e - a, lx = clamp(abs(x) / max(max(abs(d - c), abs(c - b)), 1e-5), 0.0, 1.0), ly = clamp(abs(y) / max(max(abs(e - c), abs(c - a)), 1e-5), 0.0, 1.0);
+  dir += vec2(x, y) * w; len += (lx * lx + ly * ly) * w;
+}
+void tap(inout vec4 s, vec2 o, vec2 dir, vec2 len, float lob, float clip, vec3 c) {
+  vec2 v = vec2(dot(o, dir), dot(o, vec2(-dir.y, dir.x))) * len; float d = min(dot(v, v), clip), b = 0.4 * d - 1.0, a = lob * d - 1.0; s += vec4(c, 1.0) * (1.5625 * b * b - 0.5625) * a * a;
+}
+#define T(x, y) texelFetch(tPic, clamp(at + ivec2(x, y), ivec2(0), last), 0).rgb
+vec3 picture(vec2 uv) {
+  vec2 p = uv * uSize - 0.5, i = floor(p); p -= i; ivec2 at = ivec2(i), last = ivec2(uSize) - 1;
+  vec3 b = T(0, -1), c = T(1, -1), e = T(-1, 0), f = T(0, 0), g = T(1, 0), h = T(2, 0), k = T(-1, 1), j = T(0, 1), m = T(1, 1), l = T(2, 1), n = T(0, 2), o = T(1, 2);
+  float B = light(b), C = light(c), E = light(e), F = light(f), G = light(g), H = light(h), K = light(k), J = light(j), M = light(m), L = light(l), N = light(n), O = light(o);
+  vec2 dir = vec2(0.0); float len = 0.0;
+  lean(dir, len, (1.0 - p.x) * (1.0 - p.y), B, E, F, G, J); lean(dir, len, p.x * (1.0 - p.y), C, F, G, H, M); lean(dir, len, (1.0 - p.x) * p.y, F, K, J, M, N); lean(dir, len, p.x * p.y, G, J, M, L, O);
+  float d2 = dot(dir, dir); dir = d2 < 3e-5 ? vec2(1.0, 0.0) : dir * inversesqrt(d2); len *= 0.5; len *= len;
+  float stretch = 1.0 / max(abs(dir.x), abs(dir.y)), lob = 0.5 - 0.29 * len, clip = 1.0 / lob; vec2 l2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len); vec4 s = vec4(0.0);
+  tap(s, vec2(0, -1) - p, dir, l2, lob, clip, b); tap(s, vec2(1, -1) - p, dir, l2, lob, clip, c); tap(s, vec2(-1, 0) - p, dir, l2, lob, clip, e); tap(s, -p, dir, l2, lob, clip, f); tap(s, vec2(1, 0) - p, dir, l2, lob, clip, g); tap(s, vec2(2, 0) - p, dir, l2, lob, clip, h);
+  tap(s, vec2(-1, 1) - p, dir, l2, lob, clip, k); tap(s, vec2(0, 1) - p, dir, l2, lob, clip, j); tap(s, vec2(1, 1) - p, dir, l2, lob, clip, m); tap(s, vec2(2, 1) - p, dir, l2, lob, clip, l); tap(s, vec2(0, 2) - p, dir, l2, lob, clip, n); tap(s, vec2(1, 2) - p, dir, l2, lob, clip, o);
+  vec3 lo = min(min(f, g), min(j, m)), hi = max(max(f, g), max(j, m)), r = s.rgb / s.w; vec2 q = 0.8 / uSize;
+  vec3 soft = (look(uv + vec2(q.x, 0.0)) + look(uv - vec2(q.x, 0.0)) + look(uv + vec2(0.0, q.y)) + look(uv - vec2(0.0, q.y))) * 0.25; return clamp(r + (r - soft) * uSharp, lo, hi);
+}
+#elif UPSCALE == 1
+vec3 picture(vec2 uv) {
+  vec2 p = uv * uSize, c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w3 = f * f * (-0.5 + 0.5 * f), w2 = 1.0 - w0 - w1 - w3, m = w1 + w2, t0 = (c - 1.0) / uSize, t1 = (c + w2 / m) / uSize, t3 = (c + 2.0) / uSize;
+  vec3 mid = look(t1), a = look(vec2(t1.x, t0.y)), b = look(vec2(t0.x, t1.y)), d = look(vec2(t3.x, t1.y)), e = look(vec2(t1.x, t3.y));
+  vec4 s = vec4(mid, 1.0) * m.x * m.y + vec4(a, 1.0) * m.x * w0.y + vec4(b, 1.0) * w0.x * m.y + vec4(d, 1.0) * w3.x * m.y + vec4(e, 1.0) * m.x * w3.y; vec3 r = s.rgb / s.w;
+  return clamp(r + (r - (a + b + d + e) * 0.25) * uSharp * 0.5, min(mid, min(min(a, b), min(d, e))), max(mid, max(max(a, b), max(d, e))));
+}
+#else
+vec3 picture(vec2 uv) {
+  vec2 t = 1.0 / uSize; vec3 c = look(uv), a = look(uv + vec2(t.x, 0.0)), b = look(uv - vec2(t.x, 0.0)), d = look(uv + vec2(0.0, t.y)), e = look(uv - vec2(0.0, t.y)), lo = min(min(a, b), min(d, e)), hi = max(max(a, b), max(d, e));
+  // As much as fits between black and white, after AMD's RCAS (MIT licence).
+  vec3 k = max(-min(lo, c) / (4.0 * hi + 1e-4), (1.0 - max(hi, c)) / min(4.0 * lo - 4.0, -1e-4)); float w = max(-0.1875, min(max(k.r, max(k.g, k.b)), 0.0)) * uSharp; return (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
+}
+#endif
+void main() {
+  vec3 c = picture(vUv); float l = luma(c), asp = uOut.x / uOut.y;
   uvec2 gp = uvec2(gl_FragCoord.xy); uint gh = gp.x * 1597334677u ^ gp.y * 3812015801u ^ uint(uTime * 240.0) * 2798796415u; gh = (gh ^ (gh >> 15)) * 2246822519u; gh ^= gh >> 13; // triangular film grain, also dithers 8-bit
   float g = float(gh & 65535u) / 65535.0 - float(gh >> 16) / 65535.0; c += g * (uGrain * (1.0 - 0.6 * l) + 0.5 / 255.0);
   float bar = uBars * max(0.0, 0.5 - 0.5 * asp / 2.2) * step(1.2, asp); c *= smoothstep(bar - 0.5 / uOut.y, bar + 0.5 / uOut.y, min(vUv.y, 1.0 - vUv.y) + 1e-4);
@@ -309,7 +356,7 @@ type Uniforms = Record<string, THREE.IUniform>;
 export class PostChain {
   readonly state: PostState = defaultPostState();
   private quad: THREE.Mesh; private cam = new THREE.Camera();
-  private half: THREE.WebGLRenderTarget[] = []; private lit!: THREE.WebGLRenderTarget; private soft: THREE.WebGLRenderTarget | null = null; /** The lens pass has been compiled. */ private primed = false; private down: THREE.WebGLRenderTarget[] = []; private up: THREE.WebGLRenderTarget[] = [];
+  private half: THREE.WebGLRenderTarget[] = []; private lit!: THREE.WebGLRenderTarget; private soft: THREE.WebGLRenderTarget | null = null; /** The finished picture, as many pixels as were shaded. */ private pic!: THREE.WebGLRenderTarget; /** The lens pass has been compiled. */ private primed = false; private down: THREE.WebGLRenderTarget[] = []; private up: THREE.WebGLRenderTarget[] = [];
   private streak: THREE.WebGLRenderTarget[] = []; private rays!: THREE.WebGLRenderTarget; private expose: THREE.WebGLRenderTarget[];
   private shared: Uniforms; private mats: Record<string, THREE.RawShaderMaterial> = {};
   private prevVP = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private v3 = new THREE.Vector3(); private v4 = new THREE.Vector4();
@@ -351,17 +398,20 @@ export class PostChain {
     this.mat('rays', RAYS_FRAG, { tFx: tex(), uSun: vec(), uAspect: { value: 1 } });
     this.mat('expose', EXPOSE_FRAG, { tIn: tex(), tPrev: tex(), uRateUp: { value: 1 }, uRateDown: { value: 1 } });
     this.mat('final', FINAL_FRAG, {
-      tLit: tex(), tBloom: tex(), tStreak: tex(), tRays: tex(), tExposure: tex(), uSize: vec(), uOut: vec(), uPrevVP: { value: this.prevVP }, uBlur: { value: 0 }, uSharpWithin: { value: 60 }, uSharpen: { value: 0 },
-      uFlash: { value: 0 }, uCA: { value: 0 }, uWhite: { value: 0 }, uBars: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uSpace: { value: 0 }, uFocus: { value: 0 }, uGrain: { value: 0.013 }, uTime: { value: 0 }, uRays: { value: new THREE.Vector3() }, uRush: { value: 0 },
+      tLit: tex(), tBloom: tex(), tStreak: tex(), tRays: tex(), tExposure: tex(), uSize: vec(), uPrevVP: { value: this.prevVP }, uBlur: { value: 0 }, uSharpWithin: { value: 60 },
+      uFlash: { value: 0 }, uCA: { value: 0 }, uWhite: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uSpace: { value: 0 }, uFocus: { value: 0 }, uTime: { value: 0 }, uRays: { value: new THREE.Vector3() }, uRush: { value: 0 },
       uWave: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4()) }, uWaveK: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector2(1, 0)) },
     }, { ...TM, TAPS: q.tier === 'low' ? 5 : q.tier === 'medium' ? 7 : 11, ...(q.motionBlur ? { MOTION_BLUR: 1 } : {}), ...(spec.godRays ? { GOD_RAYS: 1 } : {}) }, FINAL_VERT);
+    for (const [name, up] of [['enlarge', q.tier === 'low' ? 1 : 2], ['exact', 0]] as const) this.mat(name, PRESENT_FRAG, { tPic: tex(), uSize: vec(), uOut: vec(), uSharp: { value: 0 }, uGrain: { value: 0.013 }, uTime: { value: 0 }, uBars: { value: 0 } }, { UPSCALE: up });
     if (this.w) this.resize(this.w, this.h, this.outW, this.outH);
   }
 
   resize(w: number, h: number, outW: number, outH: number): void {
     this.w = w; this.h = h; this.outW = outW; this.outH = outH;
-    for (const t of [this.lit, this.soft, this.rays, ...this.half, ...this.down, ...this.up, ...this.streak]) t?.dispose();
+    for (const t of [this.lit, this.soft, this.pic, this.rays, ...this.half, ...this.down, ...this.up, ...this.streak]) t?.dispose();
     this.lit = this.rt(w, h, THREE.LinearFilter, this.quality.tier === 'low'); this.soft = this.quality.tier === 'low' ? null : this.rt(w, h, THREE.LinearFilter, true);
+    // Ten bits per channel: enough for a night sky without bands. (three has no name of its own for this format and takes the one of WebGL.)
+    this.pic = this.rt(w, h); this.pic.texture.type = 'UNSIGNED_INT_2_10_10_10_REV' as unknown as THREE.TextureDataType; this.pic.texture.internalFormat = 'RGB10_A2';
     const need = this.quality.ssao || this.quality.ssr; this.half = need ? Array.from({ length: 4 }, () => this.rt(w / 2, h / 2)) : [];
     // The bloom chain hangs off a fixed 540-line base so the look (and cost) is independent of resolution.
     const k = Math.min(1, 540 / Math.min(h, w)) * 0.5; this.down = []; this.up = [];
@@ -417,17 +467,21 @@ export class PostChain {
       const u = M.expose.uniforms, a = this.expose[this.flip], b = this.expose[1 - this.flip]; u.tIn.value = this.down[4].texture; u.tPrev.value = a.texture;
       u.uRateUp.value = st.cut ? 1 : 1 - Math.exp(-dt * 7); u.uRateDown.value = st.cut ? 1 : 1 - Math.exp(-dt * 1.3); this.pass('expose', b); this.flip = 1 - this.flip; F.tExposure.value = b.texture;
     }
-    F.tLit.value = lit.texture; F.tBloom.value = src.texture; F.tStreak.value = this.streak[1].texture; F.uSize.value.set(this.w, this.h); F.uOut.value.set(this.outW, this.outH);
+    F.tLit.value = lit.texture; F.tBloom.value = src.texture; F.tStreak.value = this.streak[1].texture; F.uSize.value.set(this.w, this.h);
     // Constant 1/160 s shutter whatever the frame rate.
-    F.uBlur.value = dt > 0 ? Math.min(1, 1 / 160 / dt) : 0; F.uSharpWithin.value = st.sharpWithin; F.uSharpen.value = this.quality.tier === 'low' ? 0 : this.w < this.outW ? 0.55 : 0.25;
-    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014 + st.rush * 0.006; F.uRush.value = st.rush < 0.02 ? 0 : st.rush; F.uWhite.value = st.whiteout; F.uBars.value = st.bars; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
+    F.uBlur.value = dt > 0 ? Math.min(1, 1 / 160 / dt) : 0; F.uSharpWithin.value = st.sharpWithin;
+    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014 + st.rush * 0.006; F.uRush.value = st.rush < 0.02 ? 0 : st.rush; F.uWhite.value = st.whiteout; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
     for (let i = 0; i < MAX_WAVES; i++) {
       const w = st.waves[i], o = F.uWave.value[i] as THREE.Vector4;
       if (!w || w.strength <= 0) { o.w = 0; continue; }
       this.v4.set(w.x, w.y, w.z, 1).applyMatrix4(this.vp); if (this.v4.w < 1) { o.w = 0; continue; }
       const k = 0.5 / (ty * this.v4.w); o.set(this.v4.x / this.v4.w * 0.5 + 0.5, this.v4.y / this.v4.w * 0.5 + 0.5, w.radius * k, Math.min(0.09, w.strength * w.width * k * 0.6)); (F.uWaveK.value[i] as THREE.Vector2).x = Math.max(0.01, w.width * k);
     }
-    this.pass('final', target); this.renderer.setRenderTarget(null);
+    this.pass('final', this.pic);
+    {
+      const name = this.w === this.outW && this.h === this.outH ? 'exact' : 'enlarge', u = M[name].uniforms; u.tPic.value = this.pic.texture; u.uSize.value.set(this.w, this.h); u.uOut.value.set(this.outW, this.outH); u.uTime.value = this.time % 97; u.uBars.value = st.bars;
+      u.uSharp.value = name === 'exact' ? 0.35 : 0.55; this.pass(name, target); this.renderer.setRenderTarget(null);
+    }
     this.prevVP.copy(this.vp); st.cut = false;
   }
 
