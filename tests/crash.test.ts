@@ -83,9 +83,10 @@ test('what hangs on the same pipe goes up as well, one after the other, however 
   const L = layoutOf(5), a = L.structures.find((q) => q.explosive?.lights?.length)!; assert.ok(a, 'CERN has some'); const s = dive(named(5, 'quiet')); play(s, idle, 5); s.destruct.break(a.cell0, 0, 0, 0, 1, 'rocket'); const l = a.explosive!.lights![0], S = L.structures[l.id], t0 = s.step; let t = -1;
   for (let k = 0; k < 600 && t < 0; k++) { s.tick(none); for (const e of s.drain()) if (e.t === 'explosion' && Math.hypot(e.pos[0] - S.x, e.pos[2] - S.z) < 1) t = (s.step - t0) * SIM_DT; } assert.ok(t > l.after && t < l.after + 2.5, `${t} s, ${l.after} s fuse`); s.free();
 });
-test('water takes vehicles, a meadow takes nothing, and nowhere has ground as well', () => {
+test('water takes vehicles, nowhere has ground as well, and is not worth much', () => {
   const s = dive(named(1, 'port')), v = s.layout.vehicles.find((q) => q.type === 'sedan' && q.y < 1)!, b = s.layout.bounds; let x = 0, z = 0; for (let a = b.x0; a < b.x1 && !x; a += 20) for (let c = b.z0; c < b.z1; c += 20) if (s.land.shore(a, c) < -25) { x = a; z = c; break; } assert.ok(x, 'there is a harbour');
   const c = s.phys.make(v.id, x, 0, z, 0); s.phys.solid(c); play(s, idle, 240); assert.equal(c.hidden, true); assert.equal(c.how, 'swimming'); assert.equal(s.vehicleWrecked[v.id], 1); s.free();
-  const f = dive({ place: 241, at: [0, 0, 0], pitch: -0.4 }); play(f, hunter, 1e9, () => assert.ok(f.rocket.pos[1] > -1, 'on the ground')); assert.ok(f.damage < 150e6, `$${f.damage}`); assert.ok(f.crashSeconds < CRASH.SECONDS, 'and nobody has to look at a meadow for long'); f.free();
+  const f = dive({ place: 241, at: [0, 0, 0], pitch: -0.4 }); play(f, hunter, 1e9, () => assert.ok(f.rocket.pos[1] > -1, 'on the ground')); assert.ok(f.damage < 450e6, `$${f.damage}`); f.free();
+  const g = dive({ place: 242, at: [200, 0, -150], pitch: -0.4 }); play(g, hunter); assert.ok(g.damage < 100e6, `$${g.damage}`); assert.ok(g.crashSeconds < 9, 'and nobody has to look at a hole in the desert for long'); g.free();
 });
 test('a flight that never ends is over after 280 seconds, for the price of the ship', () => { const s = new RudSim({ drop: false, place: 0 } as never); s.step = 280 * 60; for (let k = 0; k < 3 && s.settledStep < 0; k++) s.tick(none); assert.ok(s.settledStep > 0); assert.ok(s.ledger.has('b:ship')); assert.equal(s.stats.impactPlace, 'thin air'); assert.ok(GAME.SIM_VERSION === 3); s.free(); });

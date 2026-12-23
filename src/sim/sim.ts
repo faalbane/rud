@@ -95,7 +95,7 @@ export class RudSim implements RecordingSim {
   rng = new Rng(0x0a7bca57); destruct!: Destruct; phys!: Physics; wreck!: Wreck; hazard!: Hazard; ring!: Ring; pickupTaken!: Uint8Array; airborneHit!: Uint8Array; visitorHit!: Uint8Array; bipedAt = -1;
   private armed!: Uint8Array; private silo: StructureDef | null = null; private donutStruct = -1;
   private meltAt = -1; private meltPos: Vec3 = [0, 0, 0]; private transformers = 0; private echoes: { at: number; x: number; y: number; z: number; mach: number }[] = []; private siloAt = -1000; private donutFast = 0; private launchAt = -1; private launchFor: DoomCause = 'silo';
-  private stirred = false; private quakeAt = -1; private loose: { at: number; c: number }[] = [];
+  private stirred = false; private quakeAt = -1; private quakes = 0; private loose: { at: number; c: number }[] = [];
   private events: SimEvent[] = [];
   private input: SampledInput = { sx: 0, sy: 0, burn: false, boom: false }; private boomLatch = false; private boomHeld = false;
   private bills: { item: LedgerItem; add: number; first: boolean }[] = []; private billed = new Map<LedgerItem, number>();
@@ -451,7 +451,7 @@ export class RudSim implements RecordingSim {
       for (let k = r.int(3, 8); k > 0; k--) this.loose.push({ at: at + r.int(0, 40), c: s.cell0 + r.int(n, s.cells - 1) });
     }
     for (const p of this.layout.props) if (r.next() < 0.03) this.loose.push({ at: when(p.x, p.z), c: -1 - p.id });
-    this.bonus('b:quake', 'Seismic Event (weather-related)', (this.ledger.get('b:quake')?.value ?? 0) + BONUS.quake, x, 30, z, 'The ground was like that');
+    this.bonus('b:quake', 'Seismic Event (weather-related)', BONUS.quake * ++this.quakes, x, 30, z, 'The ground was like that');
   }
   private tremor(): void {
     for (let k = 0; k < this.loose.length; k++) {
@@ -483,9 +483,9 @@ export class RudSim implements RecordingSim {
   private get dollars(): number { return Math.min(MAX_DOLLARS, Math.round(this.damage * this.multiplier)); }
   /** One crashbreaker has gone: the next one takes twice as many wrecks, and those of its own blast do not count. */
   recount(): void { this.boomReady = false; this.boomMeter = 0; this.boomOf *= 2; this.countFrom = this.wrecks; this.countHold = this.step + 40; this.boomSlow = this.crashSeconds + CRASH.BOOM_SECONDS; }
-  /** A bonus whose total is recomputed as it grows. */
-  private bonus(key: string, label: string, value: number, x: number, y: number, z: number, note?: string): void {
-    const it = this.ledger.get(key); this.bill(key, 'bonus', label, value - (it ? it.value : 0), x, y, z, true, note); const now = this.ledger.get(key); if (now) { now.label = label; now.pos = [x, y, z]; }
+  /** A bonus whose total is recomputed as it grows, at local prices: a pile-up in a meadow is a pile of old cars. */
+  private bonus(key: string, label: string, list: number, x: number, y: number, z: number, note?: string): void {
+    const it = this.ledger.get(key), value = Math.round(list * (this.place ? this.layout.def.prices : 1)); this.bill(key, 'bonus', label, value - (it ? it.value : 0), x, y, z, true, note); const now = this.ledger.get(key); if (now) { now.label = label; now.pos = [x, y, z]; }
   }
   private bill(key: string, kind: LedgerItem['kind'], label: string, add: number, x: number, y: number, z: number, hero: boolean, note?: string): void {
     if (this.over) return;
