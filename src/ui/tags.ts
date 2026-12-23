@@ -20,7 +20,7 @@ export class Tags {
 
   /** Four corners round a thing and its name beside it. No room for the name: nothing at all. */
   private tag(c: Ctx, st: Stage, f: HudFrame, o: Thing, a: number): boolean {
-    const { W, H, q, dpr } = st, z = Math.max(14, 2.5 * q); if (a <= 0.02 || !st.project(o.x, o.y, o.z)) return false; const px = st.x, py = st.y, b = clamp((o.r * 1.25 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, 9, H * 0.16); if (px < 8 || px > W - 8 || py < 8 || py > H - 8 || !st.free(px - b, py - b, b * 2, b * 2)) return false;
+    const { W, H, q, dpr } = st, z = Math.max(14, 2.5 * q); if (!st.project(o.x, o.y, o.z)) return false; const px = st.x, py = st.y, wide = (o.r * 1.25 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, b = Math.max(9, wide); a *= clamp((H * 0.13 - wide) / (H * 0.04)); /* large enough to speak for itself */ if (a <= 0.02) return false; if (px < 8 || px > W - 8 || py < 8 || py > H - 8 || !st.free(px - b, py - b, b * 2, b * 2)) return false;
     const w = Math.max(slamWidth(o.name, { weight: 700 }), slamWidth(o.price)) * z, h = z * (o.price ? 1.95 : 1), y = py - b, spot = [px + b + 8, px - b - 8 - w].find((x) => x > 5 && x + w < W - 5 && st.free(x, y, w, h)); if (spot === undefined) return false; const left = spot < px;
     c.save(); c.globalAlpha *= a; c.beginPath(); corners(c, px, py, b, b * 0.36); cased(c, o.style === 'cash' ? '#fff' : o.style === 'alarm' ? RED : ICE, 1.7, 'rgba(3,11,28,.5)'); const x = left ? spot + w : spot, align = left ? 'right' as const : 'left' as const; slam(c, dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); if (o.price) slam(c, dpr, o.price, x, y + z * 1.72, z, o.style, { align }); c.restore(); st.take(px - b, py - b, b * 2, b * 2); st.take(spot, y, w, h); return true;
   }
@@ -29,7 +29,7 @@ export class Tags {
   globe(c: Ctx, st: Stage, f: HudFrame, a: number): void {
     const { sim } = f, g = sim.globe; if (!g || a <= 0) return; const reach = 2600, list: Thing[] = [], p = sim.rocket.pos, add = (b: Vec3, r: number, n: string, price: string, style: SlamStyle) => { const dx = b[0] - g.at[0], dy = b[1] - g.at[1], dz = b[2] - g.at[2]; if (dx * dx + dy * dy + dz * dz > reach * reach) return; const l = toLevel(g, p, b); list.push({ x: l[0], y: l[1], z: l[2], r, d: Math.hypot(dx, dy, dz), name: n, price, style }); };
     for (const s of sim.space?.satellites ?? []) if (!s.ring && !sim.satelliteHit[s.id]) { satelliteAt(s, sim.time, this.at); add(this.at, s.r, name(s.label), insured(s.value), 'cash'); }
-    for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id]) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : q.type === 'fuel' ? 'FUEL' : q.type === 'cash' ? 'CASH' : 'MULTIPLIER', q.type === 'half' ? '×½' : q.type === 'fuel' ? `+${Math.round(q.value * 100)}%` : q.type === 'cash' ? insured(q.value) : `×${q.type[1]}`, q.type === 'half' ? 'alarm' : q.type === 'cash' ? 'cash' : 'cool');
+    for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id] && (q.type === 'fuel' || q.type === 'half')) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : 'FUEL', q.type === 'half' ? '×½' : `+${Math.round(q.value * 100)}%`, q.type === 'half' ? 'alarm' : 'cool'); // the others say on their face what they are
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }
   moon(c: Ctx, st: Stage, f: HudFrame): void {

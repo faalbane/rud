@@ -32,7 +32,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
     *load(): Generator<void, void, void> { api.reset(); },
     onEvents(events: readonly SimEvent[]): void { for (const e of events) if (e.t === 'arrive') { lastYaw += e.yaw; } else if (e.t === 'mach') vapour = Math.max(vapour, 1); else if (e.t === 'boom') embers = 1; },
     update(f: FrameCtx): void {
-      const { sim, dt } = f, r = sim.rocket, there = sim.bodies.some((b) => b.kind === 'rocket' && !b.hidden), whole_ = !r.wrecked || !there; time = (time + dt) % 512; ship.visible = whole_;
+      const { sim } = f, dt = (f.voyage ?? -1) >= 0 ? f.realDt : f.dt /* time stands still on the way to the Moon, the engine cools down all the same */, r = sim.rocket, there = sim.bodies.some((b) => b.kind === 'rocket' && !b.hidden), whole_ = !r.wrecked || !there; time = (time + dt) % 512; ship.visible = whole_;
       for (const p of pieces) p.visible = false;
       if (r.wrecked && !wasWrecked) embers = 1; wasWrecked = r.wrecked; embers = ease(embers, 0.04, 0.4, dt); coals = r.live ? 0.42 : ease(coals, 0.04, 0.5, dt); /* while somebody steers it the torn end goes on glowing: that one is mine */ torn.value = Math.max(embers, coals) * (0.86 + 0.14 * Math.sin(time * 9) * Math.sin(time * 5.3 + 1));
       if (!whole_) { u.uFold.value = 0; u.uHeat.value = 0.25 * embers; u.uFlame.value = 0; shimmer.strength = 0; for (const b of sim.bodies as readonly BodyState[]) if (b.kind === 'rocket' && !b.hidden && pieces[b.ref] && (split || b.ref === 1)) { /* a very slow line: the ship stays in one piece, it does not become three */ pieces[b.ref].visible = true; place(pieces[b.ref], b, f.alpha); } return; }
