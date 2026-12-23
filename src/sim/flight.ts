@@ -23,7 +23,7 @@ const AHEAD = 1_500;
 export class Flight {
   /** null from 'entry' on. */ globe: Orbit | null; scale: number = GLOBE.REAL; /** The point of the Earth that is (0, 0) down here. */ origin: Origin | null = null;
   readonly helm: Helm; yaw = 0; pitch = 0; speed = 0; /** Seconds since 'arrive'. */ age = 0;
-  /** Levelling out has been asked for. */ private armed = false; private notch = 0; private stray = 0; private skips = 0; private machs = 0; private fade = 0;
+  /** Seconds the stick has been pulled back all the way. */ private pull = 0; /** Levelling out has been asked for. */ private armed = false; private notch = 0; private stray = 0; private skips = 0; private machs = 0; private fade = 0;
 
   constructor(private sim: Host, places: readonly Spot[] = PLACES, private nowhere: (lat: number, lon: number) => number = () => 240) { this.globe = new Orbit(sim, places); this.helm = this.globe.helm; }
   get dock(): DockView | null { return this.globe ? this.globe.dock : null; }
@@ -65,10 +65,9 @@ export class Flight {
   }
   private limits(): void {
     const { rocket: r, layout: { bounds: b } } = this.sim, p = r.pos, D = DIVE; if (this.speed < D.STALL) this.pitch -= (1 - this.speed / D.STALL) * 90 * DEG * SIM_DT;
-    if (p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2) this.stray += SIM_DT; else this.stray = 0;
-    if (this.stray > D.STRAY) { // home is where the invoice is
-      const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); this.pitch += clamp(-datan2(Math.max(0, p[1] - 200), Math.sqrt(x * x + z * z)) - this.pitch, -most, most);
-    }
+    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2;
+    this.stray = out && (r.vel[0] * x + r.vel[2] * z) / l < 0.6 * this.speed * dcos(this.pitch) ? this.stray + SIM_DT : Math.max(0, this.stray - 2 * SIM_DT);
+    if (this.stray > D.STRAY) { const most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); this.pitch += clamp(-datan2(Math.max(0, p[1] - 200), l) - this.pitch, -most, most); } // home is where the invoice is
     const n = GLOBE.NOSE * DEG, a = this.pitch > n ? n : this.pitch < -n ? -n : this.pitch; if (a !== this.pitch) { this.pitch += (a - this.pitch) * LIMIT; this.helm.climb = 0; }
   }
 
@@ -80,25 +79,28 @@ export class Flight {
    * Anywhere else it only makes a late pull a little stronger. Returns the rate of climb of the nose, rad/s.
    */
   private cushion(i: SampledInput): number {
-    const h = this.helm, D = DIVE, low = this.clear; if (i.sy < 0) { this.armed = false; this.notch = 0; } else if (i.sy >= 5 && low < D.CUSHION && this.pitch < 0) { this.armed = true; this.notch = 0.45; }
+    const h = this.helm, D = DIVE, low = this.clear; this.pull = i.sy >= 6 ? this.pull + SIM_DT : 0; if (i.sy < 0) { this.armed = false; this.notch = 0; } else if (this.pull > 0.15 && low < D.CUSHION && this.pitch < 0) { this.armed = true; this.notch = 0.45; } // a tap is a correction, a pull is a decision
     const most = Helm.top(this.sim.docked ? STEER.DIVE_STACK : STEER.DIVE, this.speed) * STEER.PITCH; let level = 0;
     if (this.armed && this.pitch < -0.004) {
       const need = this.speed * (1 - dcos(this.pitch)) / Math.max(1.5, low - D.LEVEL); if (this.street) { const w = clamp(need * 1.06, 0.15 * most, 1.7 * most); h.climb += (w - h.climb) * HOLD * 3; return Math.max(0, h.climb); }
       return Math.max(h.climb, Math.min(need, 1.5 * most));
     }
     if (this.armed && this.notch > 0) { this.notch -= SIM_DT; h.climb = 0; this.pitch *= 0.8; return 0; } if (this.armed && i.sy > 0) this.armed = false;
-    if (low < 90 && Math.abs(this.pitch) < 5 * DEG) level = -this.pitch * 3; h.help(h.helpX, level); return h.climb;
+    if (low < 90 && Math.abs(this.pitch) < 5 * DEG) level = -this.pitch * 3; this.level(level); return h.climb;
   }
+  private level(y: number): void { const h = this.helm; h.helpY += ((h.idleY > 0.1 ? y : 0) - h.helpY) * HOLD * 2; }
   /** True while there is a street under the nose that runs its way. */
   private street = false;
-  /** Low over a street and roughly along it, hands off: the ship keeps to the middle. */
+  /** Low, shallow and roughly along the streets, hands off: the ship finds the middle of the nearest one and keeps to it. Whoever comes steeply is aiming at something and is left alone, unless he has pulled up. */
   private lane(): void {
-    const { rocket: { pos: p }, layout: { grid: G }, land } = this.sim, h = this.helm; this.street = false; let x = 0;
-    if (p[1] < D_LOW && G.cols > 0 && land.streets(p[0], p[2])) {
+    const { rocket: { pos: p }, layout: { grid: G }, land } = this.sim, h = this.helm; this.street = false; let x = 0; const wish = this.armed ? 1 : smooth(40 * DEG, 29 * DEG, -this.pitch);
+    if (p[1] < LANE_FROM && wish > 0 && G.cols > 0 && land.streets(p[0], p[2])) {
       const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), across = q % 2 ? 2 : 0, a0 = across ? G.z0 : G.x0, d = p[across] - a0, e0 = d - clamp(Math.round(d / G.pitch), 0, across ? G.rows : G.cols) * G.pitch, sign = ((q % 4) + 4) % 4 < 2 ? 1 : -1, e = q % 2 ? -e0 * sign : e0 * sign; // e: metres to the right of the middle
-      if (Math.abs(off) < 15 * DEG && Math.abs(e - dsin(off) * 60) < 24) { this.street = true; x = clamp((off + dasin(-clamp(e, -30, 30) / 105)) * 3.4, -STEER.MAGNET * 2 * DEG, STEER.MAGNET * 2 * DEG) * smooth(D_LOW, 90, p[1]); }
+      if (Math.abs(off) < 24 * DEG && Math.abs(e) < G.pitch / 2) {
+        const L = Math.max(90, this.speed * 0.5), most = LANE_RATE * DEG * wish * smooth(LANE_FROM, LANE_FROM * 0.6, p[1]); this.street = Math.abs(off) < 15 * DEG && Math.abs(e) < 26; x = clamp((off - dasin(clamp(e / L, -0.4, 0.4))) * 5, -most, most);
+      }
     }
-    h.help(x, h.helpY, 0.1);
+    h.across(x, h.idleX > 0.1 || h.turn * x > 0); // also while you are steering there yourself
   }
 
   // ───────────── what it touches ─────────────
@@ -141,6 +143,6 @@ export class Flight {
     return false;
   }
 }
-/** Below this the ship looks for a street to follow. */
-const D_LOW = 260;
+/** Below this height the ship looks for a street to follow, and turns this many degrees per second at most to get there. */
+const LANE_FROM = 330, LANE_RATE = 22;
 const AT: Vec3 = [0, 0, 0], TO: Vec3 = [0, 0, 0], wrap = (a: number): number => a - Math.round(a / TAU) * TAU;

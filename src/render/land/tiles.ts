@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
-import { CORNER, HALF, hash, KERB, KINDS, Plots, WALK } from './height.ts';
+import { CORNER, HALF, hash, KINDS, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
 export const SPAN = 36;
@@ -26,7 +26,7 @@ function square(along: number[], arc: number, road: number[], walk: number[], fi
     if (r.d > -CORNER) return [p.x + p.nx * r.d, p.z + p.nz * r.d, 0, 0];
     const h = E + r.d; return p.corner ? [h, h, 0, 0] : p.nz ? [Math.min(p.x, h), h, 0, 0] : [h, Math.min(p.z, h), 0, 0];
   };
-  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => { if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); };
+  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => { if (flip) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); };
   const band = (o: Ring, i: Ring) => {
     for (let q = 0; q < 4; q++) { const sx = q & 1 ? -1 : 1, sz = q & 2 ? -1 : 1, first = pos.length / 3;
       for (const p of line) for (const r of [o, i]) { const [x, z] = at(p, r); pos.push(x * sx, r.y, z * sz); const l = Math.hypot(r.n, 1 - r.n) || 1; nor.push((p.nx * r.n * sx) / l, (1 - r.n) / l, (p.nz * r.n * sz) / l); uv.push(p.s, r.d); zone.push(r.z); }
