@@ -70,7 +70,17 @@ s = np.abs((X + 0.25) % 0.5 - 0.25); cross = np.abs((Y + 0.7 * (np.floor(X / 0.5
 mat('seam', 24 * ss(0.012, 0.006, s) + 0.5 * noise(24, 2, 14, 1.2) - 2 * ss(0.006, 0.002, cross), (1 + 0.06 * broad + 0.05 * mid + 0.04 * streak) * (1 - 0.25 * (ss(0.03, 0.012, s) - ss(0.012, 0.006, s))) * (1 - 0.2 * ss(0.006, 0.002, cross)), 0.50 + 0.05 * mid)
 
 w1, w2, i = cells(58, 25); w3, w4, i3 = cells(120, 27); small = (np.random.default_rng(28).random(58 * 58) < 0.45)[i]; gap = np.where(small, ss(0.0, 0.24, w4 - w3), ss(0.0, 0.20, w2 - w1)); lot = np.where(small, per(i3, 29, 1.0), per(i, 26, 1.0))   # crushed stone: flat faces, sharp outlines, two sizes
-mat('gravel', gap * (np.where(small, 3.5, 8.5) + 2.2 * lot) + 2 * mid, (0.36 + 0.64 * gap) * (1 + 0.20 * np.clip(lot, -1.4, 1.6)) * (1 + 0.05 * broad) * 1.22, 0.93)
+def rubble(seed):
+    """Dust and grit with separate broken stones lying in it, 1 to 11 cm, a few larger ones: height (mm) and brightness. Painted stone by stone, the higher surface wins."""
+    r = np.random.default_rng(seed); h = 5 * noise(seed + 1, 2, 14, 1.2) + 1.6 * noise(seed + 2, 14, 90, 0.7) + 1.1 * fine; L = 0.98 + 0.05 * noise(seed + 3, 3, 40, 1.0) + 0.05 * fine
+    for count, lo, hi in ((5200, .005, .011), (2600, .011, .022), (760, .022, .042), (120, .042, .075)):
+        for _ in range(count):
+            R = r.uniform(lo, hi); q = int(R * 1.5 / P) + 2; ci, cj = r.integers(0, N, 2); gy, gx = np.mgrid[-q:q + 1, -q:q + 1] * P; k = r.integers(4, 8); a = (np.arange(k) + r.uniform(-.32, .32, k)) * (2 * np.pi / k) + r.uniform(0, 6.3)
+            side = np.min([(R * r.uniform(.62, 1.05) - gx * np.cos(t) - gy * np.sin(t)) * r.uniform(.7, 1.9) for t in a], 0); top = R * r.uniform(.35, .75) + gx * r.uniform(-.38, .38) + gy * r.uniform(-.38, .38)
+            js, is_ = np.ix_((cj + np.arange(-q, q + 1)) % N, (ci + np.arange(-q, q + 1)) % N); old = h[js, is_]; z = old[q, q] - 1000 * R * r.uniform(.10, .30) + 1000 * np.minimum(side, top) - 400 * (side < 0); win = z > old; h[js, is_] = np.where(win, z, old); g = 1 + r.normal(0, .19); L[js, is_] = np.where(win, g * (1 + .10 * (side < top)), L[js, is_])
+    H = np.fft.rfft2(h); ky = np.fft.fftfreq(N)[:, None] * N; kx = np.fft.rfftfreq(N)[None] * N; occ = sum(np.clip((np.fft.irfft2(H * np.exp(-(kx * kx + ky * ky) / (2 * c * c)), s=(N, N)) - h) / m, 0, 1) for c, m in ((40, 16), (16, 34)))   # hollows are darker than what sticks out
+    return h, L * (1 - .36 * occ)
+hh, LL = rubble(270); mat('gravel', hh, LL * (1.04 / LL.mean()), 0.93)
 s = np.abs((Y + 0.625) % 1.25 - 0.625); bead = ss(0.022, 0.012, s + 0.004 * noise(27, 6, 40)); s2 = np.abs((X + 0.9 * (np.floor(Y / 1.25 + 0.5) % 2)) % 2.5 - 1.25); bead2 = ss(0.022, 0.012, s2 + 0.004 * noise(28, 6, 40)); bd = np.maximum(bead, bead2)
 mat('tar', 3.5 * bd + 1.2 * noise(29, 2, 12, 1.2) + 0.5 * gran, (1 + 0.07 * gran + 0.10 * broad + 0.06 * mid) * (1 - 0.42 * bd) * (1 + 0.05 * (np.floor(Y / 1.25 + 0.5) % 2)), 0.88 - 0.38 * bd)
 

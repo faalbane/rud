@@ -43,7 +43,7 @@ export class Town {
       if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all); if (late()) { yield; t = performance.now(); }
     }
     hero(names); yield; yield* outer(l, { far: st.far, a: this.a, rows, sw: SW, row: (b, i) => this.row(b, i) }); yield; for (const s of Object.values(st) as Store[]) yield* s.settle(); live.load(l); yield; this.relief.load(blocks); this.tStruct.needsUpdate = true; view.dirty = true;
-    if (Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
+    if (import.meta.env?.DEV && Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
   }
   state(): string { return Object.entries(this.st).map(([k, s]: [string, Store]) => `${k} ${s.n}/${s.fixed}${s.lost ? ` lost ${s.lost}` : ''}`).join(', '); }
 }

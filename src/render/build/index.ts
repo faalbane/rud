@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { GROW } from '../land/grow.ts';
 import { rudDepth, rudMaterial } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { fetchAssets } from './assets.ts';
@@ -20,7 +21,7 @@ const METAL: Record<string, number> = { galv: 0.75, zinc: 0.6, steel: 0.4, lead:
 export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D): void }): Promise<PlaceModule> {
   const root = new THREE.Group(), r = c.renderer, town = new Town(c.quality.tier === 'low'), { st } = town; root.name = 'buildings'; root.userData.town = town; // for dev/ and tools/
   const none = { value: null as THREE.Texture | null }, tex = { tQuad: { ...none }, tFaceA: { ...none }, tFaceB: { ...none }, tMat: { ...none }, tRoom: { ...none }, tSign: { ...none } }, uPal = { value: Array.from({ length: 60 }, () => new THREE.Vector4()) }, uSink = { value: new THREE.Vector2(80, 45) };
-  const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
+  const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
   const wall = mat('build-wall', 'WALL', WALL_FRAGMENT), kit = mat('build-kit', 'KIT', KIT_FRAGMENT), cut = mat('build-cut', 'KIT CUT', KIT_FRAGMENT, { side: THREE.DoubleSide }), depth = rudDepth('build-depth', VERTEX, shared, 'void main() { gl_FragColor = vec4(1.0); }');
   const mesh = (name: string, s: Store, at: number, m: THREE.Material, n: () => number, shade: ((cam: THREE.OrthographicCamera) => number) | null, order: number): void => {
     const g = s.geometry(at), o = new THREE.Mesh(g, m); o.name = name; o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = order; o.onBeforeRender = () => { g.instanceCount = n(); }; if (shade) { o.castShadow = true; o.customDepthMaterial = depth; o.onBeforeShadow = (_r, _o, _c, cam) => { g.instanceCount = shade(cam as THREE.OrthographicCamera); }; } root.add(o);
