@@ -105,7 +105,7 @@ float rudShadow(vec3 wp, vec3 n) {
   if (uShadowD[0].z < 0.5) return cloud;
   vec3 p = uShadowM * wp, m = uShadowM * n; m *= sqrt(max(1.0 - m.z * m.z, 0.0)) * 1.6 + 0.15; float k = 0.88 + 0.1 * fract(dot(fract(wp * 7.31), vec3(13.7, 17.1, 15.3))); int i = 0;
   vec3 a = p + m * uShadowD[0].w; a.xy = (a.xy - uShadowC[0].xy) * uShadowC[0].z;
-  if (max(abs(a.x), abs(a.y)) > uShadowC[0].w * k) { i = 1; a = p + m * uShadowD[1].w; a.xy = (a.xy - uShadowC[1].xy) * uShadowC[1].z; if (uShadowD[1].z < 0.5 || max(abs(a.x), abs(a.y)) > uShadowC[1].w * k) return mix(1.0, rudAbove(wp.y, h.r, 1.0), in_) * cloud; }
+  float rel = (uShadowD[0].x - a.z) * uShadowD[0].y; if (max(abs(a.x), abs(a.y)) > uShadowC[0].w * k || rel < 0.0 || rel > 1.0) { i = 1; /* beside the crisp box, or in front of it or behind it */ a = p + m * uShadowD[1].w; a.xy = (a.xy - uShadowC[1].xy) * uShadowC[1].z; if (uShadowD[1].z < 0.5 || max(abs(a.x), abs(a.y)) > uShadowC[1].w * k) return mix(1.0, rudAbove(wp.y, h.r, 1.0), in_) * cloud; }
   return rudPcf(i, a.xy, a.z) * cloud;
 }
 

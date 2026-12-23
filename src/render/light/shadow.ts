@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { type Builder, pause, type Work } from './build.ts';
 import { LIGHT } from './state.ts';
+import type { StructureDef } from '../../types.ts';
 
 const PLAIN = /* glsl */ `#include <batching_pars_vertex>
 void main() { vec4 p = vec4(position, 1.0);
@@ -36,6 +37,13 @@ const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
 /** From this half size on a map holds the whole town, seen from high up. A car would be two texels in it, and all cars together have more triangles than the rest: they stay out. */
 const WHOLE = 700;
 const pick = (want: number, now: number): number => { const s = SIZES.find((x) => x >= want) ?? SIZES[SIZES.length - 1]; return s > now || want < now * 0.68 ? s : now; };
+
+/** Does anything reach into the sunlight that falls on a ball of r metres round p, or stand beside it? Then the ball needs the shadows of the town, too. */
+export function shaded(all: readonly StructureDef[], p: THREE.Vector3, r: number): boolean {
+  const S = LIGHT.uSunDir.value, flat = Math.hypot(S.x, S.z) || 1e-6, x = S.x / flat, z = S.z / flat, rise = Math.max(0.03, S.y) / flat, foot = p.y - r * 2;
+  for (let i = 0; i < all.length; i++) { const s = all[i], over = s.y + s.ny * s.sy - foot; if (over < 0) continue; const X = s.x - p.x, Z = s.z - p.z, R = Math.hypot(s.nx * s.sx, s.nz * s.sz) / 2 + r, along = X * x + Z * z; if (along > -R && Math.abs(X * z - Z * x) < R && over > Math.max(0, along - R) * rise) return true; }
+  return false;
+}
 
 export class Shadows {
   /** Everything that casts, collected once per frame by the engine; and what of it is the ship. */
@@ -74,7 +82,7 @@ export class Shadows {
   forget(): void { this.age.fill(1e9); }
 
   /**
-   * Two boxes for this frame. near: centre and half size of what must be crisp (alone: high in the air, where nothing but the ship itself can throw a shadow); far: same for the rest, half size 0 = not needed.
+   * Two boxes for this frame. near: centre and half size of what must be crisp (alone: high in the air, where nothing but the ship itself can throw a shadow; the box is no deeper than the ship then, and what lies in front of it or behind it reads the wide map); far: same for the rest, half size 0 = not needed.
    * every: redraw after that many frames, `moved` = something has fallen: the far one a little earlier.
    * A box that is still good (the light has not moved, its centre is close enough) is left alone together with its matrix, so nothing swims.
    */
@@ -89,7 +97,7 @@ export class Shadows {
       this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? Math.max(3, Math.floor(everyFar * 0.75)) : everyNear)))) return;
       this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
       // Up-sun as far as the tallest tower can throw a shadow, both ways as far as level ground runs through the box: the lower the sun, the further.
-      const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.userData.texel = texel; cam.updateProjectionMatrix();
+      const only = !i && near.alone === true, deep = only ? r * 1.4 : Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + (only ? 0 : Math.min(2600, 380 / Math.max(0.12, Z.y))), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.userData.texel = texel; cam.updateProjectionMatrix();
       cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
     });
