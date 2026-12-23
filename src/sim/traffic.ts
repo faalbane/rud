@@ -103,13 +103,13 @@ export class Traffic {
     const sim = this.sim, c = sim.crashSeconds, rate = clamp(sim.timeScale * 0.6 + 0.25, 0.3, 1);
     for (let k = 0; k < this.waves.length; k++) {
       // Knocked out before anybody has heard of it (a taxi at 500 km/h does that): another one sets out while there is time, or whoever is next in line leads
-      let w = this.waves[k]; const wait = w.at - c, shut = wait > CRASH.WAVE_NOTICE + 1 && (w.stop - w.lead.pos[w.axis]) * w.dir < 5; // no way on for this one, and time for another
-      if (!w.told && (shut || !w.lead.driver)) {
-        const w2 = wait > 1.4 && w.tries < 4 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, wait * 24)) : null; w.tries++; if (w2) { w2.tries = w.tries; w = this.waves[k] = w2; }
-        else if (!w.lead.driver) { const up = w.all.filter((b) => b.driver && !b.driver.braking), next = up.find((b) => LEADERS.includes(sim.layout.vehicles[b.ref].type)) ?? up[0]; if (next) w.lead = next; else { w.told = true; continue; } }
+      let w = this.waves[k];
+      if (!w.told && !w.lead.driver) {
+        const left = w.at - c, w2 = left > 1.4 && w.tries < 4 ? this.raise(k, w.at, Math.min(24 + (w.at - 2) * 14, left * 24)) : null; if (w2) { w2.tries = w.tries + 1; w = this.waves[k] = w2; }
+        else { const up = w.all.filter((b) => b.driver && !b.driver.braking), next = up.find((b) => LEADERS.includes(sim.layout.vehicles[b.ref].type)) ?? up[0]; if (next) w.lead = next; else { w.told = true; continue; } }
       }
       const b0 = w.lead, p = b0.pos[w.axis]; if ((sim.step + k * 2) % 6 === 0 && b0.driver) { const g = this.gap(b0.pos[0], b0.pos[2], b0.pos[1] - b0.hy, w.axis, w.dir, b0.spec!, this.phys.bodies.indexOf(b0), 220); w.stop = g.far < 1e8 && g.v < 3 && !this.light(b0) ? p + w.dir * g.far : w.goal; }
-      const gap = Math.max(0, Math.min((w.goal - p) * w.dir, (w.stop - p) * w.dir)), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), gap < 50 ? 2.5 : 9, 29), eta = Math.max(0.2, gap / v / rate, left - 1.5);
+      const gap = Math.max(0, Math.min((w.goal - p) * w.dir, (w.stop - p) * w.dir)), left = Math.max(0.15, w.at - c), v = clamp(gap / (left * rate), gap < 50 ? 2.5 : 9, 29), eta = Math.max(0.2, gap / v / rate);
       for (const b of w.all) if (b.driver && !b.driver.braking && b.driver.wave >= 0) b.driver.v += clamp(v - b.driver.v, -6 * SIM_DT, 14 * SIM_DT);
       if (!w.told && (c > w.at - CRASH.WAVE_NOTICE || eta < CRASH.WAVE_NOTICE)) { w.told = true; const q = w.lead.pos, n = w.all.length; sim.emit({ t: 'wave', lead: w.lead.ref, n, pos: [q[0], q[1], q[2]], eta, label: `${w.lead.spec!.label} + ${n - 1}` }); }
     }
