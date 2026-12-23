@@ -23,10 +23,10 @@ export class Street {
     const grown = crowns(L, x, z, R, this.crown); for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
     if (small) wares(L, x, z, R, this.ware);
   }
-  /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
+  /** Top of whatever contains the point, everything grown by m, trunks of trees too; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {
     const A = this.a; let top = -Infinity;
-    for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m || y < A[k + 6] - m) continue; const dx = x - A[k], dz = z - A[k + 1], c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
+    for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m) continue; const dx = x - A[k], dz = z - A[k + 1]; if (y < A[k + 6] - m) { if (A[k + 8] && dx * dx + dz * dz < (0.4 + 0.6 * m) ** 2) top = Math.max(top, A[k + 7]); /* its trunk */ continue; } const c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
     return top;
   }
   /** Length of the longest thing on wheels (or in pieces) that has its middle within r metres of the point; 5 if there is none. */

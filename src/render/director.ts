@@ -92,7 +92,7 @@ export class Director {
     const r = this.rig, crashing = sim.sinceImpact >= 0 || sim.phase === 'crash';
     this.away = (f.voyage ?? -1) >= 0;
     if (this.mode === 'menu') this.atHome(dt, r);
-    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
+    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt, sim, this.probe)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
     else if (this.film && this.reel(f, r)) this.rush = damp(this.rush, 0, 8, dt);
     else if (this.away) { const t = f.voyage!; if (this.mode !== 'chase') this.mode = 'chase'; if (!this.travelling) { this.travelling = true; this.addTrauma(0.7); } if (!this.fresh || t < 0.02) this.cut = true; this.fresh = true; copyRig(r, this.chase.voyage(s, sim, t, this.tall)); this.focus.copy(s.p); this.rush = 0; }
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }

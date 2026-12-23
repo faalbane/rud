@@ -200,7 +200,7 @@ export class Film {
       case 'crane': { const d = Math.max(150, size * 2.4) * (tall ? 1.3 : 1); ring([140, 60, 100, 20, 178], [d, d * 1.4], (a, r, i) => { for (const e of [0.3, 0.5]) { around(H, a, r * Math.cos(e), H.y * 0.4 + Math.sin(e) * r); offer('crane', cam, { fov: 46, like: like - i * 0.05 - e * 0.3, orbit: 0.04 * this.side, drift: this.v.set(0, 4, 0), shake: 0.5, chase: 3, margin: Math.max(size, STACK.RADIUS) + 60 }); } }); break; }
     } });
     // The player's own camera looks at the wreck. When that lies still, or the thing happens somewhere else, nearly any place in the street shows more.
-    let gone = 0, off = 1e9; for (let i = 0; i < way.length; i += 3) { if (i) gone += Math.hypot(way[i] - way[i - 3], way[i + 1] - way[i - 2], way[i + 2] - way[i - 1]); off = Math.min(off, Math.hypot(way[i] - H.x, way[i + 2] - H.z)); } const dull = city && !!m && way.length > 3 && (gone < 7 || off > 40);
+    let gone = 0, off = 1e9; for (let i = 0; i < way.length; i += 3) { if (i) gone += Math.hypot(way[i] - way[i - 3], way[i + 1] - way[i - 2], way[i + 2] - way[i - 1]); off = Math.min(off, Math.hypot(way[i] - H.x, way[i + 2] - H.z)); } const dull = city && !!m && way.length > 3 && (gone < 7 || off > 40 || (S.lost >= 0 && S.lost < c.to - 12));
     this.score = best.s; if (city && best.s < (ride ? -1.3 : m?.kind === 'impact' ? -4 : dull ? -2 : -0.25)) best.t = null; // rather the player's own camera than a bad place
     this.take = best.t; this.side = -this.side; if (best.t) { this.recent.push(best.t.kind); if (this.recent.length > 6) this.recent.shift(); }
   }
