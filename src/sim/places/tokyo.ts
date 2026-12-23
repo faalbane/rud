@@ -17,7 +17,7 @@ const NEON: readonly (readonly [string, Vec3])[] = [['RAMEN', [1, 0.25, 0.12]], 
 
 function dress(b: Builder): void {
   // 304 m, red, and it knows whom it looks like
-  b.claim(4, 5, 'plaza'); lattice(b, 0, 0, 10.4, 7.6, [[4, 3, 'legs'], [1, 3, 'ring'], [6, 2, 'legs'], [2, 2, 'full'], [12, 1, 'full'], [6, 1, 'cross'], [9, 0, 'one']], { name: 'Slightly Taller Iron Tower', note: 'Nine metres taller. It was worth it', hero: true, tint: [0.78, 0.2, 0.07], cell: 1_900_000, hp: 0.8 });
+  b.claim(4, 5, 'plaza'); lattice(b, 0, 0, 10.4, 7.6, [[4, 3, 'legs'], [1, 3, 'ring'], [6, 2, 'legs'], [2, 2, 'full'], [12, 1, 'full'], [6, 1, 'cross'], [9, 0, 'one']], { name: 'Slightly Taller Iron Tower', note: 'Nine metres taller. It was worth it', hero: true, tint: [0.78, 0.2, 0.07], cell: 7_000_000, hp: 0.8 });
   b.lot([['bus', 2], ['taxi', 1]], 0, 0, 7, 2, 4.8, 13, 1); for (const s of [-1, 1]) b.lot(COMMUTER, s * 27, 0, 2, 3, 3.6, 7, 1); b.zone('tower', 'THE RED TOWER', 'Falls where you push', 0, 0, 95, 1, 'tower');
   // everybody crosses at once. Today it is the cars
   b.at(-192, 48).zone('scramble', 'THE SCRAMBLE', 'All directions. All at once', 0, 0, 70, 0.9, 'car');

@@ -14,7 +14,7 @@ const OVENS = ['Boulangerie (since 1789)', 'Artisanal Boulangerie', 'Very Artisa
 
 function dress(b: Builder): void {
   // 273 m of iron, bolted together for one summer
-  b.claim(5, 6, 'plaza'); lattice(b, 0, 0, 9.4, 7.6, [[3, 4, 'legs'], [3, 3, 'legs'], [1, 3, 'ring'], [5, 2, 'legs'], [1, 2, 'full'], [7, 1, 'full'], [8, 1, 'cross'], [8, 0, 'one']], { name: 'Temporary Iron Tower', note: 'Permit expired in 1909', hero: true, tint: [0.36, 0.26, 0.17], cell: 1_500_000, hp: 0.8 });
+  b.claim(5, 6, 'plaza'); lattice(b, 0, 0, 9.4, 7.6, [[3, 4, 'legs'], [3, 3, 'legs'], [1, 3, 'ring'], [5, 2, 'legs'], [1, 2, 'full'], [7, 1, 'full'], [8, 1, 'cross'], [8, 0, 'one']], { name: 'Temporary Iron Tower', note: 'Permit expired in 1909', hero: true, tint: [0.36, 0.26, 0.17], cell: 6_000_000, hp: 0.8 });
   b.lot([['bus', 1]], 0, 0, 8, 1, 4.6, 14, 1); for (const s of [-1, 1]) { b.lot([['foodtruck', 1], ['icecream', 1]], 0, s * 25, 4, 1, 6, 8, 1, PI / 2); b.lot([['bus', 3], ['taxi', 2]], s * 25, 0, 2, 2, 4.8, 13, 1); } b.zone('tower', 'THE IRON TOWER', 'Falls where you push', 0, 0, 100, 1, 'tower');
   // the arch, and the avenue that nobody has crossed on foot and told of it
   b.claim(5, 3, 'plaza').add('concrete', 0, 0, 6, 6, 3, 8, 8, 8, { name: 'Arch Of A Different Triumph', note: 'Twelve avenues, no lanes, no fault', look: 'monument', yaw: 0, hero: true, tint: STONE[1], worth: 5, mask: (ix, iy) => iy > 3 || ix < 2 || ix > 3 }); b.lot([['taxi', 3], ['hatch', 5], ['sedan', 3], ['bus', 0.6]], 0, 24, 8, 1, 7, 10, 1, PI / 2); b.lot([['taxi', 3], ['hatch', 5], ['sedan', 3]], 0, -24, 9, 1, 7, 10, 1, -PI / 2);
