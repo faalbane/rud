@@ -141,6 +141,7 @@ const builds = o.dists ? o.dists.split(',').map((x) => x.split('=')) : [['now', 
 for (let n = 1; n <= +o.runs; n++) for (const [k, dist] of builds) {
   let r; try { r = await run(dist, n); } catch (e) { say(`${k}, run ${n}: ${String(e.message).split('\n')[0]}`); continue; } const g = digest(r, dist); results.get(k).push(g); keep.push({ build: k, n, ...r, profile: undefined });
   const c1 = first5(g, 1), c2 = first5(g, 2), c3 = first5(g, 3), ev = even(g); say(`${k}, run ${n}: LAUNCH worked after ${(r.ready / 1000).toFixed(1)} s, sound ${r.sound}, resolution now ${r.state?.scale} (${r.state?.w}x${r.state?.h}), ${g.late.length} late pictures of ${g.all.filter((x) => x.phase !== 'home').length}. Physics in the first 5 s of the crash: ${[c1, c2, c3].filter((c) => c.steps).map((c) => `${c.ms.toFixed(2)} ms a step, worst picture ${f1(c.worst)} ms, up to ${c.bodies} bodies`).join(' | ')}. Steps of time in flight: ${f1(ev.off)} % off by more than a tenth, sd ${ev.sd.toFixed(3)}`);
+  if (Array.isArray(r.bill)) console.log(`  behind the picture, by the longest step: ${[...r.bill].sort((a, b) => b[2] - a[2]).slice(0, 26).map(([w, ms, most, steps]) => `${w} ${most} ms (${steps} steps, ${ms} ms)`).join(' | ')}`);
   if (r.errors.length) console.log('  errors:', [...new Set(r.errors)].slice(0, 5).join(' | '));
   for (const x of [...g.late].sort((a, b) => b.d - a.d).slice(0, +o.list).sort((a, b) => a.t - b.t)) {
     const s = x.s, top = s ? [...s.self].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${f1(v)}`).join(', ') : '';

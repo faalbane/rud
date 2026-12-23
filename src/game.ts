@@ -16,7 +16,7 @@ import { buzz } from './ui/buzz.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
-import { measured, spend, warmSome } from './ui/slam.ts';
+import { delivered, measured, spend, warmSome } from './ui/slam.ts';
 import { audioAssets, createAudio, loadAudioAssets, prepareAudio } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
@@ -131,7 +131,7 @@ export class Game implements GameHost, ReplayHost {
     const draw = (events: readonly SimEvent[], x: number, y: number, w1: number, h1: number): void => { ink.save(); ink.beginPath(); ink.rect(x, y, w1, h1); ink.clip(); hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events, camera, mode: 'chase', alpha: 1, w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset }); ink.restore(); };
     try {
       for (const face of [`300 9px ${SANS}`, `500 9px ${SANS}`, `600 9px ${COND}`]) { yield; ink.font = face; ink.measureText('0'); } yield* measured() as Work;
-      yield; if (up()) return; spend(0); try { draw(events, 0, 0, 0, 0); } finally { spend(); } while (warmSome(4)) { yield; if (up()) return; }
+      yield; if (up()) return; spend(0); try { draw(events, 0, 0, 0, 0); } finally { spend(); } while (warmSome(4)) { yield delivered(); if (up()) return; }
       for (let i = 0; i < 8; i++) { yield 'program'; if (up()) return; draw(NONE, i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true; }
     } finally { c.width = c.height = 0; } // as large as the screen, and browsers take their time to give a canvas back
   }

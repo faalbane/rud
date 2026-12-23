@@ -3,38 +3,26 @@
  * amounts and exclamations) and the signwriter's hand (sign, cash, alarm, cool: flat colour and a thin dark edge, for names, prices and commands,
  * legible over cloud, sea and fire without anything behind it). Glyphs are rasterised once per style and size bucket and blitted, so a screen full of
  * rolling numbers costs a hundred drawImage calls and no path strokes; a word that stands still is one. The processor paints them (PAINT), so gradient, outline and
- * soft shadow never cost the graphics card a pipeline in the middle of the first explosion.
+ * soft shadow never cost the graphics card a pipeline in the middle of the first explosion. And a worker's processor at that (letters.ts), so they do not cost the page a picture either.
  */
-import { COND, PAINT } from './fonts.ts';
+import { work } from '../boot/crew.ts';
+import { faces, PAINT } from './fonts.ts';
+import { BARE, letter, measure, type Letters, paper, type Shape, type SlamStyle } from './letters.ts';
 
-export type SlamStyle = 'gold' | 'white' | 'bronze' | 'red' | 'sign' | 'cash' | 'alarm' | 'cool' | 'ink' | 'glint';
-const FLAT: Partial<Record<SlamStyle, boolean>> = { sign: true, cash: true, alarm: true, cool: true, ink: true, glint: true }, /** Laid over other letters: no edge of their own. */ BARE: Partial<Record<SlamStyle, boolean>> = { ink: true, glint: true };
+export type { SlamStyle } from './letters.ts';
 export interface SlamOpts { align?: 'left' | 'center' | 'right'; weight?: 700 | 900; alpha?: number; /** Fixed digit cells so rolling numbers do not wobble. */ tabular?: boolean; tracking?: number; /** For a picture that is kept: only letters painted for exactly this size. */ exact?: boolean; }
 
-const FILL: Record<SlamStyle, [number, string][]> = {
-  gold: [[0, '#fff8d2'], [0.3, '#ffdf57'], [0.53, '#ffb810'], [0.56, '#ff8d05'], [1, '#ee3d0c']],
-  white: [[0, '#ffffff'], [0.55, '#f7f9fd'], [1, '#cdd8e8']],
-  bronze: [[0, '#fff0de'], [0.42, '#f3b981'], [0.55, '#dc8c4c'], [1, '#a2521c']],
-  red: [[0, '#ffd9c2'], [0.4, '#ff6a3c'], [1, '#d41407']],
-  sign: [[0, '#ffffff'], [1, '#ffffff']], cash: [[0, '#ffd35c'], [1, '#ffc02e']], alarm: [[0, '#ff7452'], [1, '#ff4a26']], cool: [[0, '#b5efff'], [1, '#8fe3ff']], ink: [[0, '#0b1220'], [1, '#0b1220']],
-  glint: [[0, '#ffffff'], [0.55, '#fff7cf'], [1, '#ffd65a']], // gold as it comes out of the fire
-};
-const EDGE: Record<SlamStyle, string> = { gold: 'rgba(28,8,2,.94)', white: 'rgba(6,10,20,.86)', bronze: 'rgba(26,10,2,.92)', red: 'rgba(30,2,2,.94)', sign: 'rgba(3,11,28,.8)', cash: 'rgba(24,12,2,.86)', alarm: 'rgba(28,4,2,.86)', cool: 'rgba(3,16,32,.82)', ink: '', glint: '' };
 const RASTER = [16, 22, 30, 40, 56, 80, 116, 168, 240];
 const PAD = 0.34, TOP = 1.02, H = 1.42; // em
 
-/** One picture for both, no larger than they are: on the left the edge (ew by eh, none for BARE), beside it the letter (fw by fh). ex, ey, fx, fy say where in its part, in pixels, the pen stood. */
-interface Glyph { c: HTMLCanvasElement; ex: number; ey: number; ew: number; eh: number; fx: number; fy: number; fw: number; fh: number; px: number; /** How often it was drawn in another size than its own. */ stoodIn: number; /** The last run that wrote it. */ run: number; /** The list (warmSlam) it belongs to. */ list: number }
+type Picture = HTMLCanvasElement | ImageBitmap;
+interface Glyph extends Shape { c: Picture; px: number; /** How often it was drawn in another size than its own. */ stoodIn: number; /** The last run that wrote it. */ run: number; /** The list (warmSlam) it belongs to. */ list: number }
 /** A word that says the same for a few frames becomes one picture instead of two per letter. */
 interface Word { c: HTMLCanvasElement | null; px: number; /** How often it was wanted. */ n: number; at: number; stoodIn: number }
 /** A way of writing. Characters are looked up by their number: nothing is put together, and thrown away, for every letter of every frame. */
-interface Hand { style: SlamStyle; weight: number; /** For each character one entry per size of RASTER. */ sets: Map<number, (Glyph | undefined)[]>; words: [Map<string, Word>, Map<string, Word>] }
+interface Hand { style: SlamStyle; weight: number; /** For each character one entry per size of RASTER. */ sets: Map<number, (Glyph | undefined)[]>; /** When a letter was ordered from the worker, by code * 16 + size. */ due: Map<number, number>; words: [Map<string, Word>, Map<string, Word>] }
 const hands: Partial<Record<SlamStyle, Hand[]>> = {}, advances: Record<number, Map<number, number>> = {};
-const handOf = (style: SlamStyle, weight: number): Hand => { const l = (hands[style] ??= []); return (l[weight === 900 ? 0 : 1] ??= { style, weight, sets: new Map(), words: [new Map(), new Map()] }); };
-let ruler: CanvasRenderingContext2D | undefined;
-
-const font = (weight: number, px: number) => `italic ${weight} ${px}px ${COND}`;
-function measure(ch: number, weight: number): TextMetrics { ruler ??= document.createElement('canvas').getContext('2d', PAINT)!; ruler.font = font(weight, 200); return ruler.measureText(String.fromCodePoint(ch)); }
+const handOf = (style: SlamStyle, weight: number): Hand => { const l = (hands[style] ??= []); return (l[weight === 900 ? 0 : 1] ??= { style, weight, sets: new Map(), due: new Map(), words: [new Map(), new Map()] }); };
 function adv(ch: number, weight: number): number {
   const m = (advances[weight] ??= new Map()); let a = m.get(ch);
   if (a === undefined) m.set(ch, (a = measure(ch, weight).width / 200));
@@ -57,25 +45,34 @@ export function slamWidth(text: string, o: SlamOpts = {}): number {
 const setOf = (h: Hand, ch: number) => { let s = h.sets.get(ch); if (!s) h.sets.set(ch, (s = [])); return s; };
 /** The size of RASTER for so many pixels. */
 const bucket = (px: number) => { for (let i = 0; i < RASTER.length; i++) if (RASTER[i] >= px * 0.96) return i; return RASTER.length - 1; };
-function paint(hand: Hand, code: number, i: number): Glyph {
-  const { style, weight } = hand, ch = String.fromCodePoint(code), px = RASTER[i], flat = FLAT[style], box = measure(code, weight), k = px / 200;
-  const blur = px * (flat ? 0.12 : 0.09), sink = px * (flat ? 0.03 : 0.045), line = flat ? Math.max(2.2, px * 0.085) : px * (weight === 900 ? (px > 100 ? 0.105 : 0.135) : 0.12), rim = line / 2 + blur * 1.35;
-  /** How large the letter is with so much room on all sides and more below, and where in that the pen stands. */
-  const room = (r: number, below: number) => { const x = Math.ceil(box.actualBoundingBoxLeft * k + r) + 1, y = Math.ceil(box.actualBoundingBoxAscent * k + r) + 1; return { x, y, w: Math.max(1, x + Math.ceil(box.actualBoundingBoxRight * k + r) + 1), h: Math.max(1, y + Math.ceil(box.actualBoundingBoxDescent * k + r + below) + 1) }; };
-  const E = BARE[style] ? null : room(rim, sink), F = room(0, 0), l = E?.w ?? 0, x = l + F.x, y = F.y, c = document.createElement('canvas'); c.width = l + F.w; c.height = Math.max(E?.h ?? 0, F.h); const t = c.getContext('2d', PAINT)!; t.font = font(weight, px); t.lineJoin = 'round';
-  const grad = t.createLinearGradient(0, y - 0.72 * px, 0, y + 0.02 * px);
-  for (const [s, col] of FILL[style]) grad.addColorStop(s, col);
-  t.fillStyle = grad; t.fillText(ch, x, y);
-  if (!flat) { t.globalCompositeOperation = 'source-atop'; t.strokeStyle = 'rgba(255,255,255,.5)'; t.lineWidth = Math.max(1, px * 0.022); t.strokeText(ch, x + px * 0.006, y + px * 0.014); t.globalCompositeOperation = 'source-over'; }
-  if (E) { t.beginPath(); t.rect(0, 0, l, c.height); t.clip(); t.shadowColor = flat ? 'rgba(3,11,28,.5)' : 'rgba(0,0,0,.55)'; t.shadowBlur = blur; t.shadowOffsetY = sink; t.strokeStyle = EDGE[style]; t.lineWidth = line; t.strokeText(ch, E.x, E.y); }
-  return (setOf(hand, code)[i] = { c, ex: E?.x ?? 0, ey: E?.y ?? 0, ew: l, eh: E?.h ?? 0, fx: F.x, fy: y, fw: F.w, fh: F.h, px, stoodIn: 0, run, list: 0 });
+const keep = (hand: Hand, code: number, i: number, c: Picture, shape: Shape, list: number): Glyph => (setOf(hand, code)[i] = { c, ...shape, px: RASTER[i], stoodIn: 0, run, list });
+function paint(hand: Hand, code: number, i: number): Glyph { const c = paper() as HTMLCanvasElement; return keep(hand, code, i, c, letter(c, hand.style, hand.weight, RASTER[i], code), 0); }
+
+// ── On order ──
+/** ms after which the page paints a letter itself that somebody wants to write now: the workers are at something large. How many letters go into one order: together they take the worker as long as a picture or two. */
+const PATIENCE = 160, MANY = 9;
+let helpless = false, missing = 0; const waiting: (() => void)[] = [];
+/** Letters of one hand and one size. They are there some 20 ms later, and nothing of it is the page's work. */
+function order(hand: Hand, i: number, codes: number[], from: number): Promise<void> {
+  const now = performance.now(), o: Letters = { style: hand.style, weight: hand.weight, px: RASTER[i], codes }, done = (): void => { for (const ch of codes) hand.due.delete(ch * 16 + i); }; for (const ch of codes) hand.due.set(ch * 16 + i, now);
+  return work('letters', { ...o, faces: faces('Barlow Condensed') }, (all) => { for (const { code, shape, c } of all) if (setOf(hand, code)[i]) c.close(); else keep(hand, code, i, c, shape, from); }).then(done, (e: unknown) => { helpless = true; console.warn('[ui] letters', e); done(); });
 }
+/** What is wanted at once goes out in one go, by hand and size; what a crash will want (warmSlam) follows a handful at a time, so that it never stands in the way. */
+let sending = false;
+function send(): void {
+  while (short.length) { const [hand, , i] = short[0], codes: number[] = []; for (let k = 0; k < short.length; ) if (short[k][0] === hand && short[k][2] === i) { const ch = short.splice(k, 1)[0][1]; if (!codes.includes(ch) && !hand.due.has(ch * 16 + i) && !setOf(hand, ch)[i]) codes.push(ch); } else k++; if (codes.length) { missing++; void order(hand, i, codes, 0).then(() => { if (!--missing) for (const f of waiting.splice(0)) f(); }); } }
+  if (sending || !ahead.length) return; sending = true;
+  void (async () => { try { while (ahead.length && !helpless) { const [hand, , i, from] = ahead[0], codes: number[] = []; while (ahead.length && codes.length < MANY && ahead[0][0] === hand && ahead[0][2] === i) { const [, ch] = ahead.shift()!, there = setOf(hand, ch)[i]; if (there) there.list = Math.max(there.list, from); else if (!hand.due.has(ch * 16 + i) && !codes.includes(ch)) codes.push(ch); } if (codes.length) await order(hand, i, codes, from); } } finally { sending = false; } })();
+}
+/** What somebody has asked for in vain has come by now, or never will. */
+export const delivered = (): Promise<void> => (missing ? new Promise((ok) => { waiting.push(ok); }) : Promise.resolve());
+
 /** The drawing of a letter to use for this many pixels. A total that swells with every hit and a word that jumps out at you pass through three sizes in a tenth of a second, in the very frames that are the dearest anyway: so whatever is there between 0.7 and 2.1 times the size will do. What stands in for long is painted in the right size when there is time. */
 function pick(hand: Hand, ch: number, want: number, exact: boolean, may: boolean): Glyph | null {
   const set = setOf(hand, ch), i = bucket(want), g = set[i]; if (g) return g; if (exact) return paint(hand, ch, i); let o: Glyph | undefined;
   for (let j = i + 1; !o && j < RASTER.length && RASTER[j] <= want * 2.1; j++) o = set[j];
   for (let j = i - 1; !o && j >= 0 && RASTER[j] >= want * 0.7; j--) o = set[j];
-  if (!o) { if (purse === Infinity) return paint(hand, ch, i); if (!may) { short.push([hand, ch, i, 0]); return null; } const t = performance.now(), g = seen(paint(hand, ch, i)); purse -= performance.now() - t; return g; } if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
+  if (!o) { if (purse === Infinity) return paint(hand, ch, i); const due = hand.due.get(ch * 16 + i); if (!may || (!helpless && (due === undefined || performance.now() - due < PATIENCE))) { if (due === undefined) short.push([hand, ch, i, 0]); return null; } const t = performance.now(), g = seen(paint(hand, ch, i)); purse -= performance.now() - t; return g; } if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
 }
 
 /** The edge (pass 0) or the letter (1) with the pen at x, y, k times its size. */
@@ -107,7 +104,7 @@ export function tidyLetters(): void {
   for (const l of Object.values(hands)) for (const h of l) if (h) { for (const s of h.sets.values()) for (let i = 0; i < s.length; i++) { const g = s[i]; if (g && g.run < run - 1 && g.list !== list) { bin.push(g.c); s[i] = undefined; } } for (const m of h.words) { for (const w of m.values()) if (w.c) bin.push(w.c); m.clear(); } } known = 0;
 }
 /** Emptied by hand, a few per frame (warmSome): browsers give a canvas back only when they clean up. */
-const bin: HTMLCanvasElement[] = []; let run = 0, since = 0, list = 0;
+const bin: Picture[] = []; let run = 0, since = 0, list = 0;
 const got: (Glyph | null)[] = [], left: number[] = [];
 /** Draw at baseline y. Returns the width in user units. */
 export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x: number, y: number, size: number, style: SlamStyle, o: SlamOpts = {}): number {
@@ -127,7 +124,7 @@ export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x
 }
 /** For __rud.letters(): how many pictures of letters and words there are, and their size in MB by style, weight and size. */
 export function letters(): Record<string, string> {
-  const by: Record<string, number> = {}, n: Record<string, number> = {}, put = (k: string, c: HTMLCanvasElement | null) => { if (c) { by[k] = (by[k] ?? 0) + (c.width * c.height * 4) / 1048576; n[k] = (n[k] ?? 0) + 1; } };
+  const by: Record<string, number> = {}, n: Record<string, number> = {}, put = (k: string, c: Picture | null) => { if (c) { by[k] = (by[k] ?? 0) + (c.width * c.height * 4) / 1048576; n[k] = (n[k] ?? 0) + 1; } };
   for (const l of Object.values(hands)) for (const h of l) if (h) { for (const s of h.sets.values()) for (const g of s) if (g) { put('all', g.c); put(`${h.style} ${h.weight} ${g.px}`, g.c); } for (const m of h.words) for (const w of m.values()) { put('all', w.c); put('words', w.c); } }
   return Object.fromEntries(Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, v]) => [k, `${v.toFixed(2)} MB ${n[k]}x`]));
 }
@@ -142,10 +139,11 @@ export function* measured(): Generator<void> { for (const weight of [900, 700]) 
 export const spend = (ms = Infinity): void => { purse = ms; };
 let purse = Infinity; const short: typeof ahead = [];
 /** A canvas puts its painting off until somebody looks, so look. */
-const seen = (g: Glyph): Glyph => { g.c.getContext('2d')!.getImageData(0, 0, 1, 1); return g; };
-/** Some of it, once per frame: all at once would hold up the picture for a quarter of a second. Returns how many of the letters are missing that somebody has asked for in vain. */
+const seen = (g: Glyph): Glyph => { (g.c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 1, 1); return g; };
+/** Once per frame: orders what is missing, or paints some of it where there are no workers: all at once would hold up the picture for a quarter of a second. Returns how many of the letters are missing that somebody has asked for in vain. */
 export function warmSome(ms = 2): number {
-  fresh = 2; const t = performance.now(); for (let c; performance.now() - t < ms && (c = bin.pop()); ) c.width = c.height = 0;
+  fresh = 2; const t = performance.now(); for (let c; performance.now() - t < ms && (c = bin.pop()); ) if ('close' in c) c.close(); else c.width = c.height = 0;
+  if (!helpless) { send(); return missing; }
   while ((short.length || ahead.length) && performance.now() - t < ms) { const [hand, ch, i, from] = (short.shift() ?? ahead.shift())!, there = setOf(hand, ch)[i]; if (there) { if (from) there.list = from; continue; } seen(paint(hand, ch, i)).list = from; }
   return short.length;
 }
