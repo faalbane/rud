@@ -112,6 +112,12 @@ export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x
   if (alpha !== 1) ctx.globalAlpha = prev;
   return width;
 }
+/** For __rud.letters(): how many pictures of letters and words there are, and their size in MB by style, weight and size. */
+export function letters(): Record<string, string> {
+  const by: Record<string, number> = {}, n: Record<string, number> = {}, put = (k: string, c: HTMLCanvasElement | null) => { if (c) { by[k] = (by[k] ?? 0) + (c.width * c.height * 4) / 1048576; n[k] = (n[k] ?? 0) + 1; } };
+  for (const l of Object.values(hands)) for (const h of l) if (h) { for (const s of h.sets.values()) for (const g of s) if (g) for (const c of [g.edge, g.fill]) { put('all', c); put(`${h.style} ${h.weight} ${g.px}`, c); } for (const m of h.words) for (const w of m.values()) { put('all', w.c); put('words', w.c); } }
+  return Object.fromEntries(Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, v]) => [k, `${v.toFixed(2)} MB ${n[k]}x`]));
+}
 const ahead: [hand: Hand, ch: number, bucket: number][] = [];
 /** What a run is going to write, the most urgent first: which characters, in what hand, how large. So that the first explosion does not also pay for typography. */
 export function warmSlam(dpr: number, words: readonly (readonly [chars: string, style: SlamStyle, weight: 700 | 900, size: number])[]): void {
