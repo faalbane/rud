@@ -25,7 +25,7 @@ export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D):
   const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
   const wall = mat('build-wall', 'WALL', WALL_FRAGMENT), kit = mat('build-kit', 'KIT', KIT_FRAGMENT), cut = mat('build-cut', 'KIT CUT', KIT_FRAGMENT, { side: THREE.DoubleSide }), depth = rudDepth('build-depth', VERTEX, shared, 'void main() { gl_FragColor = vec4(1.0); }');
   /** Mirrors are a few hundred pixels wide: they get whole walls, those behind the camera too, and none of what sticks out of them. */
-  const mirrored = new Set(['walls-shadow', 'broken', ...(c.quality.tier === 'low' ? [] : ['outer'])]);
+  const mirrored = new Set(['walls-shadow', 'broken']);
   const mesh = (name: string, s: Store, at: number, m: THREE.Material, n: (mirror: boolean) => number, shade: ((cam: THREE.OrthographicCamera) => number) | null, order: number): void => {
     const g = s.geometry(at), o = new THREE.Mesh(g, m); o.name = name; o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = order; o.userData.mirror = mirrored.has(name); o.onBeforeRender = (_r, _s, cam) => { g.instanceCount = n(isMirror(cam)); }; if (shade) { o.castShadow = true; o.customDepthMaterial = depth; o.onBeforeShadow = (_r, _o, _c, cam) => { g.instanceCount = shade(cam as THREE.OrthographicCamera); }; } root.add(o);
   };
@@ -33,7 +33,12 @@ export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D):
   const crisp = (cam: THREE.OrthographicCamera): boolean => 1 / cam.projectionMatrix.elements[0] < 130;
   mesh('walls', st.walls, st.walls.viewAt, wall, () => st.walls.seen, null, -8); mesh('walls-shadow', st.walls, 0, wall, (mirror) => (mirror ? st.walls.n : 0), () => st.walls.n, -8); mesh('broken', st.walls, st.walls.fixed, wall, () => st.walls.paged, () => st.walls.paged, -8); mesh('relief', town.reliefs, 0, kit, () => town.reliefs.seen, null, -9);
   /** The outer town needs a crisp shadow only while something happens at the edge of the map. */
-  let edge = false; mesh('outer', st.far, 0, wall, () => st.far.n, (cam) => (edge || !crisp(cam) ? st.far.n : 0), -8);
+  let edge = false; const sides = new Float64Array(16), m4 = new THREE.Matrix4(), hours = town.hours;
+  for (const rest of [false, true]) {
+    const g = st.far.geometry(0), o = new THREE.Mesh(g, wall); o.name = rest ? 'outer-rest' : 'outer'; o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = -8; o.castShadow = true; o.customDepthMaterial = depth; o.userData.mirror = c.quality.tier !== 'low'; root.add(o);
+    const aim = (cam: THREE.Camera): void => { const e = m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; for (let i = 0; i < 4; i++) { const r = i >> 1, s = i & 1 ? -1 : 1; for (let k = 0; k < 4; k++) sides[i * 4 + k] = e[k * 4 + 3] + s * e[k * 4 + r]; } hours.see(sides, 4).aim(g, rest); };
+    o.onBeforeRender = (_r, _s, cam) => aim(cam); o.onBeforeShadow = (_r, _o, _c, cam) => { if (edge || !crisp(cam as THREE.OrthographicCamera)) aim(cam); else g.instanceCount = 0; };
+  }
   for (const [k, m, order] of [['k8', kit, -7], ['k32', kit, -7], ['c8', cut, -6], ['c32', cut, -6]] as const) { mesh(k, st[k], st[k].viewAt, m, () => st[k].seen, null, order); mesh(k + '-near', st[k], st[k].backAt, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? st[k].cast : 0), order); mesh(k + '-shadow', st[k], 0, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? 0 : st[k].groupN[0]), order); } c.early?.(root);
 
   const a = await fetchAssets(r, c.quality); tex.tQuad.value = a.quads; tex.tFaceA.value = a.faceA; tex.tFaceB.value = a.faceB; tex.tMat.value = a.mats; tex.tRoom.value = a.rooms; tex.tSign.value = a.signs;

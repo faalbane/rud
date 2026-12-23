@@ -8,7 +8,7 @@ import { onFace } from './dress.ts';
 import { MODE } from './glsl.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { type Block, cellOn, colour, FACES, has, local, pack, type Pen, type Placed, SIDES } from './town.ts';
-import { type Store, W } from './store.ts';
+import { GROUPS, type Store, W } from './store.ts';
 
 /** Rows of tQuad (1024 texels) for the mounds: eight patches of 4 x 4 quads each. */
 export const RUIN_ROWS = 112; const N = 4, PER = 8, FLOATS = 4096, SWELL = 1.1, AGAIN = 0.4, SINK = 3.5, TRAIL = 96;
@@ -154,7 +154,7 @@ export class Ruins {
   /** What the building was made of, lying about: parts of this column of cells, turned onto their flat side. */
   private remains(r: Ruin, ix: number, iz: number, cell: number, pen: Pen, n: number): void {
     const { b } = r, { s } = b, unit = s.id, col = ix + iz * s.nx, per = s.nx * s.nz, best: { st: Store; i: number; k: number; B: Float32Array }[] = [], { k8, k32, c8, c32 } = pen.st; if (!this.patches) return;
-    for (const st of [k32, c32, k8, c8]) for (let g = 0; g < 3; g++) { const a = st.start[g][unit], e = a + st.count[g][unit]; for (let i = a; i < e; i++) {
+    for (const st of [k32, c32, k8, c8]) for (let g = 0; g < GROUPS - 1; g++) { const a = st.start[g][unit], e = a + st.count[g][unit]; for (let i = a; i < e; i++) {
       const o = i * W, c = (st.u[o] & 0x1ffff) - s.cell0, mode = (st.u[o + 1] >>> 16) & 255; if (c < 0 || c >= s.cells || c % per !== col || (mode !== MODE.plain && mode !== MODE.part)) continue; const B = this.patches.box(st.u[o + 1] & 0xffff); if (!B) continue; const x = (B[3] - B[0]) * st.f[o + 7], y = (B[4] - B[1]) * st.f[o + 8], z = (B[5] - B[2]) * st.f[o + 9], long = Math.max(x, y, z); if (!(long > 0.9 && long < 15) || x * y + y * z + z * x < 0.5) continue;
       const k = d0(dice(i, unit, 13)) ** (4 / Math.min(6, long)); let j = best.length; if (j < n) best.push({ st, i, k, B }); else { j = 0; for (let q = 1; q < n; q++) if (best[q].k < best[j].k) j = q; if (best[j].k < k) best[j] = { st, i, k, B }; } } }
     for (const { st, i, B } of best) {

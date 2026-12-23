@@ -48,6 +48,10 @@ void main() {
   bS = vec4(0.0, 1.0, 0.0, 0.0); bF = vec4(0.0, 0.0, 0.0, seed); bP = bQ = bR = bX = vec4(0.0); gHurt = false; for (int i = 0; i < 4; i++) { gD[i] = vec4(0.0); gN[i] = vec4(0.0, 0.0, 1.0, 1.0); }
   if (slot >= 0) { b0 = bodyAt(slot, 0); b1 = bodyAt(slot, 1); bS = bodyAt(slot, 2); bF = bodyAt(slot, 3); bP = bodyAt(slot, 4); bQ = bodyAt(slot, 5); bR = bodyAt(slot, 6); bX = bodyAt(slot, 7); gHurt = bS.x > 0.01 || bS.y < 0.995; if (gHurt) for (int i = 0; i < 4; i++) { gD[i] = bodyAt(slot, 8 + i); gN[i] = bodyAt(slot, 12 + i); } }
   vec4 A = uMatA[mat & 63], B = uMatB[mat & 63]; int kind = int(B.z); vec3 o = aPos.xyz * uSpan, n = vec3(aNor, 1.0 - abs(aNor.x) - abs(aNor.y)), p = o; if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); n = normalize(n);
+  if (part == 26) { // a few pixels long: two boxes with the outline of the type
+    vec4 l = texelFetch(tType, ivec2(3, type), 0); int y = int(aPos.y * 4.0 + 0.5), z = int(aPos.z * 8.0 + 0.5); bool tall = tA.z > 2.2; if (tall && abs(n.x) > 0.5) { A = uMatA[0]; B = uMatB[0]; kind = int(B.z); }
+    o = p = vec3(sign(aPos.x) * tA.y * (y > 1 && !tall ? 0.40 : 0.48), y == 0 ? tB.z * 0.7 : y == 1 ? tA.w : tA.z * 0.985, z == 0 ? -0.49 * tA.x : z == 1 ? l.x : z == 2 ? l.y : z == 3 ? l.z : z == 4 ? l.w : 0.49 * tA.x);
+  }
   // ── what happened to this part ──
   bool shade = mat > 61, beam = mat == 62; if (beam) p = o = vec3(aUv.x * 8.0, 0.03, -tA.x * 0.5 - 0.25 - aUv.y * 28.0); else if (shade) p = o = vec3(aUv.x * (tA.y + 1.1), 0.02, aUv.y * (tA.x + 1.1));
   bool wheel = part < 4 || part == 25; int lost = int(bF.x); bool gone = !shade && loose < 0 && part < 10 && ((lost >> part) & 1) == 1; if (loose < 0 && part > 10 && part < 14 && ((lost >> (part == 13 ? 10 : part)) & 1) == 1) gone = true;
