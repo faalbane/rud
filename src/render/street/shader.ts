@@ -36,7 +36,7 @@ float across(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 float room(vec3 at) {
   vec2 e = at.xz - uEye.xz, a = uSeen.xz - uSpan - uEye.xz, b = uSeen.xz + uSpan - uEye.xz, c = b - a; float t = across(a, b), d = min(length(e - a * clamp(dot(e, a) / max(dot(a, a), 1.0), 0.0, 0.94)), length(e - b * clamp(dot(e, b) / max(dot(b, b), 1.0), 0.0, 0.94)));
   if (across(a, e) * t > 0.0 && across(e, b) * t > 0.0 && across(e - a, c) * across(-a, c) > 0.0) d = 0.0;
-  return 1.0 - uSeen.y * (1.0 - smoothstep(2.6, 5.2, d)) * smoothstep(22.0, 14.0, uEye.y - at.y);
+  return 1.0 - uSeen.y * (1.0 - smoothstep(3.5, 4.0, d)) * smoothstep(18.5, 17.5, uEye.y - at.y); // there or gone: a tree that stays half gone for as long as the shot lasts is a pale blue ghost before the sky
 }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
