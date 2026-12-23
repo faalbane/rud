@@ -15,9 +15,9 @@ import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 let R: typeof Rapier;
 let ready: Promise<void> | null = null;
-/** Loads the WASM physics engine once. */
+/** Loads the WASM physics engine once; if the line was dead, the next call tries again. */
 export function initPhysics(): Promise<void> {
-  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }));
+  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }).catch((e) => { ready = null; throw e; }));
 }
 export const physicsReady = () => R !== undefined;
 /** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. (dive.ts rehearse() does this and more, in slices.) */
