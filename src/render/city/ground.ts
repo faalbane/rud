@@ -901,7 +901,7 @@ export interface GroundModule extends RenderModule { setBlast: typeof setBlast; 
 export function createGround(layout: CityLayout, quality: Quality): GroundModule {
   const maps = cityMaps(layout, quality), object = new THREE.Group(), mat = groundMaterial(maps, quality);
   const base = new THREE.Mesh(buildGround(layout), mat); base.receiveShadow = true; base.frustumCulled = false;
-  const low = quality.tier === 'low', craters = new Craters(mat, 5, low ? 36 : 56, low ? 8 : 13), litter = new Decals(maps, low ? [260, 60, 50, 6] : [900, 160, 150, 8]); object.add(base, buildPortals(layout), litter.mesh, ...craters.meshes); object.name = 'ground';
+  const low = quality.tier === 'low', craters = new Craters(mat, 5, low ? 36 : 56, low ? 8 : 13), litter = new Decals(maps, low ? [260, 60, 50, 6] : [900, 160, 150, 8]); object.add(base, buildPortals(layout), litter.mesh, ...craters.meshes); for (const m of [base, ...craters.meshes]) m.renderOrder = 2; /* the dearest surface of all comes after the buildings: what they hide is never shaded */ object.name = 'ground';
   const inMap = (x: number, z: number) => Math.abs(x) < 576 && z > -480 && z < CITY.SHORE_Z;
   const trail = { x: 1e9, z: 0 }, plough = { x: 1e9, z: 0 }, skid = new Float32Array(layout.vehicles.length * 2).fill(1e9); let seed = 1, dust = 0, panes = 0;
   const S = maps.stamp, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, V = layout.vehicles;

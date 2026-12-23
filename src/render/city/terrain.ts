@@ -124,26 +124,26 @@ function sprawlMaterial(): THREE.MeshStandardMaterial {
         if (kind > 5.5) transformed.y = kind > 6.5 ? 7.95 + 0.14 * position.y : 8.0 * position.y;
         vL = vec3(transformed.x, transformed.y, transformed.z); vN = abs(normal.x) > 0.5 ? position.z : position.x;
         transformed = vec3(transformed.x * ca + transformed.z * sa + aI.x, transformed.y, -transformed.x * sa + transformed.z * ca + aI.y);
-        vK = vec4(kind, r1, r2, r3); vTint = kind > 5.5 ? vec3(0.02) : kind == 2.0 ? mix(vec3(0.018, 0.034, 0.012), vec3(0.045, 0.055, 0.016), r2) : mix(mix(vec3(0.30, 0.27, 0.23), vec3(0.24, 0.12, 0.08), step(0.55, r2)), vec3(0.17, 0.19, 0.22), step(0.8, r3)) * (0.24 + 0.30 * r1);`);
+        vK = vec4(kind, r1, r2, r3); vTint = kind > 5.5 ? vec3(0.02) : kind == 2.0 ? mix(vec3(0.018, 0.034, 0.012), vec3(0.045, 0.055, 0.016), r2) : mix(mix(vec3(0.30, 0.27, 0.23), vec3(0.24, 0.12, 0.08), step(0.55, r2)), vec3(0.17, 0.19, 0.22), step(0.8, r3)) * (0.34 + 0.40 * r1);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying vec3 vL; varying vec4 vK; varying vec3 vTint; varying float vN;`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         diffuseColor.rgb = vTint; float kd_ = vK.x;
         if (kd_ < 0.5) {
           vec2 c = vec2(vN / 3.0, vL.y / 3.4), fc = fract(c), fw = vec2(fwidth(vN) / 3.0, fwidth(vL.y) / 3.4); float det = clamp(1.5 - max(fw.x, fw.y) * 1.8, 0.0, 1.0);
-          float w = bar(fc.x - 0.5, 0.3, max(fw.x, 0.02)) * bar(fc.y - 0.55, 0.27, max(fw.y, 0.02)), r = h21(floor(c) + floor(vK.yz * 91.0)), dens = 0.05 + 0.26 * vK.w * vK.w * vK.w;
+          float w = bar(fc.x - 0.5, 0.3, max(fw.x, 0.02)) * bar(fc.y - 0.55, 0.27, max(fw.y, 0.02)), r = h21(floor(c) + floor(vK.yz * 91.0)), dens = 0.09 + 0.31 * vK.w * vK.w;
           float lit = step(r, dens) * w * (0.4 + 2.0 * fract(r * 113.0)); float grp = h21(floor(c / vec2(3.0, 4.0)) + floor(vK.wy * 57.0)), e = mix(dens * 0.42 * mix(1.0, 3.4 * grp * grp * grp + 0.12, clamp(1.5 - max(fw.x, fw.y) * 0.45, 0.0, 1.0)), lit, det); // floors by the dozen before single windows
           vec3 tint = mix(vec3(1.0, 0.56, 0.22), vec3(0.75, 0.86, 1.0), step(0.84, fract(vK.y * 7.0 + (det > 0.3 ? r * 3.0 : 0.0))) * 0.7);
-          totalEmissiveRadiance += tint * e * 1.7; diffuseColor.rgb *= 1.0 - 0.55 * mix(0.32, w, det);
+          totalEmissiveRadiance += tint * e * 2.6; diffuseColor.rgb *= 1.0 - 0.55 * mix(0.32, w, det);
           float g0 = 1.0 - smoothstep(3.3, 3.5, vL.y), open_ = step(0.45, fract(vK.z * 13.0)); vec2 sc = vec2(vN / 4.6, vL.y); float sr = h21(vec2(floor(sc.x), floor(vK.y * 50.0))), sx = fract(sc.x), sw = max(fwidth(sc.x), 0.02);
           float pane = bar(sx - 0.5, 0.42, sw) * bar(sc.y - 1.65, 1.1, max(fw.y * 3.4, 0.03)) * (1.0 - bar(sx - 0.5, 0.012, sw)) * (1.0 - 0.8 * bar(sc.y - 2.2, 0.04, max(fw.y * 3.4, 0.03))), goods = 0.55 + 0.45 * h21(floor(vec2(vN * 1.7, vL.y * 2.3)) + sr * 40.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), g0 * open_ * pane); totalEmissiveRadiance = mix(totalEmissiveRadiance, mix(vec3(1.0, 0.62, 0.32), vec3(0.6, 0.85, 1.0), step(0.8, sr)) * step(0.4, sr) * pane * mix(0.35, goods * (0.35 + 0.65 * smoothstep(0.6, 2.8, vL.y)), det) * 1.7, g0 * open_);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), g0 * open_ * pane); totalEmissiveRadiance = mix(totalEmissiveRadiance, mix(vec3(1.0, 0.62, 0.32), vec3(0.6, 0.85, 1.0), step(0.8, sr)) * step(0.4, sr) * pane * mix(0.6, goods * (0.35 + 0.65 * smoothstep(0.6, 2.8, vL.y)), det) * 2.1, g0 * open_);
           float awn = bar(vL.y - 3.15, 0.28, max(fw.y * 3.4, 0.05)) * open_; diffuseColor.rgb = mix(diffuseColor.rgb, 0.35 * abs(sin(vec3(1.0, 2.1, 3.7) * (sr + vK.z) * 9.0)), awn * 0.9); totalEmissiveRadiance += (0.2 + 0.8 * abs(cos(vec3(1.0, 2.6, 4.1) * vK.y * 19.0))) * awn * step(0.7, sr) * 0.8;
           diffuseColor.rgb *= 1.0 - 0.35 * bar(fract((vL.y - 3.6) / 3.4) - 0.98, 0.03, fw.y) - 0.2 * bar(fract(vL.y * 2.7) - 0.5, 0.06, fwidth(vL.y) * 2.7);
           diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.0, 14.0, vL.y);
-        } else if (kd_ < 1.5) { diffuseColor.rgb = vec3(0.062, 0.060, 0.062) * (0.5 + 0.8 * vK.z); }
+        } else if (kd_ < 1.5) { diffuseColor.rgb = vec3(0.096, 0.094, 0.098) * (0.5 + 0.9 * vK.z); }
         else if (kd_ < 2.5) { diffuseColor.rgb *= 0.55 + 0.6 * smoothstep(2.0, 9.0, vL.y); }
-        else if (kd_ < 3.5) { diffuseColor.rgb = mix(vec3(0.060, 0.046, 0.040), vec3(0.085, 0.080, 0.078), vK.z); }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.9;');
+        else if (kd_ < 3.5) { diffuseColor.rgb = mix(vec3(0.070, 0.054, 0.048), vec3(0.125, 0.115, 0.110), vK.z); }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vK.x > 0.5 && vK.x < 1.5 ? 0.5 : 0.85;');
   };
   return m;
 }
@@ -202,7 +202,8 @@ export function createTerrain(layout: CityLayout, quality: Quality): RenderModul
     for (let z = -5500; z < 900; z += 40) for (const s of [-1, 1]) { const a = riverX(z) + s * riverW(z), b = riverX(z + 40) + s * riverW(z + 40); if (z < shoreZ(a)) (s < 0 ? bank(a, z, b, z + 40, 1, 0) : bank(b, z + 40, a, z, -1, 0)); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aZone', new THREE.BufferAttribute(new Float32Array(P.length / 3), 1));
     const mat = landMat = groundMaterial(maps, quality, farGround(RANGE));
-    const land = new THREE.Mesh(g, mat); land.frustumCulled = false; land.receiveShadow = true; object.add(land, ...wildPatches(mat, low));
+    const land = new THREE.Mesh(g, mat); land.frustumCulled = false; land.receiveShadow = true; land.renderOrder = 3; // after everything that stands on it
+    object.add(land, ...wildPatches(mat, low));
   }
 
   // ── blocks ──

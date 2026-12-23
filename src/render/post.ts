@@ -213,9 +213,9 @@ void main() { vec2 t = uTexel;
   oColor = vec4(mix(textureLod(tBase, vUv, 0.0).rgb, c / 16.0, uMix), 1.0); }`;
 /** Anamorphic streak: only small, extreme highlights (a lamp, a flash far off), blurred horizontally in two hops that fade to nothing at their ends. A big bright area has bright neighbours above and below and gets none: otherwise it would smear into a band. */
 const STREAK_FRAG = HEAD + /* glsl */ `uniform sampler2D tIn; uniform vec2 uStep; uniform float uCut; uniform float uUp;
-vec3 pick(vec2 uv) { vec3 c = textureLod(tIn, uv, 0.0).rgb; if (uCut <= 0.0) return c;
+vec3 pick(vec2 uv) { vec3 c = textureLod(tIn, uv, 0.0).rgb; if (uCut <= 0.0) return c; float l = luma(c); if (l <= uCut) return vec3(0.0); // too dark to streak: its neighbours need not be read
   vec3 n = max(max(textureLod(tIn, uv + vec2(0.0, uUp), 0.0).rgb, textureLod(tIn, uv - vec2(0.0, uUp), 0.0).rgb), max(textureLod(tIn, uv + vec2(0.0, uUp * 2.6), 0.0).rgb, textureLod(tIn, uv - vec2(0.0, uUp * 2.6), 0.0).rgb));
-  float l = luma(c), k = smoothstep(uCut, uCut * 3.0, l) * clamp(1.0 - 1.5 * luma(n) / (l + 1e-3), 0.0, 1.0); return c * k / (1.0 + l * 0.05); }
+  float k = smoothstep(uCut, uCut * 3.0, l) * clamp(1.0 - 1.5 * luma(n) / (l + 1e-3), 0.0, 1.0); return c * k / (1.0 + l * 0.05); }
 void main() { vec3 s = vec3(0.0); float ws = 0.0; for (int i = -8; i <= 8; i++) { float x = float(i) / 9.0, w = (1.0 - x * x) * (1.0 - x * x) * exp(-abs(x) * 2.0); s += pick(vUv + uStep * float(i)) * w; ws += w; } oColor = vec4(s / ws, 1.0); }`;
 /** Light shafts: sky radiance near the sun, blocked by geometry and smoke, smeared away from the sun. What comes out is only the light that has been cut into beams: where the view to the sun is open all along, the sky already glows by itself. */
 const RAYS_FRAG = HEAD + /* glsl */ `uniform sampler2D tDepth; uniform sampler2D tFx; uniform vec2 uSun; uniform float uAspect;
@@ -253,15 +253,15 @@ void main() {
   float z = sceneZ(uv); vec4 wp = uCamWorld * vec4(viewPos(uv, z), 1.0), pc = uPrevVP * wp;
   if (pc.w > 0.0) { vel = (uv - (pc.xy / pc.w * 0.5 + 0.5)) * uBlur * smoothstep(uSharpWithin * 0.75, uSharpWithin * 1.5, z); float vl = length(vel * vec2(asp, 1.0)); vel *= min(1.0, 0.03 / max(vl, 1e-6)); }
 #endif
-  if (uRush > 0.0) { // speed: the edges of the picture are torn outwards, the middle stays readable
+  if (uRush > 0.0) { // speed: only the rim of the picture is torn outwards. The town ahead, which is what the player is aiming at, stays as sharp as it can be
     float far = 1.0;
 #ifdef MOTION_BLUR
     far = smoothstep(uSharpWithin * 0.6, uSharpWithin * 1.2, z);
 #endif
-    vel += (uv - 0.5) * smoothstep(0.03, 0.6, r2) * uRush * 0.15 * far;
+    vel += (uv - 0.5) * smoothstep(0.24, 1.0, r2) * uRush * 0.045 * far;
   }
-  int taps = uRush > 0.05 ? TAPS + TAPS : TAPS;
-  if (dot(vel, vel) * uSize.x * uSize.x > 0.6 || uCA > 0.0005) {
+  const int taps = TAPS;
+  if (dot(vel, vel) * uSize.x * uSize.x > 0.6 || dot(ca, ca) * uSize.x * uSize.x > 0.2) { // per pixel: whatever does not move costs one read
     vec3 ws = vec3(0.0); float split = length(ca) / (length(ca) + 0.8 * length(vel) + 1e-6); // colour only the lens's own share of the smear: streaks are light, not rainbows
     for (int i = 0; i < taps; i++) {
       float t = (float(i) + n) / float(taps) - 0.5; vec3 k = mix(vec3(1.0), max(vec3(0.0), 1.0 - abs(vec3(t + 0.33, t, t - 0.33)) * 2.6) * 1.7 + 0.02, split);
@@ -283,9 +283,9 @@ void main() {
   c = toneMap(c);
   // Grade in display-ish space: teal shadows, amber lights, gentle S.
   c = sqrt(c); float l = luma(c);
-  vec3 shade = mix(vec3(0.91, 1.0, 1.085), vec3(0.97, 0.99, 1.05), uSpace), light = mix(vec3(1.04, 1.0, 0.94), vec3(1.0), uSpace);
+  vec3 shade = mix(vec3(0.955, 1.0, 1.06), vec3(0.97, 0.99, 1.05), uSpace), light = mix(vec3(1.035, 1.0, 0.95), vec3(1.0), uSpace);
   c *= mix(shade, light, smoothstep(0.12, 0.7, l)); c = mix(vec3(l), c, 1.1 - 0.35 * uFocus * (1.0 - smoothstep(0.35, 0.8, l)));
-  c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), mix(0.4, 0.28, uSpace)); c = c * c;
+  c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), 0.28); c = c * c;
   c = mix(c, vec3(1.0, 0.985, 0.96), smoothstep(0.72, 1.0, uWhite)); c *= 1.0 - uFade;
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   oColor = vec4(c, 1.0);
@@ -468,9 +468,9 @@ export class PostChain {
       u.uRateUp.value = st.cut ? 1 : 1 - Math.exp(-dt * 7); u.uRateDown.value = st.cut ? 1 : 1 - Math.exp(-dt * 1.3); this.pass('expose', b); this.flip = 1 - this.flip; F.tExposure.value = b.texture;
     }
     F.tLit.value = lit.texture; F.tBloom.value = src.texture; F.tStreak.value = this.streak[1].texture; F.uSize.value.set(this.w, this.h);
-    // Constant 1/160 s shutter whatever the frame rate.
-    F.uBlur.value = dt > 0 ? Math.min(1, 1 / 160 / dt) : 0; F.uSharpWithin.value = st.sharpWithin;
-    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014 + st.rush * 0.006; F.uRush.value = st.rush < 0.02 ? 0 : st.rush; F.uWhite.value = st.whiteout; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
+    // Constant 1/160 s shutter whatever the frame rate; 1/400 s flat out, or twice the speed is simply twice the smear.
+    F.uBlur.value = dt > 0 ? Math.min(1, 1 / 160 / dt) * (1 - 0.6 * Math.min(1, st.rush)) : 0; F.uSharpWithin.value = st.sharpWithin;
+    F.uFlash.value = st.flash; F.uCA.value = st.aberration * 0.014; F.uRush.value = st.rush < 0.02 ? 0 : st.rush; F.uWhite.value = st.whiteout; F.uFade.value = st.fade; F.uExposure.value = st.exposure; F.uSpace.value = st.space; F.uFocus.value = st.focus; F.uTime.value = this.time % 97;
     for (let i = 0; i < MAX_WAVES; i++) {
       const w = st.waves[i], o = F.uWave.value[i] as THREE.Vector4;
       if (!w || w.strength <= 0) { o.w = 0; continue; }

@@ -548,12 +548,12 @@ export class Director {
     const { sim, realDt: dt } = f, ph = sim.phase, R = sim.rocket, slow = sim.sinceImpact >= 0 && sim.timeScale < 0.75 ? 1 : 0;
     if (this.cut) p.cut = true;
     p.space = ph === 'orbit' || ph === 'docking' || (sim.world === 'moon' && ph !== 'entry') ? 1 : ph === 'entry' ? 1 - smooth(sim.phaseTime / ENTRY.DURATION, 0.5, 0.95) : 0;
-    p.wet = sim.world === 'city' ? 1 : 0; p.mist = sim.world === 'city' && ph !== 'entry' && !sim.doom ? 1 : 0;
+    p.wet = sim.world === 'city' ? 1 : 0; p.mist = sim.world === 'city' && ph !== 'entry' && !sim.doom ? 0.35 : 0;
     // The first instant of a crash is exposed for the fire, not for the street: silhouettes stay black and flames keep their colour. Then the eye adjusts.
     p.exposure = sim.sinceImpact >= 0 && this.mode !== 'tour' && !sim.doom && !this.film ? 1 - 0.3 * Math.exp(-this.since * 1.5) : 1;
     p.whiteout = this.mode === 'menu' ? 0 : whiteoutAmount(sim);
     p.aberration = damp(p.aberration, Math.min(1, smooth(this.trauma, 0.45, 1) * 0.9 + R.heat * R.heat * 0.2 * (ph === 'entry' ? 1 : 0) + this.kick * 0.25 * (sim.sinceImpact >= 0 ? 1 : 0) + this.punch * 0.8), 12, dt);
-    if (!this.film && sim.sinceImpact >= 0 && this.mode !== 'tour' && (f.quality.tier === 'high' || f.quality.tier === 'ultra') && this.hush > 0.05 && !this.glance) { this.lens.focus = this.p.distanceTo(this.look); this.lens.aperture = 0.34 * this.hush; } // slow motion looks like a long, fast lens
+    // No shallow focus while somebody is playing: it is the dearest pass there is (68 reads per pixel) and it blurs the very street that is being demolished. Films keep theirs.
     p.rush = this.mode === 'chase' ? Math.min(1.3, this.rush + this.punch * 0.35) : damp(p.rush, 0, 12, dt); p.aperture = this.lens.aperture; p.focusAt = this.lens.focus;
     const barsOn = this.glance ? 1 : this.mode === 'tour' ? (this.tour?.active || this.brief ? 1 : 0) : this.mode === 'impact' ? 1 : this.mode === 'cinematic' && !R.live ? 1 : 0;
     p.bars = (this.film?.clip && this.mode !== 'tour') || (this.cut && (this.mode === 'impact' || this.glance)) ? 1 : damp(p.bars, barsOn, 5, dt); p.focus = damp(p.focus, slow * (0.35 + 0.65 * this.hush), slow ? 9 : 4, dt); p.fade = this.mode === 'menu' ? this.dip : damp(p.fade, 0, 8, dt);

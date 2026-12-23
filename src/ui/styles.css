@@ -46,7 +46,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 .scr-boot.dead .boot-in .num, .scr-boot.dead .hair { display: none; } .scr-boot h2 { font: italic 900 clamp(38px, 8vmin, 72px)/1 "Barlow Condensed", sans-serif; text-transform: uppercase; margin-bottom: 12px; } .scr-boot.dead p { max-width: 34em; margin-bottom: 22px; font-size: 18px; user-select: text; -webkit-user-select: text; }
 
 /* ── Menu ── */
-.scr-menu::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 8, 17, .56) 0, rgba(5, 8, 17, .34) 32%, transparent 52%), linear-gradient(270deg, rgba(5, 8, 17, .78) 0, rgba(5, 8, 17, .64) 30%, transparent 46%), linear-gradient(0deg, rgba(5, 8, 17, .7) 0, transparent 24%); }
+.scr-menu::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 8, 17, .5) 0, rgba(5, 8, 17, .26) 28%, transparent 46%), linear-gradient(270deg, rgba(5, 8, 17, .56) 0, rgba(5, 8, 17, .4) 26%, transparent 38%), linear-gradient(0deg, rgba(5, 8, 17, .6) 0, transparent 20%); }
+.scr-menu .mb { text-shadow: 0 1px 6px rgba(5, 8, 17, .75); }
 .menu-main { position: absolute; left: max(calc(var(--u) * 56), calc(var(--sl) + 20px)); top: 46%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-start; }
 .menu-main .lockup { font-size: calc(var(--u) * 268); margin-left: calc(var(--u) * -6); } .menu-main .subtitle { font-size: calc(var(--u) * 37.5); margin-top: calc(var(--u) * 22); }
 .premise { font-weight: 300; font-size: max(15px, calc(var(--u) * 25)); line-height: 1.32; margin: calc(var(--u) * 20) 0 calc(var(--u) * 30) !important; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }
