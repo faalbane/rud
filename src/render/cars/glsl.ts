@@ -1,5 +1,7 @@
 /** Shaders of the vehicles. One vertex shader for all three programs: where a vehicle is, how it has been bent, which parts hang or are gone. */
 
+import { GROW_GLSL } from '../land/grow.ts';
+
 /** Numbers of a material's kind, see tools/cars/mats.py. */
 const KINDS = ['PLAIN', 'PAINTED', 'GLASSY', 'LENSY', 'HEADL', 'TAILL', 'TURN', 'BEACON', 'SKIN', 'TYRE', 'MESH', 'INSIDE', 'STRIPE', 'REVERSE', 'SCREENY', 'BAG', 'SEAM'].map((k, i) => `#define K_${k} ${i}`).join('\n');
 
@@ -7,8 +9,7 @@ export const VERTEX = /* glsl */ `
 #include <batching_pars_vertex>
 ${KINDS}
 attribute vec4 aPos; attribute vec2 aNor, aUv; attribute vec4 aInfo;
-uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;
-#ifdef DEPTH
+uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;${GROW_GLSL}#ifdef DEPTH
 uniform vec3 uSunDir;
 #else
 varying vec3 vW, vN, vO; varying vec4 vS; varying vec2 vUv; flat varying vec4 vA, vB, vC, vL;
@@ -84,15 +85,15 @@ void main() {
   if (bX.x != 0.0 && part != 24 && hb.z < 6.8 - tA.x * 0.5) { // the tractor of a lorry turns on its fifth wheel, 5.2 m behind the front bumper
     float c = cos(bX.x), s = sin(bX.x), z = 5.2 - tA.x * 0.5; p = vec3(c * p.x + s * (p.z - z), p.y, z - s * p.x + c * (p.z - z)); n = vec3(c * n.x + s * n.z, n.y, c * n.z - s * n.x); }
   // ── where it stands ──
-  vec3 w; float speed = 0.0;
+  vec3 w; vec2 foot = b0.xz; float speed = 0.0;
   if (slot >= 0) { w = b0.xyz + turn(b1, p); n = turn(b1, n); }
   else {
     float yaw = c0.w, k = 1.0; vec3 at = c0.xyz; int m = int(c1.w), mode = m / 2, axis = m - mode * 2;
     if (mode == 1) { float base = axis == 0 ? at.x : at.z, q = c1.x + mod(base - c1.x + c1.z * uLane, c1.y - c1.x); k = clamp(min(q - c1.x, c1.y - q) / 5.0, 0.0, 1.0); if (axis == 0) at.x = q; else at.z = q; speed = abs(c1.z); if (!wheel && !shade) p.y += sin(uLane * (5.0 + seed * 3.0) + seed * 50.0) * 0.006 + sin(uLane * 1.7 + seed * 20.0) * 0.006; }
-    float cy = cos(yaw), sy = sin(yaw); w = at + vec3(p.x * cy + p.z * sy, p.y, p.z * cy - p.x * sy) * k; n = vec3(n.x * cy + n.z * sy, n.y, n.z * cy - n.x * sy);
+    foot = at.xz; float cy = cos(yaw), sy = sin(yaw); w = at + vec3(p.x * cy + p.z * sy, p.y, p.z * cy - p.x * sy) * k; n = vec3(n.x * cy + n.z * sy, n.y, n.z * cy - n.x * sy);
   }
   if (shade && slot >= 0) { float up = turn(b1, vec3(0.0, 1.0, 0.0)).y; w = vec3(b0.x, 0.0, b0.z) + turn(b1, vec3(p.x * (1.0 - 0.1 * bS.x), 0.0, p.z * (1.0 - 0.3 * smoothstep(0.62, 1.3, bS.x)))); w.y = bX.z + 0.02; along = clamp(up, 0.0, 1.0) * bX.y; } else along = 1.0;
-  if (shade) w.y += 0.0004 * distance(cameraPosition, w); if (gone) w = vec3(0.0, -1e4, 0.0); // the shadow on the road rises a little with the distance, or the two fight for the pixel
+  if (shade) w.y += 0.0004 * distance(cameraPosition, w); if (gone || !rudThere(foot)) w = vec3(0.0, -1e4, 0.0); // the shadow on the road rises a little with the distance, or the two fight for the pixel
   #ifdef DEPTH
   w -= uSunDir * ((who >> 28) > 1u ? 0.22 : 0.05); // the sun sees a coarser car than we do: a little further from the light, or its roof would shade ours
   #endif

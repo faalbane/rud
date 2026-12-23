@@ -8,6 +8,7 @@ import { LIMITS, SIM_DT } from '../../config.ts';
 import { inTunnel, laneX } from '../../sim/city.ts';
 import { hash2 } from '../../sim/rng.ts';
 import type { CityLayout, PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { GROW } from '../land/grow.ts';
 import { LIGHT, rudDepth, rudMaterial } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
@@ -41,7 +42,7 @@ class Cars implements PlaceModule {
   private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
   constructor(c: StageCtx, geo: THREE.BufferGeometry, private readonly types: CarType[], private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture, span: number) {
-    this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
+    this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
     const solid = rudMaterial({ name: 'cars', vertex: VERTEX, fragment: SOLID, uniforms: this.u, rest: { side: THREE.DoubleSide } });
     const clear = rudMaterial({ name: 'cars glass', vertex: VERTEX, fragment: CLEAR, uniforms: this.u, rest: { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } });
     this.solid = new ManyMesh(geo, solid, t.car, this.seen); this.solid.castShadow = true; const depth = rudDepth('cars depth', VERTEX, this.u, 'void main() { gl_FragColor = vec4(1.0); }'); depth.defines = { DEPTH: 1 }; this.solid.customDepthMaterial = depth;
