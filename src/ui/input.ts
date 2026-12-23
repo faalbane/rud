@@ -36,6 +36,11 @@ export function stickHome(w: number, h: number, i: Box): { x: number; y: number;
 export const STICK_R = 54;
 
 const KEYS: Record<string, keyof PadState['keys']> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+/** Which key somebody means, as a KeyboardEvent.code. Steering goes by where a key lies: W A S D are a hand's shape, whatever they print in Paris. Commands go by what is printed on the key, because that is what the screen says; a layout without that letter falls back on the place. Remote desktops and keyboards on a screen send no place at all, or a wrong one: a space is a space. */
+export function keyOf(e: KeyboardEvent, steering = false): string {
+  const { code, key } = e; if (key === ' ') return 'Space'; if (steering && code in KEYS) return code;
+  if (/^[rcmvl]$/i.test(key)) return `Key${key.toUpperCase()}`; return code && code !== 'Unidentified' ? code : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key;
+}
 /** Gamepad buttons are replayed as key presses, so menus and flight share one code path. */
 const PAD_KEYS: [button: number, code: string][] = [[0, 'Space'], [7, 'Space'], [1, 'Escape'], [9, 'Escape'], [3, 'KeyR'], [2, 'KeyC'], [8, 'KeyM'], [12, 'ArrowUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight']];
 type Action = 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm';
@@ -77,15 +82,15 @@ export function createInput(root: HTMLElement): Input {
 
   addEventListener('keydown', (e) => {
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const steer = e.code in KEYS;
-    if (steer || e.code === 'Space') e.preventDefault(); // no page scroll
+    const k = keyOf(e, true), steer = k in KEYS;
+    if (steer || k === 'Space') e.preventDefault(); // no page scroll
     if (e.repeat) return;
     pad.touch = false;
-    if (steer || e.code === 'Space') { if (enabled) { held.add(e.code); if (e.code === 'Space') boom = true; else { const way = KEYS[e.code]; since[way] = ++press; tapped.add(way); } sync(); } if (e.code === 'Space') emit('skip'); return; }
-    if (e.code === 'KeyR') emit('retry'); else if (e.code === 'Escape') emit('menu'); else if (e.code === 'KeyC') emit('camera'); else if (e.code === 'KeyM') emit('mute');
-    else if (e.code === 'Enter' || e.code === 'NumpadEnter') { emit('confirm'); emit('skip'); }
+    if (steer || k === 'Space') { if (enabled) { held.add(k); if (k === 'Space') boom = true; else { const way = KEYS[k]; since[way] = ++press; tapped.add(way); } sync(); } if (k === 'Space') emit('skip'); return; }
+    if (k === 'KeyR') emit('retry'); else if (k === 'Escape') emit('menu'); else if (k === 'KeyC') emit('camera'); else if (k === 'KeyM') emit('mute');
+    else if (k === 'Enter' || k === 'NumpadEnter') { emit('confirm'); emit('skip'); }
   });
-  addEventListener('keyup', (e) => { held.delete(e.code); sync(); });
+  addEventListener('keyup', (e) => { held.delete(keyOf(e, true)); sync(); });
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
 
