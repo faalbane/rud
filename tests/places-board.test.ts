@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { GAME } from '../src/config.ts';
 import { firebaseFeed, runId } from '../src/net/feed.ts';
-import { createLeaderboard, landed } from '../src/net/leaderboard.ts';
+import { createLeaderboard } from '../src/net/leaderboard.ts';
+import { landed } from '../src/net/own.ts';
 import { PLACES, layoutOf } from '../src/sim/places/index.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
 import type { BoardEntry, Replay } from '../src/types.ts';
@@ -22,7 +23,7 @@ test('a place shows its own runs: from its list, from the best of all, fresh one
   const tokyo = await add(1, 7, 9e6), paris = await add(2, 6, 8e6), late = await add(3, 7, 7e6);
   const row = (id: string, score: number, code: string, where?: number): BoardEntry => ({ id, name: id, score, at: 1000, code, verified: true, where, pub: id });
   const file = { v: GAME.SIM_VERSION, updated: 1, doom: [], recent: [], top: [row('a', 6e6, encodeReplay(run(9, 6, 6e6)), 6), row('b', 5e6, encodeReplay(run(10, 3, 5e6)))], places: { 7: [row('c', 4e6, encodeReplay(run(11, 7, 4e6)), 7), row('d', 3e6, '', 7), row('e', 2e6, '', 7)] } };
-  const url = `data:application/json,${encodeURIComponent(JSON.stringify(file))}`, board = createLeaderboard({ feed: firebaseFeed(good.url), sources: [url], verify });
+  const url = `data:application/json,${encodeURIComponent(JSON.stringify(file))}`, board = createLeaderboard({ feed: firebaseFeed(good.url), files: [url], verify }); for (const n of [7, 6]) { await board.at(n); await board.quiet(); }
   assert.deepEqual((await board.at(7)).map((e) => e.score), [9e6, 7e6, 4e6, 3e6, 2e6], 'rows without a tape are no copies of each other'); assert.deepEqual((await board.at(7)).slice(0, 2).map((e) => e.code), [tokyo, late]);
   assert.deepEqual((await board.at(6)).map((e) => e.score), [8e6, 6e6]); assert.equal((await board.at(6))[0].code, paris); assert.deepEqual((await board.at(3)).map((e) => landed(e)), [3], 'the run says where it ended');
   const mine = run(20, 3, 1e6), code = encodeReplay(mine); assert.equal((await board.submit(mine, code)).ok, true); assert.deepEqual((await board.at(3)).map((e) => [e.score, !!e.mine]), [[5e6, false], [1e6, true]]);
@@ -30,7 +31,7 @@ test('a place shows its own runs: from its list, from the best of all, fresh one
 
 test('a tape is fetched by its number; the same moves from another start are another run', async () => {
   const code = encodeReplay(run(30, 2, 3e6)), other = encodeReplay(run(30, 2, 3e6, 7)), feed = firebaseFeed(good.url), { id } = await feed.add({ name: 'P30', score: 3e6, code, player: player(30) });
-  assert.equal(await createLeaderboard({ feed, sources: [], verify }).code(id), code); assert.equal(await feed.one('0'.repeat(32)), null); assert.notEqual(await runId(code), await runId(other));
+  assert.equal(await createLeaderboard({ feed, files: [], verify }).code(id), code); assert.equal(await feed.one('0'.repeat(32)), null); assert.notEqual(await runId(code), await runId(other));
 });
 
 test('the opening screen promises what the places hold', () => {

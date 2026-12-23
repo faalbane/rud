@@ -132,18 +132,22 @@ void main() {
 const poseTex = () => { const t = new THREE.DataTexture(new Float32Array(MAX_SLABS * 3 * 2 * 4), MAX_SLABS * 3, 2, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
 
 /** The Moon as a picture: the root of its brightness, how it slopes to the right, how it slopes up, side by side. space3 shows it on the way there. */
-export const moonMap = (aniso = 8): THREE.Texture => loadMap(moonUrl, { wrap: false, aniso });
+export const moonMap = (q: Quality): THREE.Texture => loadMap(moonUrl, { wrap: false, aniso: q.tier === 'low' ? 2 : 8, half: q.tier === 'low' });
+/** All it is painted with. Asked for early, they are there when the end is: see foresee() in stage.ts. */
+export function fetchMaps(q: Quality) {
+  const half = q.tier === 'low', aniso = half ? 2 : 8, o = { wrap: false, aniso, half };
+  return { cracks: loadMap(cracksUrl, { aniso, half }), tile: loadMap(cloudTileUrl, { aniso }), earth: loadMap(earthUrl, { ...o, r8: false }), clouds: loadMap(cloudsUrl, o), lights: loadMap(lightsUrl, o), moon: moonMap(q) };
+}
 export class Globe {
   readonly mesh: THREE.Mesh; readonly at = new THREE.Vector4(0, 0, 0, 1); readonly spin = new THREE.Matrix3();
   /** rgba32f rows: [offset, heat] [quaternion] [pivot, seed] per slab. */
   static readonly pose = poseTex();
   readonly data = Globe.pose.image.data as Float32Array; private base: number;
   constructor(readonly shell: Shell, u: DoomUniforms, private row: 0 | 1, q: Quality) {
-    const an = q.tier === 'low' ? 2 : 8, moon = row === 1; this.base = row * MAX_SLABS * 12;
+    const map = fetchMaps(q), moon = row === 1; this.base = row * MAX_SLABS * 12;
     const defines: Record<string, number> = {}; if (moon) defines.MOON = 1; if (q.tier === 'low') defines.LOW = 1;
     const m = new THREE.ShaderMaterial({
-      uniforms: { ...u, uPose: { value: Globe.pose }, uRow: { value: row }, uAt: { value: this.at }, uSpin: { value: this.spin }, uCracks: { value: loadMap(cracksUrl, { aniso: an }) }, uTile: { value: loadMap(cloudTileUrl, { aniso: an }) },
-        uMap: { value: moon ? moonMap(an) : loadMap(earthUrl, { r8: false, wrap: false, aniso: an }) }, uClouds: { value: moon ? null : loadMap(cloudsUrl, { wrap: false, aniso: an }) }, uLights: { value: moon ? null : loadMap(lightsUrl, { wrap: false, aniso: an }) } },
+      uniforms: { ...u, uPose: { value: Globe.pose }, uRow: { value: row }, uAt: { value: this.at }, uSpin: { value: this.spin }, uCracks: { value: map.cracks }, uTile: { value: map.tile }, uMap: { value: moon ? map.moon : map.earth }, uClouds: { value: moon ? null : map.clouds }, uLights: { value: moon ? null : map.lights } },
       vertexShader: VERT, fragmentShader: FRAG, defines, toneMapped: false,
     });
     this.mesh = new THREE.Mesh(shell.geometry, m); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.name = moon ? 'moon' : 'earth';

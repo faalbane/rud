@@ -8,6 +8,8 @@ import { GAME } from '../config.ts';
 
 /** Older simulations produce other crashes from the same inputs, so every version has a board of its own. */
 export const SEASON = `v${GAME.SIM_VERSION}`;
+/** Nothing can be taken off the board again, so only the real site writes on the real one. Development, tests in a browser and copies of the game share v0. */
+export const boardFor = (host: string | undefined): string => (host === undefined || host === `${GAME.GITHUB_USER}.github.io` ? SEASON : 'v0');
 
 export interface Submission { id: string; /** Random per browser; tells players with the same name apart. */ pub: string; name: string; score: number; at: number; code: string; }
 

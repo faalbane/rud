@@ -6,7 +6,7 @@
 import { GAME } from '../config.ts';
 import { decodeReplay, MAX_CODE } from '../sim/replay.ts';
 import { DOOM_BASE, MAX_DOLLARS, plausible } from '../sim/score.ts';
-import { cleanName, SEASON, type Submission } from './protocol.ts';
+import { boardFor, cleanName, type Submission } from './protocol.ts';
 
 /** What a row looks like in the database. Short keys: every visitor downloads some of these. */
 interface Row { n: string; s: number; t: number; c: string; p: string; }
@@ -14,8 +14,9 @@ interface Row { n: string; s: number; t: number; c: string; p: string; }
 export interface Feed {
   /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
   read(since: number, limit: number, best?: number): Promise<Submission[]>;
-  add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
-  /** The code of one run, or null. The board carries only the first few of every place in full. */
+  /** no: there was an answer, and it was no. */
+  add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string; no?: boolean }>;
+  /** The code of one run, or null. */
   one(id: string): Promise<string | null>;
   /** Every run after `since`, for the referee, and up to when it got (unix seconds). Throws if the database does not answer. */
   all(since: number): Promise<{ runs: Submission[]; readTo: number }>;
@@ -36,8 +37,7 @@ export function parseRow(id: string, row: unknown): Submission | null {
   return { id, pub: r.p.slice(0, 32), name: cleanName(String(r.n ?? '')), score: r.s, at: Math.floor(Math.min(r.t, Date.now()) / 1000), code: r.c };
 }
 
-/** Nothing can be taken off the board again, so only the real site writes on the real one. Development, tests in a browser and copies of the game share v0. */
-export const boardFor = (host: string | undefined): string => (host === undefined || host === `${GAME.GITHUB_USER}.github.io` ? SEASON : 'v0');
+export { boardFor };
 
 export function firebaseFeed(base: string, timeout = 6000): Feed {
   const root = `${base.replace(/\/+$/, '')}/runs/${boardFor(globalThis.location?.hostname)}`;
@@ -63,13 +63,14 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
       return [...seen.values()].sort((a, b) => a.at - b.at);
     },
     async add({ name, score, code, player }) {
+      if (base === GAME.DB_URL && !globalThis.location) throw new Error('scripts and tests do not write on the real board');
       const id = await runId(code), row = { n: cleanName(name), s: score, t: { '.sv': 'timestamp' }, c: code, p: player };
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const r = await fetch(`${root}/${id}.json?print=silent`, { method: 'PUT', body: JSON.stringify(row), signal: AbortSignal.timeout(timeout) });
           if (r.ok) return { ok: true, id };
           // refused: most likely this very run is already up there
-          if (r.status === 401 || r.status === 403) { const there = await fetch(`${root}/${id}.json`, { signal: AbortSignal.timeout(timeout) }); return { ok: there.ok && !!parseRow(id, await there.json()), id }; }
+          if (r.status === 401 || r.status === 403) { const there = await fetch(`${root}/${id}.json`, { signal: AbortSignal.timeout(timeout) }); const ok = there.ok && !!parseRow(id, await there.json()); return { ok, id, no: !ok }; }
         } catch { /* once more */ }
       }
       return { ok: false, id };

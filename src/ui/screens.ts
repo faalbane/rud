@@ -14,6 +14,7 @@ import { poster } from '../boot/poster.ts';
 import { GAME } from '../config.ts';
 import look from './styles.css?inline';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
+import { createTrail, slides } from '../boot/back.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
@@ -141,7 +142,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   };
 
   // ── Leaderboard ──
-  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0;
+  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0, shownKind: Board = 'top';
+  /** Fresh runs have come in, or have been flown again. */
+  let stale = false; addEventListener('rud:board', () => { if (current !== 'board') return; if (list.hasAttribute('aria-busy')) stale = true; else void loadBoard(shownKind, true); });
   const KINDS: [Board, string][] = [['top', 'Everywhere'], ...ATLAS.map((p): [Board, string] => [p.n, p.name]), ['doom', 'Total Loss'], ['recent', 'Just in']], tabs = new Map(KINDS.map(([k, name]) => [k, btn('', () => void loadBoard(k), name)]));
   const subs = (k: Board): string => (typeof k === 'number' ? ((p) => (p ? `${p.hint} Gold from ${moneyWords(p.medals[2])}.` : ''))(placeInfo(k)) : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
   screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves, apart from some of the bangs (CC0).'))));
@@ -161,9 +164,13 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const ownRow = (kind: Board, spot: string) => { const o = ownBest(kind)!; return boardRow({ id: 'own', name: host.name() || 'You', score: o.score, at: 0, code: o.code, verified: false, mine: true }, '-', kind, spot); };
   /** A young season: the next line down is still to be had. */
   const vacant = (n: number, to: number) => el('li', { class: 'vacant' }, btn('b-row', () => { if (back === 'invoice' && summary) leave(); else launch(to); }, el('span', { class: 'b-rank' }, String(n)), el('span', { class: 'b-name' }, 'Vacant'), el('span', { class: 'b-place' }, 'This could be you. It takes one rocket.'), el('span', { class: 'b-score' }), el('span', { class: 'b-age' }), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Launch')));
-  const loadBoard = async (kind: Board) => {
-    const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST; for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
-    list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+  /** more: the list is on screen already, and there is something new in it. Whoever is reading it keeps his place. */
+  const loadBoard = async (kind: Board, more = false) => {
+    const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind;
+    if (!more) {
+      for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
+      list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+    }
     try {
       const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return; const own = ownBest(kind), listed = !own || rows.some((e) => e.mine && e.score >= own.score);
       if (!rows.length && !own) { const fly = btn('slab', () => launch(to), 'Launch'); if (silent) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly); else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly); return; }
@@ -171,10 +178,11 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       if (own && !listed) { const n = rows.filter((e) => e.score > own.score).length, sure = n < rows.length || rows.length < (typeof kind === 'number' ? 25 : 100); lines.splice(n, 0, ownRow(kind, prefs.filed(own.code) ? 'Your best' : sure ? `Not filed. Would be #${n + 1}` : 'Your best, not filed')); }
       if (kind !== 'recent' && rows.length < 10) lines.push(vacant(rows.length + 1, to)); list.replaceChildren(...lines);
       if (kind !== 'recent') list.querySelector('.mine')?.classList.add('pinned'); // the list opens at the top, one's own line stays in sight at its edge
+      if (held >= 0) list.children[held]?.querySelector('button')?.focus({ preventScroll: true });
     } catch { // nobody picks up: what this browser remembers is better than an empty wall
-      if (id !== loadId) return; const own = ownBest(kind), old = kind === 'top' || kind === 'doom' ? prefs.seen(kind) : [], lines = old.map((e, i) => boardRow(e, String(i + 1), kind, isDoom(e.score) ? undefined : '')); if (own && !old.some((e) => e.mine && e.score >= own.score)) lines.push(ownRow(kind, 'Your best'));
+      if (id !== loadId || more) return; const own = ownBest(kind), old = kind === 'top' || kind === 'doom' ? prefs.seen(kind) : [], lines = old.map((e, i) => boardRow(e, String(i + 1), kind, isDoom(e.score) ? undefined : '')); if (own && !old.some((e) => e.mine && e.score >= own.score)) lines.push(ownRow(kind, 'Your best'));
       note('No answer', `The claims department is not picking up.${lines.length ? ' This is what we remember.' : ''}`, btn('slab', () => void loadBoard(kind), 'Redial')); if (lines.length) { list.firstElementChild!.classList.add('brief'); list.append(...lines); }
-    } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
+    } finally { if (id === loadId) { list.removeAttribute('aria-busy'); if (stale) { stale = false; void loadBoard(kind, true); } } }
   };
 
   // ── Clip ──
@@ -236,6 +244,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
+  /** How deep a screen lies below the opening one, for the browser's way back. */
+  const level = (): number => (current === 'clip' || (current === 'board' && back === 'invoice') || rewatching ? 2 : current === 'run' ? +!slides() : +(current === 'board' || current === 'replay' || current === 'invoice'));
+  const trail = createTrail({ flying: () => current === 'run', warn: () => toast('Once more to abandon the flight.'), up: () => { if (current === 'board' || current === 'clip') leave(); else if (current === 'replay') quitFilm(); else host.menu(); } });
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
@@ -289,7 +300,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       for (const [k, s] of S) { const on = k === id; if (k === 'menu') s.classList.toggle('away', !on); else s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
       if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
       if (id === 'invoice') invoice.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true }); // Retry is what Enter does
-      if (id === 'clip' && posting) postPanel();
+      if (id === 'clip' && posting) postPanel(); trail.at(level());
     },
     setLoading() { if (phase === 'fresh') { phase = 'loading'; home.sync(); } },
     setReady() { const p = pending; phase = 'ready'; pending = null; home.sync(); p?.(); },
