@@ -98,6 +98,7 @@ export function createHud(): Hud {
           const low = crashed ? easeOut((now - crashAt - 0.2) / 0.4) * (tall ? tally.box.y1 + 1.5 * q - st.mt : f.touch ? 56 : Math.max(18, 3.4 * q) * 1.75) : 0; line = H * 0.3; // once it is a crash the sum or RETRY stands there
           moonY = gauges.moon(c, st, sim, W - st.mr - (quit && !tall && !crashed ? quit.w + 10 : 0), (tall && quit ? quit.y + quit.h + 6 : st.mt) + low, 1 - tourA); if (!crashed) tags.moon(c, st, f, hull(f, STACK.RADIUS, 0.4));
         }
+        if (crashed && said.busy && tall && sim.world === 'moon') st.take(W / 2 - 26 * q, moonY + q, 52 * q, 13 * q); // a remark stands there in a moment: no label may
         if (crashed) { line = crash(c, f, hands, watching); side = null; if (tall && sim.world === 'moon') line = Math.max(line, moonY + 1.5 * q); }
         if (crashed && !tour) gauges.countdown(c, st, sim); if (!tour) gauges.notices(c, st, st.ml, H * (tall ? 0.36 : 0.42));
         const hint = f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q, low = f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? 9 : 3) * q; // what was picked up stands above the hint, if there is one
