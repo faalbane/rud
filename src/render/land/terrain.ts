@@ -126,9 +126,9 @@ export class Terrain {
       if (j % 8 === 7) yield;
     }
   }
-  /** Strips for aircraft: RoadUse 'runway' and the one of the desert base. */
+  /** Strips for aircraft: RoadUse 'runway', or else the one of the desert base (both describe the same strip). */
   private runway(l: PlaceLayout): void {
     const { R } = this, strip = (x: number, z: number, yaw: number, len: number, wid: number, y: number) => { const c = Math.cos(yaw), s = Math.sin(yaw), n = 12; if (R.v + 2 * (n + 1) > 600) return; const first = R.v; for (let i = 0; i <= n; i++) { const v = (i / n - 0.5) * len; for (const u of [-wid / 2, wid / 2]) R.put(x + u * c + v * s, y + heightAt(l.land, x, z) + 0.02, z - u * s + v * c, 0, 1, 0, u, v, len / 2, 2); } for (let i = 0; i < n; i++) { const a = first + i * 2; R.tri(a, a + 2, a + 1); R.tri(a + 1, a + 2, a + 3); } };
-    for (const r of l.roads) if (r.kind === 'runway') { const m = (r.lo + r.hi) / 2; if (r.axis === 0) strip(m, r.line, Math.PI / 2, r.hi - r.lo, r.width, r.y); else strip(r.line, m, 0, r.hi - r.lo, r.width, r.y); } if (l.base) { const r = l.base.runway; strip(r.x, r.z, r.yaw, r.length, r.width, 0); }
+    for (const r of l.roads) if (r.kind === 'runway') { const m = (r.lo + r.hi) / 2; if (r.axis === 0) strip(m, r.line, Math.PI / 2, r.hi - r.lo, r.width, r.y); else strip(r.line, m, 0, r.hi - r.lo, r.width, r.y); } if (l.base && !l.roads.some((r) => r.kind === 'runway')) { const r = l.base.runway; strip(r.x, r.z, r.yaw, r.length, r.width, 0); }
   }
 }
