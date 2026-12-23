@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { ARRIVE_SCALE } from '../../sim/globe.ts';
+import { opening } from '../space3/ground.ts';
 import type { SimView } from '../../types.ts';
 
 /** x: metres from the middle to where the town ends for the moment, y: width of its soft edge. 1e5 = it is complete. Shared, land fills it; spread it into your uniforms. */
@@ -14,8 +15,7 @@ export const GROW_GLSL = /* glsl */ `
 uniform vec2 uGrow;
 bool rudThere(vec2 xz) { return uGrow.x > 9e3 || length(xz) < uGrow.x - 0.5 * uGrow.y; }
 `;
-const ease = (a: number, b: number, x: number) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 export function grow(sim: SimView): void {
   const q = sim.layout.def.squeeze, k = sim.phase !== 'entry' || q >= ARRIVE_SCALE ? 1 : Math.log(ARRIVE_SCALE / sim.scale) / Math.log(ARRIVE_SCALE / q);
-  GROW.uGrow.value.x = k > 0.985 ? 1e5 : 750 + 550 * ease(0.2, 0.88, k) + 3300 * ease(0.88, 0.99, k); // the straight rim of the map comes last, when Earth and town have nearly the same scale
+  GROW.uGrow.value.x = Math.min(1e5, opening(k) + 1000); // the ragged edge itself stays under the lid: dots are for the graphics card, not for the eye
 }

@@ -3,6 +3,9 @@
  * the edge of the picture. Same maps, same formula as the Earth itself (earth.ts). Import nothing else from this folder.
  */
 import * as THREE from 'three';
+const ease = (a: number, b: number, x: number): number => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+/** Metres from the middle of a town to where the picture of the Earth still lies over it like a lid, for k = how far the dive from the globe to the town has come (eye.k): 0 = everywhere, 1e5 = nowhere. The straight rim of the town comes last, when Earth and town have nearly the same scale. earth.ts blends the lid away along this line; land/grow.ts lets the ground, the houses and the cars begin a good way outside of it, unseen. */
+export const opening = (k: number): number => k > 0.985 ? 1e5 : 1500 * ease(0.64, 0.9, k) + 3300 * ease(0.86, 0.985, k);
 
 const grey = new THREE.DataTexture(new Uint8Array([92, 92, 78, 128]), 1, 1); grey.needsUpdate = true;
 /** Shared objects: spread them into your uniforms. Filled every frame by the space module; flat grey until a picture is there. */
