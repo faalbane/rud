@@ -16,6 +16,7 @@ import { BLAST, LAMPS } from './lamps.ts';
 import { loadSheets } from './sheets.ts';
 import { ENAMEL, Signs } from './signs.ts';
 import { EMBER, GLINT, SPARK } from './streaks.ts';
+import { rubbleAt } from '../rubble.ts';
 
 /** What post.ts reads: a refracting front. strength 0 = slot unused. */
 export interface Wave { x: number; y: number; z: number; radius: number; width: number; strength: number }
@@ -108,7 +109,8 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
       case 'clusterEnd': { // the front that rolls down the street and hides the ground for a while
         const c = clusterOf.get(e.id), t = c?.tint ?? STREET, s = Math.min(1.5, Math.max(0.5, Math.cbrt((c?.cells ?? 60) / 90))), [x, , z] = e.pos; skirt(x, z, 11 * s, 11 * s + 2, 60 * s, 10 * s, 27 * s, 9.5, t, 0.96); kit.later(0.35, () => skirt(x, z, 8 * s, 6 * s + 2, 30 * s, 12 * s, 31 * s, 11, t, 0.96));
         for (let i = Math.round((st.low ? 2 : 4) * s); i > 0; i--) { const p = puff(x + rnd(-12, 12) * s, ground.land(x, z) + rnd(5, 12) * s, z + rnd(-12, 12) * s, rnd(-5, 5), rnd(6, 12) * s, rnd(-5, 5), 9 * s, rnd(18, 26) * s, rnd(8, 12), t, 0.9, rnd(0, 0.5), 1); if (p) { p.drag = 0.5; p.buoy = 0.4; } }
-        const b = emitter(E.Billow, x, ground.land(x, z) + 3, z, 0, 0, 0, 9 * s, 3.4); b.r = t[0]; b.g = t[1]; b.b = t[2]; jolt(x, e.pos[1], z, 0.75 * s, 260); front(x, 2, z, 130 * s, 90, 70, 0, 0.6); rubble(60 * s, x, ground.land(x, z) + 6, z, 0, 9, 0, 17, 0.2, 2, RUBBLE[c?.mat ?? 'concrete'], [t[0] * 0.75, t[1] * 0.75, t[2] * 0.75], 11 * s); papers(22 * s, x, 14, z, 0, 14, 0, 24, 12 * s); if (c?.mat === 'glass') panes(60 * s, x, 12, z, 0, 10, 0, 24, 0.05, 1.2, 12 * s); clusterOf.delete(e.id); break; }
+        const b = emitter(E.Billow, x, ground.land(x, z) + 3, z, 0, 0, 0, 9 * s, 3.4); b.r = t[0]; b.g = t[1]; b.b = t[2]; jolt(x, e.pos[1], z, 0.75 * s, 260); front(x, 2, z, 130 * s, 90, 70, 0, 0.6); rubble(60 * s, x, ground.land(x, z) + 6, z, 0, 9, 0, 17, 0.2, 2, RUBBLE[c?.mat ?? 'concrete'], [t[0] * 0.75, t[1] * 0.75, t[2] * 0.75], 11 * s); papers(22 * s, x, 14, z, 0, 14, 0, 24, 12 * s); if (c?.mat === 'glass') panes(60 * s, x, 12, z, 0, 10, 0, 24, 0.05, 1.2, 12 * s); clusterOf.delete(e.id);
+        if ((c?.cells ?? 0) > 30) kit.later(rnd(1.6, 3), () => { const X = x + rnd(-9, 9) * s, Z = z + rnd(-9, 9) * s; if (!ground.water(X, Z)) burn(X, ground.land(X, Z) + 0.4, Z, rnd(1.7, 2.6) * s); }); break; } // a small fire goes on burning on what is left
       case 'visitor': if (e.type === 'ufo') { const [x, y, z] = e.pos; light(x, y, z, 90000, 1.4, 0.8, 0.6, 1.3); jolt(x, y, z, 0.7, 260, 0.3); kit.wave(x, y, z, 420, 0.8, 1); glow(LOOK.flare, x, y, z, 50, 90, 0.14, 16, 12, 26); sparks(60, x, y, z, e.vel[0] * 0.002, 0, e.vel[2] * 0.002, 0.9, 70, 1.8, 0.12); } break;
       case 'quake': { // rolls out under the whole town and shakes ten years of dust out of it
         const [x, , z] = e.pos; front(x, 0, z, 1500, 1000, 700, 0, 1.2 * e.strength); front(x, 0, z, 800, 520, 300, 0, 0.8 * e.strength, 0, [0, 0, 0], 0.25); blasts.windows(layout, x, z, 520, 60 * e.strength, 900); skirt(x, z, 12, 12, 90, 7, 24, 7, STREET, 0.8);
@@ -149,7 +151,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     const s = m.size, near = (m.x - eye.x) ** 2 + (m.y - eye.y) ** 2 + (m.z - eye.z) ** 2 < 900 * 900; if (!near) return;
     switch (m.kind) {
       case E.Fire: { fires++; m.acc -= dt; m.acc2 -= dt; const n = s > 3.5 ? 2 : 1, k = Math.min(1, m.age / 1.2);
-        if (m.acc <= 0) { m.acc = 1.9 / n; const a = rnd(0, TAU), r = n > 1 ? s * 0.45 : 0; flame(m.x + Math.cos(a) * r, m.y - 0.3, m.z + Math.sin(a) * r, s * rnd(0.72, 0.95) * (0.5 + 0.5 * k)); }
+        if (m.acc <= 0) { m.acc = 1.9 / n; const a = rnd(0, TAU), r = n > 1 ? s * 0.45 : 0, heap = rubbleAt(m.x, m.z); if (heap > 0.4) m.y = Math.max(m.y, ground.land(m.x, m.z) + heap); flame(m.x + Math.cos(a) * r, m.y - 0.3, m.z + Math.sin(a) * r, s * rnd(0.72, 0.95) * (0.5 + 0.5 * k)); }
         if (m.acc2 <= 0) { const end = Math.min(1, (m.life - m.age) / 4); m.acc2 = smoke(m.x, m.y + s * 0.9, m.z, (0.6 + s * 0.48) * (0.45 + 0.55 * end), rnd(7, 10), SOOT, 0.92 * end) / Math.max(0.7, S.room); if (Math.random() < 0.8) embers(3, m.x, m.y + s, m.z, s * 0.6, 4); } break; }
       case E.Pool: { fires++; m.acc -= dt; m.acc2 -= dt; const left = m.life - m.age, k = Math.min(1, m.age * 0.8) * Math.min(1, left / 2.5), n = Math.min(5, 1 + s * 0.32); if (k <= 0) break;
         if (m.acc <= 0) { m.acc = 1.8 / n; const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * s * 0.75; flame(m.x + Math.cos(a) * r, m.y - 0.2, m.z + Math.sin(a) * r, rnd(2, 3.4) * (0.5 + s * 0.07) * k + 0.4); }
