@@ -61,7 +61,7 @@ export class Mixer {
   /** A film needs its echo from the first sample. Live there is none in orbit, where all of this begins: it is worked out bit by bit, long before the first street. */
   private echo(verb: ConvolverNode): void {
     const work = canyon(this.ctx), step = (ms: number): boolean => { const end = performance.now() + ms; for (;;) { const r = work.next(); if (r.done) { verb.buffer = r.value; return true; } if (performance.now() > end) return false; } };
-    if (this.ctx instanceof OfflineAudioContext) step(Infinity); else { const go = () => { if (!step(1.5)) setTimeout(go, 24); }; setTimeout(go, 600); }
+    if (this.ctx instanceof OfflineAudioContext || irs.has(this.ctx.sampleRate)) step(Infinity); else { const go = () => { if (!step(1.5)) setTimeout(go, 24); }; setTimeout(go, 600); }
   }
   /** Blasts push music and beds out of the way; a deeper dip in progress wins. */
   duck(now: number, depth: number, hold: number, release = 0.3): void {
