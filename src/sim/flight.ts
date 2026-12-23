@@ -5,7 +5,7 @@ import { clamp, dasin, datan2, dcos, dexp, dsin, PI, quatYPR, smooth, TAU } from
 import { arrival, dlog, latLonOf, type Origin } from './globe.ts';
 import { DEG, ease, Helm } from './helm.ts';
 import { Orbit, type Host, type SampledInput, type Spot } from './orbit.ts';
-import { COMING, LOS_ANGELES } from './places/index.ts';
+import { PLACES } from './places/index.ts';
 import { segDist2 } from './vec.ts';
 import { visitorAt } from './visitors.ts';
 
@@ -25,7 +25,7 @@ export class Flight {
   readonly helm: Helm; yaw = 0; pitch = 0; speed = 0; /** Seconds since 'arrive'. */ age = 0;
   /** Levelling out has been asked for. */ private armed = false; private notch = 0; private stray = 0; private skips = 0; private machs = 0; private fade = 0;
 
-  constructor(private sim: Host, places: readonly Spot[] = [LOS_ANGELES, ...COMING], private nowhere: (lat: number, lon: number) => number = () => 240) { this.globe = new Orbit(sim, places); this.helm = this.globe.helm; }
+  constructor(private sim: Host, places: readonly Spot[] = PLACES, private nowhere: (lat: number, lon: number) => number = () => 240) { this.globe = new Orbit(sim, places); this.helm = this.globe.helm; }
   get dock(): DockView | null { return this.globe ? this.globe.dock : null; }
 
   step(i: SampledInput): void {

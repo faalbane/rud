@@ -6,26 +6,28 @@ import { Flight } from '../src/sim/flight.ts';
 import { angleOf, arrival, ballOf, bearingOf, cityToBall, cross3, dot3, earthPose, frameOf, latLonOf, toBall, toLevel, turn, turnBack, unit3, type Origin } from '../src/sim/globe.ts';
 import type { Host, SampledInput, Spot } from '../src/sim/orbit.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
-import { COMING, LOS_ANGELES, spaceLayout as provisional } from '../src/sim/places/index.ts';
+import { PLACES, spaceLayout as provisional } from '../src/sim/places/index.ts';
 import { spaceLayout } from '../src/sim/places/space.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { initPhysics, RudSim } from '../src/sim/sim.ts';
 import type { InputFrame, Quat, SimEvent, SpaceLayout, Start, Vec3 } from '../src/types.ts';
 
 await initPhysics(); Object.assign(provisional(), spaceLayout());
-const DEG = Math.PI / 180, IDLE: SampledInput = { sx: 0, sy: 0, burn: false, boom: false }, BURN = { ...IDLE, burn: true }, PLACES: readonly Spot[] = [LOS_ANGELES, ...COMING];
+const DEG = Math.PI / 180, IDLE: SampledInput = { sx: 0, sy: 0, burn: false, boom: false }, BURN = { ...IDLE, burn: true };
 const near = (a: number, b: number, by: number, what: string) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a.toFixed(3)}, expected ${b} +- ${by}`);
 const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
+/** All seven, whether they are built already or not. */
+const SEVEN: readonly Spot[] = [[1, 33.797, -118.21, 0], [2, 40.723, -74, 29], [3, 32.7, -117.185, 0], [4, 37.25, -115.8, 0], [5, 46.265, 6.07, 0], [6, 48.862, 2.32, 0], [7, 35.65, 139.78, 0]].map(([n, lat, lon, turn]) => ({ n, lat, lon, turn, squeeze: 8 }));
 /** Just enough of a simulation to fly the globe: nothing up there, no city below, unless the test puts it there. */
 class Stand {
   step = 0; time = 0; phase = 'orbit'; phaseTime = 0; docked = false; fuelMax = 1; tli = 0; events: SimEvent[] = []; arrived: [number, Vec3, Vec3, number] | null = null; moon = false;
   rocket = { pos: [0, 0, 0] as Vec3, prev: [0, 0, 0] as Vec3, vel: [0, 0, 0] as Vec3, quat: [0, 0, 0, 1] as Quat, prevQuat: [0, 0, 0, 1] as Quat, yaw: 0, pitch: 0, roll: 0, speed: 0, mach: 0, fuel: 1, burning: false, heat: 0, altKm: 0, wrecked: false, live: false };
   stats = { topSpeed: 0 }; satelliteHit: Uint8Array; spaceTaken: Uint8Array; pickupTaken = new Uint8Array(0); airborneHit = new Uint8Array(0); visitorHit = new Uint8Array(0);
-  layout = { def: LOS_ANGELES, pickups: [], airborne: [], visitors: [], grid: { x0: 0, z0: 0, cols: 0, rows: 0, pitch: 96, road: 20 }, bounds: { x0: -8e5, x1: 8e5, y0: 0, y1: 100, z0: -8e5, z1: 8e5 } };
+  layout = { def: PLACES[0], pickups: [], airborne: [], visitors: [], grid: { x0: 0, z0: 0, cols: 0, rows: 0, pitch: 96, road: 20 }, bounds: { x0: -8e5, x1: 8e5, y0: 0, y1: 100, z0: -8e5, z1: 8e5 } };
   debris = { begin() {}, approach() {} }; destruct = { cellAt: () => -1 }; phys = { vehicleAt: () => false }; st = { top: 0 }; land = { wet: () => false, height: () => 0, out: () => false, streets: () => false }; hit = ''; wreck = { impact: (kind: string) => { this.hit = kind; } };
   flight: Flight;
-  constructor(readonly start: Start = { drop: false, place: 2 }, places: readonly Spot[] = PLACES, readonly space: SpaceLayout = { ...spaceLayout(), satellites: [], pickups: [], moon: [0, -1, 0] }) { this.satelliteHit = new Uint8Array(space.satellites.length); this.spaceTaken = new Uint8Array(space.pickups.length); this.flight = new Flight(this as unknown as Host, places); }
+  constructor(readonly start: Start = { drop: false, place: 2 }, places: readonly Spot[] = SEVEN, readonly space: SpaceLayout = { ...spaceLayout(), satellites: [], pickups: [], moon: [0, -1, 0] }) { this.satelliteHit = new Uint8Array(space.satellites.length); this.spaceTaken = new Uint8Array(space.pickups.length); this.flight = new Flight(this as unknown as Host, places); }
   emit(e: SimEvent) { this.events.push(e); } setPhase(p: string) { this.phase = p; this.phaseTime = 0; this.emit({ t: 'phase', phase: p } as SimEvent); }
   collect(p: { id: number }) { this.spaceTaken[p.id] = 1; } satelliteDown(i: number) { this.satelliteHit[i] = 1; } airborneDown() {} visitorDown() {} toTheMoon() { this.moon = true; this.setPhase('lunar'); }
   arrive(place: number, from: Vec3, to: Vec3, yaw: number) { this.arrived = [place, from, to, yaw]; this.setPhase('entry'); }
