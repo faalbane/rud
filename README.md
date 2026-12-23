@@ -57,6 +57,7 @@ npm run build
 Changing anything that affects the simulation (physics, an existing place, prices)? Bump `SIM_VERSION` in `src/config.ts`: it starts a new leaderboard season, because old
 replays no longer produce the same crash. To hide a player, run or name from the board, add it to `moderation.json`.
 
+Picking this up? [`AGENTS.md`](AGENTS.md) is the way in, for people and for agents: how to run, test and ship it, what must not happen, and where the work stands today ([`docs/STATUS.md`](docs/STATUS.md)).
 `docs/DESIGN.md` has the design and architecture, `docs/TESTING.md` what is checked where, and how.
 
 ## Credits
