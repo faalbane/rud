@@ -1,15 +1,18 @@
 // Plays the built game in a real browser, in real time, with automatic quality, and writes down how it ran. Meant for GitHub's Mac runners
 // (a real Apple GPU behind a virtual machine), works anywhere. The game itself is not changed: the served index.html gets one script tag.
 //
-//   node mac-probe.mjs --dist dist --out out [--browser chrome|chromium|shell|webkit|safari|stp] [--headed] [--runs 2]
+//   node mac-probe.mjs --dist dist --out out [--browser chrome|chromium|shell|webkit|safari|stp] [--headed] [--runs 3]
+//     --runs 3             1: LAUNCH the moment it works, over the globe to the first place, crash, tour, invoice.  2: R, the same dive again, R once more
+//                          two seconds after the impact, and that one to its end.  3: home, LAUNCH, over the globe to the second place
+//     --places 2,1         their numbers (src/sim/places)            --zone refinery      where the built-in autopilot crashes (a zone the place does not have = its first)
 //     --query 'q=low'      extra address parameters. Without them quality is automatic, as for a visitor
-//     --as M3              tell the game this is the graphics chip (its automatic quality goes by the name; the virtual Mac has a name it does not know).
-//                          Version 2 also times the card and may lower the tier all the same: for equal conditions use --query q=high --steady
+//     --as M3              tell the game this is the graphics chip (its automatic quality goes by the name; the virtual Mac has a name it does not know)
 //     --width 1440 --height 789 --dpr 2     the owner's window
-//     --zone refinery      where the built-in autopilot crashes      --pictures 1,2   the runs to photograph (none = clean numbers)
+//     --pictures 1,3       the runs to photograph (none = clean numbers)
 //     --limit 540          seconds, after which it stops and reports what it has      --load-only   start-up and shader compile times only
+//     --mbit 50 --ping 30  the line the files come over (Chrome only; 0 = as fast as this machine)
 //     --angle metal|d3d11-warp|swiftshader   Chrome's graphics backend   --trace   Chrome trace of the first run, for ui.perfetto.dev
-//     --bench              afterwards: milliseconds per frame of each quality tier, as fast as the card can
+//     --bench              afterwards: milliseconds per frame of each quality tier, over the globe and in a city, as fast as the card can
 //     --steady             hold the resolution: the game's own lowering of it is switched off (fair comparisons, best pictures)
 //     --canvas-pictures    also read every picture back from the canvas (happens by itself where the browser's own pictures are empty)
 //     --log-pictures       print the pictures into the log as text, for whoever can read the log but not download the artifact
@@ -24,11 +27,11 @@ import { createRequire } from 'node:module';
 import { arch, cpus, loadavg, platform, release, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { inflateSync } from 'node:zlib';
+import { gzipSync, inflateSync } from 'node:zlib';
 
-const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'runs', 'pictures', 'limit', 'angle', 'title', 'unpack', 'compare'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures'].map((k) => [k, { type: 'boolean' }]))) });
-const opt = { dist: 'dist', out: 'mac-probe', browser: 'chrome', query: '', as: '', width: '1440', height: '789', dpr: '2', zone: 'refinery', runs: '2', pictures: '1,2', limit: '540', angle: platform() === 'darwin' ? 'metal' : '', title: '', ...O };
-const W = +opt.width, H = +opt.height, DPR = +opt.dpr, RUNS = +opt.runs, SAFARI = opt.browser === 'safari' || opt.browser === 'stp', DIST = resolve(opt.dist), OUT = resolve(opt.out), photograph = new Set(opt.pictures.split(',').map(Number));
+const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'places', 'runs', 'pictures', 'limit', 'mbit', 'ping', 'angle', 'title', 'unpack', 'compare'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures'].map((k) => [k, { type: 'boolean' }]))) });
+const opt = { dist: 'dist', out: 'mac-probe', browser: 'chrome', query: '', as: '', width: '1440', height: '789', dpr: '2', zone: 'refinery', places: '2,1', runs: '3', pictures: '1,3', limit: '540', mbit: '50', ping: '30', angle: platform() === 'darwin' ? 'metal' : '', title: '', ...O };
+const W = +opt.width, H = +opt.height, DPR = +opt.dpr, RUNS = +opt.runs, PLACES = opt.places.split(',').map(Number), SAFARI = opt.browser === 'safari' || opt.browser === 'stp', DIST = resolve(opt.dist), OUT = resolve(opt.out), photograph = new Set(opt.pictures.split(',').map(Number));
 mkdirSync(OUT, { recursive: true });
 /** M3, 'M2 Pro' = what Chrome calls that chip; anything longer is taken as it stands. */
 const chip = /^(Apple )?M\d/.test(opt.as) ? `ANGLE (Apple, ANGLE Metal Renderer: Apple ${opt.as.replace('Apple ', '')}, Unspecified Version)` : opt.as;
@@ -40,11 +43,11 @@ if (opt.unpack) {
   process.exit(0);
 }
 if (opt.compare) {
-  const found = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? found(join(d, e.name)) : e.name === 'report.json' ? [join(d, e.name)] : [])), rows = [['leg', 'browser', 'graphics', 'run', 'phase', 'median ms', 'p95', 'longest', '>20ms %', 'cpu ms', 'drawn at', 'tier']], starts = [['leg', 'done', 'empty page', 'LAUNCH s', 'city s', 'waited s', 'programs', 'sharpness, run 1: orbit dive crash', 'errors']];
+  const found = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? found(join(d, e.name)) : e.name === 'report.json' ? [join(d, e.name)] : [])), rows = [['leg', 'browser', 'graphics', 'run', 'phase', 'median ms', 'p95', 'longest', '>20ms %', 'cpu ms', 'drawn at', 'tier']], starts = [['leg', 'done', 'empty page', 'first paint', 'menu', 'LAUNCH', 'all ready', 'retry ms', 'programs', 'sharpness, run 1: orbit dive crash', 'errors']];
   for (const f of found(resolve(opt.compare)).sort()) {
     const r = JSON.parse(readFileSync(f, 'utf8')), leg = r.title || basename(dirname(f)), gl = (r.page?.gl?.renderer ?? r.control?.renderer ?? '?').replace(/^ANGLE \(|, Unspecified Version\)$/g, '').replace('Apple, ANGLE Metal Renderer: ', 'Metal: ').slice(0, 44), m = r.page?.marks ?? {}, t = (k) => (m[k] === undefined ? '-' : (m[k] / 1000).toFixed(1)), fine = (n) => r.pictures.find((p) => p.name === n)?.crisp ?? '-';
-    starts.push([leg, r.finished ? 'yes' : 'NO', r.control?.intervals ? `${r.control.intervals.median} ms, ${r.control.intervals.over20}% late` : '-', t('rud:launch'), t('rud:city'), r.page ? (r.page.held / 1000).toFixed(1) : '-', r.page?.link?.n, `${fine('1-orbit')} ${fine('1-dive')} ${fine('1-crash')}`, r.page?.errors?.length ?? '-']);
-    for (const p of r.phases ?? []) if (/orbit|dive|crash|tour|^menu$/.test(p.phase)) rows.push([leg, (r.browser?.name ?? '').slice(0, 34), gl, p.run, p.phase, p.frames?.median, p.frames?.p95, p.frames?.longest, p.frames?.over20, p.cpu?.median, p.from === p.to ? p.to : `${p.from}>${p.to}`, p.tier]);
+    starts.push([leg, r.finished ? 'yes' : 'NO', r.control?.intervals ? `${r.control.intervals.median} ms, ${r.control.intervals.over20}% late` : '-', t('first-contentful-paint'), t('rud:menu'), t('rud:launch'), t('rud:ready'), (r.retries ?? []).join(' ') || '-', r.page?.link?.n, `${fine('1-orbit')} ${fine('1-dive')} ${fine('1-crash')}`, r.page?.errors?.length ?? '-']);
+    for (const p of r.phases ?? []) if (/orbit|entry|dive|crash|tour|^home$/.test(p.phase)) rows.push([leg, (r.browser?.name ?? '').slice(0, 34), gl, p.run, p.phase, p.frames?.median, p.frames?.p95, p.frames?.longest, p.frames?.over20, p.cpu?.median, p.from === p.to ? p.to : `${p.from}>${p.to}`, p.tier]);
   }
   console.log(`\n${table(starts)}\n\n${table(rows)}\n`); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown(starts)}\n\n${markdown(rows)}\n`); process.exit(0);
 }
@@ -52,7 +55,7 @@ if (opt.compare) {
 // ── In the page, before anything of the game ─────────────────────────────────────────────────────
 /** Records frames, marks, long tasks, compile times and quality changes. Self-contained: it is served as text. */
 function recorder(cfg) {
-  const now = () => performance.now(), P = (window.__probe = { cfg, frames: [], labels: [], marks: {}, long: [], loaf: [], heap: [], quality: [], errors: [], events: [], blocked: {}, gl: null, contexts: 0, link: { n: 0, first: 0, last: 0, askedMs: 0, longestAsk: 0 }, calls: {}, presses: [], due: [], shooting: 0, held: 0, grabs: {}, run: 0 });
+  const now = () => performance.now(), P = (window.__probe = { cfg, frames: [], labels: [], marks: {}, long: [], loaf: [], heap: [], quality: [], errors: [], events: [], blocked: {}, gl: null, contexts: 0, link: { n: 0, first: 0, last: 0, askedMs: 0, longestAsk: 0 }, calls: {}, presses: [], due: [], shooting: 0, slow: [], atLaunch: null, grabs: {}, run: 0 });
   if (cfg.dpr && Math.abs(devicePixelRatio - cfg.dpr) > 0.01) { Object.defineProperty(window, 'devicePixelRatio', { get: () => cfg.dpr, configurable: true }); P.events.push([now(), 'pixel ratio emulated']); }
   // ── the network ends here ──
   const own = (u) => { try { const x = new URL(String(u?.url ?? u), location.href); return x.origin === location.origin || x.protocol === 'blob:' || x.protocol === 'data:'; } catch { return false; } }, stop = (u) => { const h = (() => { try { return new URL(String(u?.url ?? u), location.href).host; } catch { return '?'; } })(); P.blocked[h] = (P.blocked[h] ?? 0) + 1; };
@@ -86,18 +89,20 @@ function recorder(cfg) {
     for (const k of ['texImage2D', 'texSubImage2D', 'texStorage2D', 'texStorage3D', 'texSubImage3D', 'bufferData', 'renderbufferStorageMultisample', 'readPixels', 'generateMipmap']) if (G[k]) timed(k);
   }
   // ── every frame ──
-  const game = () => window.__rud?.game, LABEL = { approach: 'dive' }, label = (g) => { const s = g?.state; return !P.marks['rud:launch'] && !window.__ready && s !== 'run' ? 'loading' : s === 'run' ? LABEL[g.s?.sim.phase] ?? g.s?.sim.phase ?? 'run' : s === 'menu' ? (P.marks['rud:city'] || window.__ready ? 'menu' : 'menu (city not ready)') : s ?? 'loading'; };
-  let cpu = 0, hooked = null, last = 0, was = '', q = '', since = {};
+  const game = () => window.__rud?.game, label = (g) => { const st = g?.state, p = g?.s?.sim.phase; return !P.marks['rud:launch'] && !window.__ready ? 'loading' : st === 'home' ? (g.stage.ready > 0 ? 'home' : 'home, building') : st === 'flight' || st === 'crash' || st === 'replay' ? (p === 'approach' ? 'dive' : p) : st ?? 'loading'; };
+  let cpu = 0, hooked = null, last = 0, was = '', q = '', since = {}, run = null, hit = 0, links = 0, sent = 0;
   /** A picture must not look like a slow computer to the game's automatic quality: those frames are kept from it. */
   const hook = (g) => { hooked = g; const frame = g.frame, E = g.engine, adapt = E.adapt; g.frame = function (...a) { const t = now(); try { return frame.apply(g, a); } finally { cpu += now() - t; if (P.wantGrab) { const n = P.wantGrab; P.wantGrab = null; grab(g, n); } } }; if (typeof adapt === 'function') E.adapt = function (...a) { if (P.shooting || cfg.steady) return; return adapt.apply(E, a); }; };
   const loop = (t) => {
     requestAnimationFrame(loop); const g = game(); if (g && g.engine && hooked !== g) hook(g); const l = label(g), s = g?.s?.sim, E = g?.engine;
-    if (l !== was) { P.events.push([now(), `${was || 'start'} -> ${l}`]); if (l === 'orbit' && was !== 'orbit') P.run++; was = l; since = { t: now() }; }
-    if (E?.quality && E.stats) { const k = `${E.quality.tier} ${E.stats.w}x${E.stats.h} @${E.stats.scale}`; if (k !== q) { P.quality.push([Math.round(now()), P.run, l, E.quality.tier, E.stats.w, E.stats.h, E.stats.scale, E.canvas?.width ?? 0, E.canvas?.height ?? 0]); q = k; } if (g.waited > 0 && l !== 'loading') P.held += last ? t - last : 0; }
+    if (l !== was) { P.events.push([now(), `${was || 'start'} -> ${l}`]); was = l; since = { t: now() }; } if (g?.s && g.s !== run) { P.run++; hit = 0; } run = g?.s; if (s && !hit && s.sinceImpact >= 0) hit = now(); if (!P.atLaunch && P.marks['rud:launch']) P.atLaunch = { programs: P.link.n };
+    if (E?.quality && E.stats) { const k = `${E.quality.tier} ${E.stats.w}x${E.stats.h} @${E.stats.scale}`; if (k !== q) { P.quality.push([Math.round(now()), P.run, l, E.quality.tier, E.stats.w, E.stats.h, E.stats.scale, E.canvas?.width ?? 0, E.canvas?.height ?? 0]); q = k; } }
     let i = P.labels.indexOf(l); if (i < 0) i = P.labels.push(l) - 1;
-    if (last) P.frames.push([+t.toFixed(1), +(t - last).toFixed(2), i, P.run, P.shooting ? 1 : 0, +cpu.toFixed(1), E?.stats.scale ?? 0, E?.stats.calls ?? 0, E?.stats.triangles ?? 0]); last = t; cpu = 0;
+    if (last) P.frames.push([+t.toFixed(1), +(t - last).toFixed(2), i, P.run, P.shooting ? 1 : 0, +cpu.toFixed(1), E?.stats.scale ?? 0, E?.stats.calls ?? 0, E?.stats.triangles ?? 0]); let up = 0; for (const k in P.calls) up += P.calls[k].ms;
+    // a frame is late because of what was done after the one before it
+    if (last && t - last > 40 && l !== 'loading' && !P.shooting) P.slow.push([Math.round(t), Math.round(t - last), l, P.run, g?.stage?.work.did ?? '', P.link.n - links, Math.round(up - sent), Math.round(cpu)]); links = P.link.n; sent = up; last = t; cpu = 0;
     // moments worth a picture, by the clock of the simulation
-    if (s && P.run) for (const [name, ok] of [['orbit', l === 'orbit' && s.phaseTime > 3], ['dive', l === 'dive' && s.phaseTime > 1.6], ['impact', s.sinceImpact > 8], ['crash', s.sinceImpact > 240] /* steps of 1/60 s */, ['tour', l === 'tour' && now() - since.t > 2500], ['invoice', l === 'invoice' && now() - since.t > 1500]]) { const k = `${P.run}-${name}`; if (ok && !(k in P.grabs)) { P.grabs[k] = null; P.due.push(k); } }
+    const after = hit ? now() - hit : -1; if (s && P.run) for (const [name, ok] of [['orbit', l === 'orbit' && s.phaseTime > 3], ['entry', l === 'entry' && s.phaseTime > 0.5], ['dive', l === 'dive' && s.phaseTime > 1.6], ['impact', after > 120], ['crash-1s', after > 1000 && l === 'crash'], ['crash-3s', after > 3000 && l === 'crash'], ['crash-8s', after > 8000 && l === 'crash'], ['tour', l === 'tour' && now() - since.t > 2500], ['invoice', l === 'invoice' && now() - since.t > 1500]]) { const k = `${P.run}-${name}`; if (ok && !(k in P.grabs)) { P.grabs[k] = null; P.due.push(k); } }
   };
   requestAnimationFrame(loop);
   // ── pictures without the browser's help: the exact frame, 3D and instruments, at the canvas's own resolution ──
@@ -109,7 +114,7 @@ function recorder(cfg) {
   };
   P.grab = (name) => { P.wantGrab = name; };
   /** Everything so far, without the pictures. */
-  P.report = () => { const g = game(), n = performance.getEntriesByType('navigation')[0]; return JSON.stringify({ ...P, grabs: undefined, cfg: undefined, now: Math.round(now()), state: g ? { state: g.state, phase: g.s?.sim.phase, total: g.s?.sim.total, tier: g.engine?.quality.tier, stats: g.engine?.stats, overloaded: g.engine?.governor?.overloaded } : null, window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, screen: [screen.width, screen.height], visible: document.visibilityState, focus: document.hasFocus() }, ua: navigator.userAgent, cores: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? null, nav: n ? { responseEnd: Math.round(n.responseEnd), dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd) } : null, crash: g?.lastSummary ? { total: g.lastSummary.total, code: g.lastSummary.code } : null }); };
+  P.report = () => { const g = game(), n = performance.getEntriesByType('navigation')[0]; return JSON.stringify({ ...P, grabs: undefined, cfg: undefined, now: Math.round(now()), programs: window.__rud?.programs?.() ?? [], times: g?.times, timeline: performance.getEntriesByType('mark').filter((m) => m.name.startsWith('rud:')).map((m) => [Math.round(m.startTime), m.name.slice(4)]), early: (() => { const at = P.marks['rud:launch'] ?? 1e9, f = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')].filter((e) => e.startTime < at); return { files: f.length, kB: Math.round(f.reduce((s, e) => s + (e.encodedBodySize || 0), 0) / 1024), there: Math.round(f.filter((e) => e.responseEnd <= at).reduce((s, e) => s + (e.encodedBodySize || 0), 0) / 1024) }; })(), state: g ? { state: g.state, phase: g.s?.sim.phase, total: g.s?.sim.total, tier: g.engine?.quality.tier, stats: g.engine?.stats, overloaded: g.engine?.governor?.overloaded } : null, window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, screen: [screen.width, screen.height], visible: document.visibilityState, focus: document.hasFocus() }, ua: navigator.userAgent, cores: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? null, nav: n ? { responseEnd: Math.round(n.responseEnd), dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd) } : null, crash: g?.summary ? { total: g.summary.total, code: g.summary.code, place: g.summary.place } : null }); };
 }
 
 /**
@@ -141,7 +146,7 @@ function readPng(buf) {
 }
 
 // ── The site, from this machine only ─────────────────────────────────────────────────────────────
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.bin': 'application/octet-stream' }, PACKED = /\.(html|js|css|wasm|glb|json|svg|bin)$/;
 const BOARD = { v: 2, updated: 1, top: [['MAVIS', 12.5e9], ['DUTCH', 9.77e9], ['KERB', 6.1e9]].map(([name, score], i) => ({ id: 't' + i, name, score, at: 1.79e9, code: 'A' + 'ABC'[i], verified: true, place: 'the Consulting Firm' })), doom: [], recent: [] };
 /** Red element, green 2D canvas, blue WebGL canvas: does this machine keep 60 Hz with nothing to do, and does the browser draw at all? */
 const CONTROL = `<!doctype html><meta charset=utf-8><title>control</title><style>html,body{margin:0;height:100%;overflow:hidden}div,canvas{position:absolute;top:0;height:100%;width:33.4%}</style><div style="left:0;background:#e01818"></div><canvas id=a style="left:33.3%" width=300 height=300></canvas><canvas id=b style="left:66.6%" width=300 height=300></canvas><script>
@@ -150,12 +155,14 @@ window.__control=()=>{const d=t.slice(10).map((x,i,v)=>i?x-v[i-1]:0).slice(1),e=
 async function serve() {
   const cfg = { dpr: SAFARI ? DPR : 0, as: chip, steady: !!opt.steady, board: BOARD }, index = readFileSync(join(DIST, 'index.html'), 'utf8').replace(/<head>/i, '<head><script src="__probe.js"></script>');
   const guard = { 'content-security-policy': "connect-src 'self' blob: data:", 'cache-control': 'max-age=600' };
+  const small = new Map(), pack = (f) => { let b = small.get(f); if (!b) small.set(f, (b = gzipSync(readFileSync(f)))); return b; };
   const srv = createServer((q, r) => {
     const p = decodeURIComponent(new URL(q.url, 'http://x').pathname), send = (code, type, body) => { r.writeHead(code, { 'content-type': type, ...guard }); r.end(body); };
     if (p === '/rud/' || p === '/rud/index.html') return send(200, MIME['.html'], index);
     if (p === '/rud/__probe.js') return send(200, MIME['.js'], `window.__crispOf=${crispOf};(${recorder})(${JSON.stringify(cfg)});`);
     if (p === '/rud/__control') return send(200, MIME['.html'], CONTROL);
     const f = p.startsWith('/rud/') ? resolve(DIST, p.slice(5)) : ''; if (!f.startsWith(DIST + sep) || !existsSync(f) || statSync(f).isDirectory()) return send(404, 'text/plain', 'not here');
+    if (PACKED.test(f)) { const b = pack(f); r.writeHead(200, { 'content-type': MIME[extname(f)], 'content-encoding': 'gzip', 'content-length': b.length, ...guard }); r.end(b); return; } // as GitHub Pages does
     send(200, MIME[extname(f)] ?? 'application/octet-stream', readFileSync(f));
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); return { srv, base: `http://127.0.0.1:${srv.address().port}/rud/` };
@@ -170,6 +177,7 @@ async function openPlaywright(base) {
   const pw = playwright(), webkit = opt.browser === 'webkit', angle = opt.angle && !webkit ? ['--use-gl=angle', `--use-angle=${opt.angle}`, ...(opt.angle === 'swiftshader' ? ['--enable-unsafe-swiftshader'] : ['--enable-gpu'])] : [], args = webkit ? [] : [...angle, '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--window-position=0,0'];
   const browser = await (webkit ? pw.webkit : pw.chromium).launch({ headless: !opt.headed, args, ...(opt.browser === 'chrome' ? { channel: 'chrome' } : opt.browser === 'chromium' ? { channel: 'chromium' } : {}) });
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, reducedMotion: 'no-preference' }), page = await ctx.newPage(), said = new Set();
+  if (!webkit && +opt.mbit) { const c = await ctx.newCDPSession(page); await c.send('Network.enable'); await c.send('Network.emulateNetworkConditions', { offline: false, latency: +opt.ping, downloadThroughput: +opt.mbit * 125000, uploadThroughput: 1.25e6 }); }
   await ctx.route((u) => !u.href.startsWith(new URL(base).origin) && u.protocol.startsWith('http'), (r) => r.abort());
   page.on('crash', () => said.add('THE TAB CRASHED')); page.on('console', (m) => { if (/^(warning|error)$/.test(m.type()) && said.size < 40 && !/Content Security Policy|ERR_FAILED|preload/.test(m.text())) said.add(`${m.type()}: ${m.text().slice(0, 240)}`); });
   let gpu = null; if (!webkit) try { const c = await browser.newBrowserCDPSession(), i = await within(c.send('SystemInfo.getInfo'), 15000, 'SystemInfo'); gpu = { devices: i.gpu.devices, features: i.gpu.featureStatus, workarounds: i.gpu.driverBugWorkarounds, model: i.modelName }; } catch (e) { gpu = { error: e.message }; }
@@ -206,7 +214,7 @@ function markdown(rows) { return [rows[0], rows[0].map(() => '---'), ...rows.sli
 const R = { title: opt.title, when: new Date().toISOString(), commit: process.env.PROBE_COMMIT ?? process.env.GITHUB_SHA ?? null, options: opt, machine: { os: `${platform()} ${release()} ${arch()}`, image: [process.env.ImageOS, process.env.ImageVersion].filter(Boolean).join(' ') || null, cpu: cpus()[0]?.model, cores: cpus().length, memoryGB: +(totalmem() / 2 ** 30).toFixed(1) }, browser: null, control: null, start: {}, phases: [], pictures: [], notes: [] };
 const { srv, base } = await serve(); let D = null, last = null, blind = !!opt['canvas-pictures'], finished = false;
 const note = (s) => { R.notes.push(`${secs().toFixed(0)}s ${s}`); say('NOTE', s); };
-const ask = (js, ms = 30000) => within(D.eval(js), ms, 'the page'), peek = async () => JSON.parse(await ask(`JSON.stringify((()=>{const P=window.__probe,g=window.__rud?.game;return{run:P?.run??0,label:P?.labels[P.frames.at(-1)?.[2]]??'',launch:!!(P?.marks['rud:launch']||window.__ready),city:!!(P?.marks['rud:city']||window.__ready),state:g?.state??'',due:P?.due??[],dead:!!document.querySelector('.scr.on.fatal,#boot.dead')}})())`));
+const ask = (js, ms = 30000) => within(D.eval(js), ms, 'the page'), peek = async () => JSON.parse(await ask(`JSON.stringify((()=>{const P=window.__probe,g=window.__rud?.game,s=g?.s?.sim;return{run:P?.run??0,label:P?.labels[P.frames.at(-1)?.[2]]??'',launch:!!(P?.marks['rud:launch']||window.__ready),built:!!P?.marks['rud:ready'],state:g?.state??'',step:s?.step??-1,hit:s?.sinceImpact??-1,place:s?.place??0,due:P?.due??[],dead:!!document.querySelector('.scr.on.fatal,#boot.dead')}})())`));
 /** The keyboard, as a player would. If the driver's key does not reach the page, by hand, and say so. */
 async function key(k, by, ok) { await D.press(k); const t = secs(); for (let byHand = false; ; await sleep(40)) { const s = await peek(); if (ok(s)) return s; if (!byHand && secs() - t > 6) { byHand = true; note(`the ${k} key did nothing for 6 s: ${by} called instead`); await ask(`void window.__rud.game.${by}()`); } if (secs() - t > 40) throw new Error(`${k} did nothing`); } }
 const collect = async () => { try { last = JSON.parse(await ask('window.__probe.report()', 60000)); } catch (e) { note('could not collect: ' + e.message); } return last; };
@@ -221,7 +229,7 @@ async function picture(name) {
 }
 const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
-async function follow(done, shoot) { let was = ''; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.label !== was) { say(`run ${s.run}: ${s.label}`, s.city ? '' : '(the city is still being built)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
+async function follow(done, shoot) { let was = ''; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.label !== was) { say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
 
 const untrace = async () => { const t = D?.trace; if (!t) return; D.trace = null; await within(t.stop(), 60000, 'trace').then(() => say('trace.json written'), (e) => note(e.message)); };
 async function visit() {
@@ -232,15 +240,21 @@ async function visit() {
   if (D.trace) await D.trace.start().catch((e) => note('trace: ' + e.message));
   const t0 = secs(); await D.goto(base + (opt.query ? '?' + opt.query : '')); let s = null; while (!(s = await peek().catch(() => null))?.launch) { if (secs() > +opt.limit || s?.dead) throw new Error(s?.dead ? 'the game gave up while loading' : 'LAUNCH never became ready'); await sleep(60); }
   R.start.launchSeen = +(secs() - t0).toFixed(1); say(`LAUNCH works after ${R.start.launchSeen} s`);
-  if (opt['load-only']) { for (;;) { s = await peek().catch(() => s); if (s.city) break; if (secs() > +opt.limit) throw new Error('the city never became ready'); await sleep(250); } await sleep(1500); await picture('menu'); await collect(); await untrace(); finished = true; return; }
-  if (photograph.size) await picture('0-menu');
-  await ask(`(()=>{const g=window.__rud.game;g.autopilot=g.pilot(${JSON.stringify(opt.zone)},{burn:true});return 1})()`); const pressed = secs(); await key('Space', 'start', (x) => x.state === 'run'); R.start.flying = +(secs() - pressed).toFixed(2);
-  for (let run = 1; run <= RUNS; run++) {
-    if (run > 1) await key('KeyR', 'retry', (x) => x.run === run);
-    const load = loadavg()[0]; await follow((x) => x.run === run && x.label === 'invoice', photograph.has(run)); const seen = secs(); await follow(() => secs() - seen > 2.5, photograph.has(run)); await collect(); say(`run ${run} is over: ${last?.crash?.total?.toLocaleString('en')} dollars, load average ${load.toFixed(1)} -> ${loadavg()[0].toFixed(1)}`); if (run === 1) await untrace();
-  }
-  await key('Escape', 'menu', (x) => x.label.startsWith('menu')); await sleep(4000); if (photograph.size) await picture('9-menu'); await collect(); finished = true;
-  if (opt.bench) try { say('bench'); R.bench = JSON.parse(await ask(`(async()=>{const g=window.__rud.game,E=g.engine,gl=E.renderer.getContext(),px=new Uint8Array(4),out=[];for(const t of ['low','medium','high','ultra']){E.setTier(t);g.ctx.quality=E.quality;await new Promise(r=>setTimeout(r,2500));g.freeze(true);const v=[];for(let i=0;i<6;i++){const a=performance.now();for(let k=0;k<4;k++)g.frame(1/60);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);v.push((performance.now()-a)/4);await new Promise(r=>setTimeout(r,0));}v.sort((a,b)=>a-b);out.push({tier:t,size:E.stats.w+'x'+E.stats.h,ms:+v[3].toFixed(1)});g.freeze(false);}return JSON.stringify(out)})()`, 180000)); } catch (e) { note('bench: ' + e.message); }
+  if (opt['load-only']) { for (;;) { s = await peek().catch(() => s); if (s.built) break; if (secs() > +opt.limit) throw new Error('the world was never complete'); await sleep(250); } await sleep(1500); await picture('home'); await collect(); await untrace(); finished = true; return; }
+  // 1: whoever is quick. LAUNCH the moment it works, with everything else still being built behind the picture.
+  const fly = (place) => ask(`void (window.__rud.game.autopilot=window.__rud.pilot(${JSON.stringify(opt.zone)},{burn:true,place:${place}}))`), toTheEnd = async (run) => { const load = loadavg()[0]; await follow((x) => x.run === run && x.label === 'invoice', photograph.has(run)); const seen = secs(); await follow(() => secs() - seen > 2.5, photograph.has(run)); await collect(); say(`run ${run} is over: ${last?.crash?.total?.toLocaleString('en')} dollars at place ${last?.crash?.place}, load average ${load.toFixed(1)} -> ${loadavg()[0].toFixed(1)}`); };
+  await fly(PLACES[0]); const pressed = secs(); await key('Space', 'start', (x) => x.state === 'flight'); R.start.flying = +(secs() - pressed).toFixed(2); await toTheEnd(1); await untrace();
+  // 2: R on the invoice, R in the middle of the crash
+  const retry = async (run) => { await key('KeyR', 'retry', (x) => x.run === run); await sleep(300); (R.retries ??= []).push(Math.round(await ask('window.__rud.game.times.retry'))); };
+  if (RUNS > 1) { await retry(2); await follow((x) => x.hit > 120 || x.label === 'invoice', false); await retry(3); await toTheEnd(3); }
+  // 3: home, and across the globe to somewhere else
+  await key('Escape', 'menu', (x) => x.label.startsWith('home')); await sleep(4000); if (photograph.size) await picture('9-home'); await collect();
+  if (RUNS > 2) { await fly(PLACES[1] ?? PLACES[0]); await ask(`void window.__rud.game.start(${PLACES[1] ?? PLACES[0]})`); photograph.add(4); await toTheEnd(4); }
+  finished = true;
+  if (opt.bench) try {
+    say('bench'); R.bench = JSON.parse(await ask(`(async()=>{const R=window.__rud,g=R.game,E=g.engine,gl=E.renderer.getContext(),px=new Uint8Array(4),out=[],nap=(ms)=>new Promise(r=>setTimeout(r,ms));for(const t of ['low','medium','high','ultra']){g.freeze(false);g.menu();g.stage.setTier(t);await nap(2500);while(g.stage.work.open.length)await nap(100);g.freeze(true);
+      for(const where of ['globe','city']){R.dropIn(${PLACES[0]});if(where==='globe'){g.menu();g.start();R.step(1/60,20);}else{R.until('approach');R.skip(2);}const v=[];for(let i=0;i<6;i++){const a=performance.now();for(let k=0;k<4;k++)g.frame(1/240);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);v.push((performance.now()-a)/4);await nap(0);}v.sort((a,b)=>a-b);out.push({tier:t+' '+where,size:E.stats.w+'x'+E.stats.h,ms:+v[3].toFixed(1)});}}g.freeze(false);g.menu();return JSON.stringify(out)})()`, 240000));
+  } catch (e) { note('bench: ' + e.message); }
 }
 function publish() {
   const r = last; for (const p of R.pictures) if (p.file.endsWith('.png')) try { const i = readPng(readFileSync(join(OUT, p.file))); Object.assign(p, { w: i.w, h: i.h, ...crispOf(i.d, i.w, i.h, i.n) }); } catch (e) { p.error = e.message; }
@@ -248,10 +262,12 @@ function publish() {
   R.said = [...(D?.said ?? [])]; R.finished = finished; writeFileSync(join(OUT, 'report.json'), JSON.stringify(R, null, 1));
   const gpu = r?.gl?.renderer ?? R.control?.renderer ?? '?', soft = /swiftshader|llvmpipe|basic render|software/i.test(gpu), m = r?.marks ?? {}, q = r?.quality ?? [], ms = (k) => (m[k] === undefined ? '-' : (m[k] / 1000).toFixed(1) + ' s');
   const head = [`${opt.title || 'probe'}: ${R.browser?.name ?? opt.browser}, ${R.machine.cpu}, ${R.machine.cores} cores, ${R.machine.memoryGB} GB, ${R.machine.image ?? R.machine.os}`, `graphics: ${gpu}${soft ? '   << SOFTWARE, NOT A REAL GRAPHICS CARD' : ''}${opt.as ? `   (the game asked ${r?.told ?? 0} times and was told: ${chip})` : ''}`, `limits: texture ${r?.gl?.maxTexture}, samples ${r?.gl?.maxSamples}, half-float target ${r?.gl?.hdr}, parallel compile ${r?.gl?.parallelCompile}`,
-    `empty page: ${JSON.stringify(R.control?.intervals)}, drawn: ${JSON.stringify(R.control?.drawn && { ...R.control.drawn, pixels: undefined })}`, `start: first paint ${ms('first-contentful-paint')}, menu ${ms('rud:menu')}, LAUNCH ${ms('rud:launch')}, city ${ms('rud:city')}, all ready ${ms('rud:ready')}; SPACE to flight ${R.start.flying ?? '-'} s; clock held waiting for the city ${((r?.held ?? 0) / 1000).toFixed(1)} s`,
-    `shaders: ${r?.link.n} programs, linked between ${((r?.link.first ?? 0) / 1000).toFixed(1)} and ${((r?.link.last ?? 0) / 1000).toFixed(1)} s, main thread waited ${Math.round(r?.link.askedMs ?? 0)} ms for them (longest ${Math.round(r?.link.longestAsk ?? 0)} ms)`, `quality: ${q.map((x) => `${(x[0] / 1000).toFixed(1)}s ${x[2]} ${x[3]} ${x[4]}x${x[5]} (${x[6]})`).join('  ->  ') || '-'}`];
+    `empty page: ${JSON.stringify(R.control?.intervals)}, drawn: ${JSON.stringify(R.control?.drawn && { ...R.control.drawn, pixels: undefined })}`, `start: first paint ${ms('first-contentful-paint')}, menu ${ms('rud:menu')}, live scene ${ms('rud:scene')}, LAUNCH ${ms('rud:launch')}, everything built ${ms('rud:ready')}; before LAUNCH ${r?.early?.kB} kB in ${r?.early?.files} files (${r?.early?.there} kB there) over ${+opt.mbit && !SAFARI && opt.browser !== 'webkit' ? `${opt.mbit} Mbit/s, ${opt.ping} ms` : 'the local line'}; SPACE to flight ${R.start.flying ?? '-'} s; key R to picture ${(R.retries ?? []).join(', ') || '-'} ms`,
+    `shaders: ${r?.atLaunch?.programs} programs asked for before LAUNCH, ${r?.link.n} in all, between ${((r?.link.first ?? 0) / 1000).toFixed(1)} and ${((r?.link.last ?? 0) / 1000).toFixed(1)} s, main thread waited ${Math.round(r?.link.askedMs ?? 0)} ms for them (longest ${Math.round(r?.link.longestAsk ?? 0)} ms)`, `quality: ${q.map((x) => `${(x[0] / 1000).toFixed(1)}s ${x[2]} ${x[3]} ${x[4]}x${x[5]} (${x[6]})`).join('  ->  ') || '-'}`];
   const rows = [['run', 'phase', 's', 'frames', 'median ms', 'p95', 'longest', '>20ms %', 'cpu ms', 'cpu p95', 'drawn at', 'tier', 'changes', 'long tasks', 'worst', 'heap MB', 'calls', 'tris k'], ...R.phases.map((p) => [p.run, p.phase, p.seconds, p.frames?.n, p.frames?.median, p.frames?.p95, p.frames?.longest, p.frames?.over20, p.cpu?.median, p.cpu?.p95, p.from === p.to ? p.to : `${p.from}>${p.to}`, p.tier, p.changes, p.longTasks?.n, p.longTasks?.longest, p.heapMB, p.drawCalls, Math.round(p.triangles / 1000)])];
-  const pics = R.pictures.map((p) => `${p.name} ${p.w}x${p.h}${p.crisp != null ? ` sharpness ${p.crisp}` : ''}`).join(', '), tail = [`pictures: ${pics || 'none'}   (sharpness: no absolute scale, compare the same moment at the same window size only; whether the picture is enlarged is in the column drawn at)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (menu, no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
+  const pics = R.pictures.map((p) => `${p.name} ${p.w}x${p.h}${p.crisp != null ? ` sharpness ${p.crisp}` : ''}`).join(', '), slow = [...(r?.slow ?? [])].filter((x) => x[3]).sort((a, b) => b[1] - a[1]).slice(0, 25).sort((a, b) => a[0] - b[0]), built = [...(r?.programs ?? [])].sort((a, b) => a.drawn - b.drawn), tail = [`frames over 40 ms once flying (${(r?.slow ?? []).filter((x) => x[3]).length}, the 25 longest): ${slow.map(([t, d, l, , did, links, up, own]) => `${(t / 1000).toFixed(1)}s ${d} ms ${l}${did ? ` [${did}]` : ''}${links ? ` +${links} programs` : ''}${up > 4 ? ` upload ${up}` : ''}${own > 20 ? ` own ${own}` : ''}`).join(' | ') || 'none'}`,
+    `programs as they were drawn first (whose/what asked>compiled>drawn, ms it held up the card): ${built.map((b) => `${b.of}/${b.name} ${[b.asked, b.linked, b.drawn].map((x) => (x / 1000).toFixed(1)).join('>')} ${b.cost}`).join(' | ') || '-'}`, `timeline: ${(r?.timeline ?? []).map(([t, n]) => `${n} ${(t / 1000).toFixed(1)}`).join(', ')}`,
+    `pictures: ${pics || 'none'}   (sharpness: no absolute scale, compare the same moment at the same window size only; whether the picture is enlarged is in the column drawn at)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
   console.log(`\n${'='.repeat(120)}\n${head.join('\n')}\n\n${table(rows)}\n\n${tail.join('\n')}\n${'='.repeat(120)}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${head[0]}\n\n${head.slice(1).map((l) => `- ${l}`).join('\n')}\n\n${markdown(rows)}\n\n${tail.map((l) => `- ${l.replaceAll('\n', '<br>')}`).join('\n')}\n\n`);
 }
