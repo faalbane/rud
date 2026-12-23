@@ -31,7 +31,7 @@ export type State = 'boot' | 'home' | 'flight' | 'crash' | 'replay' | 'tour' | '
 /** HUD on, stick live, and how much may be done behind the picture. */
 const RULES: Record<State, { hud: boolean; stick: boolean; pace: Pace }> = {
   boot: { hud: false, stick: false, pace: 'blank' }, home: { hud: false, stick: false, pace: 'menu' }, flight: { hud: true, stick: true, pace: 'flight' }, crash: { hud: true, stick: true, pace: 'crash' },
-  replay: { hud: true, stick: false, pace: 'flight' }, tour: { hud: true, stick: true, pace: 'still' }, invoice: { hud: false, stick: false, pace: 'still' }, clip: { hud: false, stick: false, pace: 'blank' },
+  replay: { hud: true, stick: false, pace: 'flight' }, tour: { hud: true, stick: true, pace: 'tour' }, invoice: { hud: false, stick: false, pace: 'still' }, clip: { hud: false, stick: false, pace: 'blank' },
 };
 /** From here on R means "again". */
 const OVER = new Set<State>(['crash', 'tour', 'invoice']);
@@ -58,8 +58,8 @@ export class Game implements GameHost, ReplayHost {
   // ── Start ────────────────────────────────────────────────────────────────────────────────────
   /** The still of the first scene is up and the buttons work when this begins. First that scene comes alive, then LAUNCH works, then the rest of the world is built behind it. */
   async load(tier: QualityTier): Promise<void> {
-    const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
-    this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; this.director = new Director(E.camera);
+    performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = q.get('q') as QualityTier | null; this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
+    this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); E.onRestored = () => location.reload(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     const scene = S.home(); this.parked = createSim(LAUNCH);
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus }; await scene;
@@ -193,7 +193,7 @@ export class Game implements GameHost, ReplayHost {
   };
   /** How much may be done behind this picture. */
   private pacing(): Pace {
-    if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if ((this.s && this.stage.missing(this.s.sim)) || this.curtain === 1) return 'still'; if (st !== 'flight' && st !== 'replay') return RULES[st].pace;
+    if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if ((this.s && this.stage.missing(this.s.sim)) || this.curtain === 1) return 'held'; if (p === 'docking' || (this.s?.sim.tli ?? 0) > 0) return 'still'; // on his way to the Moon: now it matters if (st !== 'flight' && st !== 'replay') return RULES[st].pace;
     return p === 'entry' || p === 'approach' ? 'dive' : p === 'crash' || p === 'settled' ? 'crash' : 'flight';
   }
   /** One presentation frame of `dt` real seconds. */

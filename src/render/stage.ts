@@ -43,7 +43,9 @@ const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number,
   space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], fx: ['./fx3/index.ts', 'createFx', 2, true, false],
   sky: ['./sky/index.ts', 'createSky', 3, true, true], land: ['./land/index.ts', 'createLand', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
 };
-const LENS = 1, DUSK = 9, EXTRA = 20;
+const HIDDEN = 0.5, LENS = 1, DUSK = 9, EXTRA = 20;
+/** Materials that nobody misses in the first picture: the fire of engines that are off, satellites on their way here, signs of pickups. */
+const LATER = /^(ship air|hardware|glow)$/;
 /** Docking happens in orbit, whatever the simulation calls it. */
 const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world);
 /** One dropped file must not cost the Moon. */
@@ -60,25 +62,29 @@ export class Stage {
 
   /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
   constructor(canvas: HTMLCanvasElement, tier: QualityTier, private off = false, private only: readonly string[] | null = null) {
-    const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off); this.work.left = () => this.warm.pending; E.eager = E.build.impatient = off;
+    const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off, LATER); this.work.left = () => this.warm.pending; E.eager = E.build.impatient = off;
     this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], local: SLOTS[slot][3], city: SLOTS[slot][4], m: null, made: null, lost: false, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
-  async home(): Promise<void> { void this.lenses(); await Promise.all([this.make('space'), this.make('ship')]); }
-  /** Light and lens. They need no files, so the driver has them before anything else. */
+  async home(): Promise<void> { void this.basics(); await Promise.all([this.make('space'), this.make('ship')]); }
+  /** What light and lens need for a picture without a town. No files, so the driver has it before anything else. */
+  private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')); }
+  /** And all the rest of it. */
   private lenses(): Promise<void> { return this.work.add('lenses', LENS, this.warm.watch(this.engine.warm() as Work, 'light')).catch((e: unknown) => console.warn('[stage] lenses', e)); }
   /** Everything else. Resolves when the last lamp stands. */
   async rest(): Promise<void> {
+    for (const s of ['ship', 'space'] as const) { const o = this.parts[s].m!.object; void this.work.add(`${s}: later`, HIDDEN, this.warm.ready(o, s, true)).then(() => this.work.add(`${s}: shadows`, HIDDEN, this.warm.watch(this.engine.prime(o) as Work, s))).catch((e: unknown) => console.warn(`[stage] ${s}`, e)); } void this.lenses();
     const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
-    await Promise.allSettled(all.map((s) => this.make(s)));
+    // In the order of need, never more than a few at a time: a laptop has four quick cores, and decoding, parsing and shader building want all of them.
+    const going = new Set<Promise<void>>(); for (const s of all.sort((a, b) => SLOTS[a][2] - SLOTS[b][2])) { if (going.size >= 3) await Promise.race(going); const p: Promise<void> = this.make(s).catch(() => {}).finally(() => going.delete(p)); going.add(p); } await Promise.all(going);
   }
   /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; p.lost = false; return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
       const m: StageModule = await (await again(FILES[file]))[name](c);
-      p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); await this.fill(p);
+      p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); performance.mark(`rud:made ${slot}`); await this.fill(p); performance.mark(`rud:full ${slot}`);
     })().catch((e: unknown) => { if (!p.m) { p.made = null; p.lost = true; } console.warn(`[stage] ${slot}`, e); throw e; }));
   }
   /** A module that cannot take a place (lame) is left out of the picture there; trying it again and again would only stop the page. */
