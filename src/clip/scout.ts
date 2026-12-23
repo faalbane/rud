@@ -5,6 +5,8 @@
 import { INPUT_EVERY, SIM_DT } from '../config.ts';
 import type { InputFrame, Phase, PlaceLayout, SimEvent, Start, Vec3, World } from '../types.ts';
 import { cellCenter } from '../sim/city.ts';
+import { EMPTY } from '../sim/empty.ts';
+import { layoutOf } from '../sim/places/index.ts';
 import { replayInput } from '../sim/replay.ts';
 import { createSim, physicsReady, type RecordingSim } from '../sim/sim.ts';
 
@@ -30,28 +32,32 @@ const LONGEST = 60 * 330, NTH = 3;
 /** How much a bang is worth on screen, on top of what it costs. */
 const BANG: Partial<Record<string, number>> = { reactor: 9, tnt: 6, core: 9, fireworks: 3.5, orbital: 3, tank: 3, gas: 2.4, propane: 2, lunar: 2.5, transformer: 1.5, vehicle: 0.6 };
 
+/** What a dry run somewhere else (src/twin) has found out so far. way: position, speed and scale of time, seven numbers a step; bills: step, money, where, house, six each. */
+export interface Known { n: number; done: boolean; impact: number; lost: number; doom: number; lunar: number; arrive: number; ringFrom: number; place: number; way: Float32Array<ArrayBuffer>; bills: Float64Array<ArrayBuffer>; ring: number[]; dirt: number[]; phases: { step: number; phase: Phase }[]; falls: Fall[]; moments: Moment[] }
+
 /** Docking happens in orbit, whatever the sim calls it. */
 export const worldOf = (sim: { phase: Phase; world: World }): World => (sim.phase === 'docking' ? 'orbit' : sim.world);
 
 export class Scout {
   /** Steps recorded. After `done`, state of the world exists for steps 0..n-1. */
   n = 0; done = false; impact = -1; /** Step at which the wreck was gone: sunk. */ lost = -1; doom = -1; lunar = -1; /** Step at which the globe becomes a city. */ arrive = -1;
-  /** The place it came down in. Empty until then. */ layout: PlaceLayout;
+  /** The place it came down in. Empty until then. */ layout: PlaceLayout = EMPTY;
+  /** Somebody else is at it: nothing is done here until he says what he has found out, or that he will not come back. */ away = false; /** He has not: it is begun again here, and nobody must wait for it. */ late = false;
   readonly pos = new Float32Array(LONGEST * 3); readonly vel = new Float32Array(LONGEST * 3); readonly scale = new Float32Array(LONGEST);
   readonly phases: { step: number; phase: Phase }[] = []; readonly falls = new Map<number, Fall>(); readonly moments: Moment[] = [];
   /** The ring ship on the loose: x, y, z per step from ringFrom on, until it lies down. */
   readonly ring: number[] = []; ringFrom = -1;
   /** Where smoke and dust will come from: x, y, z, radius, step. */
   readonly dirt: number[] = [];
-  private bills: { step: number; add: number; x: number; y: number; z: number; /** Part of a house: its bill is written at its middle, whatever broke. */ house: boolean }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
+  private bills: { step: number; add: number; x: number; y: number; z: number; /** Part of a house: its bill is written at its middle, whatever broke. */ house: boolean }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null = null; private readonly last: number;
 
-  constructor(from: Start | PlaceLayout, private frames: readonly InputFrame[]) { const sim = (this.sim = createSim(from)); this.layout = sim.layout; this.last = frames.length * INPUT_EVERY + 1200; }
+  constructor(private readonly from: Start | PlaceLayout, private readonly frames: readonly InputFrame[]) { this.last = frames.length * INPUT_EVERY + 1200; }
 
   /** Down at the edge of the air without a physics engine (it is still loading): not a step further. */
-  private get waits(): boolean { const s = this.sim; return !!s && s.phase === 'orbit' && !!s.globe && s.rocket.pos[1] < 1100 && !physicsReady(); }
+  private get waits(): boolean { let s = this.sim; if (!s) { s = this.sim = createSim(this.from); this.layout = s.layout; } return s.phase === 'orbit' && !!s.globe && s.rocket.pos[1] < 1100 && !physicsReady(); }
   /** Simulate for about `ms` milliseconds or up to a step. Returns true when there is nothing left to find out. */
   work(ms: number, until = Infinity): boolean {
-    const t = performance.now(); while (!this.done && this.n < until && !this.waits && performance.now() - t < ms) this.tick(); return this.done;
+    if (this.away) return this.done; const t = performance.now(); while (!this.done && this.n < until && !this.waits && performance.now() - t < ms) this.tick(); return this.done;
   }
   dispose(): void { this.sim?.free(); this.sim = null; }
 
@@ -107,6 +113,19 @@ export class Scout {
     for (const m of this.raw) { let v = 0; for (const b of this.bills) if (b.step >= m.step - 12 && b.step <= m.step + 45 && Math.hypot(b.x - m.pos[0], b.z - m.pos[2]) < m.size + 45) v += b.add; m.weight += 1.7 * Math.log10(1 + v / 1.5e7); }
     this.raw.sort((a, b) => b.weight - a.weight); const must = (m: Moment) => m.kind === 'impact' || m.kind === 'moon' || m.kind === 'core' || m.kind === 'launch'; for (const m of this.raw) if (must(m) || !this.moments.some((q) => q.world === m.world && (Math.abs(q.step - m.step) < 26 || (Math.abs(q.step - m.step) < 60 && Math.hypot(q.pos[0] - m.pos[0], q.pos[2] - m.pos[2]) < 45)))) this.moments.push(m);
   }
+
+  /** All of it, for somebody who is not here. Whoever adds a field to a scout adds it here, too: tests/relay.test.ts looks. */
+  tell(): Known {
+    const { n, bills: B, falls, layout, done, impact, lost, doom, lunar, arrive, ringFrom, ring, dirt, phases, moments } = this, way = new Float32Array(n * 7), bills = new Float64Array(B.length * 6); way.set(this.pos.subarray(0, n * 3)); way.set(this.vel.subarray(0, n * 3), n * 3); way.set(this.scale.subarray(0, n), n * 6);
+    B.forEach((b, i) => bills.set([b.step, b.add, b.x, b.y, b.z, +b.house], i * 6)); return { n, done, impact, lost, doom, lunar, arrive, ringFrom, place: layout === EMPTY ? 0 : layout.def.n, way, bills, ring, dirt, phases, falls: [...falls.values()], moments };
+  }
+  learn(k: Known): void {
+    const { n, way, bills: B } = k; this.wipe(); this.n = n; this.done = k.done; this.impact = k.impact; this.lost = k.lost; this.doom = k.doom; this.lunar = k.lunar; this.arrive = k.arrive; this.ringFrom = k.ringFrom; this.layout = k.place ? layoutOf(k.place) : EMPTY; this.pos.set(way.subarray(0, n * 3)); this.vel.set(way.subarray(n * 3, n * 6)); this.scale.set(way.subarray(n * 6));
+    for (const x of k.ring) this.ring.push(x); for (const x of k.dirt) this.dirt.push(x); this.phases.push(...k.phases); this.moments.push(...k.moments); for (const f of k.falls) this.falls.set(f.id, f); for (let i = 0; i < B.length; i += 6) this.bills.push({ step: B[i], add: B[i + 1], x: B[i + 2], y: B[i + 3], z: B[i + 4], house: B[i + 5] > 0 });
+  }
+  /** He will not come back: from the beginning, here, unless he had said everything. */
+  home(): void { this.away = false; if (this.done) return; this.late = true; this.wipe(); this.n = 0; this.impact = this.lost = this.doom = this.lunar = this.arrive = this.ringFrom = -1; this.layout = EMPTY; }
+  private wipe(): void { this.dispose(); this.ring.length = this.dirt.length = this.phases.length = this.moments.length = this.bills.length = this.raw.length = this.cars.length = 0; this.falls.clear(); this.leads.clear(); }
 
   /** Metres the rocket or the wreck covers between two steps; on its way to the bottom of the sea nobody sees it move. */
   travel(from: number, to: number): number { let d = 0; const P = this.pos; for (let i = Math.max(1, from); i < Math.min(to, this.n, this.lost < 0 ? 1e9 : this.lost); i++) { const k = i * 3; d += Math.min(12, Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2], P[k + 2] - P[k - 1])); } return d; }

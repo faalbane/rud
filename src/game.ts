@@ -9,7 +9,7 @@ import { dive } from './sim/dive.ts';
 import { crates, loadEngine } from './boot/engine.ts';
 import { createSim, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
-import { NEUTRAL, advance, counted, expect, free, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
+import { NEUTRAL, advance, counted, expect, free, MAX_TICKS, parse, scout, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { COND, loadFonts, PAINT, SANS } from './ui/fonts.ts';
 import { buzz } from './ui/buzz.ts';
@@ -187,7 +187,7 @@ export class Game implements GameHost, ReplayHost {
   private drop(): void { this.left = -9; if (this.s) free(this.s); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; const counted = !s.feed && !this.frozen && !this.autopilot; this.left = counted ? 3 : -9; this.beatOf = home ? START.BEAT : START.AGAIN; if (home) this.director.launch(); else { this.director.reset('chase'); if (counted) this.director.close(START.AGAIN * 3); } this.launched = home || counted ? 0 : 9; poster.hide(0.25);
-    this.curtain = 0; if (s.film) { s.film.open(); this.director.film = s.film; this.curtain = 1; this.dark = 0; } this.input.read(); this.enter(s.film ? 'replay' : 'flight'); if (this.stage.stranded) { this.stage.stranded = false; void this.stage.extras(); } // the line was dead last time: ask again
+    this.curtain = 0; if (s.film) { scout(s); s.film.open(); this.director.film = s.film; this.curtain = 1; this.dark = 0; } this.input.read(); this.enter(s.film ? 'replay' : 'flight'); if (this.stage.stranded) { this.stage.stranded = false; void this.stage.extras(); } // the line was dead last time: ask again
   }
   private go(start: Start): void {
     if (!this.ready || this.clip) return; this.asked = performance.now(); performance.mark('rud:key'); this.pulse.begin(); this.unlockAudio(); this.last = start; this.prepare(start.place);

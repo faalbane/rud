@@ -54,7 +54,7 @@ export class Film {
   open(): void { this.scout.work(this.clip ? 1e9 : 12); this.plan(); }
   /** Go on with the dry run while the opening plays: it is far ahead of the audience nearly always, and only if they are about to catch up do they wait. */
   work(step: number, ms = 4): void {
-    if (this.final) return; const S = this.scout; S.work(!S.done && step > (S.impact < 0 ? S.n : S.impact) - 60 ? 1e9 : ms); if (S.done || (!this.planned && S.impact >= 0)) this.plan();
+    if (this.final) return; const S = this.scout; S.work(!S.done && !S.late && step > (S.impact < 0 ? S.n : S.impact) - 60 ? 1e9 : ms); if (S.done || (!this.planned && S.impact >= 0)) this.plan();
   }
   dispose(): void { this.scout.dispose(); }
 

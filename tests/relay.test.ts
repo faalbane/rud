@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recorded } from '../scripts/same.ts';
-import { advance, engage, free, session, settled } from '../src/session.ts';
+import type { Film } from '../src/clip/film.ts';
+import { Scout } from '../src/clip/scout.ts';
+import { advance, engage, free, scout, session, settled } from '../src/session.ts';
 import { createSim, decodeReplay, encodeReplay, initPhysics, makeReplay } from '../src/sim/sim.ts';
 import { serve, type Order, type Word } from '../src/twin/serve.ts';
 import { Twin, type Agency } from '../src/twin/twin.ts';
@@ -34,10 +36,14 @@ interface Flight { worker: Weather | null; picture(): number; feed?: boolean; di
 /** bad: what is wrong with the run. led: pictures the worker has counted; late, shown: see twin.ts. jump: most steps from one picture to the next, still: longest time without a step, ms, both after the hit and not in slow motion. said: how many events of which kind have arrived. */
 interface Flown { bad: string; led: number; late: number; shown: number; jump: number; still: number; said: string; diary: string }
 
+/** What a scout has found out has to be the same wherever he was: everything he has, except what he works with. */
+const TOOLS = new Set(['sim', 'away', 'late', 'raw', 'cars', 'leads', 'from', 'frames', 'last']);
+const same = (a: Scout, t: Run): string => { const r = decodeReplay(t.code), b = new Scout(r.start, r.frames); b.work(1e9); const bad = Object.keys(b).filter((k) => { if (TOOLS.has(k)) return false; try { assert.deepEqual(a[k as keyof Scout], b[k as keyof Scout]); return false; } catch { return true; } }); return bad.length ? `the scout is wrong about ${bad.join(', ')}` : b.done ? '' : 'the scout is not done'; };
+
 /** One recorded run in the live loop, with somebody who presses the same keys at the same moments. */
 async function fly(t: Run, F: Flight): Promise<Flown> {
   const r = decodeReplay(t.code), clock = new Clock(), men: Man[] = [], twin = new Twin(F.worker ? worker(clock, F.worker, men, () => s.sim.sinceImpact >= 0) : () => null), sim = createSim(r.start), s = session(sim, r.name, F.feed ? r.frames : null), events = new Map<string, number>(); let key = 0, after = 0, led = 0, still = 0, longest = 0, jump = 0, pictures = 0;
-  const read = () => ({ ...(r.frames[key++] ?? { sx: 0, sy: 0, burn: false, boom: false }) }); engage(twin); twin.prepare(t.place);
+  const read = () => ({ ...(r.frames[key++] ?? { sx: 0, sy: 0, burn: false, boom: false }) }); engage(twin); twin.prepare(t.place); const ahead = F.feed ? new Scout(r.start, r.frames) : null; if (ahead) { s.film = { scout: ahead } as Film; scout(s); }
   while (after < 60 && pictures++ < 90_000) {
     if (pictures < 30) await null; // his physics engine is a promise, and time stands still for those here
     const ms = F.picture(), dt = Math.min(ms, 100) / 1000, was = s.sim.step, since = s.sim.sinceImpact, hand = F.hand !== undefined && since >= F.hand && since < F.hand + 100, slow = s.sim.timeScale;
@@ -45,8 +51,9 @@ async function fly(t: Run, F: Flight): Promise<Flown> {
     clock.pass(ms); advance(s, dt * slow, read, F.feed ? 9 : 6, hand ? 0 : dt); for (const e of s.sim.drain()) { if (!events.has('settled')) events.set(e.t, (events.get(e.t) ?? 0) + 1); } // what comes after the end depends on how long somebody looks
     if (settled(s.sim)) after++; if (s.sim === sim || slow < 0.5 || settled(s.sim)) { still = 0; if (s.sim !== sim) led++; continue; } led++; const n = s.sim.step - was; jump = Math.max(jump, n); still = n ? 0 : still + ms; longest = Math.max(longest, still);
   }
+  const known = !ahead ? '' : F.dies === undefined && (!ahead.done || ahead.late) ? 'the scout did not come back' : (ahead.away = false, ahead.work(1e9), same(ahead, t));
   engage(null); const { sim: end } = s, code = encodeReplay(makeReplay(end, r.name)), bill = [...end.ledger.values()].reduce((a, b) => a + b.value, 0);
-  const bad = !settled(end) ? 'it does not end' : end.total !== t.total ? `$${end.total} instead of $${t.total}` : code !== t.code ? 'the same run, but saved as something else' : end.place !== t.place ? 'another place' : bill !== end.damage ? `a bill of ${bill} for ${end.damage}` : '';
+  const bad = !settled(end) ? 'it does not end' : end.total !== t.total ? `$${end.total} instead of $${t.total}` : code !== t.code ? 'the same run, but saved as something else' : end.place !== t.place ? 'another place' : bill !== end.damage ? `a bill of ${bill} for ${end.damage}` : known;
   const out = { bad, led, late: twin.late, shown: twin.shown, jump, still: longest, said: [...events].map(([a, b]) => `${a} ${b}`).sort().join(', '), diary: twin.diary.join('; ') }; free(s); twin.dismiss(); return out;
 }
 const every = (n: number) => () => n;
@@ -87,7 +94,7 @@ test('a run on record: he is ahead, and no picture waits', async () => {
 
 test('he dies in the middle of it, or somebody steps by hand: the page goes on by itself', async () => {
   for (const [i, t] of some(2).slice(5).entries()) {
-    const f = await fly(t, { worker: { post: every(0.5), step: every(4) }, picture: every(1000 / 60), feed: i === 1, ...(i < 4 ? { dies: [0, 45, 150, 300][i], told: i % 2 === 0 } : { hand: 90 }) }), say = `${t.name}, ${i}: ${f.diary}`;
+    const f = await fly(t, { worker: { post: every(0.5), step: every(4) }, picture: every(1000 / 60), feed: i === 0 || i === 1, ...(i < 4 ? { dies: [0, 45, 150, 300][i], told: i % 2 === 0 } : { hand: 90 }) }), say = `${t.name}, ${i}: ${f.diary}`;
     assert.equal(f.bad, '', say); assert.ok(f.led >= (i ? 20 : 0), `${say}, ${f.led} pictures`); assert.equal(f.said, await plain(t), say);
   }
 });

@@ -6,6 +6,7 @@
  * A run is its inputs. Whatever happens to the worker, the page's own simulation still stands where it stopped, and with the inputs since then it gets to the same place: nothing here waits for ever.
  * Used by session.ts; hired in hire.ts; nothing in here knows what a window is.
  */
+import type { Known } from '../clip/scout.ts';
 import { INPUT_EVERY, SIM_DT } from '../config.ts';
 import { replayInput } from '../sim/replay.ts';
 import type { RecordingSim } from '../sim/sim.ts';
@@ -14,8 +15,10 @@ import { Mirror } from './mirror.ts';
 import { AHEAD, type Order, type Word } from './serve.ts';
 import { code, frame, type Tape } from './tape.ts';
 
+/** The dry run a film is cut from (clip/scout.ts). away: somebody else is at it. */
+export interface Far { away: boolean; readonly done: boolean; learn(k: Known): void; home(): void }
 /** What a session (session.ts) shows of itself here. */
-export interface Shown { sim: RecordingSim; readonly feed: InputFrame[] | null; input: InputFrame; acc: number; alpha: number }
+export interface Shown { sim: RecordingSim; readonly feed: InputFrame[] | null; readonly film: { readonly scout: Far } | null; input: InputFrame; acc: number; alpha: number }
 /** Whoever does the counting: takes orders, and can be sent away. */
 export interface Hand { post(o: Order, give: ArrayBuffer[]): void; end(): void }
 /** Hires somebody; null = nobody to be had. gone: he has died, or never came. */
@@ -89,7 +92,7 @@ export class Relay {
     this.twin.post({ t: 'on', id: this.id, to: s.feed ? own.step + AHEAD : own.step, add, tape, mark: tape, bufs }, bufs);
   }
   /** He is there and listens: everything from the beginning. */
-  begin(): void { if (this.begun) return; this.begun = true; const { s, own } = this; this.twin.post({ t: 'run', id: this.id, start: own.start, feed: s.feed ? s.feed.map(code) : null }, []); if (!s.feed) this.tell(false); }
+  begin(): void { if (this.begun) return; this.begun = true; const { s, own } = this; this.twin.post({ t: 'run', id: this.id, start: own.start, feed: s.feed ? s.feed.map(code) : null }, []); if (!s.feed) this.tell(false); this.twin.scout(s); }
 
   // ───────────── from hand to hand ─────────────
   private ask(patience: number): void { this.mode = 'asked'; this.wait = 0; this.patience = patience; this.tries++; this.tell(true); }
@@ -143,7 +146,7 @@ export class Relay {
 export class Twin {
   /** What has happened lately; pictures of crashes he has counted, and how many of them had to show the world of the last one again. */
   readonly diary: string[] = []; shown = 0; late = 0;
-  private hand: Hand | null = null; private up = false; private run: Relay | null = null; private runs = 0; private place = 0; private fails = 0; private bell: ReturnType<typeof setTimeout> | undefined;
+  private hand: Hand | null = null; private up = false; private run: Relay | null = null; private runs = 0; private place = 0; private fails = 0; private bell: ReturnType<typeof setTimeout> | undefined; private far: { id: number; scout: Far } | null = null;
   /** engine: the physics engine, as this page has compiled it. drag: see serve.ts. nap: seconds without a run after which he goes home, and takes his memory with him. */
   constructor(private readonly agency: Agency, private readonly o: { engine?: unknown; drag?: number; nap?: number } = {}) {}
 
@@ -158,13 +161,18 @@ export class Twin {
     if (this.fails > 1 || s.sim.sinceImpact >= 0 || s.sim.phase === 'settled') return null; clearTimeout(this.bell); this.hire(); if (!this.hand) return null;
     this.run = new Relay(this, s, ++this.runs); if (this.up) this.run.begin(); return this.run;
   }
+  /** A film begins: what is going to happen in it? If he is there, he finds out, and the page need not. */
+  scout(s: Shown): void { const S = s.film?.scout; if (!S || !s.feed || S.done || S.away || !this.up) return; this.recall(this.far?.scout); S.away = true; this.far = { id: ++this.runs, scout: S }; this.post({ t: 'scout', id: this.far.id, start: s.sim.start, feed: s.feed.map(code) }, []); }
+  /** Nobody wants to know any more. */
+  recall(S?: Far): void { if (!this.far || this.far.scout !== S) return; this.post({ t: 'end', id: this.far.id }, []); this.far = null; S.home(); }
   leave(r: Relay): void { if (this.run !== r) return; this.run = null; this.hand?.post({ t: 'end', id: r.id }, []); if (this.o.nap) this.bell = setTimeout(() => { if (!this.run) this.dismiss(); }, this.o.nap * 1000); }
   post(o: Order, give: ArrayBuffer[]): void { this.hand?.post(o, give); }
 
   private hear(w: Word): void {
-    if (w.t === 'ready') { this.up = true; this.run?.begin(); } else if (w.t === 'sorry' && !w.id) { const r = this.run; this.failed(w.why); r?.lost(w.why); } else if (this.run?.id === w.id) this.run.hear(w);
+    if (w.t === 'ready') { this.up = true; this.run?.begin(); } else if (w.t === 'sorry' && !w.id) { const r = this.run; this.failed(w.why); r?.lost(w.why); }
+    else if (this.far?.id === w.id) { const { scout: S } = this.far; if (w.t === 'known') { S.learn(w.known); if (w.known.done) { S.away = false; this.far = null; } } else this.recall(S); } else if (this.run?.id === w.id) this.run.hear(w);
   }
-  dismiss(): void { this.hand?.end(); this.hand = null; this.up = false; }
+  dismiss(): void { this.recall(this.far?.scout); this.hand?.end(); this.hand = null; this.up = false; }
   /** Twice, and he does not come again in this page. */
   failed(why: string): void { if (!this.hand) return; this.fails++; this.note(why); this.dismiss(); }
   oops(why: string): void { this.fails = 9; this.note(why); console.warn('[twin]', why); }
