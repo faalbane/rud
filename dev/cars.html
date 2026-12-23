@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf8"><title>cars: every type, every stage of damage</title>
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style><canvas id="gl"></canvas>
+<script type="module">
+// The vehicles alone, on a sunlit lot, through the real engine.  ?light=gold|crisp|...  &q=high  &set=fleet|damage|parade|traffic  &types=sedan,suv  &yaw=0.6
+//   fleet    all twenty types in rows
+//   damage   one row per type, left to right: new, scraped, hit from the front, from the side, written off, flattened, burnt out, totalled twice
+//   traffic  moving, parked and jammed cars, 1,500 of them
+// cam(ex,ey,ez, lx,ly,lz, fov)   run(seconds)   stage([[type, crumple, squash, burnt, glass, dents, lost], ...], columns, gapX, gapZ)   cost()   programs()   prof()
+import * as THREE from 'three';
+import { Engine } from '/src/render/engine.ts';
+import { ENV_UNIFORMS } from '/src/render/env.ts';
+import { LIGHT, PRESETS, rudMaterial, setLight } from '/src/render/light/index.ts';
+import { createCars } from '/src/render/cars/index.ts';
+import { PAINTS, VEHICLES } from '/src/sim/catalog.ts';
+
+const Q = new URLSearchParams(location.search), ALL = Object.keys(VEHICLES); setLight(PRESETS[Q.get('light') ?? 'crisp']);
+const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'high'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality;
+// ground: plain asphalt with a painted grid, a grey wall behind, so that reflections have something to show
+const ground = rudMaterial({ name: 'lot', vertex: 'varying vec3 vW, vN; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }', fragment: `varying vec3 vW, vN;
+  float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)), dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + 1.0, vec2(127.1, 311.7)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+  void main() { vec3 N = normalize(vN); float w = step(0.5, N.y); vec2 q = abs(fract(vW.xz / vec2(4.2, 8.0) + 0.5) - 0.5) * vec2(4.2, 8.0); float d = length(cameraPosition - vW), line = 1.0 - smoothstep(0.05, 0.05 + d * 0.0015, q.x); float g = n2(vW.xz * 90.0) * 0.5 + n2(vW.xz * 7.0) * 0.5; Surf s = rudSurf(w > 0.5 ? mix(vec3(0.075) * (0.7 + 0.6 * g), vec3(0.55), line * 0.8) : vec3(0.38, 0.35, 0.31), N); s.rough = 0.9; gl_FragColor = vec4(rudShade(s, vW), 1.0); }` });
+const lot = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), ground), wall = new THREE.Mesh(new THREE.BoxGeometry(240, 9, 2), ground); wall.position.set(0, 4.5, -46); wall.castShadow = true; const set = new THREE.Group(); set.name = 'land'; set.add(lot, wall); E.add({ object: set, update() {} });
+const cars = await createCars({ renderer: R, quality }); E.add(cars);
+const colours = { taxi: 0xf2b01e, police: 0x101114, limo: 0x121316, schoolbus: 0xf0a31c, garbage: 0x2c7a4b, mixer: 0xc65a1e, icecream: 0xf2d5dc, foodtruck: 0x2f7f8a, bus: 0x3c6fb0, tanker: 0x9b1c22, semi: 0x173a6b, forklift: 0xe2570e, sports: 0xd9480f };
+const vehicle = (id, type, x, z, yaw, mode = 0, k = {}) => ({ id, type, mode, x, y: 0, z, yaw, axis: 2, dir: -1, speed: 0, lo: -200, hi: 200, color: k.color ?? colours[type] ?? PAINTS[(id * 7 + type.length) % PAINTS.length], onDeck: false, ...k });
+const N = 1500, layout = { vehicles: [], tunnels: [] }, sim = window.sim = { layout, time: 0, step: 0, phase: 'crash', world: 'city', bodies: [], vehicleAwake: new Uint8Array(N), vehicleWrecked: new Uint8Array(N), vehicleGlass: new Uint8Array(N) };
+const focus = new THREE.Vector3(), ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: R, quality, phase: 'crash', focus };
+const update = (dt) => { ctx.dt = ctx.realDt = dt; ctx.time += dt; sim.time += dt; ENV_UNIFORMS.uTime.value = ctx.time; cars.update(ctx); };
+window.frame = () => { camera.updateMatrixWorld(); const d = camera.getWorldDirection(new THREE.Vector3()); focus.copy(camera.position).addScaledVector(d, d.y < -0.02 ? Math.min(camera.position.y / -d.y, 200) : 20); update(1 / 60); for (let i = 0; i < 2; i++) { E.shadowDirty = true; E.post.cut = true; E.render({ ...ctx, realDt: 0.5 }); } return { ...E.stats }; };
+window.cam = (ex, ey, ez, lx, ly, lz, fov = 45) => { camera.fov = fov; camera.updateProjectionMatrix(); camera.position.set(ex, ey, ez); camera.up.set(0, 1, 0); camera.lookAt(lx, ly, lz); return window.frame(); };
+window.run = (s) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); return window.frame(); };
+window.fill = (list) => { layout.vehicles = list; sim.vehicleAwake.fill(0); sim.vehicleGlass.fill(0); sim.bodies.length = 0; for (const _ of cars.load(layout)); };
+/** Hit vehicles. dents: [[x, y, z, nx, ny, nz, depth], ...] in the car's own axes (the way the simulation gives them), null = none given: worked out from a jolt. */
+const NOSE = (d, x = 0) => (S) => [x, -0.1, -S.l / 2, 0, 0, 1, d], TAIL = (d, x = 0) => (S) => [x, -0.1, S.l / 2, 0, 0, -1, d], FLANK = (d, z = 0, s = 1) => (S) => [s * S.w / 2, -0.1, z, -s, 0, 0, d];
+window.STAGES = [['new', 0, 1, 0, 0, []], ['scraped', 0.14, 1, 0, 0, [NOSE(0.10, -0.6)]], ['nose', 0.42, 1, 0, 0, [NOSE(0.55, 0.2)], 0], ['flank', 0.45, 1, 0, 1, [FLANK(0.38, 0.2)], 1 << 9], ['written off', 0.72, 1, 0, 1, [NOSE(0.8, -0.4), TAIL(0.45, 0.4), FLANK(0.25, -0.6, -1)], (1 << 6) | 1], ['flattened', 0.6, 0.55, 0, 1, [TAIL(0.3)]], ['burnt out', 0.55, 1, 0.92, 1, [NOSE(0.5)], 1 << 4], ['totalled twice', 1.2, 0.8, 0, 1, [NOSE(1.1), TAIL(0.7), FLANK(0.4), FLANK(0.4, 0.5, -1)], (1 << 4) | (1 << 6) | (1 << 7) | 2 | 8]];
+window.stage = (list, cols = 8, gx = 4.2, gz = 8, yaw = +(Q.get('yaw') ?? 0.5), x0 = -(cols - 1) * gx / 2, z0 = 0) => {
+  const veh = [], B = []; list.forEach(([type, crumple = 0, squash = 1, burnt = 0, glass = 0, dents = [], lost = 0, roll = 0], i) => {
+    const S = VEHICLES[type], x = x0 + (i % cols) * gx, z = z0 - Math.floor(i / cols) * gz; veh.push(vehicle(i, type, x, z, yaw)); if (!crumple && squash === 1 && !burnt) return; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, roll, 'YXZ')), hy = S.h / 2 * squash, p = [x, roll ? S.w / 2 * Math.abs(Math.sin(roll)) + hy * Math.abs(Math.cos(roll)) : hy, z];
+    B.push({ id: i + 1, kind: 'vehicle', ref: i, cell: -1, hx: S.w / 2, hy, hz: S.l / 2, pos: p, prev: [...p], quat: q.toArray(), prevQuat: q.toArray(), vel: [0, 0, 0], asleep: false, burning: burnt > 0, mat: 'metal', crumple, squash, hidden: false, dents: dents && dents.map((f) => { const [a, b, c, nx, ny, nz, depth] = typeof f === 'function' ? f(S) : f; return { x: a, y: b, z: c, nx, ny, nz, depth }; }), lost, glass }); });
+  window.fill(veh); for (const b of B) { sim.bodies.push(b); sim.vehicleAwake[b.ref] = 1; sim.vehicleGlass[b.ref] = b.glass; } const hot = B.filter((b) => b.burning); for (let i = 0; i < (hot.length ? 1500 : 90); i++) update(1 / 60); for (const b of hot) b.burning = false; for (const b of B) b.asleep = true; for (let i = 0; i < 20; i++) update(1 / 60);
+};
+const set_ = Q.get('set') ?? 'damage', types = Q.get('types')?.split(',') ?? (set_ === 'damage' ? ['sedan'] : ALL);
+if (set_ === 'damage') { window.stage(types.flatMap((t) => window.STAGES.map(([, ...s]) => [t, ...s])), 8, +(Q.get('gap') ?? 4.2), +(Q.get('dz') ?? 8)); window.cam(0, 5.5, 17, 0, 0.2, -1, 52); }
+else if (set_ === 'fleet') { let x = 0, row = 0; const v = []; types.forEach((t, i) => { v.push(vehicle(i, t, x - 18, -row * 16, +(Q.get('yaw') ?? 0.5))); x += VEHICLES[t].l * 0.52 + 2.6; if (x > 36) { x = 0; row++; } }); window.fill(v); window.cam(0, 7, 26, 0, 0, -10, 50); }
+else { const v = []; for (let i = 0; i < N; i++) { const lane = i % 30, mode = lane % 3; v.push(vehicle(i, ALL[(i * 13 + (i >> 5)) % ALL.length], (lane - 14.5) * 4.2, ((i / 30) | 0) * 18 - 400, lane & 1 ? Math.PI : 0, mode, { speed: mode === 1 ? 12 : 0, dir: lane & 1 ? 1 : -1, lo: -420, hi: 500 })); } window.fill(v); window.cam(8, 3, 30, 0, 0, -10, 55); }
+window.cost = () => { cars.object.visible = true; const on = window.frame(); const was = cars.object.visible; cars.object.traverse((o) => { if (o.isMesh) o.visible = false; }); for (let i = 0; i < 2; i++) { E.shadowDirty = true; E.render({ ...ctx, realDt: 0.5 }); } const off = { ...E.stats }; cars.object.traverse((o) => { if (o.isMesh) o.visible = true; }); return { triangles: on.triangles - off.triangles, calls: on.calls - off.calls, shown: was }; };
+window.programs = () => { const n = {}; for (const p of R.info.programs) n[p.name || p.type] = (n[p.name || p.type] ?? 0) + 1; return n; };
+window.prof = (n = 400) => { const h = performance.memory?.usedJSHeapSize ?? 0, t = performance.now(); for (let i = 0; i < n; i++) update(1 / 60); return { ms: +((performance.now() - t) / n).toFixed(3), bytesPerFrame: Math.round(((performance.memory?.usedJSHeapSize ?? 0) - h) / n) }; };
+Object.assign(window, { cars, E, ctx, THREE_: THREE, layout, camera, LIGHT_: LIGHT, vehicle, NOSE, TAIL, FLANK }); console.log('[ready]'); window.__ready = true;
+</script>
