@@ -171,159 +171,11 @@ def fuel():
     f = expseg(n, [(0, 147), (0.5, 294), (0.9, 294)]); return x + 0.32 * svf(osc(f, 'saw') + osc(f * 1.5, 'saw'), expseg(n, [(0, 250), (0.5, 3500), (0.9, 900)]), 2) * seg(n, [(0, 0), (0.42, 1), (0.9, 0)])
 
 
-@sfx('smash1')
-def smash1(seed=150):
-    n = secs(1.7); r = rng(seed); x = 0.9 * crack(n, seed, 0.012, 3) + 0.8 * boom(n, seed + 1, 6500, 400, 0.12, 0.2, 2) + 0.4 * sub(n, 150, 55, 0.05, 0.12)
-    e = r.standard_normal(n) * (exp_env(n, 0.018) + 0.25 * exp_env(n, 0.12)); f = np.sort(np.exp(r.uniform(np.log(260), np.log(6800), 26))); x += 0.42 * norm(modes(e, f, 0.32 * (400 / f) ** 0.45, r.uniform(0.3, 1, 26), bend=1 - 0.05 * tline(n)))
-    g = grains(n, seed + 3, 170, shard, False, lambda t: np.exp(-t / 0.33)); x += 0.5 * norm(g)
-    # avionics giving up
-    t = 0.2
-    while t < 1.0: k = secs(r.uniform(0.02, 0.06)); add(x, np.sign(np.sin(TAU * r.uniform(500, 2800) * tline(k))) * exp_env(k, 0.03), t, 0.09); t += r.uniform(0.05, 0.16)
-    return np.tanh(x * 1.1)
-
-
-@sfx('smash2')
-def smash2(): return smash1(171)
-
-
 # ───────────────────────────── the crash ─────────────────────────────
 @sfx('gasp', db=-3)
 def gasp():
     """The quarter second before contact: air rushing the wrong way."""
     n = secs(0.27); u = tline(n) / tline(n)[-1]; return fade(svf(noise(n, 195), 300 + 3800 * u ** 2, 1.2, 'bp') * u ** 2.6 + 0.35 * np.sin(TAU * np.cumsum(70 + 130 * u ** 2) / SR) * u ** 2, 0.01, 0.006)
-
-
-@sfx('impact', stereo=True, db=2)
-def impact():
-    n = secs(5.2); t = tline(n); r = rng(200)
-    core = np.zeros(n); add(core, crack(n, 201, 0.012, 7), 0, 1.0); add(core, 1.05 * boom(n, 202, 7000, 130, 0.42, 0.62, 5, 0.5) + 0.75 * sub(n, 110, 33, 0.4, 0.8, 2.6), 0.028)  # a hair of air after the crack makes the body bigger
-    for d, g in [(0.075, 0.75), (0.14, 0.6), (0.23, 0.45), (0.36, 0.3)]: k = secs(0.6); add(core, crack(k, int(d * 1e4), 0.011, 5) + 0.8 * boom(k, int(d * 1e5), 5200, 260, 0.1, 0.13, 3), d, g)
-    f = np.sort(np.exp(r.uniform(np.log(140), np.log(3600), 34))); e = r.standard_normal(n) * (exp_env(n, 0.05) + 0.3 * exp_env(n, 0.45) * (np.abs(noise(n, 203, curve((1, 0), (30, 0), (60, -30)))) + 0.2))
-    metal = norm(modes(e, f, 0.75 * (300 / f) ** 0.55, r.uniform(0.3, 1, 34), bend=expseg(n, [(0, 1.0), (1.6, 0.7), (5.2, 0.52)])))
-    growl = svf(osc(expseg(n, [(0, 73.4), (2.4, 36.7), (5.2, 34)]), 'saw') + osc(expseg(n, [(0, 74.6), (2.4, 37.1), (5.2, 34.3)]), 'saw'), expseg(n, [(0, 2600), (0.6, 620), (5.2, 90)]), 1.2) * expseg(n, [(0, 0.5), (0.25, 1), (2.2, 0.35), (5.2, 0.004)])
-    out = []
-    for k in range(2):
-        tail = noise(n, 210 + k, curve((25, -6), (60, 0), (200, -5), (700, -14), (3000, -26))) * expseg(n, [(0, 0.001), (0.35, 0.5), (1.4, 0.34), (5.2, 0.002)]) * np.clip(1 + 0.6 * noise(n, 212 + k, curve((1, 0), (9, 0), (18, -20))), 0.1, 3)
-        rubble = norm(grains(n, 214 + k, 95, lambda q: (grit(np.exp(q.uniform(np.log(300), np.log(2600))), q.uniform(0.006, 0.02), q), q.lognormal(-0.7, 0.8)), False, lambda s: min(1, s / 0.35) * np.exp(-s / 1.1)))
-        gl = norm(grains(n, 216 + k, 200, shard, False, lambda s: min(1, s / 0.15) * np.exp(-s / 0.7)))
-        out.append(np.tanh(core * 0.9 + np.roll(metal, k * 13) * 0.6 + growl * 0.26 + tail * 0.4 + rubble * 0.6 + gl * 0.4))
-    return fade(np.array(out), 0, 0.4)
-
-
-def explosion(size, seed):
-    """size 0 small (a car), 1 medium (tank), 2 large (half a refinery)."""
-    n = secs([0.95, 1.7, 2.6][size]); r = rng(seed); z = r.uniform(0.9, 1.12)
-    x = np.zeros(n); add(x, crack(n, seed, [0.004, 0.008, 0.012][size], 6), 0, [0.85, 0.9, 1.0][size]); at = [0.004, 0.012, 0.02][size]
-    add(x, boom(n, seed + 1, [5200, 6000, 7000][size] * z, [300, 210, 150][size] * z, [0.1, 0.2, 0.34][size], [0.14, 0.3, 0.52][size], [3, 4, 5][size], 0.45), at, [0.95, 1.0, 1.05][size])
-    add(x, sub(n, [140, 115, 98][size] * z, [58, 44, 35][size], [0.06, 0.14, 0.26][size], [0.09, 0.22, 0.42][size], 2.2), at, [0.45, 0.6, 0.7][size])
-    if size:  # bigger fireballs breathe: a second lungful of fuel
-        d = r.uniform(0.09, 0.2); k = secs(1.0); add(x, boom(k, seed + 2, 2600, 150, 0.14, 0.24, 3), d, 0.6)
-    rum = noise(n, seed + 3, curve((25, -4), (60, 0), (240, -6), (900, -18), (3000, -30))) * np.clip(1 + 0.8 * noise(n, seed + 4, curve((1, -4), (6, 0), (15, 0), (30, -24))), 0.05, 3)
-    x += [0.12, 0.22, 0.32][size] * rum * expseg(n, [(0, 0.01), (0.12, 1), (n / SR, 0.006)])
-    g = grains(n, seed + 5, [40, 60, 80][size], lambda q: (grit(np.exp(q.uniform(np.log(500), np.log(4200))), q.uniform(0.004, 0.014), q), q.lognormal(-0.7, 0.8)), False, lambda s: min(1, s / 0.2) * np.exp(-s / [0.25, 0.5, 0.9][size]))
-    x = np.tanh(x * 0.85 + norm(g) * [0.4, 0.42, 0.42][size])
-    return fade(echoes(x, [(r.uniform(0.09, 0.13), 0.2, 1400), (r.uniform(0.2, 0.28), 0.15, 800), (r.uniform(0.36, 0.5), 0.1, 500)][: size + 1]), 0, 0.12)
-
-
-for _s, _n in enumerate(['boomS', 'boomM', 'boomL']):
-    for _k in range(3): SFX[f'{_n}{_k + 1}'] = dict(fn=(lambda s=_s, k=_k: explosion(s, 300 + s * 100 + k * 17)), loop=False, stereo=False, db=[-2, 0, 1][_s])
-
-
-def distant(seed):
-    """Thunder from across town: no attack at all, just the air moving."""
-    n = secs(2.7); x = noise(n, seed, curve((18, -14), (45, -2), (95, 0), (240, -7), (700, -22), (1500, -44))) * np.clip(1 + 0.9 * noise(n, seed + 1, curve((1, 0), (5, 0), (13, -14))), 0.08, 3)
-    return np.tanh((x * expseg(n, [(0, 0.05), (0.09, 1), (0.6, 0.55), (2.7, 0.01)]) * 0.6 + 0.5 * sub(n, 70, 38, 0.2, 0.3)) * 0.9)
-
-
-@sfx('far1')
-def far1(): return distant(601)
-
-
-@sfx('far2')
-def far2(): return distant(613)
-
-
-def crunch(seed):
-    """A car having a very bad day: thump, sheet steel folding in stages, trim and glass."""
-    r = rng(seed); n = secs(0.8); f = np.sort(np.exp(r.uniform(np.log(190), np.log(4200), 24))); t = 0.0; e = np.zeros(n); snap = np.zeros(n)
-    for i in range(r.integers(6, 11)):
-        k = secs(0.12); g = r.uniform(0.6, 1.0) * 0.86 ** i; add(e, r.standard_normal(k) * exp_env(k, r.uniform(0.003, 0.02)), t, g); add(snap, crack(k, int(r.integers(1e6)), r.uniform(0.002, 0.007), 4), t, g); t += r.uniform(0.012, 0.06)
-    sheet = norm(modes(e, f, r.uniform(0.012, 0.05, 24) * (500 / f) ** 0.25, r.uniform(0.3, 1, 24), bend=expseg(n, [(0, 1.1), (0.25, 0.88), (0.8, 0.82)])))
-    buckle = r.uniform(55, 85) * expseg(n, [(0, 1.5), (0.4, 0.8), (0.8, 0.6)]); tear = np.clip(osc(buckle, 'saw') + 0.2, 0, 2) ** 2 * r.standard_normal(n) * seg(n, [(0, 0), (0.05, 1), (0.22, 0.6), (0.5, 0)])
-    tear = norm(sum(svf(tear, c * expseg(n, [(0, 1.2), (0.5, 0.75)]), 5, 'bp') for c in (r.uniform(480, 700), r.uniform(1100, 1600), r.uniform(2300, 3000))))
-    x = 0.5 * sub(n, 165, 70, 0.025, 0.05, 2.4) + 0.8 * sheet + 0.45 * hp(snap, 300, 2) + 0.55 * tear + 0.3 * norm(grains(n, seed + 1, 110, shard, False, lambda s: np.exp(-s / 0.2) * (s > 0.03)))
-    x += 0.35 * norm(grains(n, seed + 2, 55, lambda q: (grit(np.exp(q.uniform(np.log(500), np.log(2800))), 0.009, q), q.lognormal(-0.6, 0.7)), False, lambda s: np.exp(-s / 0.24)))
-    return np.tanh(x * 1.2)
-
-
-for _k in range(5): SFX[f'crunch{_k + 1}'] = dict(fn=(lambda k=_k: crunch(700 + k * 31)), loop=False, stereo=False, db=-1)
-
-
-def moan(seed, f0, length):
-    """Structural steel objecting: stick-slip excitation dragged slowly through a big, low, inharmonic body."""
-    n = secs(length); r = rng(seed); t = tline(n)
-    slip = f0 * expseg(n, [(0, 1.0), (length * 0.3, r.uniform(1.25, 1.5)), (length * 0.65, r.uniform(0.85, 1.05)), (length, r.uniform(0.55, 0.7))]) * (1 + 0.035 * noise(n, seed + 1, curve((1, 0), (8, 0), (16, -20))))
-    saw = osc(slip, 'saw') + 0.25 * osc(slip * 1.503, 'saw') + 0.05 * r.standard_normal(n)
-    f = f0 * np.array([1.98, 3.17, 4.6, 5.9, 7.35, 9.4, 11.8, 15.1]); b = expseg(n, [(0, 0.9), (length * 0.35, 1.16), (length * 0.7, 0.93), (length, 0.7)])
-    y = modes(saw, f, 0.09 * (3 * f0 / f) ** 0.4, 1 / (1 + 0.2 * np.arange(8)), bend=b); grip = np.clip(0.8 + 0.4 * noise(n, seed + 2, curve((1, 0), (5, 0), (12, -14))), 0.25, 1.6)
-    y = norm(y * grip * np.sin(np.pi * np.clip(t / length, 0, 1)) ** 0.7); return np.tanh(echoes(y, [(0.11, 0.3, 900), (0.23, 0.18, 600)]) * 1.6)
-
-
-@sfx('moan1', db=-2)
-def moan1(): return moan(801, 71, 2.4)
-
-
-@sfx('moan2', db=-2)
-def moan2(): return moan(811, 97, 2.1)
-
-
-@sfx('moan3', db=-3)
-def moan3(): return moan(823, 149, 1.7)
-
-
-def slab(seed):
-    """Several floors arriving at once."""
-    n = secs(1.6); x = 0.6 * sub(n, 92, 40, 0.09, 0.22, 2.4) + 1.0 * boom(n, seed, 2400, 170, 0.2, 0.32, 3.5, 0.6); r = rng(seed)
-    x += 0.75 * norm(grains(n, seed + 2, 140, lambda q: (grit(np.exp(q.uniform(np.log(180), np.log(1600))), q.uniform(0.006, 0.022), q), q.lognormal(-0.6, 0.8)), False, lambda s: np.exp(-s / 0.4)))
-    return fade(np.tanh(x * 1.05), 0.001, 0.15)
-
-
-@sfx('slab1')
-def slab1(): return slab(851)
-
-
-@sfx('slab2')
-def slab2(): return slab(867)
-
-
-def pane(seed):
-    n = secs(1.25); r = rng(seed); x = 0.8 * hp(r.standard_normal(n) * exp_env(n, 0.012), 1800) + 0.35 * bp(r.standard_normal(n) * exp_env(n, 0.05), 2500, 9000)
-    return np.tanh(x + 1.0 * norm(grains(n, seed + 1, 420, shard, False, lambda s: 0.85 * np.exp(-s / 0.16) + 0.25 * np.exp(-((s - 0.42) / 0.13) ** 2))))
-
-
-for _k in range(3): SFX[f'glass{_k + 1}'] = dict(fn=(lambda k=_k: pane(880 + k * 7)), loop=False, stereo=False, db=-3)
-
-
-def knock(seed):
-    r = rng(seed); n = secs(0.36); f = r.uniform(150, 260); e = r.standard_normal(n) * exp_env(n, 0.004)
-    return np.tanh((norm(modes(e, [f, f * 1.72, f * 2.9, f * 4.3], [0.03, 0.022, 0.014, 0.008])) + 0.3 * sub(n, 150, 75, 0.02, 0.03) + 0.4 * lp(e, 3200)) * 1.2)
-
-
-def clang(seed):
-    r = rng(seed); n = secs(0.8); e = r.standard_normal(n) * exp_env(n, 0.0016); f = r.uniform(280, 520) * np.array([1, 1.58, 2.24, 2.92, 3.6, 5.1, 6.9])
-    x = norm(modes(e, f, 0.16 / (1 + 0.4 * np.arange(7)), 1 / (1 + 0.25 * np.arange(7)))); add(x, x.copy(), r.uniform(0.05, 0.09), 0.35); return np.tanh(x * 1.3 + 0.3 * lp(e, 5000))
-
-
-for _k in range(3): SFX[f'knock{_k + 1}'] = dict(fn=(lambda k=_k: knock(900 + k * 5)), loop=False, stereo=False, db=-3)
-for _k in range(2):
-    SFX[f'clang{_k + 1}'] = dict(fn=(lambda k=_k: clang(920 + k * 9)), loop=False, stereo=False, db=-4)
-
-
-@sfx('grind', db=-3)
-def grind():
-    """The wreck being dragged across something expensive."""
-    n = secs(1.3); r = rng(941); e = r.standard_normal(n) * np.clip(0.5 + noise(n, 942, curve((4, -6), (18, 0), (55, 0), (90, -20))), 0, 3); f = np.array([233, 377, 618, 911, 1390, 2043, 2960, 4210])
-    x = norm(modes(e, f, 0.035, 1 / (1 + 0.15 * np.arange(8)), bend=expseg(n, [(0, 1.1), (0.4, 0.95), (1.3, 0.8)]))) + 0.35 * bp(e, 1500, 7000); return np.tanh(x * 1.5) * seg(n, [(0, 0), (0.02, 1), (0.7, 0.65), (1.3, 0)])
 
 
 def screech(seed, f0):
@@ -365,14 +217,6 @@ def bang2(): return mortar(991)
 def crackle():
     n = secs(1.5); x = grains(n, 1001, 210, lambda q: (grit(np.exp(q.uniform(np.log(1800), np.log(7000))), q.uniform(0.0008, 0.0035), q), q.lognormal(-0.5, 0.7)), False, lambda s: min(1, s / 0.12) * np.exp(-max(0, s - 0.35) / 0.4))
     sz = bp(rng(1002).standard_normal(n), 3000, 9000) * seg(n, [(0, 0), (0.15, 0.5), (1.5, 0)]); return np.tanh(norm(x) * 1.7 + 0.16 * sz)
-
-
-@sfx('splash')
-def splash():
-    n = secs(2.8); x = 0.9 * boom(n, 1011, 3200, 280, 0.16, 0.24, 2.6) + 0.5 * sub(n, 105, 45, 0.1, 0.2)
-    spray = noise(n, 1012) * expseg(n, [(0, 0.03), (0.1, 1), (0.5, 0.5), (2.8, 0.004)]); x += 0.6 * svf(spray, expseg(n, [(0, 900), (0.12, 6000), (0.8, 3200), (2.8, 1300)]), 0.8)
-    def drop(q): k = secs(0.05); f = q.uniform(500, 2200); return np.sin(TAU * np.cumsum(f * np.linspace(1, q.uniform(1.3, 2.2), k)) / SR) * exp_env(k, 0.011), q.lognormal(-0.9, 0.7)
-    return np.tanh(x + 0.32 * norm(grains(n, 1013, 170, drop, False, lambda s: min(1, max(0, s - 0.3) / 0.4) * np.exp(-max(0, s - 0.8) / 0.55))))
 
 
 def zap(seed):

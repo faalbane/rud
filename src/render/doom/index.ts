@@ -5,7 +5,7 @@ import type { CityLayout, DoomCause, Quality, SimEvent } from '../../types.ts';
 import type { FrameCtx, RenderModule } from '../module.ts';
 import { smoothstep, spaceReady } from '../space/util.ts';
 import { makeBits, type Bits } from './bits.ts';
-import { DOOM_SUN, Globe, makeCore, makeUniforms, MAX_SLABS } from './globe.ts';
+import { DOOM_SUN, Globe, moonMap, makeCore, makeUniforms, MAX_SLABS } from './globe.ts';
 import { makeHaze, type Haze } from './haze.ts';
 import type { Slices } from '../moon/geo.ts';
 import { makeBackdrop } from './sky.ts';
@@ -26,6 +26,8 @@ export interface DoomModule extends RenderModule {
   readonly seconds: number;
   /** True on the first frame of a new shot: reset motion-blur and exposure history. */
   readonly cut: boolean;
+  /** Its picture of the Moon, see moonMap() in globe.ts. */
+  readonly moon: THREE.Texture;
 }
 
 /** World units per planet radius. */
@@ -141,7 +143,7 @@ export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
   };
 
   return {
-    object,
+    object, moon: moonMap(quality.tier === 'low' ? 2 : 8),
     preload: async () => { await pump(); await spaceReady(); if (built) silo.warm(); }, // again, in case the models came later than we did
     camera(f, cam) {
       const t = read(f); if (t < 0) return false; step(1e9); clock = t; shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t);

@@ -6,8 +6,8 @@ import { GROW_GLSL } from '../land/grow.ts';
 const KINDS = ['PLAIN', 'PAINTED', 'GLASSY', 'LENSY', 'HEADL', 'TAILL', 'TURN', 'BEACON', 'SKIN', 'TYRE', 'MESH', 'INSIDE', 'STRIPE', 'REVERSE', 'SCREENY', 'BAG', 'SEAM'].map((k, i) => `#define K_${k} ${i}`).join('\n');
 
 export const VERTEX = /* glsl */ `
-#include <batching_pars_vertex>
 ${KINDS}
+uniform highp usampler2D tWho; uniform int uFirst; // which vehicle: the list of this pass, and where in it this draw begins
 attribute vec4 aPos; attribute vec2 aNor, aUv; attribute vec4 aInfo;
 uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;${GROW_GLSL}#ifdef DEPTH
 uniform vec3 uSunDir;
@@ -42,14 +42,14 @@ void hinge(int part, out vec3 h, out vec3 g) {
   else if (part == 8 || part == 9 || part == 14 || part == 15) { h = vec3(s * tA.y * 0.49, 0.6, part < 10 ? tC.y : tC.z); g.z = -s * (part == 8 ? bP.z : part == 9 ? bP.w : part == 14 ? bQ.x : bQ.y); }
 }
 void main() {
-  uint who = texelFetch(batchingIdTexture, ivec2(gl_DrawID, 0), 0).r; int row = int(who & 2047u), slot = int((who >> 11) & 2047u) - 1, loose = int((who >> 22) & 63u) - 1; bool near = (who >> 28) == 0u;
-  vec4 c0 = carAt(row, 0), c1 = carAt(row, 1), c2 = carAt(row, 2), c3 = carAt(row, 3), b0 = vec4(0.0), b1 = vec4(0.0, 0.0, 0.0, 1.0); int type = int(c2.x), part = int(aInfo.y), mat = int(aInfo.x), wi = int(aInfo.w); float seed = c2.y;
+  uint who = texelFetch(tWho, ivec2(uFirst + gl_InstanceID, 0), 0).r; int row = int(who & 2047u), slot = int((who >> 11) & 2047u) - 1, loose = int((who >> 22) & 63u) - 1;
+  vec4 c0 = carAt(row, 0), c1 = carAt(row, 1), c2 = carAt(row, 2), c3 = carAt(row, 3), b0 = vec4(0.0), b1 = vec4(0.0, 0.0, 0.0, 1.0); int type = int(c2.x), part = int(aInfo.y * 255.0 + 0.5), mat = int(aInfo.x * 255.0 + 0.5), wi = int(aInfo.w * 255.0 + 0.5); float seed = c2.y;
   tA = texelFetch(tType, ivec2(0, type), 0); tB = texelFetch(tType, ivec2(1, type), 0); tC = texelFetch(tType, ivec2(2, type), 0);
   bS = vec4(0.0, 1.0, 0.0, 0.0); bF = vec4(0.0, 0.0, 0.0, seed); bP = bQ = bR = bX = vec4(0.0); gHurt = false; for (int i = 0; i < 4; i++) { gD[i] = vec4(0.0); gN[i] = vec4(0.0, 0.0, 1.0, 1.0); }
   if (slot >= 0) { b0 = bodyAt(slot, 0); b1 = bodyAt(slot, 1); bS = bodyAt(slot, 2); bF = bodyAt(slot, 3); bP = bodyAt(slot, 4); bQ = bodyAt(slot, 5); bR = bodyAt(slot, 6); bX = bodyAt(slot, 7); gHurt = bS.x > 0.01 || bS.y < 0.995; if (gHurt) for (int i = 0; i < 4; i++) { gD[i] = bodyAt(slot, 8 + i); gN[i] = bodyAt(slot, 12 + i); } }
   vec4 A = uMatA[mat & 63], B = uMatB[mat & 63]; int kind = int(B.z); vec3 o = aPos.xyz * uSpan, n = vec3(aNor, 1.0 - abs(aNor.x) - abs(aNor.y)), p = o; if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); n = normalize(n);
   // ── what happened to this part ──
-  bool shade = mat > 61, beam = mat == 62; if (beam) p = o = vec3(aUv.x * 8.0, 0.03, -tA.x * 0.5 - 0.25 - aUv.y * 28.0);
+  bool shade = mat > 61, beam = mat == 62; if (beam) p = o = vec3(aUv.x * 8.0, 0.03, -tA.x * 0.5 - 0.25 - aUv.y * 28.0); else if (shade) p = o = vec3(aUv.x * (tA.y + 1.1), 0.02, aUv.y * (tA.x + 1.1));
   bool wheel = part < 4 || part == 25; int lost = int(bF.x); bool gone = !shade && loose < 0 && part < 10 && ((lost >> part) & 1) == 1; if (loose < 0 && part > 10 && part < 14 && ((lost >> (part == 13 ? 10 : part)) & 1) == 1) gone = true;
   if (kind == K_BAG && bS.x < 0.22) gone = true; if (beam && (uNight < 0.05 || (slot < 0 ? c1.w < 2.0 : bR.z < 0.5 || mod(bR.w, 2.0) > 0.5))) gone = true; float burnt = bS.z, along = 0.0; gHit = 0.0;
   // every place that has to be crushed goes through this one loop: one copy of crush() in the program, or the driver compiles it for a second
@@ -95,7 +95,7 @@ void main() {
   if (shade && slot >= 0) { float up = turn(b1, vec3(0.0, 1.0, 0.0)).y; w = vec3(b0.x, 0.0, b0.z) + turn(b1, vec3(p.x * (1.0 - 0.1 * bS.x), 0.0, p.z * (1.0 - 0.3 * smoothstep(0.62, 1.3, bS.x)))); w.y = bX.z + 0.02; along = clamp(up, 0.0, 1.0) * bX.y; } else along = 1.0;
   if (shade) w.y += 0.0004 * distance(cameraPosition, w); if (gone || !rudThere(foot)) w = vec3(0.0, -1e4, 0.0); // the shadow on the road rises a little with the distance, or the two fight for the pixel
   #ifdef DEPTH
-  w -= uSunDir * ((who >> 28) > 1u ? 0.22 : 0.05); // the sun sees a coarser car than we do: a little further from the light, or its roof would shade ours
+  w -= uSunDir * ((who >> 28) > 2u ? 0.22 : (who >> 28) > 1u ? 0.12 : 0.05); // the sun sees a coarser car than we do: a little further from the light, or its roof would shade ours
   #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
   #ifndef DEPTH
@@ -109,7 +109,7 @@ void main() {
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
   if (slot >= 0) { brake = bR.x; blink = bR.y; on *= bR.z; } else { if (mode == 2) brake = sin(t * (0.25 + 0.3 * seed) + seed * 60.0) > -0.35 ? 1.0 : 0.0; if (mode == 0) on = 0.0; if (mode == 1 && fract(seed * 17.0) < 0.05) blink = right == (fract(seed * 31.0) < 0.5) && fract(t * 1.4 + seed) < 0.5 ? 1.0 : 0.0; if (c3.x > 0.5) blink = max(blink, c3.x > 1.5 ? 1.0 : 0.0); }
-  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, aInfo.z / 255.0, gHit, along); if (burnt > 0.4) vC.z = 1.0; else if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
+  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, shade ? (tB.z > 0.42 ? 0.65 : 1.0) : aInfo.z, gHit, along); /* under a lorry, which stands higher, there is more light */ if (burnt > 0.4) vC.z = 1.0; else if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
   #endif
 }`;
 

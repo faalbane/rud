@@ -13,8 +13,9 @@ export interface TourState {
 /** Something on or above the globe with a sign on it, as seen on screen right now. */
 export interface PinView {
   kind: 'place' | 'ring' | 'moon'; /** PlaceDef.n for a place. */ place: number;
-  /** CSS pixels. Off screen or behind the horizon: the point on the rim (inset 5 %) in whose direction it lies. */ x: number; y: number; visible: boolean;
-  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number;
+  /** CSS pixels. Ahead but behind the horizon: the point of the horizon above it (`limb`). Out of the picture: a point on its rim, at the side the shorter turn goes to, the lower the further behind. */ x: number; y: number; visible: boolean; limb: boolean;
+  /** Which way an arrow there points, radians on the screen: 0 = right, a quarter turn = down. */ dir: number;
+  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number; /** Real kilometres, along the ground or through space. */ km: number;
 }
 export interface HudFrame {
   sim: SimView; events: readonly SimEvent[];
@@ -29,11 +30,15 @@ export interface HudFrame {
   replay?: boolean;
   /** On the start line: time stands still until somebody touches a control, and the display says so. */
   ready?: boolean;
+  /** A flight, not a film: seconds of the way to the Moon (src/render/voyage.ts) while it lasts, otherwise -1. */
+  voyage?: number;
   playerName: string;
   /** Empty unless phase is 'orbit'. */
   pins: readonly PinView[];
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
+  /** What the hands ask of the wreck right now, -1..1, y = away from the camera, and where in the world it is. Missing while a film is on. */
+  push?: { x: number; y: number; at: { x: number; y: number; z: number } };
 }
 export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; /** Time passed that nobody saw (a jump in a clip). */ skip(seconds: number): void; }
 
@@ -92,6 +97,8 @@ export interface AudioFrame {
   /** Listener. */
   cam: { x: number; y: number; z: number; fx: number; fy: number; fz: number };
   realDt: number; timeScale: number; tour: TourState | null;
+  /** As in HudFrame: 0 at the end of the burn, VOYAGE.LENGTH (src/render/voyage.ts) over the Moon; the simulation stands still meanwhile. */
+  voyage?: number;
 }
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
