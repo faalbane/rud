@@ -32,8 +32,8 @@ export class Tags {
 
   /** Around the Earth: what lies ahead within a few seconds, two at a time. */
   globe(c: Ctx, st: Stage, f: HudFrame, a: number): void {
-    const { sim } = f, g = sim.globe; if (!g || a <= 0) return; const reach = 2600, list: Thing[] = [], p = sim.rocket.pos, add = (b: Vec3, r: number, n: string, price: string, style: SlamStyle) => { const dx = b[0] - g.at[0], dy = b[1] - g.at[1], dz = b[2] - g.at[2]; if (dx * dx + dy * dy + dz * dz > reach * reach) return; const l = toLevel(g, p, b); list.push({ x: l[0], y: l[1], z: l[2], r, d: Math.hypot(dx, dy, dz), name: n, price, style }); };
-    for (const s of sim.space?.satellites ?? []) if (!s.ring && !sim.satelliteHit[s.id]) { satelliteAt(s, sim.time, this.at); add(this.at, s.r, name(s.label), insured(s.value), 'cash'); }
+    const { sim } = f, g = sim.globe; if (!g || a <= 0) return; const reach = 2600, list: Thing[] = [], p = sim.rocket.pos, near = (b: Vec3): boolean => (b[0] - g.at[0]) ** 2 + (b[1] - g.at[1]) ** 2 + (b[2] - g.at[2]) ** 2 <= reach * reach, add = (b: Vec3, r: number, n: string, price: string, style: SlamStyle) => { const dx = b[0] - g.at[0], dy = b[1] - g.at[1], dz = b[2] - g.at[2]; if (dx * dx + dy * dy + dz * dz > reach * reach) return; const l = toLevel(g, p, b); list.push({ x: l[0], y: l[1], z: l[2], r, d: Math.hypot(dx, dy, dz), name: n, price, style }); };
+    for (const s of sim.space?.satellites ?? []) if (!s.ring && !sim.satelliteHit[s.id]) { satelliteAt(s, sim.time, this.at); if (near(this.at)) add(this.at, s.r, name(s.label), insured(s.value), 'cash'); }
     for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id] && (q.type === 'fuel' || q.type === 'half')) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : 'FUEL', q.type === 'half' ? '×½' : `+${Math.round(q.value * 100)}%`, q.type === 'half' ? 'alarm' : 'cool'); // the others say on their face what they are
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }

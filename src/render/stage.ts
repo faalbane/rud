@@ -69,6 +69,8 @@ export class Stage {
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
   async home(): Promise<void> { await Promise.all([this.basics(), this.make('space'), this.make('ship')]); }
+  /** The driver has been told what the first picture needs. */
+  get told(): boolean { return this.warm.heard('space') && this.warm.heard('ship'); }
   /** What light and lens need for a picture without a town. No files, so the driver has it before anything else. */
   private basics(): Promise<void> { const { chain, mirrors } = this.engine, M = chain.mats, first = [mirrors.material, M.small, M.final, M[chain.last]], work = function* (): Work { chain.ask(...first); yield; for (const m of first) yield* chain.first(m) as Work; }; return this.work.add('light', 0, this.warm.watch(work(), 'light')).catch((e: unknown) => console.warn('[stage] light', e)); }
   /** And all the rest of it. */

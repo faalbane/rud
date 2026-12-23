@@ -2,6 +2,7 @@
 import { secondChance, sure } from './boot/net.ts';
 import { openLobby } from './boot/lobby.ts';
 import { settings } from './boot/settings.ts';
+import { sound } from './boot/sound.ts';
 import { GIVEN_UP, backUp, falls, startOver } from './boot/driver.ts';
 import * as quality from './render/quality.ts';
 import type { QualityTier } from './types.ts';
@@ -21,7 +22,7 @@ async function main(): Promise<void> {
   quality.display.watch(); const lobby = openLobby(get('ui')); get('boot').className = ''; flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
   try {
     if (!('WebGL2RenderingContext' in window)) throw new Error('no WebGL 2');
-    const code = import('./game.ts'); code.catch(() => {});
+    const code = import('./game.ts'); code.catch(() => {}); if (!/[?&]freeze\b/.test(location.search)) void Promise.race([code.then(() => true, () => true), later(700)]).then((here) => { if (!here) sound.open(); }); // a slow line: nobody waits for this page now. Otherwise game.ts finds the moment
     const wish = quality.tierAsked() ?? (settings.tier === 'auto' ? undefined : settings.tier); // the pictures of the Earth are put together by workers: they need not wait for the engine
     void sure('render/space3/head.ts', () => import('./render/space3/head.ts')).then((m) => m.headStartMaps()).catch(() => {});
     const { createGame } = await code;
