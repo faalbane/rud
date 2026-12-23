@@ -29,7 +29,9 @@ void main() {
   else if (k == 4) { vec2 e = vec2(vQ.x, max(abs(vQ.y) - (h.y - h.x), 0.0)); float x = length(e) / h.x; o.a = s * clamp(1.0 - x * 1.75 + (m.r - 0.5) * 0.22 + (n.g - 0.5) * 0.2, 0.0, 1.0); o.g = 0.85 * s * smoothstep(1.0, 0.45, x + (n.r - 0.5) * 0.6); o.r = 0.25 * s * smoothstep(0.6, 0.2, x) * n.g; }
   else if (k == 5) { float tw = vB.w, x = abs(vQ.x), rib = 0.72 + 0.5 * (texture2D(tNoise, vec2(vQ.x * 3.1, dot(vP, vec2(0.02, 0.03)))).r - 0.5); o.r = s * rib * clamp(bar(x - tw, 0.10, max(w, 0.02)), 0.0, 1.0) * (0.65 + 0.7 * m.g); }
   else if (k == 6) { float g = texture2D(tNoise, vec2(vQ.x * 0.9 + vB.w, dot(vP, vec2(0.013, 0.017)))).a, t = texture2D(tNoise, vec2(vQ.x * 0.31 + vB.w, dot(vP, vec2(0.02, 0.011)))).r, e = smoothstep(1.0, 0.7, abs(q.x)); o.r = s * e * smoothstep(0.42, 0.75, t * 0.8 + g * 0.5) * 0.75; o.b = 0.35 * s * e * smoothstep(0.55, 0.8, t); }
-  else if (k == 7) { vec2 e = abs(vQ) - h + 5.0; float x = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0); o.g = s * smoothstep(5.0, -1.5, x + (n.g - 0.5) * 7.0) * (0.60 + 0.65 * n.r); o.b = 0.35 * s * smoothstep(5.0, 0.0, x) * smoothstep(0.5, 0.7, m.r); }
+  else if (k == 7) { // what is left of a house, and its dust far over the kerbs
+    vec2 e = abs(vQ) - h + 8.0; float x = 8.0 - length(max(e, 0.0)) - min(max(e.x, e.y), 0.0), y = x - 6.0 + (texture2D(tNoise, vP / 61.0 + vB.w).r - 0.5) * 15.0 + (n.g - 0.5) * 8.0, rim = smoothstep(0.0, 3.0, x);
+    o.g = s * rim * (0.42 * smoothstep(-6.0, 4.0, y) + 0.58 * smoothstep(1.0, 11.0, y)) * (0.60 + 0.65 * n.r); o.b = 0.30 * s * rim * smoothstep(0.0, 8.0, y) * smoothstep(0.5, 0.7, m.r); }
   else { float x = vB.x * 0.80 - length(vQ) + (n.r - 0.5) * vB.x * 0.42 + (n.g - 0.5) * 1.2; if (k == 8) { o.r = s * smoothstep(-1.1, 0.7, x + (m.g - 0.5) * 1.1) * (0.85 + 0.3 * m.r); } else if (k == 9) { o.r = clamp(x / 8.0 + 0.5, 0.0, 1.0); o.g = s * smoothstep(-0.1, 0.5, x); } else o.b = clamp(x / 8.0 + 0.5, 0.0, 1.0); }
   gl_FragColor = clamp(o, 0.0, 1.0);
 }`;
@@ -59,17 +61,17 @@ export class Hurt {
     this.maps.texture.name = 'hurt'; this.uniforms.tHurt.value = this.maps.texture; this.uniforms.tWet.value = this.wet.texture;
   }
   private mark(kind: number, x: number, z: number, yaw: number, hw: number, hl: number, s: number, e = hash(this.big + 7, this.small)): void {
-    const minor = kind === MARK.tyre || kind === MARK.scrape; let i; if (minor) { i = BIG + (this.small++ % (MAX - BIG)); } else { if (this.big >= BIG) return; i = this.big++; }
+    const minor = kind === MARK.tyre || kind === MARK.scrape; let i; if (minor) { i = BIG + (this.small++ % (MAX - BIG)); } else { if (this.big >= (kind === MARK.dust || kind === MARK.glass ? BIG - 200 : BIG)) return; i = this.big++; } // the last places are for what must not be missing
     this.all.set(i, kind, x, z, yaw, hw, hl, s, e); this.all.n = Math.max(this.all.n, i + 1); if (this.added < 512) this.fresh.set(this.added, kind, x, z, yaw, hw, hl, s, e); this.added++;
   }
   private round(kind: number, x: number, z: number, r: number, s: number): void { this.mark(kind, x, z, hash(this.big, 5) * 6.28, r, r, s); }
   events(ev: readonly SimEvent[], sim: SimView): void {
     for (const e of ev) switch (e.t) {
-      case 'explosion': { const [x, y, z] = e.pos, R = e.radius, low = Math.max(0, 1 - y / Math.max(R * 0.9, 6)); if (low <= 0 || e.kind === 'firework' as string) break; this.round(MARK.scorch, x, z, Math.min(30, R * 0.62) * (0.5 + 0.5 * low), 0.95 * low); this.round(MARK.dust, x, z, Math.min(48, R * 1.0), 0.34 * low); if (y < 5 && R > 9) this.round(MARK.crater, x, z, Math.min(11, R * 0.30), Math.min(1, 0.5 + R / 60)); break; }
+      case 'explosion': { const [x, y, z] = e.pos, R = e.radius, low = Math.max(0, 1 - y / Math.max(R * 0.9, 6)); if (low <= 0 || e.kind === 'firework' as string) break; this.round(MARK.scorch, x, z, Math.min(22, R * 0.55) * (0.5 + 0.5 * low), 0.88 * low); this.round(MARK.dust, x, z, Math.min(48, R * 1.0), 0.34 * low); if (y < 5 && R > 9) this.round(MARK.crater, x, z, Math.min(11, R * 0.30), Math.min(1, 0.5 + R / 60)); break; }
       case 'impact': if (e.surface !== 'water' && e.pos[1] < 8) { const [x, , z] = e.pos, v = Math.atan2(e.vel[0], e.vel[2]); this.round(MARK.crater, x, z, 7.5, 1); this.round(MARK.scorch, x, z, 13, 0.7); this.mark(MARK.dust, x + e.vel[0] * 0.03, z + e.vel[2] * 0.03, v, 15, 24, 0.7); } break;
       case 'slam': if (e.pos[1] < 5) { const k = Math.min(1, e.strength); this.round(MARK.crater, e.pos[0], e.pos[2], 2.2 + 3.2 * k, 0.45 + 0.5 * k); this.round(MARK.dust, e.pos[0], e.pos[2], 6 + 6 * k, 0.5); } break;
-      case 'boom': if (e.pos[1] < 14) { this.round(MARK.scorch, e.pos[0], e.pos[2], 15, 1); this.round(MARK.crater, e.pos[0], e.pos[2], 6.5, 0.9); this.round(MARK.glass, e.pos[0], e.pos[2], 26, 0.5); } break;
-      case 'cell': { const n = ++this.cells[e.s & 511], s = sim.layout.structures[e.s]; if (!s || s.y > 4) break; if (n === 3 || n === 14 || n === 50 || n === 160 || n === 480) { const k = [3, 14, 50, 160, 480].indexOf(n) / 4; this.mark(MARK.rubble, s.x, s.z, s.yaw, (s.nx * s.sx) / 2 + 4 + 5 * k, (s.nz * s.sz) / 2 + 4 + 5 * k, 0.40 + 0.6 * k); }
+      case 'boom': if (e.pos[1] < 14) { this.round(MARK.scorch, e.pos[0], e.pos[2], 12.5, 0.92); this.round(MARK.crater, e.pos[0], e.pos[2], 6.5, 0.9); this.round(MARK.glass, e.pos[0], e.pos[2], 26, 0.5); } break;
+      case 'cell': { const n = ++this.cells[e.s & 511], s = sim.layout.structures[e.s]; if (!s || s.y > 4) break; if (n === 3 || n === 14 || n === 50 || n === 160 || n === 480) { const k = [3, 14, 50, 160, 480].indexOf(n) / 4; this.mark(MARK.rubble, s.x, s.z, s.yaw, (s.nx * s.sx) / 2 + 9 + 9 * k, (s.nz * s.sz) / 2 + 9 + 9 * k, 0.40 + 0.6 * k); }
         if (n % 5 === 1) { const t = (e.vel[1] + Math.sqrt(Math.max(0, e.vel[1] ** 2 + 19.6 * e.pos[1]))) / 9.8, x = e.pos[0] + e.vel[0] * t * 0.7, z = e.pos[2] + e.vel[2] * t * 0.7; this.round(MARK.dust, x, z, 2.2 + 2.6 * hash(n, e.s), 0.78); if (s.style === 'glass' || n % 3 === 0) this.round(MARK.glass, x, z, 4.5, 0.8); } break; }
       case 'clusterHit': { const t = this.lastHit.get(e.id) ?? -1; if (sim.time - t < 0.3 || e.pos[1] > 40) break; this.lastHit.set(e.id, sim.time); this.round(MARK.dust, e.pos[0], e.pos[2], 11 + Math.min(12, e.crushed), 0.9); break; }
       case 'clusterEnd': this.round(MARK.dust, e.pos[0], e.pos[2], 17, 1); break;
