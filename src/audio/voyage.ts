@@ -40,15 +40,17 @@ export class Voyage {
     const on = turn || slow; if (on && (!this.puff || d.every('valve', this.gap, now))) { d.one(d.pick('valve'), now, { gain: this.puff ? 0.2 : 0.42, rate: slow > turn ? d.rnd(0.72, 0.82) : d.rnd(0.94, 1.1), pan: slow > turn ? 0 : this.side, bus: 'hero', prio: 3 }, 'valve'); this.gap = d.rnd(0.18, 0.6); } this.puff = on > 0; // one good click when it opens, and now and then another
   }
   /** Flying with eighty metres of somebody else's space station on the nose. */
-  towing(sim: SimView, now: number, dt: number, space: boolean): void {
-    const on = sim.docked && sim.sinceImpact < 0; if (space) this.aboard(sim, now, dt); else this.loops.jet.set(now, 0); this.loops.cabin.set(now, on && space ? 0.2 : space ? 0.13 : 0, 1, 700); if (!on) return;
-    this.creak -= dt * (sim.rocket.burning ? 1 : 0.4); if (this.creak <= 0) { this.creak = this.d.rnd(1.5, 3.4); this.d.one(this.d.rnd() < 0.5 ? 'moan1' : 'moan2', now, { gain: sim.rocket.burning ? 0.34 : 0.2, rate: this.d.rnd(0.5, 0.72), bus: space ? 'far' : 'mid', pan: this.d.rnd(-0.5, 0.5), prio: 3 }, 'creak'); }
+  towing(sim: SimView, now: number, dt: number, /** 1 in space .. 0 where the air drowns it. */ space: number): void {
+    const on = sim.docked && sim.sinceImpact < 0; if (space > 0.02) this.aboard(sim, now, dt, space); else this.loops.jet.set(now, 0); this.loops.cabin.set(now, (on ? 0.2 : 0.13) * space, 1, 700); if (!on) return;
+    this.creak -= dt * (sim.rocket.burning ? 1 : 0.4); if (this.creak <= 0) { this.creak = this.d.rnd(1.5, 3.4); this.d.one(this.d.rnd() < 0.5 ? 'moan1' : 'moan2', now, { gain: sim.rocket.burning ? 0.34 : 0.2, rate: this.d.rnd(0.5, 0.72), bus: space > 0.5 ? 'far' : 'mid', pan: this.d.rnd(-0.5, 0.5), prio: 3 }, 'creak'); }
   }
 
+  /** The world has been turned (event 'arrive'), not the ship. */
+  turned(yaw: number): void { if (this.heading < 9) this.heading += yaw; }
   /** Up there is nothing to hear but the ship: a hum, a hull that ticks when the sun moves, jets when it turns, and now and then somebody on the radio who sounds as if he knew. */
-  private aboard(sim: SimView, now: number, dt: number): void {
-    const { d } = this, v = sim.rocket.vel, a = Math.atan2(v[0], v[2]), falling = !!sim.globe?.falling, by = dt > 0 && this.heading < 9 ? Math.atan2(Math.sin(a - this.heading), Math.cos(a - this.heading)) / dt : 0; this.heading = a; this.turning += (clamp(Math.abs(by) < 0.12 || falling ? 0 : by / 0.7, -1, 1) - this.turning) * Math.min(1, dt * 14);
-    const k = Math.abs(this.turning); this.loops.jet.set(now, k > 0.12 ? 0.08 + 0.12 * k : 0, 1.05, 2200, -0.7 * Math.sign(this.turning)); if (k > 0.3 && !this.puff) d.one(d.pick('valve'), now, { gain: 0.2, rate: d.rnd(0.9, 1.1), pan: -0.6 * Math.sign(this.turning), bus: 'hero', prio: 2 }); this.puff = k > (this.puff ? 0.12 : 0.3);
+  private aboard(sim: SimView, now: number, dt: number, loud: number): void {
+    const { d } = this, a = sim.rocket.yaw, falling = !sim.globe || sim.globe.falling, by = dt > 0 && this.heading < 9 ? Math.atan2(Math.sin(a - this.heading), Math.cos(a - this.heading)) / dt : 0; this.heading = a; this.turning += (clamp(Math.abs(by) < 0.12 || falling ? 0 : by / 0.7, -1, 1) - this.turning) * Math.min(1, dt * 14);
+    const k = Math.abs(this.turning); this.loops.jet.set(now, k > 0.12 ? (0.08 + 0.12 * k) * loud : 0, 1.05, 2200, -0.7 * Math.sign(this.turning)); if (k > 0.3 && !this.puff) d.one(d.pick('valve'), now, { gain: 0.2 * loud, rate: d.rnd(0.9, 1.1), pan: -0.6 * Math.sign(this.turning), bus: 'hero', prio: 2 }); this.puff = k > (this.puff ? 0.12 : 0.3);
     if (falling || sim.docked) return; if ((this.call -= dt) <= 0) { this.call = d.rnd(7, 12); d.one(d.pick('radio'), now, { gain: 0.3, bus: 'hero', prio: 2, pan: 0.25 }); } if ((this.tick -= dt) <= 0) { this.tick = d.rnd(1.8, 5.5); d.one(d.pick('valve'), now, { gain: d.rnd(0.05, 0.12), rate: d.rnd(0.42, 0.7), pan: d.rnd(-0.8, 0.8), bus: 'mid', prio: 0 }); }
   }
 
@@ -114,6 +116,6 @@ export class Voyage {
   /** Organ and pads outside their own scenes: off. On the opening screen somebody has left the ship's door open. */
   rest(now: number, scene: string, dt: number): void {
     const L = this.loops, home = scene === 'menu'; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, home ? 0.11 : 0, 1, 1200); } if (home && (this.call -= dt) <= 0) { this.call = this.d.rnd(13, 24); this.d.one(this.d.pick('radio'), now, { gain: 0.13, bus: 'hero', prio: 1, pan: 0.35 }); }
-    L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0);
+    L.pad.set(now, 0); if (scene !== 'entry' && scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0);
   }
 }

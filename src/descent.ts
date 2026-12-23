@@ -11,6 +11,7 @@ export type Span = readonly [from: number, to: number];
 const KM = 1000, clamp = (x: number): number => (x > 0 ? (x < 1 ? x : 1) : 0);
 export const WAY = {
   /** Signs over the other places, the ring ship, the Moon and whatever floats up there go. */ others: [900 * KM, 690 * KM],
+  /** Nobody needs to be told any more what the hands can do. */ hints: [800 * KM, 640 * KM],
   /** The sign of the place ahead goes. */ goal: [700 * KM, 585 * KM],
   /** The little globe goes. */ globe: [540 * KM, 320 * KM],
   /** The bar no longer says how far it is but what is left in the tank. */ range: [400 * KM, 190 * KM],
@@ -32,6 +33,15 @@ export function past(h: number, [from, to]: Span): number { const x = clamp(Math
 export const airAt = (h: number): number => past(h, [140 * KM, 9 * KM]);
 /** What the air does to the hull: begins to glow at 105 km, is brightest at 55, is dark again at 26. */
 export const glowAt = (h: number): number => past(h, [105 * KM, 62 * KM]) * (1 - past(h, [48 * KM, 26 * KM]));
+
+/** What the air sounds like, one after the other and each into the next: a thin hiss that nobody is sure of, */
+export const hissAt = (h: number): number => past(h, [135 * KM, 80 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
+/** the roar of a hull that is in its way, */
+export const roarAt = (h: number): number => past(h, [112 * KM, 50 * KM]) * (1 - past(h, [37 * KM, 4 * KM]));
+/** and wind, as one knows it. */
+export const windAt = (h: number): number => past(h, [72 * KM, 10.5 * KM]);
+/** How much of what is heard aboard, pumps and jets and a cooling hull, is still louder than all that. */
+export const cabinAt = (h: number): number => 1 - past(h, [430 * KM, 88 * KM]);
 
 /** Orbital speed, km/s, and what a full burn adds: just short of leaving for good. */
 const ORBIT = 7.8, BURN = 3.2;
