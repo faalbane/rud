@@ -71,29 +71,32 @@ function paint(hand: Hand, code: number, i: number): Glyph {
   return (setOf(hand, code)[i] = { edge: E?.t.canvas ?? null, fill: f.canvas, ex: E?.x ?? 0, ey: E?.y ?? 0, fx: x, fy: y, px, stoodIn: 0, run, list: 0 });
 }
 /** The drawing of a letter to use for this many pixels. A total that swells with every hit and a word that jumps out at you pass through three sizes in a tenth of a second, in the very frames that are the dearest anyway: so whatever is there between 0.7 and 2.1 times the size will do. What stands in for long is painted in the right size when there is time. */
-function pick(hand: Hand, ch: number, want: number, exact: boolean): Glyph {
+function pick(hand: Hand, ch: number, want: number, exact: boolean, may: boolean): Glyph | null {
   const set = setOf(hand, ch), i = bucket(want), g = set[i]; if (g) return g; if (exact) return paint(hand, ch, i); let o: Glyph | undefined;
   for (let j = i + 1; !o && j < RASTER.length && RASTER[j] <= want * 2.1; j++) o = set[j];
   for (let j = i - 1; !o && j >= 0 && RASTER[j] >= want * 0.7; j--) o = set[j];
-  if (!o) return paint(hand, ch, i); if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
+  if (!o) { if (purse === Infinity) return paint(hand, ch, i); if (!may) { short.push([hand, ch, i, 0]); return null; } const t = performance.now(), g = seen(paint(hand, ch, i)); purse -= performance.now() - t; return g; } if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
 }
 
 /** Words that may still be put together in this frame, how many are known, and the number of the call, to tell which have not been wanted for long. */
 let fresh = 2, known = 0, call = 0;
-const TWICE = 3, KEEP = 160, WIDE = 1600;
+/** Frames a word has to stand before it becomes a picture: a number that rolls on every few frames would only leave canvases behind, thirty a second. */
+const STANDS = 12, KEEP = 160, WIDE = 1600;
 /** The word as one picture, if it has said the same for a while and all its letters are there in the right size. */
 function whole(hand: Hand, text: string, tab: boolean, want: number, em: number): Word | null {
   const m = hand.words[tab ? 1 : 0]; let w = m.get(text); call++;
   if (!w) { m.set(text, (w = { c: null, px: 0, n: 0, at: call, stoodIn: 0 })); if (++known > KEEP) forget(); }
   w.at = call; w.n++; const i = bucket(want), px = RASTER[i];
   if (w.c) { if (w.px === px) { w.stoodIn = 0; return w; } if (++w.stoodIn < 60 && w.px >= want * 0.7 && w.px <= want * 2.1) return w; drop(w); w.n = 0; return null; }
-  const wide = Math.ceil((em + PAD * 2) * px); if (w.n < TWICE || !fresh || wide > WIDE) return null;
+  const wide = Math.ceil((em + PAD * 2) * px); if (w.n < STANDS || !fresh || wide > WIDE) return null;
   for (let k = 0; k < text.length; k++) { const ch = text.charCodeAt(k); if (ch !== 32 && !hand.sets.get(ch)?.[i]) return null; }
-  fresh--; const c = document.createElement('canvas'); c.width = wide; c.height = Math.ceil(H * px); const t = c.getContext('2d', PAINT)!;
+  fresh--; const c = spare.pop() ?? document.createElement('canvas'); c.width = wide; c.height = Math.ceil(H * px); const t = c.getContext('2d', PAINT)!;
   for (let pass = BARE[hand.style] ? 1 : 0; pass < 2; pass++) for (let k = 0, x = PAD; k < text.length; k++) { const ch = text.charCodeAt(k), full = cell(ch, hand.weight, tab); if (ch !== 32) { const g = hand.sets.get(ch)![i]!, X = Math.round((x + (full - adv(ch, hand.weight)) / 2) * px), Y = Math.round(TOP * px); g.run = run; if (pass) t.drawImage(g.fill, X - g.fx, Y - g.fy); else t.drawImage(g.edge!, X - g.ex, Y - g.ey); } x += full; }
   w.c = c; w.px = px; w.stoodIn = 0; return w;
 }
-const drop = (w: Word) => { if (w.c) { w.c.width = w.c.height = 0; w.c = null; } };
+/** Emptied canvases for the next words. */
+const spare: HTMLCanvasElement[] = [];
+const drop = (w: Word) => { if (w.c) { w.c.width = w.c.height = 0; if (spare.length < 24) spare.push(w.c); w.c = null; } };
 function forget(): void { for (const l of Object.values(hands)) for (const h of l) for (const m of h?.words ?? []) for (const [k, w] of m) if (w.at < call - KEEP) { drop(w); m.delete(k); known--; } }
 
 /** Letters are kept for as long as they are written: what the run that has just ended did not need goes when the next one begins, and so do the words, unless it is on the list of what a crash writes (warmSlam). Otherwise every place, every size and every film leaves its own behind: 40 MB after two runs on a phone. */
@@ -113,9 +116,9 @@ export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x
   const w = tr || o.exact || text.length < 2 ? null : whole(hand, text, tab, want, em);
   if (w) { const k = size / w.px; ctx.drawImage(w.c!, x0 - PAD * size, y - TOP * size, w.c!.width * k, w.c!.height * k); }
   else {
-    let n = 0, cx = x0;
-    for (let i = 0; i < text.length; i++) { const ch = text.codePointAt(i)!; if (ch > 0xffff) i++; const c = cell(ch, weight, tab); if (ch !== 32) { (got[n] = pick(hand, ch, want, !!o.exact)).run = run; left[n++] = cx + ((c - adv(ch, weight)) / 2) * size; } cx += (c + tr) * size; }
-    for (let pass = BARE[style] ? 1 : 0; pass < 2; pass++) for (let i = 0; i < n; i++) { const g = got[i]!, im = pass ? g.fill : g.edge!, k = size / g.px; ctx.drawImage(im, left[i] - (pass ? g.fx : g.ex) * k, y - (pass ? g.fy : g.ey) * k, im.width * k, im.height * k); }
+    const may = purse > 0; let n = 0, cx = x0, all = true;
+    for (let i = 0; i < text.length; i++) { const ch = text.codePointAt(i)!; if (ch > 0xffff) i++; const c = cell(ch, weight, tab); if (ch !== 32) { const g = pick(hand, ch, want, !!o.exact, may); if (g) { (got[n] = g).run = run; left[n++] = cx + ((c - adv(ch, weight)) / 2) * size; } else all = false; } cx += (c + tr) * size; }
+    if (all) for (let pass = BARE[style] ? 1 : 0; pass < 2; pass++) for (let i = 0; i < n; i++) { const g = got[i]!, im = pass ? g.fill : g.edge!, k = size / g.px; ctx.drawImage(im, left[i] - (pass ? g.fx : g.ex) * k, y - (pass ? g.fy : g.ey) * k, im.width * k, im.height * k); }
   }
   if (alpha !== 1) ctx.globalAlpha = prev;
   return width;
@@ -131,8 +134,16 @@ const ahead: [hand: Hand, ch: number, bucket: number, list: number][] = [];
 export function warmSlam(dpr: number, words: readonly (readonly [chars: string, style: SlamStyle, weight: 700 | 900, size: number])[]): void {
   ahead.length = 0; list++; for (const [chars, style, weight, size] of words) for (const ch of chars) ahead.push([handOf(style, weight), ch.codePointAt(0)!, bucket(size * dpr), list]);
 }
-/** Some of it, once per frame: all at once would hold up the picture for a quarter of a second. A canvas puts its painting off until somebody looks, so look. */
-export function warmSome(ms = 2): void {
+/** Before anybody writes for the first time (game.ts, inked): the browser looks up the faces and measures every letter once, which takes it 50 ms and more in one go. Here it is a few at a time. */
+export function* measured(): Generator<void> { for (const weight of [900, 700]) for (let ch = 36; ch < 91; ch++) { adv(ch, weight); if (ch % 6 === 0) yield; } }
+/** ms that may go into letters nobody has painted yet, from now on: a word that comes after that and lacks one is left out of the picture as a whole, and warmSome paints what it needs before anything else. The display of a flight sets itself a limit, so that it comes in over a few frames and never stops one; films, bills and stills want all of it. */
+export const spend = (ms = Infinity): void => { purse = ms; };
+let purse = Infinity; const short: typeof ahead = [];
+/** A canvas puts its painting off until somebody looks, so look. */
+const seen = (g: Glyph): Glyph => { for (const c of [g.edge, g.fill]) c?.getContext('2d')!.getImageData(0, 0, 1, 1); return g; };
+/** Some of it, once per frame: all at once would hold up the picture for a quarter of a second. Returns how many of the letters are missing that somebody has asked for in vain. */
+export function warmSome(ms = 2): number {
   fresh = 2; const t = performance.now(); for (let c; performance.now() - t < ms && (c = bin.pop()); ) c.width = c.height = 0;
-  while (ahead.length && performance.now() - t < ms) { const [hand, ch, i, from] = ahead.shift()!, there = setOf(hand, ch)[i]; if (there) { if (from) there.list = from; continue; } const g = paint(hand, ch, i); g.list = from; for (const c of [g.edge, g.fill]) c?.getContext('2d')!.getImageData(0, 0, 1, 1); }
+  while ((short.length || ahead.length) && performance.now() - t < ms) { const [hand, ch, i, from] = (short.shift() ?? ahead.shift())!, there = setOf(hand, ch)[i]; if (there) { if (from) there.list = from; continue; } seen(paint(hand, ch, i)).list = from; }
+  return short.length;
 }
