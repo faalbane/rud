@@ -15,7 +15,7 @@ import { serve } from './serve.mjs';
 const { values: o } = parseArgs({ options: { browser: { type: 'string', default: 'chromium' }, case: { type: 'string', default: '' }, not: { type: 'string', default: '' }, dist: { type: 'string', default: 'dist' }, out: { type: 'string', default: '' }, print: { type: 'boolean', default: false }, headed: { type: 'boolean', default: false }, q: { type: 'string', default: 'low' } } });
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), out = o.out || join(root, 'node_modules/.trouble'); mkdirSync(out, { recursive: true });
 const pw = (() => { for (const base of [process.cwd(), join(process.cwd(), 'pw'), root, '/opt/node22/lib/node_modules']) try { return createRequire(join(base, 'x.js'))('playwright'); } catch { /* next */ } throw new Error('playwright is not installed here'); })();
-const site = await serve(resolve(o.dist)), RUNS = JSON.parse(readFileSync(join(root, 'tests/fixtures/runs.json'), 'utf8')).runs, tape = (name) => RUNS.find((r) => r.name === name) ?? RUNS[0];
+const site = await serve(resolve(o.dist)), { runs: RUNS, v: SEASON } = JSON.parse(readFileSync(join(root, 'tests/fixtures/runs.json'), 'utf8')), tape = (name) => RUNS.find((r) => r.name === name) ?? RUNS[0];
 const OLD = JSON.parse(readFileSync(join(root, 'tests/fixtures/old-links.json'), 'utf8'));
 
 /** Mean and spread of the brightness of a screenshot, 0 to 255: a black page has neither. */
@@ -206,7 +206,7 @@ const CASES = {
   },
   async links(v) {
     const good = tape('New York').code, say = async (hash, want, what) => { const w = new Visitor(v.name, v.browser, v.say); try { const p = await w.open('/' + hash), t0 = Date.now(); let s = {}; while (Date.now() - t0 < 9000) { s = await w.state(); if (want.test(`${s.state}/${s.screen}`)) break; await sleep(150); } const line = await w.do(() => document.querySelector('#home .line')?.textContent ?? ''); w.ok(want.test(`${s.state}/${s.screen}`) && !s.fatal, `${what}: ${s.state}/${s.screen}, "${line.slice(0, 110)}"`); void p; await w.clean(); return line; } finally { await w.close(); } };
-    await say(`#r=${good}`, /^replay\/replay/, 'a good link plays'); await say('#board', /home\/board/, 'the board'); for (const [n, c] of Object.entries(OLD)) v.ok(/older laws/.test(await say(`#r=${c}`, /home\/menu/, `a link from version ${n}`)), 'and it says why');
+    await say(`#r=${good}`, /^replay\/replay/, 'a good link plays'); await say('#board', /home\/board/, 'the board'); for (const [n, c] of Object.entries(OLD)) if (+n < SEASON) v.ok(/older laws/.test(await say(`#r=${c}`, /home\/menu/, `a link from version ${n}`)), 'and it says why');
     for (const [what, h] of Object.entries({ 'half a link': `#r=${good.slice(0, good.length >> 1)}`, 'one wrong letter': `#r=${good.slice(0, 40)}${good[40] === 'A' ? 'B' : 'A'}${good.slice(41)}`, 'nothing in it': '#r=', 'percent signs': '#r=%E0%A4%A', 'markup': '#r=<img src=x onerror=alert(1)>' })) v.ok(/pieces/.test(await say(h, /home\/menu/, what)), 'and it says so');
     await say('#' + 'A'.repeat(60_000), /home\/menu/, 'sixty thousand letters'); await say('#r=' + 'A'.repeat(60_000), /home\/menu/, 'sixty thousand letters in a link'); await say('?q=nonsense&only=&place=99', /home\/menu/, 'unknown wishes'); await say(`?utm_source=x&fbclid=1#r=${good}&t=5`, /^replay\/replay/, 'a good link with luggage');
   },
@@ -245,7 +245,14 @@ const CASES = {
       for (const f of ['head.json', 'board.json']) w.files[f] = { v: 3, updated: Math.floor(Date.now() / 1000), top: junk, doom: [null], recent: junk, places: { 2: junk, x: 5 }, ranks: { top: [5, 'x', null], doom: 7, places: null }, bad: [5], hide: 7, day: 'x' };
       await q.goto(`${site.url}/?q=${o.q}&again`); await w.ready(); await sleep(1200); await w.pic('hostile-home'); await q.click('#home .all'); await w.until('a hostile list still shows what is fine in it', () => /FINE/.test(document.querySelector('.board-list')?.textContent ?? ''), 15_000); await sleep(3000); await w.pic('hostile-board'); for (const t of await q.$$('.tabs button')) { await t.click(); await sleep(250); }
       v.ok(!(await w.do(() => window.__hit)), 'and nothing in it runs'); v.ok(!(await w.do(() => document.querySelector('.board-list img, .board-list script, #home .board img, .board-list b b'))), 'no markup either'); await w.clean(/Navigated away|access control checks/);
-    } finally { await w.ctx?.close(); } void p; await v.clean();
+    } finally { await w.ctx?.close(); }
+    // the clerk who has the whole list is stuck in traffic
+    const five = RUNS.filter((r) => r.total < 1e12).slice(0, 5).map((r, i) => ({ id: String(i).padStart(32, '0'), name: `ROW ${i}`, score: r.total, at: now() - 3600, code: r.code, verified: true, place: 'The Needle Building', where: 2, pub: `p${i}` })), rows = () => document.querySelectorAll('.board-list .b-row:not(.ghost)').length, text = () => document.querySelector('.board-list')?.textContent ?? '';
+    for (const [name, top] of [['c', []], ['d', five]]) { const y = new Visitor(`${v.name}-${name}`, v.browser, v.say); try {
+      y.files['head.json'] = { ...head(now()), top }; const q = await y.open('/', { hold: (c) => c.route(/assets\/leaderboard-/, async (r) => { await sleep(40_000); await r.continue().catch(() => {}); }) }); await q.click('#home .all');
+      if (!top.length) { await y.until('an empty board says so at once', () => /No claims on file/.test(document.querySelector('.board-list')?.textContent ?? ''), 6000); await sleep(11_000); v.ok(/No claims on file/.test(await y.do(text)), 'and does not take it back when the whole list is late'); }
+      else { await y.until('five rows stand there at once', () => document.querySelectorAll('.board-list .b-row:not(.ghost)').length >= 5, 6000); await sleep(11_000); v.ok(await y.do(rows) >= 5 && /No answer/.test(await y.do(text)), 'and stay when the rest is late'); } await y.pic('late-board');
+    } finally { await y.ctx?.close(); } } void p; await v.clean();
   },
 };
 /** Files a claim from the invoice, under a name. */
