@@ -34,7 +34,7 @@ export class Crash {
   heading = 0; since = 0; /** Metres to the wreck, metres of wreck. */ range = 30; size: number = SHIP.LENGTH; /** Seconds since the last cut. */ calm = 9;
   private clock = 0; private side = 1; private az = new Spring(); private el = new Spring(0.3); private r = new Spring(30); private wantAz = 0; private wantEl = 0.2; private wantR = 24; private radius = 24; private score = 9;
   private lag = new THREE.Vector3(); private hub = new Spring3(); private aim = new Spring3(); private dodge = new Spring3(); private pullY = new Spring(); private pullP = new Spring(); private fov = new Spring(58); private kick = 0; private hush = 0; private dead = 0;
-  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number } | null = null; private rested = 9; private fars = 0; private wheel: BodyState | null = null;
+  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number } | null = null; private rested = 9; private fars = 0; private move = false; private wheel: BodyState | null = null;
   private readonly interests: Interest[] = Array.from({ length: 6 }, () => ({ at: new THREE.Vector3(), w: 0, until: -1, size: 0, cluster: -1, body: -1 })); private hot: Interest | null = null; private hotW = 0; private stage = new THREE.Vector3();
   private trail = new Float64Array(TRAIL * 3); private trailN = 0;
   private T = new THREE.Vector3(); private V = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private d = new THREE.Vector3(); private eye = new THREE.Vector3(); private was = new THREE.Vector3();
@@ -92,7 +92,7 @@ export class Crash {
       const away = q.at.distanceTo(T), v = q.w * (1 - smooth(away, 90, 190)); if (away > 5 && v > (hot ? this.hotW : 0.15)) { hot = q; this.hotW = v; }
     }
     this.hot = hot; // The wreck has come to rest for good, or sunk: the crash has not. Drift to where things still break.
-    if (this.dead > 0.7 && !this.wheel) { if (hot && this.hotW > 0.4) this.stage.lerp(this.a.copy(hot.at).setY(clamp(hot.at.y, 1.5, 16)), 1 - Math.exp(-1.6 * dt)); T.copy(this.stage); V.set(0, 0, 0); } else this.stage.copy(T);
+    if (this.dead > 0.6 && !this.wheel) { if (hot && this.hotW > 0.4) { this.a.copy(hot.at).setY(clamp(hot.at.y, 1.5, 16)); if (this.a.distanceTo(this.stage) > 32 && this.calm > 1.6) { this.stage.copy(this.a); this.move = true; } else this.stage.lerp(this.a, 1 - Math.exp(-1.6 * dt)); } T.copy(this.stage); V.set(0, 0, 0); } else this.stage.copy(T);
     T.y += 1.1;
   }
 
@@ -102,9 +102,10 @@ export class Crash {
 
   // ── Choosing ──
   private think(S: Scene, dt: number): void {
-    const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); else this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / 0.12))));
+    const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) { this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); this.wantR = Math.min(this.wantR, this.radius); } else this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / 0.12))));
     const l = W.distanceTo(T), gap = (1 - probe.ray(sim, W.x, W.y, W.z, T.x, T.y, T.z)) * l; this.blind = gap > 5 ? this.blind + dt : Math.max(0, this.blind - 4 * dt);
-    if (this.far) { if ((this.far.t += dt) > this.far.dur) { this.far = null; this.rested = this.calm = 0; this.cut = true; this.why = 'back'; } return; }
+    if (this.far) { this.move = false; if ((this.far.t += dt) > this.far.dur) { this.far = null; this.rested = this.calm = 0; this.cut = true; this.why = 'back'; } return; }
+    if (this.move) { this.move = false; this.hub.jump(T); street.survey(sim.layout, sim, T.x, T.z, 48); this.i = 0; this.wantAz = this.az.x; this.choose(S, ROUND); if (this.score < 8) this.jump('next'); return; }
     // Lost sight of it: if there is a better place, go there, on foot when the way is free, else by a cut.
     if (this.blind > 0.22 && this.calm > CALM) { this.i = 0; this.choose(S, ROUND); if (this.score > 8) return; const P = this.place(this.wantAz, this.wantEl, this.wantR, this.a), clear = (1 - probe.ray(sim, P.x, P.y, P.z, T.x, T.y, T.z)) * P.distanceTo(T); if (clear < gap - 3 && (P.distanceTo(W) > 12 || probe.ray(sim, W.x, W.y, W.z, P.x, P.y, P.z) < 1)) this.jump('blind'); }
   }
@@ -176,16 +177,18 @@ export class Crash {
   }
 
   // ── From far away, two seconds at most ──
-  /** A tower comes down, or a chain goes up: look for a place 140 to 180 m back along the same line of sight, so that away stays away. */
+  /** A tower comes down, or a chain goes up: look for a place far enough back to see all of it (75 to 175 m), along the same line of sight, so that away stays away. No such place: then the wreck is the better picture. */
   stepBack(S: Scene, at: THREE.Vector3, size: number): boolean {
-    const { sim, probe, haze, aspect } = S; if (this.far || this.since < 2.6 || this.rested < 4.5 || this.calm < CALM || this.fars >= 3 || sim.world !== 'city') return false; const T = this.T, p = this.a, top = this.b.copy(at), c = this.c; let best = 1.6; const out = { p: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, t: 0, dur: 1.75 }; top.y = Math.max(at.y, size * 0.6);
-    for (const D of [150, 170, 132]) for (let k = 0; k < AZ.length; k++) for (const h of [7, 15, 28, 48]) {
-      const az = AZ[k], base = Math.abs(wrap(az - this.az.x)) * 0.5 + h * 0.012 + Math.abs(D - 150) * 0.006; if (base > best) continue; const a = this.heading + az; p.set(T.x + Math.sin(a) * D, 0, T.z + Math.cos(a) * D); p.y = probe.ground(p.x, p.z) + h; if (probe.roof(sim, p.x, p.y, p.z, 3) > -Infinity) continue;
-      const dt = p.distanceTo(top), seeTop = (1 - probe.ray(sim, p.x, p.y, p.z, top.x, top.y, top.z)) * dt; if (seeTop > size * 0.8 + 12) continue; const A = Math.atan2(T.x - p.x, T.z - p.z), B = Math.atan2(top.x - p.x, top.z - p.z), apart = Math.abs(wrap(A - B)); if (apart > rad(46)) continue;
-      const seeWreck = (1 - probe.ray(sim, p.x, p.y, p.z, T.x, T.y + 2, T.z)) * D, s = base + (seeWreck > 14 ? 0.8 : 0) + Math.min(1, haze.along(p, top)) * 0.8 + apart * 0.6; if (s >= best) continue; best = s;
-      out.p.copy(p); c.copy(top).setY((top.y + size * 0.35) * 0.5).lerp(T, 0.42); out.look.copy(c); const l = c.sub(p).length(), up = Math.atan2(top.y + size * 0.6 - p.y, dt) - Math.asin(clamp((out.look.y - p.y) / l, -1, 1)); out.fov = clamp((Math.max(up, apart / aspect, rad(17)) * 2.15 * 180) / Math.PI, 38, 62);
+    const { sim, probe, haze, street, aspect } = S; if (this.far || this.since < 2.6 || this.rested < 4.5 || this.calm < CALM || this.fars >= 3 || sim.world !== 'city') return false; const T = this.T, p = this.a, top = this.b.copy(at), c = this.c; let best = 1.6; const out = { p: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, t: 0, dur: 1.75 }, ideal = clamp(size * 1.9, 85, 160);
+    top.y = Math.max(at.y, size * 0.6); const share = clamp(1 - top.distanceTo(T) / 70, 0.12, 0.42), mid = this.d.copy(top).lerp(T, share), slack = size * 0.25 + 4, sees = (x: number, y: number, z: number, m: number) => (1 - probe.ray(sim, p.x, p.y, p.z, x, y, z)) * Math.hypot(x - p.x, y - p.y, z - p.z) < m; // the wreck shares the picture if it is near
+    for (const D of [ideal, ideal * 1.15, ideal * 0.86]) for (let k = 0; k < AZ.length; k++) for (const h of [7, 15, 28, 48]) {
+      const az = AZ[k], base = Math.abs(wrap(az - this.az.x)) * 0.5 + h * 0.012 + Math.abs(D - ideal) * 0.006; if (base > best) continue; const a = this.heading + az, g = probe.ground(mid.x + Math.sin(a) * D, mid.z + Math.cos(a) * D); p.set(mid.x + Math.sin(a) * D, g + h, mid.z + Math.cos(a) * D);
+      if (probe.roof(sim, p.x, p.y, p.z, 3) > -Infinity || !sees(p.x, g + 1, p.z, 1) || !sees(top.x, top.y, top.z, slack) || !sees(top.x, Math.max(at.y - size * 0.4, probe.ground(at.x, at.z) + 5), top.z, slack)) continue; // not over a roof, and nothing in front of the show
+      const dt = p.distanceTo(top), A = Math.atan2(T.x - p.x, T.z - p.z), B = Math.atan2(top.x - p.x, top.z - p.z), apart = Math.abs(wrap(A - B)); let s = base + (sees(T.x, T.y + 2, T.z, 14) ? 0 : 0.3) + Math.min(1, haze.along(p, top)) * 0.8 + Math.max(0, apart - rad(20)) * 0.6; if (s >= best) continue;
+      c.copy(top).setY((top.y + size * 0.35) * 0.5).lerp(T, share); const l = c.distanceTo(p); street.survey(sim.layout, sim, p.x, p.z, 26); s += (street.top(p.x, p.y, p.z, 1.5) > -Infinity ? 9 : 0) + street.between(p, c) * 0.9; for (const w of [-13, 0, 13]) { const x = Math.atan2(c.x - p.x, c.z - p.z) + rad(w); if (!sees(p.x + Math.sin(x) * 36, w ? p.y + 1 : Math.max(g + 1.5, p.y - 11), p.z + Math.cos(x) * 36, 2)) s += w ? 0.5 : 1.2; } if (s >= best) continue; best = s;
+      out.p.copy(p); out.look.copy(c); const up = Math.atan2(top.y + size * 0.6 - p.y, dt) - Math.asin(clamp((out.look.y - p.y) / l, -1, 1)); out.fov = clamp((Math.max(up, share > 0.3 ? apart / aspect : 0, rad(18)) * 2.15 * 180) / Math.PI, 38, 62);
     }
-    if (best >= 1.6) return false; this.far = out; this.fars++; this.leap = true; this.why = 'wide'; this.calm = 0; return true;
+    this.i = 0; street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); if (best >= 1.6) return false; this.far = out; this.fars++; this.leap = true; this.why = 'wide'; this.calm = 0; return true;
   }
   private distant(dt: number, r: Rig): void { const F = this.far!; F.p.addScaledVector(this.a.copy(F.look).sub(F.p).normalize(), 7 * dt); r.p.copy(F.p); const d = this.a.copy(F.look).sub(F.p); headTo(r, Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)), 0); r.fov = F.fov; }
   /** How much of a blast the hand feels: all of it close up, a third from far away. */
