@@ -40,7 +40,7 @@ export class Dive {
     if (st.project(I[0], y, I[2])) { c.beginPath(); c.arc(st.x, st.y, st.small ? 2.6 : 3.2, 0, TAU); c.fillStyle = this.aim ? GOLD : '#fff'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); st.take(st.x - 26, st.y - 20, 52, 40); } c.restore();
   }
   /** Above the good targets. A line beside the price starts right under the name. */
-  signs(c: Ctx, st: Stage, f: HudFrame, a: number): void {
+  signs(c: Ctx, st: Stage, a: number): void {
     if (a <= 0) return; const { W, H, q, dpr, dt } = st, z = Math.max(16, (st.tall ? 4.3 : 4.1) * q), pz = z * 0.86, rows = z + pz * 1.05; let n = 0; const order = this.aim ? [this.aim, ...this.list.filter((t) => t !== this.aim)] : this.list;
     for (const t of order) {
       const on = n < MOST && st.project(t.z.x, t.top + 4, t.z.z) && st.x > W * 0.03 && st.x < W * 0.97 && st.y > st.mt && st.y < H * 0.9, px = st.x, py = st.y, nw = slamWidth(t.name, { weight: 700 }) * z, pw = slamWidth(t.price) * pz, w = Math.max(nw, pw), h = t.price ? rows : z; t.hot += ((t === this.aim ? 1 : 0) - t.hot) * Math.min(1, dt * 12); let show = false;

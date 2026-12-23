@@ -6,7 +6,7 @@ import type { GlobeView, SpaceLayout, Vec3 } from '../types.ts';
 import { cross3, dot3, unit3 } from '../sim/globe.ts';
 import { ATLAS } from './atlas.ts';
 import { coast } from './coast.ts';
-import { GOLD, ICE, RED, TAU, clamp, type Ctx, type Stage } from './ink.ts';
+import { GOLD, ICE, RED, TAU, clamp, type Ctx } from './ink.ts';
 import { prefs } from './prefs.ts';
 
 const RAD = Math.PI / 180, ball = (lat: number, lon: number): Vec3 => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)];
@@ -29,7 +29,7 @@ export class WorldMap {
   }
 
   /** (x, y) is the middle, r the radius in CSS pixels, a the opacity. */
-  draw(c: Ctx, st: Stage, g: GlobeView, space: SpaceLayout | undefined, ring: Vec3 | null, x: number, y: number, r: number, a: number): void {
+  draw(c: Ctx, g: GlobeView, space: SpaceLayout | undefined, ring: Vec3 | null, x: number, y: number, r: number, a: number): void {
     if (a <= 0.01) return; const { X, Y, Z } = this, big = r > 60; c.save(); c.globalAlpha *= a; c.translate(x, y); c.lineJoin = 'round';
     // Sea, with the light from above left as on every printed globe, and an edge that holds against cloud and against black sky.
     c.beginPath(); c.arc(0, 0, r + 1.5, 0, TAU); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); const sea = c.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r); sea.addColorStop(0, 'rgba(44,92,148,.92)'); sea.addColorStop(1, 'rgba(9,30,64,.92)'); c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = sea; c.fill();

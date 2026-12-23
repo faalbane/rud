@@ -12,7 +12,8 @@ type Say = Partial<Omit<Msg, 'big' | 'at'>>;
 /** What the insurance has to say about things that were up there. By satellite type. */
 const ORBIT: Record<string, string> = { comsat: 'Four hundred channels. All of them static.', spy: 'Officially a weather satellite.', telescope: 'It saw you coming.', cubesat: 'That was somebody’s thesis.', station: 'Breakfast is no longer included.', dish: 'Your video call has dropped. So has the satellite.', roadster: 'It had one careful owner.', ringship: 'That was not docking.', toolbag: 'We have been looking for that.' };
 const SKY: Record<string, string> = { blimp: 'The blimp has been discontinued.', weatherballoon: 'It was, in fact, a weather balloon.', drone: 'Your parcel has been delayed.', banner: 'The banner said WILL YOU MARRY ME.' };
-const plain = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
+/** How many cars, how many bangs in a row are worth a word, and which. */
+const PILE: Record<number, string> = { 12: 'One claim form.', 30: 'Nobody exchanged details.', 60: 'Traffic is expected to improve.' }, CHAIN: Record<number, string> = { 5: '', 12: 'This was explained on the label.', 25: 'The fire department has gone home.' };
 /** Bangs that go off because something else did. */
 const LINKED = new Set(['tank', 'gas', 'vehicle', 'transformer', 'fireworks', 'propane', 'tnt', 'reactor']);
 
@@ -27,7 +28,7 @@ export class Messages {
   }
 
   on(f: HudFrame, e: SimEvent, now: number): void {
-    this.now = now; const { sim } = f, S = sim.space, city = sim.world === 'city'; if (f.tour) return;
+    this.now = now; const { sim } = f, S = sim.space; if (f.tour) return;
     switch (e.t) {
       case 'dry': this.say('TANK EMPTY', 'Gravity has the throttle. You have the steering.', { style: 'red', rank: 5, hold: 2.6 }); break;
       case 'arrive': if (isNowhere(e.place)) this.say('NOWHERE IN PARTICULAR', 'There is very little here to insure.', { style: 'white', rank: 3, hold: 2.6, k: 0.8 }); break;
@@ -48,9 +49,9 @@ export class Messages {
       case 'moonNudge': if (now - this.nudged > 1.4) { this.nudged = now; this.say(e.value >= 0.985 ? 'IT GAVE WAY' : 'THE MOON MOVED', e.value >= 0.985 ? 'That was holding the Moon up.' : e.value > 0.65 ? 'One firm push short of a very bad day.' : 'Tides unaffected. For now.', { style: 'white', rank: 4, k: 0.8 }); } break;
       case 'silo': if (e.state === 'dented') this.say('DENTED', e.failsafes ? 'It beeped. Grain should not beep.' : 'Unusually robust grain.', { style: 'white', rank: 4, k: 0.9 }); break;
       case 'explosion': {
-        if (LINKED.has(e.kind)) { this.chain = now - this.chainAt < 3.5 ? this.chain + 1 : 1; this.chainAt = now; if (this.chain === 5 || this.chain === 12 || this.chain === 25) this.say(`CHAIN REACTION ×${this.chain}`, '', { rank: 2, k: 0.85, hold: 1.2 }); }
+        if (LINKED.has(e.kind)) { this.chain = now - this.chainAt < 3.5 ? this.chain + 1 : 1; this.chainAt = now; if (CHAIN[this.chain] !== undefined) this.say(`CHAIN REACTION ×${this.chain}`, CHAIN[this.chain], { rank: 2, k: 0.85, hold: 1.2 }); }
         if (e.kind === 'reactor' || (e.kind === 'tnt' && e.power > 4)) this.tremor(3.4 + Math.log10(e.power) * 2.9, e.kind === 'reactor' ? 'Clean energy. Briefly.' : 'Everything in there worked as advertised.'); break; }
-      case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (this.pile === 12 || this.pile === 30 || this.pile === 60) this.say(`PILE-UP ×${this.pile}`, 'One claim form.', { rank: 2, k: 0.85, hold: 1.3 }); } break;
+      case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (PILE[this.pile]) this.say(`PILE-UP ×${this.pile}`, PILE[this.pile], { rank: 2, k: 0.85, hold: 1.3 }); } break;
       case 'impact': this.clear(); break;
       case 'phase': if (e.phase === 'settled' || e.phase === 'entry') this.clear(); break;
     }
