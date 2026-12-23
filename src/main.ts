@@ -2,6 +2,7 @@
 import { secondChance, sure } from './boot/net.ts';
 import { openLobby } from './boot/lobby.ts';
 import { settings } from './boot/settings.ts';
+import { GIVEN_UP, backUp, falls, startOver } from './boot/driver.ts';
 import * as quality from './render/quality.ts';
 import type { QualityTier } from './types.ts';
 
@@ -19,22 +20,28 @@ async function main(): Promise<void> {
   secondChance();
   quality.display.watch(); const lobby = openLobby(get('ui')); get('boot').className = ''; flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
   try {
-    if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
+    if (!('WebGL2RenderingContext' in window)) throw new Error('no WebGL 2');
     const code = import('./game.ts'); code.catch(() => {});
     const wish = quality.tierAsked() ?? (settings.tier === 'auto' ? undefined : settings.tier); // the pictures of the Earth are put together by workers: they need not wait for the engine
     void sure('render/space3/head.ts', () => import('./render/space3/head.ts')).then((m) => m.headStartMaps()).catch(() => {});
     const { createGame } = await code;
     await still; performance.mark('rud:still'); let tier = wish ?? examine(); // whoever has chosen need not be examined. First touch of the graphics card
-    try { if (sessionStorage.getItem('rud.lost')) { tier = quality.lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }
-    await createGame(get('app'), get('view') as HTMLCanvasElement, get('hud') as HTMLCanvasElement, lobby, tier); if ((history.state as { rud?: unknown } | null)?.rud) history.replaceState(null, '');
+    for (let n = falls(); n > 0; n--) tier = quality.lowerTier(tier);
+    await createGame(get('app'), get('view') as HTMLCanvasElement, get('hud') as HTMLCanvasElement, lobby, tier); if ((history.state as { rud?: unknown } | null)?.rud) history.replaceState({ ...(history.state as object), rud: undefined }, '');
   } catch (e) {
-    console.error(e); const why = String((e as Error)?.message ?? e), gpu = e instanceof NoGpu || /webgl/i.test(why), lost = /HTTP|fetch|load|import|module|arrive|network|wasm|webassembly/i.test(why) || e instanceof Event;
+    console.error(e); const why = String((e as Error)?.message ?? e), gpu = /webgl/i.test(why), lost = /HTTP|fetch|load|import|module|arrive|network|wasm|webassembly/i.test(why) || e instanceof Event;
+    if ('WebGL2RenderingContext' in window) { // the driver fell over at the first touch, or has not got up again since the last time: that is no reason to send anybody away
+      const gl = (get('view') as HTMLCanvasElement).getContext('webgl2'), again = falls();
+      if (!gl || gl.isContextLost()) {
+        if (again) lobby.screens.fatal('The graphics driver is still on the floor. This goes on by itself as soon as it is up.');
+        if ((await backUp(gl ? 10_000 : again ? 150_000 : 1500)) && startOver(0)) return; if (gl || again) return lobby.screens.fatal(GIVEN_UP);
+      }
+    }
     if (lost && !gpu && flags.__again?.()) return; // a browser remembers a module that failed, and after an update the old file may be gone: over again
     lobby.screens.fatal(gpu ? 'This crash needs WebGL 2. Try a current Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on.'
       : navigator.onLine === false ? 'The connection went down before the rocket did. Get back online and try again.' : lost ? 'Part of the rocket did not arrive. We kept asking.' : 'Rapid unscheduled disassembly of the web page itself. Trying again usually fixes it.');
   }
 }
-class NoGpu extends Error {}
 
 /** index.html asked for the card's name before anything was painted (vite.config.ts). A second context, just to ask again, would stand in line behind the whole page. */
 function examine(): QualityTier {

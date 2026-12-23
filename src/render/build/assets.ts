@@ -1,6 +1,7 @@
 /** Brings the files of the buildings to the card: grey WebP pictures packed into texture arrays by a worker, quads into one float texture. Own work, CC0: made by tools/build/. */
 import * as THREE from 'three';
 import { work } from '../../boot/crew.ts';
+import { free } from '../../boot/once.ts';
 import { breath } from '../../boot/warm.ts';
 import type { Quality } from '../../types.ts';
 import { pack } from './pack.ts';
@@ -13,6 +14,7 @@ export interface Assets { quads: THREE.DataTexture; /** Rows of it that are writ
 export interface Sheet { name: string; /** Files and the channel each one fills; colour files fill three. */ files: { url: string; to: number; colour?: boolean }[]; w: number; h: number; cols: number; first: number; layers: number; scale: number; }
 
 const at = (f: string): string => `${import.meta.env.BASE_URL}assets/build/${f}`;
+/** Coarse for everybody. Of the others small devices get a twin (tools/webp/half.py). */ const COARSE = new Set(['f_ao', 'm_rough']);
 const array = (data: Uint8Array | null, w: number, h: number, n: number, name: string, r: THREE.WebGLRenderer): THREE.DataArrayTexture => { const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, w, h, n); t.name = name; t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy()); return t; };
 
 const gunzip = async (b: Response): Promise<ArrayBuffer> => new Response(b.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -23,11 +25,11 @@ async function unpack(sheets: Sheet[]): Promise<Map<string, Uint8Array>> {
 interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: WebGLTexture): void; unbindTexture(): void; pixelStorei(k: number, v: number | boolean): void }
 
 export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<Assets> {
-  const small = q.tier === 'low' ? 2 : 1, url = (f: string): string => new URL(at(f), location.href).href, A = 41, M = 24, bins = ['quads.bin', 'ruin.bin'].map((f) => fetch(at(f)).then(gunzip)); for (const b of bins) b.catch(() => {}); // what stands, and what is left of it
+  const small = q.tier === 'low' ? 2 : 1, url = (f: string): string => new URL(at(f), location.href).href, grey = (...names: string[]) => names.map((f, to) => ({ url: url(f + (small > 1 && !COARSE.has(f) ? '-s.webp' : '.webp')), to })), A = 41, M = 24, bins = ['quads.bin', 'ruin.bin'].map((f) => fetch(at(f)).then(gunzip)); for (const b of bins) b.catch(() => {}); // what stands, and what is left of it
   const sheets: Sheet[] = [
-    { name: 'faceA', files: [['f_lum', 0], ['f_trim', 1], ['f_frame', 2], ['f_glass', 3]].map(([f, to]) => ({ url: url(f + '.webp'), to: to as number })), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
-    { name: 'faceB', files: [['f_nx', 0], ['f_ny', 1], ['f_ao', 2], ['f_h', 3]].map(([f, to]) => ({ url: url(f + '.webp'), to: to as number })), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
-    { name: 'mats', files: [['m_nx', 0], ['m_ny', 1], ['m_lum', 2], ['m_rough', 3]].map(([f, to]) => ({ url: url(f + '.webp'), to: to as number })), w: 512, h: 512, cols: 6, first: 0, layers: M, scale: small },
+    { name: 'faceA', files: grey('f_lum', 'f_trim', 'f_frame', 'f_glass'), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
+    { name: 'faceB', files: grey('f_nx', 'f_ny', 'f_ao', 'f_h'), w: 256, h: 512, cols: 8, first: 0, layers: A, scale: small },
+    { name: 'mats', files: grey('m_nx', 'm_ny', 'm_lum', 'm_rough'), w: 512, h: 512, cols: 6, first: 0, layers: M, scale: small },
     { name: 'rooms', files: [{ url: url('r_day.webp'), to: 0, colour: true }, { url: url('r_lamp.webp'), to: 0, colour: true }], w: 256, h: 176, cols: 4, first: 0, layers: 16, scale: 1 },
   ];
   const [raws, data] = await Promise.all([Promise.all(bins), unpack(sheets)]), lists = raws.map((raw) => { const hl = new DataView(raw).getUint32(0, true); return { raw, o: 4 + hl, head: JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, hl))) as { n: number; index: Record<string, number[]>; cut: string[]; palette: Record<string, number[]> } }; });
@@ -50,12 +52,12 @@ export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<A
       await breath(); S.activeTexture(gl.TEXTURE0); S.bindTexture(T, h); plain();
       for (let j = k; j < Math.min(layers, k + step); j++) gl.texSubImage3D(T, 0, 0, 0, j, W, H, 1, gl.RGBA, gl.UNSIGNED_BYTE, d.subarray(j * size, (j + 1) * size)); if (k + step >= layers) gl.generateMipmap(T); S.unbindTexture();
     }
-    (t.image as { data: Uint8Array | null }).data = null; data.delete(s.name); // the card has it now
+    (t.image as { data: Uint8Array | null }).data = null; data.delete(s.name); free(d); // the card has it now
   }
   const sg = await signs(r, breath, small); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
   // how far every meshlet reaches: whoever lays one on its side has to know, and px need not stay for it
   let nBox = 0; for (const m of models.values()) nBox += m.count; const reach = new Float32Array(nBox * 6), where = new Map<number, number>(); nBox = 0;
   for (const m of models.values()) for (let k = 0; k < m.count; k++) { const first = m.first + k * m.cls, B = reach.subarray(nBox * 6, nBox * 6 + 6); where.set(first, nBox++); B.fill(1e9, 0, 3); B.fill(-1e9, 3); for (let i = first * 32, e = i + m.cls * 32; i < e; i += 8) { if (!px[i + 6] && !px[i] && !px[i + 1] && !px[i + 2]) continue; for (let c = 0; c < 3; c++) { B[c] = Math.min(B[c], px[i + c]); B[c + 3] = Math.max(B[c + 3], px[i + c]); } } }
-  let mounds: Float32Array<ArrayBuffer> | null = null; const patches: Patches = { first: own_ * 128, box: (first) => { const k = where.get(first); return k === undefined ? null : reach.subarray(k * 6, k * 6 + 6); }, get data() { return (mounds ??= new Float32Array(RUIN_ROWS * w * 4)); }, send: (row, rows, d) => { S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, handle(quads)); plain(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, own_ + row, w, rows, gl.RGBA, gl.FLOAT, d); S.unbindTexture(); } };
+  (quads.image as { data: unknown }).data = null; free(px, ...raws); let mounds: Float32Array<ArrayBuffer> | null = null; const patches: Patches = { first: own_ * 128, box: (first) => { const k = where.get(first); return k === undefined ? null : reach.subarray(k * 6, k * 6 + 6); }, get data() { return (mounds ??= new Float32Array(RUIN_ROWS * w * 4)); }, send: (row, rows, d) => { S.activeTexture(gl.TEXTURE0); S.bindTexture(gl.TEXTURE_2D, handle(quads)); plain(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, own_ + row, w, rows, gl.RGBA, gl.FLOAT, d); S.unbindTexture(); } };
   return { quads, patches, faceA: tex.faceA, faceB: tex.faceB, mats: tex.mats, rooms: tex.rooms, signs: sg, models, bays, bay, palette: lists[0].head.palette, bytes };
 }
