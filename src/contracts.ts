@@ -13,8 +13,9 @@ export interface TourState {
 /** Something on or above the globe with a sign on it, as seen on screen right now. */
 export interface PinView {
   kind: 'place' | 'ring' | 'moon'; /** PlaceDef.n for a place. */ place: number;
-  /** CSS pixels. Off screen or behind the horizon: the point on the rim (inset 5 %) in whose direction it lies. */ x: number; y: number; visible: boolean;
-  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number;
+  /** CSS pixels. Ahead but behind the horizon: the point of the horizon above it (`limb`). Out of the picture: a point on its rim, at the side the shorter turn goes to, the lower the further behind. */ x: number; y: number; visible: boolean; limb: boolean;
+  /** Which way an arrow there points, radians on the screen: 0 = right, a quarter turn = down. */ dir: number;
+  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number; /** Real kilometres, along the ground or through space. */ km: number;
 }
 export interface HudFrame {
   sim: SimView; events: readonly SimEvent[];
