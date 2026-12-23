@@ -70,8 +70,10 @@ export function ago(unix: number, now = Date.now() / 1000): string {
 }
 
 export const NAME_MAX = 16;
+/** Letters that do not fall apart into a plain one and its accent. */
+const WHOLE: Record<string, string> = { ß: 'ss', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ı: 'i', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th' };
 /** Drops anything a replay tag may not contain. Letters lose their accents first: Zoë is Zoe, not Zo. */
-export const tidyName = (s: string): string => s.normalize('NFKD').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/[^A-Za-z0-9_ .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX);
+export const tidyName = (s: string): string => s.normalize('NFKD').replace(/[ßøØłŁđĐıæÆœŒðÐþÞ]/g, (c) => WHOLE[c]).replace(/[^A-Za-z0-9_ .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX);
 
 export { isRude };
 /** Names from the network: same rules, but never blank. */
