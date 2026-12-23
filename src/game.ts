@@ -11,11 +11,12 @@ import { createSim, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
-import { loadFonts, PAINT } from './ui/fonts.ts';
+import { COND, loadFonts, PAINT, SANS } from './ui/fonts.ts';
 import { buzz } from './ui/buzz.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
+import { measured, spend, warmSome } from './ui/slam.ts';
 import { audioAssets, createAudio, loadAudioAssets, prepareAudio } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
@@ -123,16 +124,16 @@ export class Game implements GameHost, ReplayHost {
   }
   /**
    * What a 2D canvas draws for the first time (text, outline, shadow, gradient) has the browser build pipelines for it, up to half a second each on a Mac, and the whole picture stands still meanwhile.
-   * So the display is drawn once where nobody looks, a piece of the screen at a time; copying it into one point of the real one puts it through.
+   * So the display is drawn once where nobody looks, a piece of the screen at a time; copying it into one point of the real one puts it through. Before that the faces are looked up one by one, and the letters it needs are painted a few at a time.
    */
   private *inked(sim: SimView, events: readonly SimEvent[], camera: THREE.PerspectiveCamera, replay: boolean): Work {
-    const c = document.createElement('canvas'), ink = c.getContext('2d')!, hud = createHud(), { w, h } = this, k = (c.width = this.sheet.width) / w; c.height = this.sheet.height; ink.setTransform(k, 0, 0, k, 0, 0);
-    try { for (let i = 0; i < 8; i++) {
-      yield 'program'; if (RULES[this.state].hud && (!replay || this.state !== 'flight')) return; // the real one is up already
-      ink.save(); ink.beginPath(); ink.rect(i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); ink.clip();
-      hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events: i ? NONE : events, camera, mode: 'chase', alpha: 1, w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset });
-      ink.restore(); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true;
-    } } finally { c.width = c.height = 0; } // as large as the screen, and browsers take their time to give a canvas back
+    const c = document.createElement('canvas'), ink = c.getContext('2d')!, hud = createHud(), { w, h } = this, k = (c.width = this.sheet.width) / w; c.height = this.sheet.height; ink.setTransform(k, 0, 0, k, 0, 0); const up = (): boolean => RULES[this.state].hud && (!replay || this.state !== 'flight'); // the real one is
+    const draw = (events: readonly SimEvent[], x: number, y: number, w1: number, h1: number): void => { ink.save(); ink.beginPath(); ink.rect(x, y, w1, h1); ink.clip(); hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events, camera, mode: 'chase', alpha: 1, w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset }); ink.restore(); };
+    try {
+      for (const face of [`300 9px ${SANS}`, `500 9px ${SANS}`, `600 9px ${COND}`]) { yield; ink.font = face; ink.measureText('0'); } yield* measured() as Work;
+      yield; if (up()) return; spend(0); try { draw(events, 0, 0, 0, 0); } finally { spend(); } while (warmSome(4)) { yield; if (up()) return; }
+      for (let i = 0; i < 8; i++) { yield 'program'; if (up()) return; draw(NONE, i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true; }
+    } finally { c.width = c.height = 0; } // as large as the screen, and browsers take their time to give a canvas back
   }
   /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {
@@ -293,8 +294,8 @@ export class Game implements GameHost, ReplayHost {
     this.stage.curtain = this.clip ? 0 : this.curtain; this.stage.present(f, this.events, dir);
   }
   private draw(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
-    ctx.clearRect(0, 0, w, h); this.smudged = true;
-    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, alpha: this.ctx.alpha, tour: dir.tour, touch: !clip && this.input.touch, clip, where: clip ? this.clip?.film.scout.layout.def.n : 0, replay: !clip && !!this.s?.feed, count: clip || this.left <= -9 ? undefined : this.left, voyage: this.ctx.voyage, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset, push: clip || this.s?.feed ? undefined : this.director.push });
+    ctx.clearRect(0, 0, w, h); this.smudged = true; if (!clip && !this.frozen) spend(Math.max(5, dt * 250)); // new letters come in over a few frames, rather than all in one that comes late
+    try { hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, alpha: this.ctx.alpha, tour: dir.tour, touch: !clip && this.input.touch, clip, where: clip ? this.clip?.film.scout.layout.def.n : 0, replay: !clip && !!this.s?.feed, count: clip || this.left <= -9 ? undefined : this.left, voyage: this.ctx.voyage, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset, push: clip || this.s?.feed ? undefined : this.director.push }); } finally { spend(); }
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour, voyage: this.ctx.voyage, count: this.clip || this.left <= -9 ? undefined : this.left }, now);
