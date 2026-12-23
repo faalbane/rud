@@ -1,13 +1,16 @@
-/** Rigid bodies (Rapier) and everything on wheels: traffic, wake-ups, crash damage, the donut, street furniture. */
+/** Rigid bodies (Rapier): who becomes one, what hits what and how hard, crash damage, blasts, the donut, street furniture. */
 import type * as Rapier from '@dimforge/rapier3d-deterministic-compat';
 import { GRAVITY, SHIP, SIM_DT, WATER_Y } from '../config.ts';
-import type { BodyKind, BodyState, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
+import type { BodyKind, BodyState, Dent, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
 import { HURT, VEHICLES } from './catalog.ts';
 import { inTunnel, laneX } from './city.ts';
-import { dcos, dsin } from './dmath.ts';
+import { articulated, bendOf, blow, boxes, CAB, flatten, HITCH, PART, strip, tyres } from './cars.ts';
+import { clamp, dcos, dsin } from './dmath.ts';
 import type { RudSim } from './sim.ts';
-import { gridOver, TILE, type Grid, type StaticCity } from './static.ts';
+import { TILE, type Grid, type StaticCity } from './static.ts';
 import type { Terrain } from './terrain.ts';
+import { FOREVER, RUBBLE, Tiles } from './tiles.ts';
+import { Traffic, type Driver } from './traffic.ts';
 import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 let R: typeof Rapier;
@@ -27,12 +30,15 @@ export function rehearsePhysics(): void {
   for (let i = 0; i < 30; i++) w.step(); w.free();
 }
 
-// membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them.
-const G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_BUILDING = 0x0010ffff;
-/** 4 m ground tiles: who is standing where (0 = nobody, RUBBLE, else index in bodies + 1). Two storeys: street and elevated deck. */
-const Q = 4, RUBBLE = -1;
-const FOREVER = 1e9;
-const MAX_ACTIVE = 320, MAX_CHUNKS = 260, CHUNKS_PER_TICK = 14;
+// membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them; what floats or drowns ignores the ground.
+const G_GROUND = 0x0020ffff, G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_BUILDING = 0x0010ffff, NO_GROUND = ~0x20;
+const MAX_ACTIVE = 340, MAX_CHUNKS = 200, CHUNKS_PER_TICK = 12;
+/** A column of a building, as far as anybody can bump into it. */
+interface Wall { mat: Material; S: StructureDef; column: number }
+/** How much of a blow the bodywork has to swallow, by what it was hit with. */
+const SOFT: Record<Material, number> = { steel: 1, concrete: 1.1, brick: 1, asphalt: 0.45, fuel: 1, wood: 0.6, glass: 0.15, dough: 0.5 };
+/** What totals vehicles, for the balance sheet. */
+export type Fate = 'wreck' | 'blast' | 'crash' | 'crush' | 'fire' | 'water';
 
 export class Body implements BodyState {
   pos: Vec3; prev: Vec3; quat: Quat; prevQuat: Quat; vel: Vec3;
@@ -40,8 +46,13 @@ export class Body implements BodyState {
   rb: Rapier.RigidBody | null = null;
   /** Velocity after the previous step: sudden changes are crashes. */
   lx = 0; ly = 0; lz = 0;
-  dmg = 0; slow = 0; tile = -1; kicked = -100; wet = false; spec: VehicleSpec | null = null; ghost = false; hitAt = -100; ramAt = -100;
-  mat: Material = 'steel'; crumple = 0; squash = 1;
+  dmg = 0; slow = 0; tile = -1; kicked = -100; wet = false; afloat = false; spec: VehicleSpec | null = null; ghost = false; groups = 0; hitAt = -100; ramAt = -100;
+  mat: Material = 'steel'; crumple = 0; squash = 1; readonly dents: Dent[] = []; lost = 0;
+  /** Angular velocity now and after the previous step; how much of its weight something is carrying; tyres on the road. */
+  wx = 0; wy = 0; wz = 0; ox = 0; oy = 0; oz = 0; load = 1; grip = false;
+  /** Moved by traffic.ts, not by the engine, for as long as somebody is driving. */ driver: Driver | null = null;
+  /** The front of an articulated truck, a body of its own that is not in the list; bend = the angle between the two, + = nose to the left, hinge HITCH behind the bumper. */ cab: Body | null = null; bend = 0;
+  /** For the invoice: what became of it. */ how = ''; /** Steps the wheels stay locked. */ locked = false;
   constructor(public id: number, public kind: BodyKind, public ref: number, public mass: number, public hx: number, public hy: number, public hz: number, x: number, y: number, z: number, q: Quat) {
     this.pos = [x, y, z]; this.prev = [x, y, z]; this.quat = [q[0], q[1], q[2], q[3]]; this.prevQuat = [q[0], q[1], q[2], q[3]]; this.vel = [0, 0, 0];
   }
@@ -57,49 +68,61 @@ export class Physics {
   private chunkBudget = 0; private contactBudget = 0;
   private columns: (Rapier.Collider | null)[]; private structOn: Uint8Array; private tileOn: Uint8Array; private T: Grid;
   private dirty: number[] = []; private dirtyFlag: Uint8Array;
-  private G: Grid; private QN: number; private who: Int32Array; private when: Int32Array; private crush: Int32Array;
+  readonly tiles: Tiles; readonly traffic: Traffic; /** Vehicles totalled, by what did it. */ readonly fates: Record<Fate, number> = { wreck: 0, blast: 0, crash: 0, crush: 0, fire: 0, water: 0 };
   private specs: VehicleSpec[]; private tv = { x: 0, y: 0, z: 0 }; private tq = { x: 0, y: 0, z: 0, w: 1 };
   private propTile: Int32Array;
-  /** Collider -> what it belongs to: a body, or a building of some material. */
-  private owner = new Map<number, Body | Material>(); private other: Body | Material = 'asphalt';
+  /** Collider -> what it belongs to: a body, or part of a building. */
+  private owner = new Map<number, Body | Wall>(); private other: Body | Wall | null = null;
 
   constructor(private sim: RudSim, private st: StaticCity, private land: Terrain) {
-    const L = st.layout, G = (this.G = gridOver(L, Q, 24)); this.T = st.tileGrid; this.tileOn = new Uint8Array(st.tileGrid.n); this.QN = G.n; this.who = new Int32Array(G.n * 2); this.when = new Int32Array(G.n * 2); this.crush = new Int32Array(G.n);
+    const L = st.layout; this.tiles = new Tiles(L); this.T = st.tileGrid; this.tileOn = new Uint8Array(st.tileGrid.n);
     this.car = new Array<Body | null>(L.vehicles.length).fill(null); this.wrecked = new Uint8Array(L.vehicles.length); this.awake = new Uint8Array(L.vehicles.length);
     this.propGone = new Uint8Array(L.props.length); this.specs = L.vehicles.map((v) => VEHICLES[v.type]);
     this.columns = new Array<Rapier.Collider | null>(st.columns).fill(null); this.structOn = new Uint8Array(L.structures.length); this.dirtyFlag = new Uint8Array(st.columns);
-    this.propTile = Int32Array.from(L.props, (p) => this.tileAt(p.x, p.z));
-    if (!L.structures.length) return; if (!R) throw new Error('await initPhysics() before anybody arrives anywhere');
-    const w = (this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 })), d = L.donut; w.timestep = SIM_DT; w.numSolverIterations = 2; land.lay(R, w, G_STATIC);
+    this.propTile = Int32Array.from(L.props, (p) => this.tiles.at(p.x, p.z)); this.traffic = new Traffic(sim, this, this.tiles);
+    if (!L.def.n) return; if (!R) throw new Error('await initPhysics() before anybody arrives anywhere');
+    const w = (this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 })), d = L.donut; w.timestep = SIM_DT; w.numSolverIterations = 2; land.lay(R, w, G_GROUND);
     if (!d) return; this.donut = new Body(1, 'donut', 0, 42, d.R + d.r, d.R + d.r, d.r, d.x, d.y, d.z, [0, dsin(d.yaw / 2), 0, dcos(d.yaw / 2)]);
     this.donut.asleep = true; this.donut.mat = 'dough'; this.bodies.push(this.donut);
   }
   free(): void { this.world?.free(); }
 
   // ───────────── bodies ─────────────
-  private spawn(b: Body, desc: Rapier.ColliderDesc, vx: number, vy: number, vz: number, ax: number, ay: number, az: number, groups: number, friction: number, bounce: number, ccd = false): void {
+  private spawn(b: Body, desc: Rapier.ColliderDesc | Rapier.ColliderDesc[], vx: number, vy: number, vz: number, ax: number, ay: number, az: number, groups: number, ccd = false): void {
     const rd = R.RigidBodyDesc.dynamic().setTranslation(b.pos[0], b.pos[1], b.pos[2]).setRotation({ x: b.quat[0], y: b.quat[1], z: b.quat[2], w: b.quat[3] })
       .setLinvel(vx, vy, vz).setAngvel({ x: ax, y: ay, z: az }).setAngularDamping(0.5).setLinearDamping(0.05).setCcdEnabled(ccd);
-    b.rb = this.world.createRigidBody(rd); this.owner.set(this.world.createCollider(desc.setMass(b.mass).setCollisionGroups(groups).setFriction(friction).setRestitution(bounce), b.rb).handle, b);
-    b.vel[0] = b.lx = vx; b.vel[1] = b.ly = vy; b.vel[2] = b.lz = vz; b.asleep = false; this.activeCount++;
+    b.rb = this.world.createRigidBody(rd); b.groups = groups; for (const d of Array.isArray(desc) ? desc : [desc]) this.owner.set(this.world.createCollider(d.setCollisionGroups(groups), b.rb).handle, b);
+    b.vel[0] = b.lx = vx; b.vel[1] = b.ly = vy; b.vel[2] = b.lz = vz; b.wx = b.ox = ax; b.wy = b.oy = ay; b.wz = b.oz = az; b.asleep = false; this.activeCount++;
     this.visit(b);
   }
+  private box(m: number, hx: number, hy: number, hz: number, friction: number, bounce: number): Rapier.ColliderDesc { return R.ColliderDesc.cuboid(hx, hy, hz).setMass(m).setFriction(friction).setRestitution(bounce); }
   private nextId = 2;
   private add(b: Body): Body { this.bodies.push(b); return b; }
   /** A body somebody else moves. */
   loose(kind: BodyKind, ref: number, mass: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, q: Quat, mat: Material): Body { const b = this.add(new Body(this.nextId++, kind, ref, mass, hx, hy, hz, x, y, z, q)); b.mat = mat; return b; }
 
-  wake(v: number, vx: number, vy: number, vz: number, ax: number, ay: number, az: number): Body {
-    const had = this.car[v]; if (had) return had;
-    const d = this.st.layout.vehicles[v], s = this.specs[v], t = this.sim.time, a = d.mode ? laneX(d, t) : 0;
-    const x = d.mode && d.axis === 0 ? a : d.x, z = d.mode && d.axis === 2 ? a : d.z;
-    const b = this.add(new Body(this.nextId++, 'vehicle', v, s.mass, s.w / 2, s.h / 2, s.l / 2, x, d.y + s.h / 2 + 0.03, z, [0, dsin(d.yaw / 2), 0, dcos(d.yaw / 2)]));
-    b.spec = s; this.car[v] = b; this.awake[v] = 1; if (this.sim.hazard.glass[v]) { b.dmg = 0.12; b.crumple = 0.06; }
-    const sp = d.mode ? d.speed * d.dir : 0;
-    this.spawn(b, R.ColliderDesc.cuboid(b.hx, b.hy, b.hz), vx + (d.axis === 0 ? sp : 0), vy, vz + (d.axis === 2 ? sp : 0), ax, ay, az, G_VEHICLE, 0.55, 0.12, d.y > 5);
-    if (this.activeCount > MAX_ACTIVE) { b.rb!.sleep(); }
-    return b;
+  /** A vehicle leaves its place in the layout and becomes a body. Not one for the engine yet: see solid(). */
+  make(v: number, x: number, y: number, z: number, yaw: number): Body {
+    const s = this.specs[v], b = this.add(new Body(this.nextId++, 'vehicle', v, s.mass, s.w / 2, s.h / 2, s.l / 2, x, y + s.h / 2 + 0.02, z, [0, dsin(yaw / 2), 0, dcos(yaw / 2)]));
+    b.spec = s; this.car[v] = b; this.awake[v] = 1; if (this.sim.hazard.glass[v]) { b.dmg = 0.12; b.crumple = 0.06; } b.locked = (v * 7919) % 5 < 2; return b;
   }
+  /** Hands a vehicle over to the engine, at the speed it has. */
+  solid(b: Body): Body {
+    if (b.rb || b.hidden || !b.spec) return b; b.driver = null; const s = b.spec, v = b.vel; this.spawn(b, boxes(R, s), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE, b.pos[1] > 6); b.rb!.setAngularDamping(0.25);
+    if (articulated(s.type)) {
+      const c = (b.cab = new Body(0, 'vehicle', b.ref, s.mass * 0.32, b.hx, b.hy * 0.86, CAB / 2, b.pos[0], b.pos[1], b.pos[2], b.quat)), z = CAB / 2 - s.l / 2, q = b.quat; c.spec = { ...s, type: 'boxtruck', l: CAB, h: s.h * 0.86, mass: c.mass };
+      c.pos[0] += 2 * q[1] * q[3] * z; c.pos[1] -= s.h * 0.07; c.pos[2] += (1 - 2 * q[1] * q[1]) * z; copy3(c.prev, c.pos); this.spawn(c, boxes(R, c.spec), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE);
+      const y = -s.h * 0.2, J = this.world.createImpulseJoint(R.JointData.revolute({ x: 0, y, z: HITCH - s.l / 2 }, { x: 0, y: y + s.h * 0.07, z: HITCH - CAB / 2 }, { x: 0, y: 1, z: 0 }), b.rb!, c.rb!, true) as Rapier.RevoluteImpulseJoint; J.setLimits(-1.6, 1.6); J.setContactsEnabled(false);
+    }
+    if (this.activeCount > MAX_ACTIVE) this.rest(b); return b;
+  }
+  /** Out of its lane or parking space, with a push. */
+  wake(v: number, vx: number, vy: number, vz: number, ax: number, ay: number, az: number): Body {
+    let b = this.car[v]; if (!b) { const d = this.st.layout.vehicles[v], a = d.mode ? laneX(d, this.sim.time) : 0; b = this.make(v, d.mode && d.axis === 0 ? a : d.x, d.y, d.mode && d.axis === 2 ? a : d.z, d.yaw); if (d.mode) b.vel[d.axis] = d.speed * d.dir; }
+    if (b.rb || b.hidden) return b; b.vel[0] += vx; b.vel[1] += vy; b.vel[2] += vz; this.solid(b); if (ax || ay || az) this.spin(b, ax, ay, az); return b;
+  }
+  /** Something the size of a house came down on it. */
+  buried(b: Body): void { if (!b.how) b.how = 'flattened'; this.total(b, 60, 'crush'); flatten(b, 0.6); this.push(b, 0, -6, 0, 1); }
   chunk(s: StructureDef, c: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, energy: number): boolean {
     if (this.chunkBudget <= 0 || this.chunks >= MAX_CHUNKS || this.activeCount > MAX_ACTIVE - 70) return false;
     this.chunkBudget--; this.chunks++; const r = this.sim.rng, box = s.style === 'container';
@@ -110,20 +133,20 @@ export class Physics {
     const m = beam ? hz * 0.75 : pane ? 0.35 : Math.min(16, 0.5 * 8 * hx * hy * hz), a = r.range(0, 6);
     const b = this.add(new Body(this.nextId++, box ? 'container' : 'chunk', s.id, m, hx, hy, hz, x + r.range(-1, 1), Math.max(y, hy + 0.2), z + r.range(-1, 1), box ? [0, dsin(s.yaw / 2), 0, dcos(s.yaw / 2)] : [0, dsin(a / 2), 0, dcos(a / 2)]));
     b.cell = c; b.mat = mat; b.burning = !pane && energy > 2.2 && r.next() < 0.3;
-    this.spawn(b, R.ColliderDesc.cuboid(hx, hy, hz), vx * r.range(0.6, 1.2), vy + r.range(0, 5), vz * r.range(0.6, 1.2), r.range(-3, 3), r.range(-2, 2), r.range(-3, 3), G_CHUNK, beam ? 0.5 : 0.8, beam ? 0.25 : 0.08);
+    this.spawn(b, this.box(m, hx, hy, hz, beam ? 0.5 : 0.8, beam ? 0.25 : 0.08), vx * r.range(0.6, 1.2), vy + r.range(0, 5), vz * r.range(0.6, 1.2), r.range(-3, 3), r.range(-2, 2), r.range(-3, 3), G_CHUNK);
     return true;
   }
   rocketPart(i: number, mass: number, hz: number, x: number, y: number, z: number, q: Quat, vx: number, vy: number, vz: number, ax: number, ay: number, az: number): Body {
     const b = this.add(new Body(this.nextId++, 'rocket', i, mass, SHIP.RADIUS, SHIP.RADIUS, hz, x, y, z, q)); b.burning = true;
-    this.spawn(b, R.ColliderDesc.cylinder(hz, SHIP.RADIUS).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), vx, vy, vz, ax, ay, az, G_ROCKET, 0.6, 0.22, true);
+    this.spawn(b, R.ColliderDesc.cylinder(hz, SHIP.RADIUS).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }).setMass(mass).setFriction(0.6).setRestitution(0.22), vx, vy, vz, ax, ay, az, G_ROCKET, true);
     b.rb!.setAngularDamping(1.1); return b;
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
-  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb) return; b.ghost = on; b.rb.collider(0).setCollisionGroups(on ? G_GHOST : G_ROCKET); }
+  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = on ? G_GHOST : G_ROCKET; b.rb.collider(0).setCollisionGroups(b.groups); }
   wakeDonut(vx: number, vy: number, vz: number): void {
     const b = this.donut; if (!b || b.hidden) return;
     if (!b.rb) {
-      this.spawn(b, R.ColliderDesc.roundCylinder(b.hz - 0.8, b.hx - 0.8, 0.8).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), 0, 0, 0, 0, 0, 0, G_VEHICLE, 1, 0.3, true);
+      this.spawn(b, R.ColliderDesc.roundCylinder(b.hz - 0.8, b.hx - 0.8, 0.8).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }).setMass(b.mass).setFriction(1).setRestitution(0.3), 0, 0, 0, 0, 0, 0, G_VEHICLE, true);
       b.rb!.setAngularDamping(0.02); b.rb!.setLinearDamping(0.01);
       this.sim.donutHit(b);
     }
@@ -133,10 +156,11 @@ export class Physics {
     if (!b.rb) return;
     b.vel[0] += vx; b.vel[1] += vy; b.vel[2] += vz; b.lx += vx; b.ly += vy; b.lz += vz;
     const t = this.tv; t.x = b.vel[0]; t.y = b.vel[1]; t.z = b.vel[2]; b.rb.setLinvel(t, true); b.asleep = false; b.slow = 0;
-    if (spin) { const r = this.sim.rng; b.rb.angvel(t); t.x += r.range(-spin, spin); t.y += r.range(-spin, spin); t.z += r.range(-spin, spin); b.rb.setAngvel(t, true); }
+    if (spin) { const r = this.sim.rng; this.spin(b, r.range(-spin, spin), r.range(-spin, spin), r.range(-spin, spin)); }
+    if (b.cab) this.push(b.cab, vx, vy, vz);
   }
   /** Turn it, without anybody mistaking that for a collision. */
-  spin(b: Body, x: number, y: number, z: number): void { if (!b.rb) return; const t = this.tv; b.rb.angvel(t); t.x += x; t.y += y; t.z += z; b.rb.setAngvel(t, true); }
+  spin(b: Body, x: number, y: number, z: number): void { if (!b.rb) return; const t = this.tv; b.wx += x; b.wy += y; b.wz += z; b.ox += x; b.oy += y; b.oz += z; t.x = b.wx; t.y = b.wy; t.z = b.wz; b.rb.setAngvel(t, true); }
   setVel(b: Body, vx: number, vy: number, vz: number): void { this.push(b, vx - b.vel[0], vy - b.vel[1], vz - b.vel[2]); }
 
   // ───────────── static world ─────────────
@@ -162,133 +186,130 @@ export class Physics {
     const c = S.cell0 + i, h = run * S.sy / 2;
     const d = R.ColliderDesc.cuboid(f.hx, h, f.hz).setTranslation(this.st.cx[c], S.y + h, this.st.cz[c]).setCollisionGroups(S.style === 'deck' || S.style === 'silo' ? G_STATIC : G_BUILDING).setFriction(0.6);
     if (S.yaw !== 0) d.setRotation({ x: 0, y: dsin(S.yaw / 2), z: 0, w: dcos(S.yaw / 2) });
-    this.owner.set((this.columns[k] = this.world.createCollider(d)).handle, S.mat);
-  }
-
-  // ───────────── who is where ─────────────
-  private tileAt(x: number, z: number): number {
-    const G = this.G, i = Math.floor((x - G.x0) / Q), k = Math.floor((z - G.z0) / Q);
-    return i < 0 || k < 0 || i >= G.nx || k >= G.nz ? -1 : i + G.nx * k;
-  }
-  crushTile(x: number, z: number): void { for (let a = -3; a <= 3; a += 3) for (let b = -3; b <= 3; b += 3) { const t = this.tileAt(x + a, z + b); if (t >= 0) this.crush[t] = this.sim.step; } }
-  /** Rubble that traffic runs into for the rest of the run. */
-  blockTile(x: number, z: number): void { const t = this.tileAt(x, z); if (t >= 0) { this.who[t] = RUBBLE; this.when[t] = FOREVER; } }
-  private occupy(b: Body, i: number): void {
-    const r = Math.max(b.hx, b.hz) * 0.8, up = b.pos[1] > 6.5 ? this.QN : 0, stamp = b.asleep ? FOREVER : this.sim.step;
-    if (b.pos[1] > 20) return;
-    for (let x = b.pos[0] - r; ; x += Q) { const xe = Math.min(x, b.pos[0] + r); for (let z = b.pos[2] - r; ; z += Q) { const ze = Math.min(z, b.pos[2] + r); const t = this.tileAt(xe, ze); if (t >= 0) { this.who[up + t] = i + 1; this.when[up + t] = stamp; } if (ze !== z) break; } if (xe !== x) break; }
+    this.owner.set((this.columns[k] = this.world.createCollider(d)).handle, { mat: S.mat, S, column: i });
   }
 
   // ───────────── per tick ─────────────
   step(): void {
-    const sim = this.sim, tv = this.tv, tq = this.tq, dt = SIM_DT; this.chunkBudget = CHUNKS_PER_TICK; this.contactBudget = 10;
+    const sim = this.sim; this.chunkBudget = CHUNKS_PER_TICK; this.contactBudget = 12;
     if (this.dirty.length) { const S = this.st.layout.structures; for (let i = 0; i < this.dirty.length; i += 2) { this.dirtyFlag[this.dirty[i]] = 0; this.setColumn(S[this.dirty[i + 1]], this.dirty[i]); } this.dirty.length = 0; }
-    this.world.step();
-    let active = 0; const bodies = this.bodies;
-    for (let i = 0; i < bodies.length; i++) {
+    // world.step() without its housekeeping for soft bodies, which walks through every collider there is
+    const w = this.world; w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
+    // the more there is going on, the sooner whatever hardly moves is left lying
+    const crowd = clamp((this.activeCount - 150) / 120, 0, 1), still = 0.6 + 0.9 * crowd, wait = 24 - 16 * crowd, bodies = this.bodies; let active = 0;
+    for (let i = 0, n = bodies.length; i < n; i++) {
       const b = bodies[i], rb = b.rb; if (!rb) continue;
-      if (rb.isSleeping()) { if (!b.asleep) { b.asleep = true; copy3(b.prev, b.pos); copy4(b.prevQuat, b.quat); b.vel[0] = b.vel[1] = b.vel[2] = b.lx = b.ly = b.lz = 0; this.occupy(b, i); } continue; }
-      if (b.asleep) { b.asleep = false; b.slow = 0; }
-      active++;
-      copy3(b.prev, b.pos); copy4(b.prevQuat, b.quat);
-      rb.translation(tv); b.pos[0] = tv.x; b.pos[1] = tv.y; b.pos[2] = tv.z; rb.rotation(tq); b.quat[0] = tq.x; b.quat[1] = tq.y; b.quat[2] = tq.z; b.quat[3] = tq.w;
-      rb.linvel(tv); const v = b.vel; v[0] = tv.x; v[1] = tv.y; v[2] = tv.z;
-      const dx = v[0] - b.lx, dy = v[1] - b.ly + GRAVITY * dt * rb.gravityScale(), dz = v[2] - b.lz, dv = len3(dx, dy, dz), sp = len3(v[0], v[1], v[2]);
-      b.lx = v[0]; b.ly = v[1]; b.lz = v[2];
-      if (!(b.pos[1] > -200 && Math.abs(b.pos[0]) < 3000 && sp < 1500)) { this.retire(b); continue; }
-      if (dv > 3.2) this.crashed(b, dx, dy, dz, dv);
-      if (sp < 0.6) { if (++b.slow > 24) { rb.sleep(); } } else b.slow = b.slow > 1 ? b.slow - 2 : 0;
-      if (b.pos[1] < WATER_Y && this.land.wet(b.pos[0], b.pos[2] + 1)) this.sink(b, sp);
-      if ((i & 1) === (sim.step & 1) || sp > 25) this.occupy(b, i);
-      this.visit(b);
-      if (b.kind === 'vehicle' && b.pos[1] < 7 && (b.squash > 0.4 || !this.wrecked[b.ref])) { const t = this.tileAt(b.pos[0], b.pos[2]); if (t >= 0 && this.crush[t] >= sim.step - 1 && this.crush[t] > 0) { this.total(b, 60); this.flatten(b, 0.6); this.push(b, 0, -6, 0, 1); } }
+      if (rb.isSleeping() && (!b.cab || b.cab.rb!.isSleeping())) { if (!b.asleep) this.settle(b, i); continue; }
+      if (b.asleep) { b.asleep = false; b.slow = 0; } active++;
+      const dv = this.read(b), v = b.vel, sp = len3(v[0], v[1], v[2]); if (!(b.pos[1] > -200 && Math.abs(b.pos[0]) < 3000 && Math.abs(b.pos[2]) < 3000 && sp < 1500)) { this.retire(b); continue; }
+      if (dv > 3.2) this.crashed(b, J[0], J[1], J[2], dv); if (!b.rb) continue;
+      if (b.spec) this.wheels(b); if (b.cab) this.haul(b);
+      if (sp < still && len3(b.wx, b.wy, b.wz) < 1.2) { if (++b.slow > wait) this.rest(b); } else b.slow = b.slow > 1 ? b.slow - 2 : 0;
+      if (b.pos[1] < b.hy + 1.6 && this.land.wet(b.pos[0], b.pos[2])) this.sink(b, sp); if (!b.rb) continue;
+      if ((i & 1) === (sim.step & 1) || sp > 25) this.mark(b, i, sim.step); this.visit(b);
+      if (b.spec) { if (sp > 1) this.bump(b, i); if (b.pos[1] < 7 && (b.squash > 0.4 || !this.wrecked[b.ref])) { const t = this.tiles.at(b.pos[0], b.pos[2]); if (t >= 0 && this.tiles.crush[t] >= sim.step - 1 && this.tiles.crush[t] > 0) this.buried(b); } }
     }
     this.activeCount = active;
     if (this.donut?.rb) this.rollDonut(this.donut);
-    if (sim.phase === 'crash') { this.traffic(); this.furniture(); }
+    if (sim.impactStep >= 0) { this.traffic.step(); this.furniture(); }
   }
-  private retire(b: Body): void { if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
+  /** What the engine made of it. Leaves the unexplained change of speed in J and returns its size. */
+  private read(b: Body): number {
+    const rb = b.rb!, t = this.tv, q = this.tq, v = b.vel, g = GRAVITY * SIM_DT; copy3(b.prev, b.pos); copy4(b.prevQuat, b.quat);
+    rb.translation(t); b.pos[0] = t.x; b.pos[1] = t.y; b.pos[2] = t.z; rb.rotation(q); b.quat[0] = q.x; b.quat[1] = q.y; b.quat[2] = q.z; b.quat[3] = q.w; rb.linvel(t); v[0] = t.x; v[1] = t.y; v[2] = t.z;
+    const fall = b.kind === 'rocket' ? g * rb.gravityScale() : g; J[0] = v[0] - b.lx; J[1] = v[1] - b.ly + fall; J[2] = v[2] - b.lz; b.lx = v[0]; b.ly = v[1]; b.lz = v[2];
+    if (b.spec) { b.ox = b.wx; b.oy = b.wy; b.oz = b.wz; rb.angvel(t); b.wx = t.x; b.wy = t.y; b.wz = t.z; b.load += (clamp(J[1] / g, 0, 2) - b.load) * 0.25; }
+    return len3(J[0], J[1], J[2]);
+  }
+  private wheels(b: Body): void {
+    const s = this.sim, gone = this.wrecked[b.ref] === 1; tyres(b, gone ? (b.locked ? 1 : 0.35) : this.st.layout.vehicles[b.ref].mode ? 0 : 1, gone ? 4.5 : 8.5, this.st.layout.grid, b.pos[1] < 4 && s.land.streets(b.pos[0], b.pos[2]), this.tv);
+  }
+  /** The tractor of an articulated truck: hits things on its own, and what happens to it happens to the truck. */
+  private haul(b: Body): void {
+    const c = b.cab!, dv = this.read(c), n = c.dents.length; if (dv > 3.2) { const z = b.hz - c.hz; this.crashed(b, J[0], J[1], J[2], dv, c); if (!b.rb) return; for (let k = 0; k < c.dents.length; k++) { const d = c.dents[k]; if (k >= n) b.dents.length < 4 ? b.dents.push({ ...d, z: d.z - z }) : Object.assign(b.dents[3], d, { z: d.z - z }); } b.lost |= c.lost & (PART.front | PART.bonnet | PART.left | PART.right | 3); }
+    c.lost = b.lost & 3; this.wheels(c); this.tq.x = c.quat[0]; this.tq.y = c.quat[1]; this.tq.z = c.quat[2]; this.tq.w = c.quat[3]; b.bend = bendOf(b, this.tq);
+  }
+  private rest(b: Body): void { b.rb!.sleep(); b.cab?.rb!.sleep(); }
+  private settle(b: Body, i: number): void { b.asleep = true; copy3(b.prev, b.pos); copy4(b.prevQuat, b.quat); b.vel[0] = b.vel[1] = b.vel[2] = b.lx = b.ly = b.lz = b.wx = b.wy = b.wz = b.ox = b.oy = b.oz = 0; this.mark(b, i, FOREVER); }
+  private mark(b: Body, i: number, stamp: number): void { const q = b.quat; this.tiles.occupy(i, b.pos[0], b.pos[1], b.pos[2], 2 * (q[0] * q[2] + q[3] * q[1]), 1 - 2 * (q[0] * q[0] + q[1] * q[1]), Math.max(b.hz, b.kind === 'donut' ? b.hx : 0), stamp); }
+  /** Whoever it is about to touch and is not in the engine yet, goes there now. */
+  private bump(b: Body, self: number): void {
+    const T = this.tiles, S = T.standing, up = b.pos[1] > 6.5 ? T.N : 0, step = this.sim.step, r = b.hz > 4 ? 8 : 4; if (b.pos[1] > 16) return;
+    for (let x = -r; x <= r; x += 4) for (let z = -r; z <= r; z += 4) {
+      const t = T.at(b.pos[0] + x, b.pos[2] + z); if (t < 0) continue;
+      if (!up) for (let k = S.head[t]; k >= 0; k = S.next[k]) { const v = S.id[k]; if (this.awake[v]) continue; const d = this.st.layout.vehicles[v], s = this.specs[v]; if (b.pos[1] - b.hy < s.h && this.reach(b, d.x, d.z, dsin(d.yaw), dcos(d.yaw), s)) this.wake(v, 0, 0, 0, 0, 0, 0); }
+      const w = T.when[up + t] >= step - 3 ? T.who[up + t] - 1 : -1; if (w < 0 || w === self) continue; const o = this.bodies[w]; if (o.driver && b.pos[1] - b.hy < o.pos[1] + o.hy && this.reach(b, o.pos[0], o.pos[2], 2 * o.quat[1] * o.quat[3], 1 - 2 * o.quat[1] * o.quat[1], o.spec!)) this.solid(o);
+    }
+  }
+  /** Will b touch a vehicle at (x, z) that points along (lx, lz) within a tick or two? */
+  private reach(b: Body, x: number, z: number, lx: number, lz: number, s: VehicleSpec): boolean {
+    const dx = b.pos[0] - x, dz = b.pos[2] - z, q = b.quat, c = 2 * (q[0] * q[2] + q[3] * q[1]), n = 1 - 2 * (q[0] * q[0] + q[1] * q[1]), par = Math.min(1, Math.abs(c * lx + n * lz)), per = Math.sqrt(1 - par * par), gap = 0.25 + (Math.abs(b.vel[0]) + Math.abs(b.vel[2])) * SIM_DT * 1.5;
+    return Math.abs(dx * lx + dz * lz) < s.l / 2 + b.hz * par + b.hx * per + gap && Math.abs(dx * lz - dz * lx) < s.w / 2 + b.hx * par + b.hz * per + gap;
+  }
+  private retire(b: Body): void { if (b.cab?.rb) this.world.removeRigidBody(b.cab.rb); b.cab = null; if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.driver = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
+  /** Over water there is nothing to stand on. */
   private sink(b: Body, sp: number): void {
-    if (!b.wet) { b.wet = true; b.burning = false; this.sim.emit({ t: 'splash', pos: [b.pos[0], WATER_Y, b.pos[2]], strength: Math.min(2, 0.15 + b.mass * 0.02 + sp * 0.01) }); if (b.kind === 'vehicle') this.total(b, 20); if (b.rb) { b.rb.setLinearDamping(2.5); b.rb.setAngularDamping(2); } }
+    if (!b.afloat) { b.afloat = true; b.groups &= NO_GROUND; for (const o of [b, b.cab]) if (o?.rb) for (let k = o.rb.numColliders() - 1; k >= 0; k--) o.rb.collider(k).setCollisionGroups(b.groups); } if (b.pos[1] > WATER_Y) return;
+    if (!b.wet) { b.wet = true; b.burning = false; this.sim.emit({ t: 'splash', pos: [b.pos[0], WATER_Y, b.pos[2]], strength: Math.min(2, 0.15 + b.mass * 0.02 + sp * 0.01) }); if (b.spec) { if (!b.how) b.how = 'swimming'; this.total(b, 20, 'water'); } if (b.rb) { b.rb.setLinearDamping(2.5); b.rb.setAngularDamping(2); } }
     if (b.pos[1] < WATER_Y - 5) this.retire(b);
   }
-  private crashed(b: Body, dx: number, dy: number, dz: number, dv: number): void {
-    const sim = this.sim, p = b.pos, car = b.kind === 'vehicle', o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(b) : 'asphalt', body = typeof o === 'string' ? null : o, om = body ? body.mat : (o as Material);
+  /** part: the body that felt it, if that is only the front of b. */
+  private crashed(b: Body, dx: number, dy: number, dz: number, dv: number, part: Body = b): void {
+    const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body ? o : null, wall = body ? null : (o as Wall | null), om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';
     let ram = false;
     if (car) {
       let k = HURT[om]; if (body) k *= 1 + Math.min(0.7, body.mass / b.mass * 0.08);
-      if (body && body.kind === 'chunk' && om === 'steel' && dv > 6) k *= 1.7; // a beam goes in one side and out the other
+      const spear = body !== null && body.kind === 'chunk' && om === 'steel' && dv > 6; if (spear) { k *= 1.7; if (!this.wrecked[b.ref]) b.how = 'skewered'; } // a beam goes in one side and out the other
+      if (wall && p[1] < 6 && this.enter(b, wall, dx, dz, dv)) k *= 0.6;
       if ((om === 'glass' || dv > 7) && !sim.hazard.glass[b.ref]) sim.hazard.shatter(b.ref, p[0], p[1] + b.hy, p[2]);
-      this.damage(b, (dv - 2) / 4.5 * k, dv * b.mass);
-      if (body && body.mass > 2.2 && om !== 'glass' && body.kind !== 'rocket' && body.pos[1] > p[1] + b.hy * 0.8) this.flatten(b, Math.min(0.5, dv * body.mass * 0.004));
-      if (body && body.kind === 'vehicle' && dv > 5 && sim.step - b.ramAt > 30) { ram = true; b.ramAt = body.ramAt = sim.step; if (!sim.over) sim.stats.rams++; if (b.burning !== body.burning && sim.rng.next() < 0.35) sim.hazard.flame(b.burning ? body : b, 1); }
+      blow(part, dx, dy, dz, dv, SOFT[om], sim.rng); this.damage(b, (dv - 2) / 4.5 * k, dv * b.mass, om === 'asphalt' || !body || body.kind !== 'rocket' ? 'crash' : 'wreck');
+      if (body && body.mass > 2.2 && om !== 'glass' && body.kind !== 'rocket' && body.pos[1] > p[1] + b.hy * 0.8) flatten(b, Math.min(0.5, dv * body.mass * 0.004));
+      if (body && body.spec && dv > 5 && sim.step - b.ramAt > 30) {
+        ram = true; b.ramAt = body.ramAt = sim.step; if (!sim.over) sim.stats.rams++; if (b.burning !== body.burning && sim.rng.next() < 0.35) sim.hazard.flame(b.burning ? body : b, 1);
+        if (dv > 8 && b.mass < 5 && b.grip && sim.rng.next() < 0.45) { const h = Math.sqrt(dx * dx + dz * dz) + 1e-6; this.push(b, -dx * 0.25, 2 + dv * 0.22, -dz * 0.25); this.spin(b, -dz / h * 2.4, 0, dx / h * 2.4); } // up and over
+      }
     }
     if (this.contactBudget > 0 && dv > 5) {
-      this.contactBudget--; const k = Math.max(b.hx, b.hz) * 0.8 / dv;
+      this.contactBudget--; const k = Math.max(b.hx, part.hz) * 0.8 / dv;
       sim.emit({ t: 'contact', pos: [p[0] - dx * k, Math.max(0.1, p[1] - dy * k), p[2] - dz * k], strength: Math.min(1, dv * Math.sqrt(b.mass) / 60), mat: b.mat === 'glass' ? 'glass' : b.mat === 'steel' ? 'metal' : 'concrete', a: b.mat, b: om, ram });
     }
     if (b.kind === 'rocket' && dv > 14) sim.wreckHit(b, dv);
   }
-  /** The heaviest thing in contact with a body: another body, or the material of a building, or the street. */
-  private touching(b: Body): Body | Material {
-    this.other = 'asphalt'; this.world.narrowPhase.contactPairsWith(b.rb!.collider(0).handle, this.consider); return this.other;
+  /** Through the shop window: a vehicle with enough behind it takes the ground floor bay along and carries on inside. */
+  private enter(b: Body, w: Wall, dx: number, dz: number, dv: number): boolean {
+    const S = w.S, c = S.cell0 + w.column; if (S.style === 'silo' || S.style === 'deck' || !this.sim.destruct.alive[c]) return false; const e = 0.5 * b.mass * dv * dv / (w.mat === 'glass' || w.mat === 'wood' ? 210 : 420); if (e < 0.12) return false;
+    if (!this.sim.destruct.hurt(c, e, -dx * 0.3, 2, -dz * 0.3, 1.2, 'rocket')) return false; this.push(b, -dx * 0.65, 0, -dz * 0.65); if (!b.how) b.how = 'now indoors'; return true;
+  }
+  /** The heaviest thing in contact with a body: another body, or part of a building, or nothing but the street. */
+  private touching(b: Body): Body | Wall | null {
+    this.other = null; for (let k = b.rb!.numColliders() - 1; k >= 0; k--) this.world.narrowPhase.contactPairsWith(b.rb!.collider(k).handle, this.consider); return this.other;
   }
   private consider = (h: number): void => {
-    const o = this.owner.get(h), was = this.other; if (!o) return;
-    if (typeof o === 'string') { if (typeof was === 'string') this.other = o; } else if (typeof was === 'string' || o.mass > was.mass) this.other = o;
+    const o = this.owner.get(h), was = this.other; if (!o) return; if (o instanceof Body) { if (!(was instanceof Body) || o.mass > was.mass) this.other = o; } else if (!(was instanceof Body)) this.other = o;
   };
   /**
    * Accumulate crash damage. Bills in steps: scratched, written off "economically", wrecked - and then on, with diminishing returns,
    * to +150% for as long as things keep hitting it.
    */
-  damage(b: Body, d: number, impulse: number): void {
+  damage(b: Body, d: number, impulse: number, by: Fate): void {
     if (d <= 0) return; const gone = this.wrecked[b.ref], step = this.sim.step;
     if (gone) { if (step - b.hitAt < 8) return; d = Math.min(1.6, d) * 0.6; }
     b.hitAt = step; const was = b.dmg; b.dmg += d; if (!gone && b.dmg > 1) b.dmg = 1 + Math.min(0.4, (b.dmg - 1) * 0.25);
     b.crumple = b.dmg < 1 ? b.dmg * 0.5 : 0.5 + 0.8 * (b.dmg - 1) / (b.dmg + 0.6);
-    const f0 = share(was), f1 = share(b.dmg); if (f1 > f0) this.sim.vehicleHurt(b, f0, f1, impulse);
-    if (!gone && b.dmg >= 1) { this.wrecked[b.ref] = 1; this.sim.vehicleTotalled(b); }
+    const f0 = share(was), f1 = share(b.dmg); if (!gone && b.dmg >= 1) { this.wrecked[b.ref] = 1; if (!this.sim.over) this.fates[by]++; }
+    if (f1 > f0) this.sim.vehicleHurt(b, f0, f1, impulse); if (!gone && b.dmg >= 1) this.sim.vehicleTotalled(b);
   }
-  total(b: Body, impulse: number): void { this.damage(b, this.wrecked[b.ref] ? 0.9 : 1.05, impulse); }
+  total(b: Body, impulse: number, by: Fate): void { this.damage(b, this.wrecked[b.ref] ? 0.9 : 1.05, impulse, by); }
   /** Windows gone, paint gone. Works on vehicles that are still driving, too. */
   scratch(v: number, x: number, y: number, z: number): void {
-    const b = this.car[v]; if (b) { if (b.dmg < 0.12) this.damage(b, 0.12 - b.dmg + 1e-9, 0); } else this.sim.vehicleScratched(v, this.specs[v], x, y, z);
-  }
-  /** Something heavy came down on it. */
-  private flatten(b: Body, by: number): void {
-    if (b.squash <= 0.36 || !b.rb || !b.spec) return; b.squash = Math.max(0.35, b.squash - by); b.hy = b.spec.h / 2 * b.squash;
-    const t = this.tv; t.x = b.hx; t.y = b.hy; t.z = b.hz; b.rb.collider(0).setHalfExtents(t);
-  }
-
-  /** Everything still driving or parked: does something touch it, or is it about to drive into the mess? */
-  private traffic(): void {
-    const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, step = sim.step, half = step & 1;
-    for (let i = 0; i < V.length; i++) {
-      if (this.awake[i]) continue; const d = V[i];
-      if (d.mode === 0 && (i & 1) !== half) continue;
-      const a = d.mode ? laneX(d, t) : 0, x = d.mode && d.axis === 0 ? a : d.x, z = d.mode && d.axis === 2 ? a : d.z, s = this.specs[i], up = d.y > 5 ? this.QN : 0;
-      const k0 = this.tileAt(x, z); if (k0 < 0) continue;
-      if (!up && this.crush[k0] >= step - 1 && this.crush[k0] > 0 && !(d.mode === 1 && inTunnel(L, d, a))) { this.total(this.wake(i, sim.rng.range(-3, 3), 0, sim.rng.range(-3, 3), 0, 0, 0), 80); continue; }
-      const long = d.mode ? d.axis === 0 : false, lx = d.mode ? (long ? d.dir : 0) : -dsin(d.yaw), lz = d.mode ? (long ? 0 : d.dir) : -dcos(d.yaw), reach = s.l / 2 + (d.mode ? 0.9 : -0.6);
-      let hit = this.near(up + k0, x, z, lx, lz, s, step);
-      if (!hit) { const k1 = this.tileAt(x + lx * reach, z + lz * reach); if (k1 >= 0 && k1 !== k0) hit = this.near(up + k1, x, z, lx, lz, s, step); }
-      if (!hit && s.l > 7) { const k2 = this.tileAt(x - lx * s.l * 0.4, z - lz * s.l * 0.4); if (k2 >= 0) hit = this.near(up + k2, x, z, lx, lz, s, step); }
-      if (hit && !(d.mode === 1 && inTunnel(L, d, a))) this.wake(i, 0, 0, 0, 0, 0, 0);
-    }
-  }
-  private near(tile: number, x: number, z: number, lx: number, lz: number, s: VehicleSpec, step: number): boolean {
-    if (this.when[tile] < step - 1 || this.when[tile] === 0) return false;
-    const w = this.who[tile]; if (w <= 0) return w === RUBBLE;
-    const b = this.bodies[w - 1]; if (b === this.donut) return true; if (b.hidden) return false; // nobody argues with the donut
-    const dx = b.pos[0] - x, dz = b.pos[2] - z, al = Math.abs(dx * lx + dz * lz), la = Math.abs(dx * lz - dz * lx), r = (b.hx + b.hz) * 0.5;
-    return al < s.l / 2 + r + 0.7 && la < s.w / 2 + r * 0.8;
+    const b = this.car[v]; if (b) { if (b.dmg < 0.12) this.damage(b, 0.12 - b.dmg + 1e-9, 0, 'crash'); } else this.sim.vehicleScratched(v, this.specs[v], x, y, z);
   }
   private furniture(): void {
-    const P = this.st.layout.props, step = this.sim.step;
+    const P = this.st.layout.props, { crush, when, who } = this.tiles, step = this.sim.step;
     for (let i = step & 3; i < P.length; i += 4) {
       if (this.propGone[i]) continue; const t = this.propTile[i]; if (t < 0) continue;
-      if (this.crush[t] >= step - 4 && this.crush[t] > 0) { this.knock(i, 0, 1, 0); continue; }
-      if (this.when[t] < step - 4 || this.when[t] === FOREVER) continue; const w = this.who[t]; if (w <= 0) continue; const b = this.bodies[w - 1];
+      if (crush[t] >= step - 4 && crush[t] > 0) { this.knock(i, 0, 1, 0); continue; }
+      if (when[t] < step - 4 || when[t] === FOREVER) continue; const w = who[t]; if (w <= 0) continue; const b = this.bodies[w - 1];
       const dx = P[i].x - b.pos[0], dz = P[i].z - b.pos[2], r = b.hx + b.hz * 0.6 + 0.4;
       if (dx * dx + dz * dz < r * r && len3(b.vel[0], 0, b.vel[2]) > 2) this.knock(i, b.vel[0] * 0.8, 3 + Math.abs(b.vel[1]) * 0.3, b.vel[2] * 0.8);
     }
@@ -307,9 +328,9 @@ export class Physics {
       const f = 1 - q / RR, b = this.wake(i, 0, 0, 0, 0, 0, 0); this.fling(b, dx, dy, dz, q, f, power, rng.next());
     }
     for (let i = 0, n = this.bodies.length; i < n; i++) {
-      const b = this.bodies[i]; if (!b.rb || b.kind === 'rocket' || b === this.donut) continue;
+      const b = this.bodies[i]; if (b.hidden || b.kind === 'rocket' || b === this.donut || b.kind === 'ring') continue;
       const dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (q < r0 || q >= r1 || b.kicked === sim.step) continue; this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
+      if (q < r0 || q >= r1 || b.kicked === sim.step) continue; if (!b.rb) this.solid(b); this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
     }
     if (this.donut) { const b = this.donut, dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q >= r0 && q < r1) { const k = Math.min(34, 13 * power * (1 - q / RR) + 6) / (q + 0.1); this.wakeDonut(dx * k, Math.min(16, 4 + power * 3), dz * k); } }
     const P = L.props; for (let i = 0; i < P.length; i++) {
@@ -321,17 +342,17 @@ export class Physics {
   private fling(b: Body, dx: number, dy: number, dz: number, q: number, f: number, power: number, r: number): void {
     const s = Math.min(46, 24 * power * f * f * (0.7 + 0.6 * r)) / (0.75 + b.mass * 0.06), k = s / (q + 0.5); b.kicked = this.sim.step;
     if (s > 0.8) this.push(b, dx * k, Math.max(dy * k, 0) + s * 0.55, dz * k, Math.min(7, s * 0.22));
-    if (b.kind === 'vehicle') this.damage(b, power * f * 2, s * b.mass);
+    if (!b.spec) return; if (s > 9) strip(b, this.sim.rng, Math.min(0.7, s * 0.022)); this.damage(b, power * f * 2, s * b.mass, 'blast');
   }
   /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. */
   bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number): number {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, sp = len3(vx, vy, vz) + 0.01, rng = sim.rng; let mass = 0;
-    if (Math.min(ay, by) < 40) for (let i = 0; i < V.length; i++) {
+    if (Math.min(ay, by) < 48) for (let i = 0; i < V.length; i++) {
       const c = this.car[i], d = V[i], s = this.specs[i]; let x: number, y: number, z: number, a = 0;
-      if (c) { if (!c.rb || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
+      if (c) { if (c.hidden || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
       const q = r + s.w * 0.5 + s.l * 0.22, h = segDist2(x, y, z, ax, ay, az, bx, by, bz); if (h > q * q || (!c && d.mode === 1 && inTunnel(L, d, a))) continue;
       const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
-      this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; if (sp > 14) this.total(b, sp * s.mass); else this.damage(b, sp / 14, sp * s.mass);
+      this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; const hard = Math.min(28, sp * 0.3); blow(b, vx / sp * hard, 0, vz / sp * hard, hard, 1, rng); if (sp > 14) this.total(b, sp * s.mass, 'wreck'); else this.damage(b, sp / 14, sp * s.mass, 'wreck');
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
     const D = this.donut; if (D && !D.hidden && (!D.rb || sim.step - D.kicked > 30) && segDist2(D.pos[0], D.pos[1], D.pos[2], ax, ay, az, bx, by, bz) < (r + 7) * (r + 7)) { const k = (Math.min(48, sp * 0.4) + Math.max(0, sp - 330) * 0.09) / sp; this.wakeDonut(vx * k, 7 + Math.max(0, sp - 330) * 0.03, vz * k); D.kicked = sim.step; }
@@ -350,8 +371,8 @@ export class Physics {
     const x = this.st.cx[c], z = this.st.cz[c], f = this.st.info[S.id];
     if (S.style === 'deck') {
       const V = this.st.layout.vehicles, t = this.sim.time;
-      for (let i = 0; i < V.length; i++) { const d = V[i]; if (!d.onDeck || d.mode !== 2 || this.awake[i]) continue; if (Math.abs(d.z - z) < f.hz + 1 && Math.abs(laneX(d, t) - x) < f.hx + this.specs[i].l * 0.4) this.wake(i, 0, 0, 0, 0, 0, 0); }
-      for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) { const t2 = this.tileAt(x + a, z + b); if (t2 >= 0) { this.who[this.QN + t2] = RUBBLE; this.when[this.QN + t2] = FOREVER; } }
+      for (let i = 0; i < V.length; i++) { const d = V[i], b = this.car[i]; if (!d.onDeck || (b && !b.driver)) continue; const a = b || !d.mode ? 0 : laneX(d, t), px = b ? b.pos[0] : d.mode && d.axis === 0 ? a : d.x, pz = b ? b.pos[2] : d.mode && d.axis === 2 ? a : d.z, l = this.specs[i].l * 0.4; if (Math.abs(pz - z) < f.ez + (d.axis === 2 ? l : 1) && Math.abs(px - x) < f.ex + (d.axis === 0 ? l : 1)) this.wake(i, 0, 0, 0, 0, 0, 0); }
+      for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) this.tiles.block(x + a, z + b, this.tiles.N);
     } else { const l = this.st.roofCars.get(c); if (l) for (const v of l) this.wake(v, 0, 0, 0, 0, 0, 0); }
   }
   /** Above a certain speed a thirty-tonne pastry does not stop for buildings. */
@@ -376,6 +397,8 @@ export class Physics {
     b.rb.setAngvel(w, true);
   }
 }
+/** Scratch: the change of speed read() could not explain. */
+const J = [0, 0, 0];
 /** How fast the donut has to roll to go through things rather than bounce off them. */
 const WHEEL = 24, WHEELED = new Int32Array(24);
 /** Share of the sticker price billed at a damage level: 1 = written off, up to 2.5. */
