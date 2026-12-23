@@ -51,7 +51,7 @@ class Visitor {
   }
   async ready(ms = 90_000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await this.p.evaluate('window.__ready === true').catch(() => false)) return; await sleep(120); } throw new Error(`not ready after ${ms / 1000} s: ${JSON.stringify(await this.state().catch(() => null))} ${this.errors.slice(0, 3).join(' || ')}`); }
   do(js, arg) { return this.p.evaluate(js, arg); }
-  state() { return this.p.evaluate(() => { const r = window.__rud, s = r?.state(); return { state: s?.state, screen: s?.screen, phase: s?.phase, step: s?.step ?? -1, total: s?.total, fatal: document.querySelector('.boot-in p')?.textContent ?? '' }; }); }
+  state() { return this.p.evaluate(() => { const r = window.__rud, s = r?.state(); return { state: s?.state, screen: s?.screen, phase: s?.phase, step: s?.step ?? -1, count: s?.count, total: s?.total, fatal: document.querySelector('.boot-in p')?.textContent ?? '' }; }); }
   /** Waits for something to become true, or says that it did not. */
   async until(what, js, ms = 30_000, arg) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await this.p.evaluate(js, arg).catch(() => false)) return this.ok(true, what); await sleep(120); } return this.ok(false, `${what} (waited ${ms / 1000} s, ${JSON.stringify(await this.state().catch(() => null))})`); }
   ok(good, what) { this.say(!!good, what); return !!good; }

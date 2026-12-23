@@ -36,7 +36,7 @@ float across(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 float room(vec3 at) {
   vec2 e = at.xz - uEye.xz, a = uSeen.xz - uSpan - uEye.xz, b = uSeen.xz + uSpan - uEye.xz, c = b - a; float t = across(a, b), d = min(length(e - a * clamp(dot(e, a) / max(dot(a, a), 1.0), 0.0, 0.94)), length(e - b * clamp(dot(e, b) / max(dot(b, b), 1.0), 0.0, 0.94)));
   if (across(a, e) * t > 0.0 && across(e, b) * t > 0.0 && across(e - a, c) * across(-a, c) > 0.0) d = 0.0;
-  return 1.0 - uSeen.y * (1.0 - smoothstep(2.8, 4.1, d)) * smoothstep(20.0, 17.0, uEye.y - at.y); // in between it has half of its leaves, each of them whole: a tree that is half transparent is a pale blue ghost before the sky
+  return 1.0 - uSeen.y * (1.0 - smoothstep(3.2, 4.4, d)) * smoothstep(19.0, 17.0, uEye.y - at.y);
 }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
@@ -100,9 +100,9 @@ void main() {
 #ifndef DEPTH
     float seen = room(dmg > 0.5 ? T0.xyz + turn(vec3(0.0, 0.6 * T0.w, 0.0), T1) : T0.xyz); // one that has been felled lies where its crown is
 #ifdef SOLID
-    if (seen < 0.1) { away(); return; } // a trunk goes with the last of its leaves
+    if (seen < 0.05) { away(); return; } // a trunk goes with the last of its crown
 #else
-    if (w.w + 0.004 > seen * 1.01) { away(); return; } // leaf by leaf
+    if (seen < 1.0 && w.w >= seen * seen) { away(); return; } // a crown opens by whole twigs, one after the other: half of every pixel would be a pale ghost, and stripes where the picture is enlarged
 #endif
 #endif
     float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), m = 0.5 * (uLod.x + uLod.y); // one version is whole before the other begins to go: half of each would be a tree one can look through

@@ -19,7 +19,7 @@ function figure(word: string, px: number, face: readonly (readonly [number, stri
 /** left = figures until GO, below zero: since. Returns false when there is nothing more to say. */
 export function count(c: Ctx, st: Stage, left: number): boolean {
   const go = left <= 0, age = go ? -left : Math.ceil(left) - left; if (go && age >= LAST) { if (sheet && said) { sheet.width = sheet.height = 0; said = ''; } return false; }
-  const { W, H, q, dpr, tall } = st, z = Math.min((tall ? 31 : 36) * q, W * 0.62), s = figure(go ? 'GO' : String(Math.ceil(left)), Math.round(z * dpr), go ? GOLD : WHITE), w = s.width / dpr, h = s.height / dpr, foot = H * (tall ? 0.44 : 0.36);
+  const { W, H, q, dpr, tall } = st, z = Math.min((tall ? 30 : 34) * q, W * 0.6) * (go ? 0.86 : 1), s = figure(go ? 'GO' : String(Math.ceil(left)), Math.round(z * dpr), go ? GOLD : WHITE), w = s.width / dpr, h = s.height / dpr, foot = H * (tall ? 0.37 : 0.34);
   const k = CALM ? 1 : go ? lerp(1.45, 1, easeOut(age / 0.2)) + 0.3 * Math.max(0, age - 0.25) : lerp(1.8, 1, easeOut(age / 0.24)) - 0.05 * age, a = go ? 1 - clamp((age - 0.45) / (LAST - 0.45)) : clamp(age / 0.08) * (1 - clamp((age - 0.8) / 0.2)); if (a <= 0) return true;
   c.save(); c.globalAlpha *= a; c.translate(W / 2, foot - z * 0.36); c.scale(k, k); c.drawImage(s, -w / 2, z * 0.36 - base / dpr, w, h); c.restore(); st.take(W / 2 - w / 2, foot - z * 0.75, w, z * 0.78); return true;
 }

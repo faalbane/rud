@@ -40,8 +40,8 @@ export class Signs {
   reset(): void { this.big = null; this.seen.clear(); this.away = Infinity; this.shut = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'lock') this.big = { place: e.place, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; }
 
-  draw(c: Ctx, st: Stage, f: HudFrame, a: number, /** Our own ship: nothing may lie on it. */ ship: Ship, /** Upright, the upper corners are taken: left edge and lower edge of the little globe, lower edge of the figures. */ corner: Corner | null = null): void {
-    if (a <= 0.01) return; const { now, dt } = st, g = f.sim.globe, pins = f.pins, fall = pins.find((p) => p.kind === 'fall'), to = fall ? fall.place : (g?.lock?.place ?? 0), id = (p: PinView) => (p.kind === 'place' ? p.place : p.kind === 'ring' ? -1 : -2), fade = (k: number, on: boolean) => { const v = clamp((this.seen.get(k) ?? 0) + (on ? dt * 5 : -1)); this.seen.set(k, v); return Math.max(0.12, v); }; c.save(); c.globalAlpha *= a;
+  draw(c: Ctx, st: Stage, f: HudFrame, a: number, /** Our own ship: nothing may lie on it. */ ship: Ship, /** Upright, the upper corners are taken: left edge and lower edge of the little globe, lower edge of the figures. */ corner: Corner | null = null, /** The same as a, for all but the place one is heading for. */ rest = a): void {
+    if (Math.max(a, rest) <= 0.01) return; const { now, dt } = st, g = f.sim.globe, pins = f.pins, fall = pins.find((p) => p.kind === 'fall'), to = fall ? fall.place : (g?.lock?.place ?? 0), id = (p: PinView) => (p.kind === 'place' ? p.place : p.kind === 'ring' ? -1 : -2), fade = (k: number, on: boolean) => { const v = clamp((this.seen.get(k) ?? 0) + (on ? dt * 5 : -1)); this.seen.set(k, v); return Math.max(0.12, v); }, all = c.globalAlpha; c.save(); c.globalAlpha = all * a;
     if (to && this.big?.place !== to) {
       const b = this.big; if (!b || !fall || b.place < 240) this.big = { place: to, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; // joined in the middle of it
       else if (b.next !== to) { b.next = to; b.since = now; } else if (now - b.since! > 0.3) b.place = to; // coasts pass quickly under the end of a fall: the words change, the sign stays
@@ -49,11 +49,11 @@ export class Signs {
     if (this.big && !to) { this.big.gone ||= now; if (now - this.big.gone > 0.3) this.big = null; } else if (this.big) this.big.gone = 0;
     st.take(ship.x - ship.r, ship.y - ship.r, ship.r * 2, ship.r * 2); const lane = (st.tall ? 2.6 : 3) * st.q, line = this.line, docked = f.sim.docked; line.x = st.W / 2 - lane; line.y = st.H * 0.14; line.w = lane * 2; line.h = st.H * 0.42; if (!docked) st.taken.push(line); // no words on the flight line; with ten tanks on the nose the Moon is where the line leads, so its words may
     const up = docked && st.tall && pins.some((p) => p.kind === 'moon' && p.visible); if (up && this.big) this.big.at = now; /* upright there is room for one big sign only: with ten tanks and the Moon ahead it is the Moon's */
-    const big = up ? null : this.big, mine = fall ?? pins.find((p) => p.kind === 'place' && p.place === big?.place), out = (p: PinView) => !!g?.falling && p.km > g.range * 111.2; if (big) this.chosen(c, st, f, big, mine, ship, corner);
+    const big = up ? null : this.big, mine = fall ?? pins.find((p) => p.kind === 'place' && p.place === big?.place), out = (p: PinView) => !!g?.falling && p.km > g.range * 111.2; if (big && a > 0.01) this.chosen(c, st, f, big, mine, ship, corner); if (rest <= 0.01) { st.taken.splice(st.taken.indexOf(line), 1); c.restore(); return; } c.globalAlpha = all * rest;
     for (const p of pins) if (p.kind === 'ring' || p.kind === 'moon') { if (out(p)) continue; const k = fade(id(p), true); c.save(); c.globalAlpha *= k; if (p.kind === 'ring') this.ring(c, st, f, p, corner); else this.moon(c, st, f, p, corner); c.restore(); } if (docked) st.taken.push(line);
-    let told = 0, arrows = 0; const rest = pins.filter((p) => p.kind === 'place' && p !== mine && !out(p));
-    for (const p of rest.filter((p) => p.visible || p.limb).sort((p, q) => p.angle - q.angle)) { const room = told < MOST && this.small(c, st, f, p, this.seen.get(id(p)) ?? 0); if (room) told++; else if (p.visible) this.dot(c, st, p); fade(id(p), room); }
-    for (const p of rest.filter((p) => !p.visible && !p.limb).sort((p, q) => Math.abs(p.bearing) - Math.abs(q.bearing))) { if (arrows >= ARROWS) break; c.save(); c.globalAlpha *= fade(id(p) + 100, true) * 0.9; if (this.arrow(c, st, p, this.words(p), corner)) arrows++; c.restore(); }
+    let told = 0, arrows = 0; const others = pins.filter((p) => p.kind === 'place' && p !== mine && !out(p));
+    for (const p of others.filter((p) => p.visible || p.limb).sort((p, q) => p.angle - q.angle)) { const room = told < MOST && this.small(c, st, f, p, this.seen.get(id(p)) ?? 0); if (room) told++; else if (p.visible) this.dot(c, st, p); fade(id(p), room); }
+    for (const p of others.filter((p) => !p.visible && !p.limb).sort((p, q) => Math.abs(p.bearing) - Math.abs(q.bearing))) { if (arrows >= ARROWS) break; c.save(); c.globalAlpha *= fade(id(p) + 100, true) * 0.9; if (this.arrow(c, st, p, this.words(p), corner)) arrows++; c.restore(); }
     st.taken.splice(st.taken.indexOf(line), 1); c.restore();
   }
 

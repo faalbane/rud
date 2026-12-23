@@ -6,7 +6,7 @@
  *   always   messages.ts: one at a time
  * Rules: nothing in the middle third of a dive, no radar in the crash, at most three price tags, no two things on top of each other (Stage.take, Stage.free).
  */
-import { DOOM_SHOW, ENTRY, LUNAR, STACK } from '../config.ts';
+import { DOOM_SHOW, ENTRY, GLOBE, LUNAR, STACK } from '../config.ts';
 import type { Hud, HudFrame } from '../contracts.ts';
 import { isDoom } from '../sim/score.ts';
 import type { DoomCause, Vec3 } from '../types.ts';
@@ -129,7 +129,7 @@ export function createHud(): Hud {
     let left = 0; if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; left = by + z; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); left = by + t * 0.7; } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
     else { const bx = x + r + 3.6 * q, bw = 36 * q, h = 1.7 * q, by = H - st.mb - 5.2 * q; cockpit.gauge(c, st, f, bx, by, bw, h); cockpit.figures(c, st, f, bx, by - 3.4 * q, z); st.take(bx - 6, by - 9.4 * q, bw + 12, 15 * q); }
     const ring = f.sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked, at: Vec3 | null = hidden ? null : ringAt(f, [ring.x, ring.y, ring.z]); map.draw(c, g, sim.space, at, x, y, r, 1);
-    const seen = (f.count ?? 0) > 0 ? smooth((1 - f.count!) / 0.7) : 1; /* while it counts there is the ship, the Earth and a figure; with the last one everything that can be flown to turns up */ signs.draw(c, st, f, seen, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); if (seen > 0) tags.globe(c, st, f, seen); c.restore();
+    const n = f.count ?? -9, rest = smooth((-n - 0.3) / 0.8), to = g.height > GLOBE.ENTRY * 1.4 ? Math.max(rest, smooth((1 - n) / 0.7)) : rest; /* while it counts there are the ship, the Earth and a figure; where one is heading turns up with the last one, everything else as GO fades */ signs.draw(c, st, f, to, hull(f), up && tall ? { x: x - r, y: y + r, left } : null, rest); if (rest > 0) tags.globe(c, st, f, rest); c.restore();
   }
   /** The Endurable moves; the flight says where it is if it can. */
   function ringAt(f: HudFrame, d: Vec3): Vec3 { const g = f.sim.globe as unknown as { ring?: { at: Vec3 } | null } | null; return g?.ring?.at ?? d; }
