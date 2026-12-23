@@ -13,7 +13,7 @@ import { loadFonts, PAINT } from './ui/fonts.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
-import { createAudio, loadAudioAssets } from './audio/engine.ts';
+import { audioAssets, createAudio, loadAudioAssets, prepareAudio } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import type { Lobby } from './boot/lobby.ts';
 import { sure } from './boot/net.ts';
@@ -89,7 +89,8 @@ export class Game implements GameHost, ReplayHost {
   /** Everything nobody has to wait for. */
   private async background(): Promise<void> {
     const S = this.stage, wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)); this.prepare(this.chosen()); const rest = S.rest();
-    await Promise.race([rest, wait(2500)]); void loadAudioAssets().then(() => { if (sound.ctx) this.tune(sound.ctx); }).catch(() => {}); // the files of the town go first; createAudio asks again if this fails
+    if (!settings.muted) void audioAssets().want('go', 'lift').catch(() => {}); // LAUNCH should be heard, by everybody
+    await Promise.race([rest, wait(2500)]); if (!settings.muted) void prepareAudio().catch((e: unknown) => console.warn('[game] sound', e)); // the files of the town go first
     await rest; while (S.ready < 0) await wait(50); performance.mark('rud:ready');
     if (this.frozen) return; const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
@@ -126,7 +127,7 @@ export class Game implements GameHost, ReplayHost {
   private head(to: number, dt: number, after: number): void { if (to !== this.nose) { this.nose = to; this.held = 0; } else if (to && (this.held += dt) > after) this.prepare(to); }
   private listen(): void {
     for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, () => this.unlockAudio(), { passive: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; void this.audio?.ctx.suspend(); this.stage.work.pace = 'blank'; } else { if (touched()) void this.audio?.ctx.resume(); this.loop(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; sound.run(); this.stage.work.pace = 'blank'; } else { sound.run(); this.loop(); } });
     addEventListener('hashchange', () => this.route()); addEventListener('rud:ui', (e) => { this.unlockAudio(); this.audio?.engine.ui((e as CustomEvent).detail); }); // screens announce, the game plays
   }
   private lost(): void { cancelAnimationFrame(this.raf); this.raf = 0; try { sessionStorage.setItem('rud.lost', '1'); } catch { /* fine */ } this.screens.fatal('The graphics driver took the rest of the day off. Reloading.'); setTimeout(() => location.reload(), 4000); }
@@ -245,7 +246,7 @@ export class Game implements GameHost, ReplayHost {
     { const P = this.director.push, i = s && !s.film && s.sim.sinceImpact >= 0 && s.sim.phase === 'crash' ? s.input : NEUTRAL; P.x = i.sx / 7; P.y = i.sy / 7; } this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
     this.grab(sim, dt); if (s) this.follow(s, dt);
     if (RULES[this.state].hud) this.draw(this.ink, this.hud, sim, dt, this.w, this.h, this.director, false, s?.name ?? ''); else if (this.smudged) { this.ink.clearRect(0, 0, this.w, this.h); this.smudged = false; }
-    if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, this.waiting || this.trip >= 0 ? 1 : rate, this.director);
+    if (sound.beat()) this.unlockAudio(); if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, this.waiting || this.trip >= 0 ? 1 : rate, this.director);
     S.work.tick(performance.now() - from, this.beat);
   }
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
@@ -294,16 +295,17 @@ export class Game implements GameHost, ReplayHost {
   private applyTier(): void { this.stage.setTier(settings.tier === 'auto' ? this.auto : settings.tier); }
   setTier(t: QualityTier | 'auto'): void { settings.tier = t; this.applyTier(); }
   tier(): { chosen: QualityTier | 'auto'; actual: QualityTier } { return { chosen: settings.tier, actual: this.engine.quality.tier }; }
-  setMuted(m: boolean): void { settings.muted = m; this.audio?.engine.setMuted(m); }
+  /** With the sound off nothing is mixed, and nothing is fetched. */
+  setMuted(m: boolean): void { settings.muted = m; this.audio?.engine.setMuted(m); if (m) { setTimeout(sound.run, 250); return; } this.unlockAudio(); this.audio?.engine.reset(this.audio.ctx.currentTime); void prepareAudio().catch(() => {}); }
   muted(): boolean { return settings.muted; }
   name(): string { return settings.name; }
   setName(n: string): void { settings.name = n; }
   sign(code: string, name: string): string { const r = parse(code); return r ? encodeReplay({ ...r, name }) : code; }
   /** Browsers want a key or a tap before they make a sound. */
-  private unlockAudio(): void { if (!touched()) return; const ctx = sound.unlock(); if (ctx) this.tune(ctx); }
+  private unlockAudio(): void { if (!touched() || settings.muted) return; const ctx = sound.unlock(); if (ctx) this.tune(ctx); }
   /** To open the sound card can take a third of a second and more, and nobody wants to wait for it between the key and the rocket: done as soon as LAUNCH works. It sleeps until somebody touches something. */
-  private *overture(): Work { if (sound.ctx) return; yield; try { sound.ctx = new AudioContext({ latencyHint: 'interactive' }); } catch { return; } performance.mark('rud:sound'); }
-  private tune(ctx: AudioContext): void { if (this.audio) return; const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine }; }
+  private *overture(): Work { if (sound.ctx || settings.muted) return; yield; sound.open(); }
+  private tune(ctx: AudioContext): void { if (this.audio?.ctx === ctx) return; const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine }; }
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
   async makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
@@ -315,7 +317,7 @@ export class Game implements GameHost, ReplayHost {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
         const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), how = isWebKit() ? PAINT : undefined /* a film is read back frame by frame: Safari paints it better without its graphics process */, ink = sheet.getContext('2d', how)!; ink.setTransform(k, 0, 0, k, 0, 0);
-        if (audio) await loadAudioAssets(audio).catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
+        if (audio) await loadAudioAssets().catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
         this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d', how)!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
         this.state = 'clip'; this.engine.eager = this.engine.build.impatient = true; this.engine.setFixed({ w, h }); await this.stage.finish(this.placeOf(r)); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
@@ -349,7 +351,7 @@ export class Game implements GameHost, ReplayHost {
       const start = mine.sim.start, feed = [...mine.sim.frames], s = session(createSim(start), mine.name, feed, mine.code, mine.mine), place = mine.sim.place; mine.sim.free(); c.s.sim.free(); this.stage.reset(); this.time = 0; this.s = s; void this.stage.finish(place);
       while (!settled(s.sim) && s.sim.step < feed.length * INPUT_EVERY + 1200) { for (let i = 0; i < 8 && !settled(s.sim); i++) tick(s, null); this.skim(s, this.director, 0.13); } if (!s.sim.doom) this.director.restOver(s.sim);
     }
-    if (this.audio) { this.audio.engine.reset(this.audio.ctx.currentTime); void this.audio.ctx.resume(); }
+    if (this.audio) { this.audio.engine.reset(this.audio.ctx.currentTime); sound.run(); }
   }
   freeze(on = true): void { this.frozen = on; if (on) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }
 }

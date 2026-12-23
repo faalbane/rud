@@ -1,50 +1,56 @@
-/** Fetches and decodes the sound sprites baked by tools/audio/bake.py. Decoded once, shared by the live engine and by clip renders. */
+/**
+ * The sounds baked by tools/audio/bake.py, one file per moment of a run. Every sound exists from the start and is silent until its file has been
+ * unpacked: nobody waits for sound, and what most runs never need (the organ, the Moon, the end of the world) never lies in memory. Shared by the live engine and by films.
+ */
 import manifest from './manifest.json';
 
 type Entry = readonly [start: number, dur: number, gain: number, loop?: number];
-const PACKS = ['low', 'fx', 'big', 'pads'] as const, SPRITES = manifest as unknown as Record<(typeof PACKS)[number], Record<string, Entry>>;
-const FILES = [...PACKS, 'pulse', 'drive', 'hold', 'rush'] as const;
-export type Sound = keyof typeof manifest.fx | keyof typeof manifest.big | keyof typeof manifest.low | keyof typeof manifest.pads;
+const PACKS = ['go', 'lift', 'low', 'fx', 'big', 'rare', 'pads'] as const;
+export type Pack = (typeof PACKS)[number] | 'hold' | 'rush' | `pulse${1 | 2 | 3 | 4}` | `drive${1 | 2 | 3 | 4}`;
+type M = typeof manifest;
+export type Sound = keyof M['go'] | keyof M['lift'] | keyof M['low'] | keyof M['fx'] | keyof M['big'] | keyof M['rare'] | keyof M['pads'];
+/** buffer: null as long as the file is not here. */
+export interface Sample { buffer: AudioBuffer | null; start: number; dur: number; gain: number; loop: boolean; /** Position in the file as baked; `start` has the delay of this browser's decoder in it. */ readonly at: number }
 
-export interface Sample { buffer: AudioBuffer; start: number; dur: number; gain: number; loop: boolean }
-export interface Assets {
-  sounds: Record<Sound, Sample>;
-  pulse: Sample; drive: Sample; hold: Sample;
-  /** The fifteen seconds of the crash: not a loop, its last chord falls on second 15. */
-  rush: Sample;
-  /** Seconds into the score where a section opens with a hit. */
-  drops: number[];
-}
-
-/** Plenty for material that was encoded at 24-32 kHz, and a third less memory than the hardware rate. */
-const RATE = 32000;
+/** Four pieces of flight music, eight bars each; a run has one of them. */
+export const TUNES = 4;
 /** Where the bake put its sync click. Encoder delay differs per decoder, so the click is found, not assumed. */
 const MARK = 0.02;
-let cache: Assets | null = null, pending: Promise<Assets> | null = null;
-export const audioAssets = (): Assets | null => cache;
-
 function lag(b: AudioBuffer): number {
   const d = b.getChannelData(0), n = Math.min(d.length, Math.floor(0.2 * b.sampleRate)); let k = 0;
   for (let i = 1; i < n; i++) if (Math.abs(d[i]) > Math.abs(d[k])) k = i;
   return Math.abs(d[k]) > 0.15 ? k / b.sampleRate - MARK : 0;
 }
 
-/** ctx is only needed as a fallback decoder; pass null to preload before the first user gesture. Safe to call repeatedly. */
-export function loadAudioAssets(ctx: BaseAudioContext | null = null, onProgress: (p: number) => void = () => {}): Promise<Assets> {
-  if (cache) { onProgress(1); return Promise.resolve(cache); }
-  return (pending ??= load(ctx, onProgress).then((a) => (cache = a)).finally(() => { pending = null; }));
+export class Assets {
+  readonly sounds = {} as Record<Sound, Sample>; readonly pulse: Sample[]; readonly drive: Sample[]; readonly hold: Sample;
+  /** The fifteen seconds of the crash: not a loop, its last chord falls on second 15. */
+  readonly rush: Sample;
+  /** Which of the four pieces is lying ready. */
+  tune = 0;
+  private readonly of = new Map<Pack, Sample[]>(); private readonly jobs = new Map<Pack, Promise<void>>(); private readonly bytes = new Map<Pack, Promise<ArrayBuffer>>();
+  constructor() {
+    const one = (p: Pack, start: number, dur: number, gain = 1, loop = true): Sample => { const s = { buffer: null, start, at: start, dur, gain, loop }; this.of.set(p, [...(this.of.get(p) ?? []), s]); return s; }, { music: m, hold: h, rush: r } = manifest;
+    for (const p of PACKS) for (const [k, [start, dur, gain, loop]] of Object.entries(manifest[p] as unknown as Record<string, Entry>)) this.sounds[k as Sound] = one(p, start, dur, gain, !!loop);
+    const tunes = [1, 2, 3, 4] as const; this.pulse = tunes.map((i) => one(`pulse${i}`, m.start, m.length)); this.drive = tunes.map((i) => one(`drive${i}`, m.start, m.length)); this.hold = one('hold', h.start, h.length); this.rush = one('rush', r.start, r.length, 1, false);
+  }
+  /** Get the file without unpacking it: a tenth of the memory, and when it is needed it is only a moment away. */
+  fetch(...packs: Pack[]): Promise<unknown> { return Promise.all(packs.map((p) => { if (this.jobs.has(p)) return null; let b = this.bytes.get(p); if (!b) { const url = `${import.meta.env.BASE_URL}assets/audio/${p}.mp3`, once = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.arrayBuffer(); }; b = once().catch(once); b.catch(() => this.bytes.delete(p)); this.bytes.set(p, b); } return b; })); }
+  /** These are needed now. Resolves when they sound; asking again costs nothing. */
+  want(...packs: Pack[]): Promise<unknown> { return Promise.all(packs.map((p) => { let j = this.jobs.get(p); if (!j) { j = this.unpack(p); this.jobs.set(p, j); j.catch(() => this.jobs.delete(p)); } return j; })); }
+  /** Out of memory again. Whatever is sounding sounds to its end. */
+  drop(...packs: Pack[]): void { for (const p of packs) if (this.of.get(p)![0].buffer) { this.jobs.delete(p); for (const s of this.of.get(p)!) s.buffer = null; } }
+  private async unpack(p: Pack): Promise<void> {
+    await this.fetch(p); const raw = await this.bytes.get(p)!; this.bytes.delete(p); let dec: BaseAudioContext; const rate = (manifest.rate as Record<string, number>)[p.replace(/\d/, '')]; try { dec = new OfflineAudioContext(1, 1, rate); } catch { dec = new OfflineAudioContext(1, 1, 44100); }
+    const buffer = await dec.decodeAudioData(raw), late = lag(buffer); for (const s of this.of.get(p)!) { s.buffer = buffer; s.start = s.at + late; }
+  }
 }
 
-async function load(ctx: BaseAudioContext | null, onProgress: (p: number) => void): Promise<Assets> {
-  let dec: BaseAudioContext; try { dec = new OfflineAudioContext(1, 1, RATE); } catch { dec = ctx ?? new OfflineAudioContext(1, 1, 44100); }
-  let done = 0;
-  const get = async (name: string) => {
-    const url = `${import.meta.env.BASE_URL}assets/audio/${name}.mp3`, once = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.arrayBuffer(); };
-    const buffer = await dec.decodeAudioData(await once().catch(once)); onProgress(++done / FILES.length); return { buffer, lag: lag(buffer) };
-  };
-  const [low, fx, big, pads, pulse, drive, hold, rush] = await Promise.all(FILES.map(get)), sounds = {} as Record<string, Sample>;
-  const packs = { low, fx, big, pads };
-  for (const p of PACKS) for (const [k, [start, dur, gain, loop]] of Object.entries(SPRITES[p])) { const f = packs[p]; sounds[k] = { buffer: f.buffer, start: start + f.lag, dur, gain, loop: !!loop }; }
-  const { music: m, hold: h, rush: r } = manifest, tune = (f: typeof low, start: number, dur: number, loop = true): Sample => ({ buffer: f.buffer, start: start + f.lag, dur, gain: 1, loop });
-  return { sounds: sounds as Assets['sounds'], pulse: tune(pulse, m.start, m.length), drive: tune(drive, m.start, m.length), hold: tune(hold, h.start, h.length), rush: tune(rush, r.start, r.length, false), drops: m.drops.map((b) => b * m.bar) };
-}
+export const stems = (i: number): Pack[] => [`pulse${i + 1}`, `drive${i + 1}`] as Pack[];
+let cache: Assets | null = null;
+/** One set for the whole page. */
+export const audioAssets = (): Assets => (cache ??= new Assets());
+/** For films: everything a run can meet, before the first picture. */
+export async function loadAudioAssets(): Promise<Assets> { const a = audioAssets(); await a.want(...PACKS, 'hold', 'rush', ...stems(a.tune)); return a; }
+/** For the game: what the first seconds need first, then the crash, and the rest only as files. */
+export async function prepareAudio(): Promise<void> { const a = audioAssets(); await a.want('go', 'lift', ...stems(a.tune)); await a.want('low', 'fx', 'big', 'rare', 'rush'); await a.fetch('hold', 'pads'); }
