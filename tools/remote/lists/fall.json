@@ -1,0 +1,54 @@
+[
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "fall-ny",
+    "eval": "await __rud.all(2); __rud.dropIn(2); return __rud.sheet(32,0.1,8,1/30,195)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "fall-paris",
+    "eval": "await __rud.all(6); __rud.dropIn(6); return __rud.sheet(32,0.1,8,1/30,195)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "fall-la",
+    "eval": "await __rud.all(1); __rud.dropIn(1); return __rud.sheet(32,0.1,8,1/30,195)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1600,
+  "h": 900,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "fall-ny-desk",
+    "eval": "await __rud.all(2); __rud.dropIn(2); return __rud.sheet(24,0.1,4,1/30,480)",
+    "say": true
+   }
+  ]
+ }
+]

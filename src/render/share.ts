@@ -29,19 +29,23 @@ function share(u: Uniform): void {
   else if (u.size !== undefined && wide) { const n = u.size * wide, a = new Float32Array(n), had = new Float64Array(n).fill(NaN), send = wide === 2 ? 'uniform2fv' : wide === 3 ? 'uniform3fv' : 'uniform4fv'; u.setValue = (gl, v) => { if (changed(a, had, v as ArrayLike<number>, wide)) gl[send](u.addr, a); }; }
 }
 const seen = new WeakSet<object>();
-/** Uniforms that hold pictures our own code writes: tables of cars, of what is broken, lists of what to draw. */
-const written = new Set<THREE.IUniform<THREE.Texture | null>>();
+/** Uniforms that hold pictures our own code writes (tables of cars, of what is broken, lists of what to draw), and the meshes that ask for them. */
+const written = new Map<THREE.IUniform<THREE.Texture | null>, Set<THREE.Object3D>>();
+const inSight = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 /**
  * Sends everything that has been written since the last picture. three.js would do it when the first mesh asks for a texture, in the middle of a pass. The cards of phones and of Apple's computers draw a picture
- * tile by tile and cannot copy anything meanwhile: they put the half finished picture away, copy, and fetch it again. That happened four to eight times a picture and cost up to a third of it.
+ * tile by tile and cannot copy anything meanwhile: they put the half finished picture away, copy, and fetch it again. That happened four to eight times a picture.
  * So: first all copies, then the first draw. (Buffers three sends before it draws, but after a clear() of ours; hence autoClear wherever something is drawn.)
+ * What only hidden things need is left alone: the tables of a town that is being loaded are the business of the backlog (boot/warm.ts).
  */
-export function sendTextures(r: THREE.WebGLRenderer): void { for (const u of written) { const t = u.value; if (t && t.version > 0 && (r.properties.get(t) as { __version?: number }).__version !== t.version) r.initTexture(t); } }
+export function sendTextures(r: THREE.WebGLRenderer): void {
+  for (const [u, users] of written) { const t = u.value; if (!t || t.version === 0 || (r.properties.get(t) as { __version?: number }).__version === t.version) continue; for (const o of users) if (inSight(o)) { r.initTexture(t); break; } }
+}
 /** Goes through the materials below `o` that have been drawn with at least once. New ones turn up for as long as the game runs, so look again now and then. */
 export function shareUniforms(r: THREE.WebGLRenderer, o: THREE.Object3D, more: readonly THREE.Material[] = []): void {
-  const one = (m: THREE.Material | undefined): void => {
-    const list = m && (r.properties.get(m) as { uniformsList?: Uniform[] }).uniformsList; if (!list || seen.has(list)) return; seen.add(list); list.forEach(share);
-    for (const u of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) { const t = u.value as { isDataTexture?: boolean; isData3DTexture?: boolean; isDataArrayTexture?: boolean } | null; if (t && (t.isDataTexture || t.isData3DTexture || t.isDataArrayTexture)) written.add(u as THREE.IUniform<THREE.Texture>); }
+  const one = (m: THREE.Material | undefined, by: THREE.Object3D | null): void => {
+    const list = m && (r.properties.get(m) as { uniformsList?: Uniform[] }).uniformsList; if (!list) return; if (!seen.has(list)) { seen.add(list); list.forEach(share); } if (!by) return;
+    for (const u of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) { const t = u.value as { isDataTexture?: boolean; isData3DTexture?: boolean; isDataArrayTexture?: boolean } | null; if (!t || !(t.isDataTexture || t.isData3DTexture || t.isDataArrayTexture)) continue; const k = u as THREE.IUniform<THREE.Texture>, w = written.get(k); if (w) w.add(by); else written.set(k, new Set([by])); }
   };
-  o.traverse((x) => { const m = x as THREE.Mesh, a = m.material; if (!a) return; if (Array.isArray(a)) a.forEach(one); else one(a); one(m.customDepthMaterial); }); more.forEach(one);
+  o.traverse((x) => { const m = x as THREE.Mesh, a = m.material; if (!a) return; if (Array.isArray(a)) for (const k of a) one(k, x); else one(a, x); one(m.customDepthMaterial, x); }); for (const m of more) one(m, null);
 }

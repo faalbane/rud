@@ -51,7 +51,7 @@ export class Engine {
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private relit = true; private before: { p: LightPreset; sun: THREE.Vector3 } | null = null; private readonly lastSun = new THREE.Vector3();
   private readonly solids: THREE.Mesh[] = []; /** Lists that are written for the camera of a pass, before it begins (object.userData.ahead). */ private readonly ahead: Ahead[] = []; private readonly near = { at: new THREE.Vector3(), r: 0, alone: false }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
-  /** Frames since the light last changed. */ private steady = 0; private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0; private shown = 0;
+  /** Frames since the light last changed. */ private steady = 0; private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0; private shown = 0; private programs = -1;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -177,7 +177,7 @@ export class Engine {
     const { renderer: r, scene, camera } = this, from = performance.now(); r.info.reset(); ENV_UNIFORMS.uTime.value = f.time; SIGHT.whole = this.eager;
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
     { const s = f.sim, up = s.world === 'orbit', h = up ? Math.max(200, camera.position.y) * GLOBE.REAL : s.world === 'city' ? realHeight(s) : 0, k = 1 / (1 + h / (GLOBE.R * GLOBE.REAL)); setPlanet(Math.sqrt(1 - k * k), up ? 1 : h ? 1 - past(h, LOOK.light) : 0); }
-    scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; if (!(this.shown++ & 15)) shareUniforms(r, scene, Object.values(this.chain.mats)); sendTextures(r); this.lighting(f);
+    scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; { const n = r.info.programs?.length ?? 0; if (!(this.shown++ & (n === this.programs ? 127 : 7))) { this.programs = n; shareUniforms(r, scene, Object.values(this.chain.mats)); } } sendTextures(r); this.lighting(f);
     sendTextures(r); r.autoClear = true; r.autoClearDepth = true; camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); for (const make of this.ahead) make(r, camera); r.render(scene, camera);
     r.autoClearDepth = false; camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.render(scene, camera); camera.layers.set(0); r.autoClear = false;
     this.stats.calls = r.info.render.calls; this.stats.triangles = r.info.render.triangles;

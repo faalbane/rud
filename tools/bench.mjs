@@ -97,10 +97,10 @@ function kit() {
     },
     /** Draw calls, triangles and uploads per frame, over n frames as they are played. */
     draws(n, dt) { C.by.clear(); C.up.clear(); C.pass = '?'; C.on = true; for (let i = 0; i < n; i++) g.frame(dt); C.on = false; const rows = [...C.by].map(([k, [c, t]]) => [...k.split('\t'), +(c / n).toFixed(1), Math.round(t / n)]), sum = {}; for (const [p, , c, t] of rows) { const s = (sum[p] ??= [0, 0]); s[0] += c; s[1] += t; } return { sum, rows: rows.sort((a, b) => b[3] - a[3]), up: [...C.up].map(([k, b]) => [k, Math.round(b / n / 1024)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]) }; },
-    /** To a moment: 'orbit', 'fall' (in the air, high above the town), 'dive' (2 s into the approach), 'low' (60 m above the ground), 'hit', 'crash4' (seconds after the hit), 'tour'. */
+    /** To a moment: 'orbit', 'fall' (0.6 s after the ship has met the air), 'fall2' (2 s after), 'dive' (2 s into the approach), 'low' (60 m above the ground), 'hit', 'crash4' (seconds after the hit), 'tour'. */
     go(place, zone, m) { E.eager = true; try { const st = this.to(place, zone, m); still(); return st; } finally { E.eager = false; } }, // light and mirrors have caught up; from here on they take small steps, as in play
     to(place, zone, m) {
-      const s = () => g.s?.sim; if (m === 'orbit' || m === 'fall') { window.__chance?.(); g.menu(); R.autopilot(zone, { place }); if (m === 'orbit') return R.skip(2); R.until('entry'); return R.skip(0.6); } const n = /^crash([\d.]+)$/.exec(m)?.[1];
+      const s = () => g.s?.sim; const down = /^fall([\d.]*)$/.exec(m)?.[1]; if (m === 'orbit' || down !== undefined) { window.__chance?.(); g.menu(); R.autopilot(zone, { place }); if (m === 'orbit') return R.skip(2); R.until('entry'); return R.skip(+(down || 0.6)); } const n = /^crash([\d.]+)$/.exec(m)?.[1];
       window.__chance?.(); if (m === 'dive' || !s() || (n && g.state !== 'crash')) { R.dropIn(place, zone); R.until('approach'); if (m === 'dive') return R.skip(2); }
       if (m === 'low') return R.until((x) => x.rocket.pos[1] < 60 || x.sinceImpact >= 0, 1 / 60); if (m === 'hit') { R.until('crash', 1 / 60); return R.skip(0.15, 1 / 60); } if (n) { R.until((x) => x.sinceImpact * (1 / 120) >= +n || x.phase === 'settled', 1 / 60); return R.step(1 / 60, 2); } if (m === 'tour') { R.until('tour'); return R.skip(2); } throw new Error('no such moment: ' + m);
     },

@@ -1,0 +1,67 @@
+[
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "c-phone",
+    "eval": "const g=__rud.game; g.input.pad.touch=true; g.autopilot=null; g.start(2); g.left=3; g.beatOf=0.6; g.launched=0; return __rud.sheet(24,0.1,8,1/60,195)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "c-again",
+    "eval": "const g=__rud.game; g.input.pad.touch=true; await __rud.all(2); g.autopilot=null; g.dropIn(2); g.left=3; g.beatOf=0.4; g.launched=0; g.director.close(1.2); return __rud.sheet(24,0.08,8,1/60,195)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "c-desk",
+    "eval": "const g=__rud.game; g.input.pad.touch=false; g.autopilot=null; g.start(2); g.left=3; g.beatOf=0.6; g.launched=0; return __rud.sheet(20,0.12,5,1/60,384)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "c-desk-3",
+    "eval": "const g=__rud.game; g.input.pad.touch=false; g.autopilot=null; g.start(2); g.left=3; g.beatOf=0.6; g.launched=0; return __rud.step(1/60,18)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "c-desk-go",
+    "eval": "const g=__rud.game; g.input.pad.touch=false; g.autopilot=null; g.start(2); g.left=3; g.beatOf=0.6; g.launched=0; return __rud.step(1/60,125)",
+    "say": true
+   }
+  ]
+ }
+]

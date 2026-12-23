@@ -84,9 +84,9 @@ export const airfield = (l: PlaceLayout, x: number, z: number, m: number): boole
 const grown = new WeakMap<PlaceLayout, Uint8Array>();
 /** The cover of the land as it is drawn. On the open squares inside the plan nobody lives, whatever the map of the land says: gardens without houses give the game away. So there is a meadow, with a wood in it here and there. */
 export function coverOf(l: PlaceLayout): Uint8Array {
-  let out = grown.get(l); if (out) return out; const f = l.land, g = l.grid, m = (f.n - 1) / 2, GRASS = COVER.indexOf('grass'), TREES = COVER.indexOf('trees'); out = f.cover.slice();
+  let out = grown.get(l); if (out) return out; const f = l.land, g = l.grid, m = (f.n - 1) / 2, GRASS = COVER.indexOf('grass'), TREES = COVER.indexOf('trees'); out = f.cover.slice(); let woods = 0; for (const c of f.cover) if (c === TREES) woods++; const wooded = woods > f.cover.length * 0.02; // in the desert it would be a floor of moss
   const open = (x: number, z: number): boolean => l.def.blocks[Math.floor((z - g.z0) / g.pitch)]?.[Math.floor((x - g.x0) / g.pitch)] === '.', soft = (u: number, v: number): number => { const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; return (hash(i, j + 41) * (1 - a) + hash(i + 1, j + 41) * a) * (1 - b) + (hash(i, j + 42) * (1 - a) + hash(i + 1, j + 42) * a) * b; };
-  for (let k = 0; k < out.length; k++) { if (out[k] !== TOWN) continue; const x = ((k % f.n) - m) * f.cell, z = (Math.floor(k / f.n) - m) * f.cell; if (x < g.x0 || z < g.z0 || x > g.x0 + g.cols * g.pitch || z > g.z0 + g.rows * g.pitch) continue; if (open(x, z) || open(x - 25, z) || open(x + 25, z) || open(x, z - 25) || open(x, z + 25)) out[k] = soft(x / 70, z / 70) > 0.54 && !airfield(l, x, z, 95) ? TREES : GRASS; }
+  for (let k = 0; k < out.length; k++) { if (out[k] !== TOWN) continue; const x = ((k % f.n) - m) * f.cell, z = (Math.floor(k / f.n) - m) * f.cell; if (x < g.x0 || z < g.z0 || x > g.x0 + g.cols * g.pitch || z > g.z0 + g.rows * g.pitch) continue; if (open(x, z) || open(x - 25, z) || open(x + 25, z) || open(x, z - 25) || open(x, z + 25)) out[k] = wooded && soft(x / 70, z / 70) > 0.54 && !airfield(l, x, z, 95) ? TREES : GRASS; }
   grown.set(l, out); return out;
 }
 /** Share of town in the cover around a point, 0..1, without steps. */
