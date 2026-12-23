@@ -44,9 +44,10 @@ const FRAGMENT = /* glsl */ `uniform sampler2D tSkin, tForm, tMask; uniform floa
 void main() {
   vec3 n = normalize(gl_FrontFacing ? vN : -vN), skin = texture2D(tSkin, vU).rgb, mask = texture2D(tMask, vU).rgb; vec2 f = (texture2D(tForm, vU).rg * 255.0 - 128.0) / 127.0; float t = step(0.25, vS.z), z = vO.z + uShift;
   { vec3 dx = dFdx(vW), dy = dFdy(vW), a = cross(dy, n), b = cross(n, dx), T = a * dFdx(vU.x) + b * dFdy(vU.x), B = a * dFdx(vU.y) + b * dFdy(vU.y); float l = max(dot(T, T), dot(B, B)); if (t > 0.5 && l > 0.0) n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f) * 0.5)) + (T * f.x + B * f.y) * (0.72 * inversesqrt(l))); }
-  Surf s = rudSurf(mix(vC.rgb * vC.rgb, skin, t), n); s.rough = mix(vS.x, mask.r, t); s.metal = mix(vS.y, mask.g, t); s.ao = vC.a * mix(1.0, mask.b, t);
+  Surf s = rudSurf(vC.rgb * vC.rgb * mix(vec3(1.0), skin, t), n); s.rough = mix(mix(vS.x, mask.r, t), 0.85, t * (1.0 - vC.g * vC.g)); // white paint is stored as white: what is darker is soot, towards the torn edge
+  s.metal = mix(vS.y, mask.g, t); s.ao = vC.a * mix(1.0, mask.b, t);
   float lead = smoothstep(-6.0, -11.8, z), burnt = uChar * clamp(lead * 1.1 + 0.55 * smoothstep(0.0, -6.0, z) * (0.4 + mask.r), 0.0, 1.0); s.albedo *= mix(vec3(1.0), vec3(0.20, 0.17, 0.15), burnt * 0.8); s.rough = mix(s.rough, 0.8, burnt * 0.6);
-  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * vS.w * vS.w * vS.w * (0.5 + skin.g + 0.5 * mask.r); // the nose in the air stream; torn edges, or the inside of the bells
+  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * pow(max(vS.w, 0.0), 14.0) * (0.25 + skin.g + 0.8 * mask.r); // the nose in the air stream; the last hand's breadth of a torn edge, or the inside of the bells
   s.emit = vec3(1.0, 0.19, 0.03) * (hot * hot * 5.0 + torn * 3.0) + vec3(1.0, 0.62, 0.28) * (pow(hot, 5.0) * 12.0 + pow(min(torn, 1.6), 4.0) * 1.8);
   gl_FragColor = vec4(rudShade(s, vW) + s.albedo * vec3(1.35, 0.72, 0.32) * uFlame * smoothstep(7.0, 10.5, z), 1.0); }`;
 

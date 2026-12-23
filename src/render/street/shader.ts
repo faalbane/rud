@@ -20,7 +20,7 @@ const K = { tint: 1, lamp: 2, red: 3, green2: 8, beacon: 9, screen: 10, glass: 1
 
 const VERTEX = /* glsl */ `
 precision highp int; precision highp usampler2D;
-uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel;
+uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel; uniform vec3 uSeen;
 attribute uvec2 aPart;
 varying vec3 vW, vN, vL, vO; varying vec4 vU; flat varying vec4 vC, vM, vT, vS; varying vec4 vV;
 #define KIND(k) (abs(kind - float(k)) < 0.5)
@@ -31,6 +31,8 @@ float r1(float n) { return fract(sin(n * 91.345 + 1.7) * 47453.5453); }
 /** Pressure waves of the last explosions: a push that arrives with the sound and swings out. */
 vec3 blast(vec3 p) { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) { float pw = uPush[i].x; if (pw <= 0.0) continue; vec3 d = p - uBlast[i].xyz; float l = length(d) + 1.0, t = uBlast[i].w - l / 340.0; if (t > 0.0 && t < 4.0) s += d / l * pw / (1.0 + l * 0.05) * exp(-t * 1.7) * sin(min(t * 9.0, 1.57) + max(t - 0.17, 0.0) * 6.0); } return s; }
 ${GROW_GLSL}
+/** Nothing that grows stands between the lens and what the picture is about, nor right in front of the lens: 0 = in the way, 1 = not. (uSeen: that point; y = how much this counts now) */
+float room(vec3 at) { vec2 e = at.xz - uEye.xz, s = uSeen.xz - uEye.xz; float d = length(e - s * clamp(dot(e, s) / max(dot(s, s), 1.0), 0.0, 0.94)); return 1.0 - uSeen.y * (1.0 - smoothstep(2.6, 5.2, d)) * smoothstep(22.0, 14.0, uEye.y - at.y); }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
   int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz; if (!rudThere(T0.xz)) { away(); return; } vec3 g = blast(T0.xyz);
@@ -62,9 +64,9 @@ void main() {
       float per = 9.0 + 14.0 * s, u = uTime / per + q * 7.0, k = floor(u), f = u - k, go = smoothstep(0.35, 0.95, f); vec2 dir = uWind.xy, a = vec2(r1(k * 0.13 + q), r1(k * 0.37 + q * 3.0)) - 0.5; vec2 st = T0.xz + p.xz * T3.y + (vec2(r1(q * 5.0), r1(q * 9.0)) - 0.5) * T3.y; float walk = mod(k + go, 5.0) - 2.5; c = vec3(st.x, T3.w + 0.02, st.y); c.xz += dir * walk * 3.2 + a * 0.6 * go; float up = sin(3.14159 * clamp((f - 0.35) / 0.6, 0.0, 1.0)); c.y += up * up * (0.25 + 1.1 * s * uWind.z); spin = q * 40.0 + (k + go) * 6.2831853 * floor(1.0 + 2.0 * s); lie = 1.0 - step(0.01, up); }
     if (lie > 0.5) ax = vec3(0.0, 1.0, 0.0); vec3 X = normalize(cross(ax, vec3(0.3, 0.9, 0.31))), Y = cross(ax, X); float cs = cos(spin), sn = sin(spin); vec3 A = X * cs + Y * sn, B = Y * cs - X * sn; if (lie < 0.5) { float b = spin * 0.7; B = B * cos(b) + ax * sin(b); } vec2 o = (vec2(w.y, w.z) - 0.5) * 2.0 * size * T0.w * (sort < 1.5 ? vec2(0.86, 1.0) : vec2(1.0)); vW = c + A * o.x + B * o.y; vN = normalize(cross(A, B)); vL = vec3(0.0); vV.z = q; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return; }
   if (mode == ${MODE.jet}) { // a broken main: 32 strips, half of them the column, half the rain it turns into. T1.w pressure 0..1, T3.w ground
-    float i = p.x, H = 7.5 * T1.w * (0.92 + 0.08 * sin(uTime * 3.1 + T2.w * 9.0)); if (T1.w < 0.02) { away(); return; } vec3 c; vec2 o = vec2(w.y - 0.5, 0.5 - w.z); vec3 E = uEye - T0.xyz, X = normalize(vec3(E.z, 0.0, -E.x) + 1e-5); float a = p.y * 6.2831853, u;
-    if (i < 0.36) { u = i / 0.36; float h = H * (1.0 - w.z); c = T0.xyz + vec3(cos(a), 0.0, sin(a)) * (0.03 + 0.05 * h) + vec3(sin(uTime * 7.0 + a) * 0.02, h, cos(uTime * 6.0 + a) * 0.02) * vec3(h, 1.0, h); vW = c + X * o.x * (0.16 + 0.17 * h) * (0.8 + 0.5 * p.z); vV.z = uTime * 2.4 + p.z; vU.w = (0.85 - 0.35 * h / max(H, 0.1)); }
-    else { float t = fract(uTime * (0.42 + 0.12 * p.z) + p.z * 9.0) * 1.55; vec2 out_ = vec2(cos(a), sin(a)) * (0.7 + 1.5 * p.z) + uWind.xy * 0.5; c = T0.xyz + vec3(out_.x * t, H * (0.80 + 0.2 * p.z) + 1.2 * t - 4.9 * t * t, out_.y * t); float s = 0.35 + 0.75 * t; vW = c + X * o.x * s * 1.3 + vec3(0.0, o.y * s * 2.1, 0.0); vW.y = max(vW.y, T3.w + 0.02); vV.z = -uTime * 1.6 + p.z * 5.0; vU.w = 0.55 * smoothstep(0.0, 0.15, t) * smoothstep(1.55, 0.9, t); if (c.y < T3.w) vU.w = 0.0; }
+    float i = p.x, H = 7.5 * T1.w * (0.92 + 0.08 * sin(uTime * 3.1 + T2.w * 9.0)); if (T1.w < 0.02) { away(); return; } vL = vec3(step(0.36, i), w.y, w.z); vec3 c; vec2 o = vec2(w.y - 0.5, 0.5 - w.z); vec3 E = uEye - T0.xyz, X = normalize(vec3(E.z, 0.0, -E.x) + 1e-5); float a = p.y * 6.2831853, u;
+    if (i < 0.36) { u = i / 0.36; float h = H * (1.0 - w.z); c = T0.xyz + vec3(cos(a), 0.0, sin(a)) * (0.03 + 0.05 * h) + vec3(sin(uTime * 7.0 + a) * 0.02, h, cos(uTime * 6.0 + a) * 0.02) * vec3(h, 1.0, h); vW = c + X * o.x * (0.16 + 0.17 * h) * (0.8 + 0.5 * p.z); vV.z = uTime * 2.4 + p.z; vU.w = (0.95 - 0.25 * h / max(H, 0.1)); }
+    else { float t = fract(uTime * (0.42 + 0.12 * p.z) + p.z * 9.0) * 1.55; vec2 out_ = vec2(cos(a), sin(a)) * (0.7 + 1.5 * p.z) + uWind.xy * 0.5; c = T0.xyz + vec3(out_.x * t, H * (0.80 + 0.2 * p.z) + 1.2 * t - 4.9 * t * t, out_.y * t); float s = 0.65 + 0.95 * t; vW = c + X * o.x * s * 1.4 + vec3(0.0, o.y * s * 2.1, 0.0); vW.y = max(vW.y, T3.w + 0.02); vV.z = -uTime * 1.6 + p.z * 5.0; vU.w = 0.8 * smoothstep(0.0, 0.15, t) * smoothstep(1.55, 0.9, t); if (c.y < T3.w) vU.w = 0.0; }
     vN = normalize(E / length(E) + vec3(0.0, 0.6, 0.0)); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return; }
   if (mode == ${MODE.wire}) { // T1 = from here to there, w sag; p = share of the way, height, side
     vec3 d = T1.xyz, S = normalize(vec3(-d.z, 0.0, d.x)); float t = p.x, sw = sin(uTime * 1.1 + T2.w * 9.0 + p.z * 2.0) * 0.05 * uWind.z; vec3 c = T0.xyz + d * t + S * (p.z + sw * 4.0 * t * (1.0 - t)) + vec3(0.0, p.y - T1.w * 4.0 * t * (1.0 - t), 0.0); c.xz += g.xz * 2.4 * t * (1.0 - t); vec3 e = uEye - c; float l = length(e), real = 0.011, wide = max(real, l * uPixel * 0.75); vec3 X = normalize(cross(d, e)); vW = c + X * (w.y - 0.5) * 2.0 * wide; vN = normalize(e / l + vec3(0.0, 0.5, 0.0)); vU.w = real / wide; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return; }
@@ -86,10 +88,18 @@ void main() {
     if (KIND(${K.leaf}) || KIND(${K.bloom})) { float f = w.y * (0.35 + 0.65 * gust) * (0.35 + uWind.z); wp += (N * sin(uTime * (3.1 + 2.7 * w.w) + w.w * 44.0) + vec3(0.6, 0.2, -0.5) * sin(uTime * (2.2 + 1.9 * w.w) + w.w * 91.0)) * 0.035 * f * H; }
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
+#ifndef DEPTH
+    float seen = dmg > 0.5 ? 1.0 : room(T0.xyz);
+#ifdef SOLID
+    if (seen < 0.35) { away(); return; } // a trunk goes with its crown
+#endif
+#endif
     float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), m = 0.5 * (uLod.x + uLod.y); // one version is whole before the other begins to go: half of each would be a tree one can look through
     vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - smoothstep(m, uLod.y, d) : smoothstep(uLod.x, m, d)) * (1.0 - smoothstep(0.5 * (uLod.z + uLod.w), uLod.w, d));
 #ifdef DEPTH
     vU.w = 1.0; // the shadow takes one version of a tree, whole
+#else
+    vU.w *= seen;
 #endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
@@ -114,6 +124,7 @@ vec4 card() {
   return leafAt(at, way, pic ? 3.0 : 4.0);
 }
 float edge(float a) { return clamp((a - 0.5) / max(fwidth(a), 0.10) + 0.5, 0.0, 1.0); }
+float spots(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + mod(i.x, 512.0) + 57.0 * mod(i.y, 512.0)) * 43758.547); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
 `;
 
 const SOLID_FRAGMENT = /* glsl */ `${COMMON}
@@ -148,12 +159,15 @@ void main() {
   if (KIND(${K.wire})) { s = rudSurf(vec3(0.03), N); s.rough = 0.6; a = vU.w; }
   else if (KIND(${K.glass})) { s = rudSurf(vec3(0.02, 0.026, 0.026), faceforward(N, -V, N)); s.rough = 0.05; s.coat = 0.0; float f = pow(1.0 - abs(dot(N, V)), 5.0); a = 0.20 + 0.75 * f; }
   else if (KIND(${K.mesh})) { vec2 q = vU.xy * 2.0, gx = dFdx(q) * 256.0, gy = dFdy(q) * 256.0; float l = clamp(0.25 * log2(max(dot(gx, gx), 1e-7) * max(dot(gy, gy), 1e-7)), 0.0, 5.0); t = textureLod(tLeaf, (vec2(256.0, 768.0) + clamp(fract(q), 0.004, 0.996) * 256.0) / vec2(2048.0, 1024.0), min(l, 4.0)); a = l > 2.0 ? mix(t.a, 0.24, clamp(l - 2.0, 0.0, 1.0)) : t.a; s = rudSurf(t.rgb, faceforward(N, -V, N)); s.rough = 0.45; s.metal = 0.5; }
-  else if (KIND(${K.water})) { vec2 q = vec2(512.0, 768.0) + vec2(2.0 + 252.0 * clamp((vU.x * 256.0 - 512.0) / 256.0, 0.0, 1.0), 256.0 * fract(vV.z + vU.y * 1.0)); t = textureLod(tLeaf, q / vec2(2048.0, 1024.0), 0.5); a = clamp((t.a - 0.35) * 1.6, 0.0, 1.0) * vU.w; s = rudSurf(vec3(0.62, 0.67, 0.70) * t.rgb * 1.3, N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
+  else if (KIND(${K.water})) { // threads and drops with nothing between them, thick in the middle and torn at the edges. vL: is it the rain?, across, down
+    vec2 e = vL.yz * 2.0 - 1.0; bool rain = vL.x > 0.5; vec2 g = rain ? vec2(vL.y * 11.0 + floor(vV.z), vL.z * 4.5 + vV.z) : vec2(vL.y * 8.0, vL.z * 9.0 + vV.z * 2.0);
+    float thread = 0.6 * spots(g) + 0.4 * spots(g * vec2(2.7, 2.3) + 5.0), thick = rain ? 0.86 * sqrt(max(1.0 - dot(e, e), 0.0)) : (1.0 - e.x * e.x) * (0.62 + 0.75 * vL.z) * smoothstep(0.0, 0.22, vL.z);
+    a = smoothstep(0.34, 0.62, thick * (0.18 + 1.25 * thread)) * vU.w; s = rudSurf(vec3(0.70, 0.75, 0.78) * (0.70 + 0.45 * thread), N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
   else {
     float lit = dot(N, uSunDir); vec3 al; t = card(); a = vU.w;
     if (vM.w > 4.0) { vec4 w = leafAt(vV.xy, vV.xy, 3.0); vec3 c = mix(t.rgb * t.a, w.rgb * w.a, vV.z); t.a = mix(t.a, w.a, vV.z); t.rgb = c / max(t.a, 1e-3); } // a picture: two neighbouring sides, blended
     else a *= smoothstep(0.22, 0.34, abs(dot(normalize(cross(dFdx(vW), dFdy(vW))), V))); // a card seen from the side is only a bundle of lines: leave it out
-    a *= edge(t.a); al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.40 + 0.60 * vU.z;
+    a *= edge(t.a); al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.70 + 1.05 * vU.z;
     if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.95, 1.0, 0.45); } else s.albedo = al * vec3(0.60, 0.68, 0.90); s.normal = normalize(s.normal + vec3(0.0, 0.3, 0.0)); } // light comes through a leaf warmer and greener than it goes back, and the sky from both sides
     else if (KIND(${K.bloom})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.85, 0.66, 0.68); s.rough = 0.9; } }
     else if (KIND(${K.fly})) { if (!gl_FrontFacing) s.normal = -N; }

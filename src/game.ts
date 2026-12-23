@@ -9,7 +9,7 @@ import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts'
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
-import { loadFonts } from './ui/fonts.ts';
+import { loadFonts, PAINT } from './ui/fonts.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
@@ -23,7 +23,7 @@ import { turn as breathe, type Pace, type Work, launch } from './boot/warm.ts';
 import { Film } from './clip/film.ts';
 import { Director } from './render/director.ts';
 import type { FrameCtx } from './render/module.ts';
-import { lowerTier } from './render/quality.ts';
+import { isWebKit, lowerTier } from './render/quality.ts';
 import { Stage } from './render/stage.ts';
 import { expose } from './hooks.ts';
 
@@ -58,7 +58,7 @@ export class Game implements GameHost, ReplayHost {
   private parked!: SimView; private last: Start = LAUNCH;
   private ctx!: FrameCtx; private events: SimEvent[] = NONE; private time = 0; private clock = 1; private wait = 0; private launched = 9; private asked = 0;
   private frozen = false; private raf = 0; private then = 0; private own = 0; private calm = 0; private heat = 0; private smudged = false; private auto: QualityTier = 'medium'; private ready = false; private physics: Promise<void> | null = null; private solid = false;
-  private shot = { score: 0, canvas: document.createElement('canvas'), at: 0 }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
+  private shot = { score: 0, canvas: document.createElement('canvas'), at: 0, taken: false }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
   private challenge: Challenge | null = null; /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */ private linked: Challenge | null;
 
   constructor(private root: HTMLElement, private view: HTMLCanvasElement, private sheet: HTMLCanvasElement, private lobby: Lobby) { this.ink = sheet.getContext('2d')!; this.screens = lobby.screens; this.linked = lobby.link; }
@@ -146,7 +146,7 @@ export class Game implements GameHost, ReplayHost {
   // ── State machine ────────────────────────────────────────────────────────────────────────────
   private enter(to: State): void { this.state = to; document.documentElement.classList.toggle('crashing', to === 'crash'); const r = RULES[to]; this.input?.setEnabled(r.stick && !this.s?.feed); this.wait = 0; this.times.longest = 0; this.calm = 0; this.engine.governor.pause(); performance.mark(`rud:${to}`); }
   /** Nothing has happened yet. */
-  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = this.slack = 0; this.slow = 1; this.times.reset = performance.now() - t; }
+  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = this.slack = 0; this.shot.taken = false; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; if (home) this.director.launch(); else this.director.reset('chase'); this.launched = home ? 0 : 9; poster.hide(0.25);
@@ -191,7 +191,7 @@ export class Game implements GameHost, ReplayHost {
     const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
     if (s.encore) { this.endReplay(); return; } const n = sim.place, replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
     const best = prefs.own(classOf(sim.total))?.score ?? 0, bestHere = prefs.best(n)?.score, isBest = s.mine && sim.total > best; if (s.mine) prefs.keepBest(n, sim.total, sim.medal, s.code);
-    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: n, medal: sim.medal, ...(bestHere !== undefined && { bestHere }), still: this.shot.score > 0 ? this.shot.canvas.toDataURL('image/jpeg', 0.86) : undefined };
+    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: n, medal: sim.medal, ...(bestHere !== undefined && { bestHere }), still: this.shot.taken ? this.shot.canvas.toDataURL('image/jpeg', 0.86) : undefined };
     this.summary = summary; this.enter('invoice'); this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
   }
   summary: RunSummary | null = null;
@@ -271,11 +271,11 @@ export class Game implements GameHost, ReplayHost {
   }
   /** Keep the most violent frame of the run for the invoice and the share card. */
   private grab(sim: SimView, dt: number): void {
-    if (this.clip || sim.sinceImpact < 0 || (this.state !== 'crash' && this.state !== 'replay')) return; const S = this.shot; S.at -= dt; this.heat *= Math.exp(-dt * 1.6);
+    this.engine.snap.poll(); if (this.clip || sim.sinceImpact < 0 || (this.state !== 'crash' && this.state !== 'replay')) return; const S = this.shot; S.at -= dt; this.heat *= Math.exp(-dt * 1.6);
     for (const e of this.events) this.heat += e.t === 'explosion' ? e.power * 1.2 * this.inView(e.pos) : e.t === 'cell' ? 0.12 * this.inView(e.pos) : e.t === 'cluster' ? Math.min(3, e.cells / 40) * this.inView(e.pos) : e.t === 'boom' ? 4 * this.inView(e.pos) : e.t === 'impact' ? 4 : 0;
     if (S.at > 0 || this.heat < Math.max(1.5, S.score * 1.15)) return;
-    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, V = this.view, asp = V.width / V.height, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / V.width, h / (V.height * lit)); if (c.width !== w) { c.width = w; c.height = h; }
-    c.getContext('2d')!.drawImage(V, (w - V.width * k) / 2, (h - V.height * k) / 2, V.width * k, V.height * k);
+    S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, { width: W, height: H } = this.view, asp = W / H, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / W, h / (H * lit)), cw = Math.round(w / k), ch = Math.round(h / k);
+    this.engine.snap.take({ x: (W - cw) >> 1, y: (H - ch) >> 1, w: cw, h: ch }, w, h, (i) => { if (c.width !== w) { c.width = w; c.height = h; } c.getContext('2d', PAINT)!.putImageData(i, 0, 0); S.taken = true; });
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────────────────────────
@@ -327,7 +327,7 @@ export class Game implements GameHost, ReplayHost {
     } else advance(c.s, dt, null, 60);
     this.events = sim.drain(); this.show(sim, c.s.alpha, dt, dt * Math.min(rate, 1.5), c.dir);
     this.draw(c.ink, c.hud, sim, dt, c.canvas.width / c.k, c.canvas.height / c.k, c.dir, true, c.s.name); if (c.audio) this.hear(c.audio, t, sim, dt, rate, c.dir);
-    c.ctx.drawImage(this.view, 0, 0, c.canvas.width, c.canvas.height); c.ctx.drawImage(c.sheet, 0, 0);
+    if (isWebKit()) /* see snap.ts */ c.ctx.putImageData(this.engine.snap.now(c.canvas.width, c.canvas.height), 0, 0); else c.ctx.drawImage(this.view, 0, 0, c.canvas.width, c.canvas.height); c.ctx.drawImage(c.sheet, 0, 0);
   }
   private endClip(): void {
     const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.eager = this.engine.build.impatient = this.frozen; this.engine.setFixed(null); this.resize(); const K = c.keep, mine = K.s; this.state = K.state; this.director.reset('menu'); this.engine.post.cut = true;

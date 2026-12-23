@@ -55,6 +55,11 @@ vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c))
 `;
 export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999); e *= e; return e / (1.0 - e); }`;
 
+/**
+ * One read of the shadow map. Windows only: Direct3D's compiler flattens every branch around a read that needs derivatives, and is slow enough without that;
+ * the map has a single level, so the read without them returns the same. Everywhere else the plain one, which is the fastest there.
+ */
+const LIT = typeof navigator === 'object' && /Windows/.test(navigator.userAgent) ? 'textureGrad(tShadow, q, vec2(0.0), vec2(0.0))' : 'texture(tShadow, q)';
 /** Sun, shadow, sky light and reflections one by one. Everything but the finished surface: env.ts hands this to materials that shade themselves. */
 export const PARTS_GLSL = /* glsl */ `${AIR_GLSL}
 #ifndef RUD_PARTS
@@ -87,11 +92,12 @@ vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.
 float rudAbove(float y, float h, float soft) { return smoothstep(-soft, 0.3, max(y, 0.0) - h); }
 /** Sun on a point of the town by the map of heights alone: one read, about 2 m soft, works in vertex shaders. Clouds included. */
 float rudSunAt(vec3 wp) { vec2 q = wp.xz * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 t = textureLod(tTown, q, 0.0); return mix(1.0, rudAbove(wp.y, t.r, 1.5) * t.g, smoothstep(0.5, 0.47, max(e.x, e.y))); }
+#define RUD_LIT(q) ${LIT}
 /** One map: 3 x 3 texels under a tent, in four hardware-filtered reads (Castano 2013). t = texels from the centre, z = height towards the sun. (Depth is kept as a float on most cards, so nobody else cuts off what lies behind the map.) */
 float rudPcf(int i, vec2 t, float z) {
   float half_ = uShadowC[i].w, px = 0.5 / half_, r = min((uShadowD[i].x - z) * uShadowD[i].y, 0.9999); vec2 u = t + half_, b = floor(u + 0.5), f = u + 0.5 - b; b -= 0.5;
   vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, a = (b + (2.0 - f) / w0 - 1.0) * px, c = (b + f / w1 + 1.0) * px; float l = float(i);
-  return (w0.x * w0.y * texture(tShadow, vec4(a, l, r)) + w1.x * w0.y * texture(tShadow, vec4(c.x, a.y, l, r)) + w0.x * w1.y * texture(tShadow, vec4(a.x, c.y, l, r)) + w1.x * w1.y * texture(tShadow, vec4(c, l, r))) * 0.0625;
+  return (w0.x * w0.y * RUD_LIT(vec4(a, l, r)) + w1.x * w0.y * RUD_LIT(vec4(c.x, a.y, l, r)) + w0.x * w1.y * RUD_LIT(vec4(a.x, c.y, l, r)) + w1.x * w1.y * RUD_LIT(vec4(c, l, r))) * 0.0625;
 }
 /** 0 in the shadow of the sun, 1 in the light. The crisp map if the point lies in it, else the wide one, else the heights of the town. One map is read, not two that are blended: noise breaks up the borders between them. */
 float rudShadow(vec3 wp, vec3 n) {

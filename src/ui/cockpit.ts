@@ -16,8 +16,8 @@ const globeKmh = (v: number) => (ORBIT + Math.max(-2, (v - GLOBE.SPEED) / (GLOBE
 let last = ORBIT * 3600;
 /** km/h that somebody with a stopwatch on the real Earth would measure. During the entry it runs down from orbital speed to that of a falling rocket. */
 export function kmh(sim: SimView): number { const v = sim.rocket.speed; if (sim.globe) return (last = globeKmh(v)); if (sim.phase !== 'entry') return v * 3.6; const t = clamp(sim.phaseTime / ENTRY.DURATION); return Math.exp(lerp(Math.log(last), Math.log(Math.max(30, v * 3.6)), t)); }
-/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. */
-const above = (sim: SimView): number => (sim.phase === 'entry' ? (sim.rocket.altKm * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
+/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. From the position: in the tick of the change altKm still holds the kilometres of the globe, which times the scale made 234,124 of them. */
+const above = (sim: SimView): number => (sim.phase === 'entry' ? ((Math.max(0, sim.rocket.pos[1]) / 1000) * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
 const height = (km: number): [string, string] => (km >= 100 ? [commas(Math.round(km)), 'km'] : km >= 10 ? [km.toFixed(1), 'km'] : [commas(Math.max(0, Math.round((km * 1000) / 10) * 10)), 'm']);
 
 export class Cockpit {
@@ -41,7 +41,7 @@ export class Cockpit {
   /** The bar with its words underneath. (x, y) = its top left corner. */
   gauge(c: Ctx, st: Stage, f: HudFrame, x: number, y: number, w: number, h: number, words = true): void {
     const { rocket: r, globe: g, fuelMax } = f.sim, { now, dpr } = st, tanks = fuelMax || 1; if (!g) return; const full = this.full, at = (deg: number) => (clamp(deg / full) * w), fall = Math.min(GLIDE, this.shown), end = at(this.shown), low = r.fuel / tanks < 0.15, blink = now % 0.6 < 0.36, k = 0.21; c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, k * h, 0);
-    c.fillStyle = 'rgba(3,11,28,.5)'; c.fillRect(-3, -3, w + 6, h + 6); c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(0, 0, w, h); c.fillStyle = g.falling ? (blink ? RED : '#ff9c82') : 'rgba(255,255,255,.55)'; c.fillRect(0, 0, at(fall), h);
+    c.fillStyle = 'rgba(3,11,28,.78)'; c.fillRect(-3, -3, w + 6, h + 6); c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(0, 0, w, h); c.fillStyle = g.falling ? (blink ? RED : '#ff9c82') : 'rgba(255,255,255,.55)'; c.fillRect(0, 0, at(fall), h);
     if (end > at(fall)) { if (this.hot > 0.02) { /* glowing from its end, in five steps */ c.fillStyle = '#fff'; c.fillRect(at(fall), 0, end - at(fall), h); c.fillStyle = `rgba(255,122,28,${0.24 * this.hot})`; for (let i = 1; i < 6; i++) { const l = Math.min(end - at(fall), i * h * 0.9); c.fillRect(end - l, 0, l, h); } } else { c.fillStyle = low ? (blink ? RED : '#ffb7a4') : '#fff'; c.fillRect(at(fall), 0, end - at(fall), h); } if (this.hot > 0.02) { c.fillStyle = `rgba(255,150,40,${0.75 * this.hot})`; c.fillRect(end, -h * 0.22, h * (0.5 + 0.2 * Math.sin(now * 60)), h * 1.44); } }
     if (tanks > 1) { c.fillStyle = 'rgba(3,11,28,.8)'; for (let i = 1; i < tanks; i++) c.fillRect((w * i) / tanks - 1, 0, 2, h); }
     if (g.lock) { const q = at(g.lock.angle), ok = g.lock.reach; c.fillStyle = 'rgba(3,11,28,.85)'; c.fillRect(q - 3, -7, 6, h + 10); c.fillStyle = ok ? GOLD : RED; c.fillRect(q - 1.5, -6, 3, h + 8); c.beginPath(); c.moveTo(q - 6, -12); c.lineTo(q + 6, -12); c.lineTo(q, -4); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fill(); } c.restore(); st.take(x - 8, y - 16, w + 16, h + 40); if (!words) return;

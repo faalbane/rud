@@ -9,6 +9,7 @@ import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
 import { makeBlasts } from './blasts.ts';
 import { LOOK, WIND } from './cloud.ts';
+import { smoke as view } from '../director/haze.ts';
 import { ANGLE, BLINDS, BRICK, CHAIR, CLUMP, DESK, FRAME, LUMP, ROD, SCREEN, SHEET, SHELF, SLAB, SPLINTER, TUFT } from './pieces.ts';
 import { E, makeKit, type Emitter, type Flash, type RGB, rnd, SOIL, SOOT, STEAM, STREET, TAU, TIER } from './kit.ts';
 import { BLAST, LAMPS } from './lamps.ts';
@@ -43,7 +44,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
   const signs = new Signs(quality.tier === 'low' ? 32 : 56);
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
   const sheets = await loadSheets(renderer, quality.tier === 'low'); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
-  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(24), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
+  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
   let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
@@ -144,10 +145,10 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     switch (m.kind) {
       case E.Fire: { fires++; m.acc -= dt; m.acc2 -= dt; const n = s > 3.5 ? 2 : 1, k = Math.min(1, m.age / 1.2);
         if (m.acc <= 0) { m.acc = 1.9 / n; const a = rnd(0, TAU), r = n > 1 ? s * 0.45 : 0; flame(m.x + Math.cos(a) * r, m.y - 0.3, m.z + Math.sin(a) * r, s * rnd(0.72, 0.95) * (0.5 + 0.5 * k)); }
-        if (m.acc2 <= 0) { m.acc2 = smoke(m.x, m.y + s * 0.9, m.z, 0.6 + s * 0.48, rnd(7, 10)) / Math.max(0.7, S.room); if (Math.random() < 0.8) embers(3, m.x, m.y + s, m.z, s * 0.6, 4); } break; }
+        if (m.acc2 <= 0) { const end = Math.min(1, (m.life - m.age) / 4); m.acc2 = smoke(m.x, m.y + s * 0.9, m.z, (0.6 + s * 0.48) * (0.45 + 0.55 * end), rnd(7, 10), SOOT, 0.92 * end) / Math.max(0.7, S.room); if (Math.random() < 0.8) embers(3, m.x, m.y + s, m.z, s * 0.6, 4); } break; }
       case E.Pool: { fires++; m.acc -= dt; m.acc2 -= dt; const left = m.life - m.age, k = Math.min(1, m.age * 0.8) * Math.min(1, left / 2.5), n = Math.min(5, 1 + s * 0.32); if (k <= 0) break;
         if (m.acc <= 0) { m.acc = 1.8 / n; const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * s * 0.75; flame(m.x + Math.cos(a) * r, m.y - 0.2, m.z + Math.sin(a) * r, rnd(2, 3.4) * (0.5 + s * 0.07) * k + 0.4); }
-        if (m.acc2 <= 0) m.acc2 = smoke(m.x, m.y + 2.4, m.z, 0.9 + s * 0.26, rnd(6, 9)) / Math.max(0.7, S.room); break; }
+        if (m.acc2 <= 0) { const end = Math.min(1, left / 4); m.acc2 = smoke(m.x, m.y + 2.4, m.z, (0.9 + s * 0.26) * (0.45 + 0.55 * end), rnd(6, 9), SOOT, 0.92 * end) / Math.max(0.7, S.room); } break; }
       case E.Trail: { const k = m.age / m.life; m.vy -= 14 * dt; m.vx *= 1 - 0.25 * dt; m.vz *= 1 - 0.25 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; if (st.air && m.y < ground.land(m.x, m.z) + 0.4) { sparks(16, m.x, m.y + 0.3, m.z, 0, 0.6, 0, 0.8, 16, 0.9, 0.07); if (Math.random() < 0.35) burn(m.x, ground.land(m.x, m.z), m.z, s * 0.9); m.kind = E.Off; break; }
         const v = Math.hypot(m.vx, m.vy, m.vz) + 1e-3, X = m.vx / v, Y = m.vy / v, Z = m.vz / v, step = s * 2.5; m.acc += v * dt; m.acc2 += dt * 34 * (1 - k); // one unbroken line of smoke, burning where it is youngest
         while (m.acc > step) { m.acc -= step; const p = puff(m.x - X * m.acc, m.y - Y * m.acc, m.z - Z * m.acc, m.vx * 0.04, 0.5, m.vz * 0.04, s * (1.5 + 0.9 * Math.min(1, m.age * 2.5)), s * 3.2, rnd(1.3, 2) * (1.15 - 0.5 * k), SOOT, 0.88, 0, 0.6); if (!p) continue; p.slim = 0.34; p.ax = X; p.ay = Y; p.az = Z; p.f0 = 0.22; p.f1 = 0.9; p.fadeIn = 0.02; p.fadeOut = 0.3; p.drag = 1.5; p.wind = 0.5; p.heat = 1 - k; p.cool = 5; }
@@ -165,10 +166,10 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     const { sim, alpha } = f; let k = 0;
     for (const c of sim.clusters as readonly ClusterState[]) { if (c.done) continue; const m = clusterOf.get(c.id); if (!m) continue; const v = Math.hypot(c.vel[0], c.vel[1], c.vel[2]), s = Math.min(1.7, Math.cbrt(m.cells / 40)); m.acc += dt * Math.min(5, 0.6 + v * 0.16) * Math.max(0.25, S.room); if (m.acc < 1) continue; m.acc = 0; const p = mid(c, alpha), q = puff(p.x + rnd(-6, 6) * s, p.y + rnd(-5, 4) * s, p.z + rnd(-6, 6) * s, c.vel[0] * 0.3 + rnd(-4, 4), c.vel[1] * 0.3, c.vel[2] * 0.3 + rnd(-4, 4), 4 * s, rnd(9, 13) * s, rnd(3.5, 5.5), m.tint, 0.88); if (q) q.buoy = -1; if (Math.random() < 0.5) rubble(8 * s, p.x, p.y, p.z, c.vel[0] * 0.7, c.vel[1] * 0.6, c.vel[2] * 0.7, 6, 0.15, 1, RUBBLE[m.mat], [m.tint[0] * 0.75, m.tint[1] * 0.75, m.tint[2] * 0.75], 7 * s); if (m.mat === 'glass') glitter(6 * s, p.x, p.y, p.z, c.vel[0], c.vel[1], c.vel[2], 14, 2, 0.08); }
     for (const b of sim.bodies as readonly BodyState[]) {
-      if (b.hidden || !b.burning) continue; const i = b.kind === 'rocket' ? b.ref % 8 : 8 + (k++ % 16), big = b.kind === 'rocket', v = Math.hypot(b.vel[0], b.vel[1], b.vel[2]), p = mid(b, alpha), s = big ? 2.6 : 1.5; if (!big && k > 4 + 10 * S.room) break; fires++;
+      const big = b.kind === 'rocket', i = big ? b.ref % 8 : 8 + (b.id % 1016), on = b.burning && !b.hidden && (big || k++ < 4 + 10 * S.room), hot = hotness[i] = on ? Math.min(1, hotness[i] + dt * 1.2) : Math.max(0, hotness[i] - dt * 0.3); if (b.hidden || hot < 0.05) continue; /* dies down within three seconds: a column ends in wisps, nobody cuts it off */ const v = Math.hypot(b.vel[0], b.vel[1], b.vel[2]), p = mid(b, alpha), s = big ? 2.6 : 1.5; if (on) fires++;
       trailAcc[i] += dt * (big ? 2.2 + v * 0.5 : 1.4 + v * 0.3) * Math.max(0.7, S.room); if (trailAcc[i] < 1) continue; trailAcc[i] = 0;
-      if (v > 6) { const o = fireball(p.x, p.y + 0.8, p.z, b.vel[0] * 0.25, 4, b.vel[2] * 0.25, s * rnd(1.1, 1.6), rnd(1.2, 1.8), 1.1, 0, 0.8); if (o) { o.f0 = 0.08; o.f1 = 0.85; } } else flame(p.x + rnd(-0.6, 0.6), p.y + (big ? 0.3 : 0), p.z + rnd(-0.6, 0.6), s * rnd(1.3, 1.9), 1.7);
-      smoke(p.x, p.y + 1.3 * s, p.z, s * 0.95, rnd(5, 8), SOOT, 0.92, v > 6 ? b.vel : undefined); if (big && v > 14) sparks(7, p.x, p.y - b.hy, p.z, b.vel[0] * 0.02, 0.35, b.vel[2] * 0.02, 0.6, 18, 0.8, 0.08);
+      if (!on) { /* only the smoke is left */ } else if (v > 6) { const o = fireball(p.x, p.y + 0.8, p.z, b.vel[0] * 0.25, 4, b.vel[2] * 0.25, s * rnd(1.1, 1.6), rnd(1.2, 1.8), 1.1, 0, 0.8); if (o) { o.f0 = 0.08; o.f1 = 0.85; } } else flame(p.x + rnd(-0.6, 0.6), p.y + (big ? 0.3 : 0), p.z + rnd(-0.6, 0.6), s * rnd(1.3, 1.9), 1.7);
+      smoke(p.x, p.y + 1.3 * s, p.z, s * (0.35 + 0.6 * hot), rnd(5, 8), SOOT, 0.92 * hot, v > 6 ? b.vel : undefined); if (big && v > 14) sparks(7, p.x, p.y - b.hy, p.z, b.vel[0] * 0.02, 0.35, b.vel[2] * 0.02, 0.6, 18, 0.8, 0.08);
     }
     for (const o of sim.orbital ?? []) { if (o.landed || !st.air) continue; const p = mid(o, alpha); S.spot(LOOK.glow, p.x, p.y, p.z, o.r * 5, 9, 5.2, 2.6); S.spot(LOOK.flare, p.x, p.y, p.z, o.r * 3, 16, 14, 12); if (S.room > 0.2) { const q = puff(p.x, p.y, p.z, o.vel[0] * 0.05, o.vel[1] * 0.05, o.vel[2] * 0.05, o.r * 0.9, o.r * 3.6, rnd(3, 5), [0.5, 0.5, 0.52], 0.7, 0, 0.6); if (q) { q.soft = 0.5; q.drag = 2; } } for (let j = 0; j < 3; j++) K.add(SPARK, p.x, p.y, p.z, o.vel[0] * 0.4 + rnd(-12, 12), o.vel[1] * 0.4 + rnd(-12, 12), o.vel[2] * 0.4 + rnd(-12, 12), rnd(0.4, 1.1), 0.3, 0.1, 6, 0.8, 34, 17, 6, 20, 5, 1); }
     if (sim.phase === 'approach') { // low through a street: the wake tears dust off the ground on both sides
@@ -182,6 +183,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     for (let i = 0; i < LAMPS; i++) { const f = best[i]; if (f) { P[i].set(f.x, f.y, f.z, f.size); const w = Math.exp(-f.age * 30); C[i].set(f.r + (1 - f.r) * w, f.g + (0.88 - f.g) * w, f.b + (0.7 - f.b) * w).multiplyScalar(f.now); } else C[i].set(0, 0, 0); } const f = best[0]; blast.intensity = f ? f.now : 0; if (f) { blast.pos.set(f.x, f.y, f.z); blast.color.setRGB(f.r, f.g, f.b); }
   };
 
+  view.thickness = (a, b) => S.thickness(a, b); // the cameras look for a free view
   const api: Fx3 = {
     object, distortions: waves, blast, shake: 0, flash: 0, stats: { sprites: 0, layers: 0, debris: 0, fires: 0 },
     *load(l: PlaceLayout): Generator<void, void, void> {
@@ -200,7 +202,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
       S.simulate(dt, realDt, f.time, st.air); over = sim.phase === 'settled' ? over + realDt : 0; if (over > 0) S.settle(realDt, over); S.build(camera, f.focus, sim.phase === 'crash' ? 0.72 : over > 0 ? Math.min(0.97, 0.6 + over * 0.12) : 0); K.update(dt, ground.land(f.focus.x, f.focus.z), st.air, grit3, rush); D.update(dt); W.update(dt); signs.update(f.time, sim.pickupTaken, !st.air ? 0 : sim.phase === 'approach' ? 2 : sim.phase === 'crash' ? 1 : 0);
       api.shake = st.shake; api.flash = st.flash; const s = api.stats; s.sprites = S.n; s.layers = S.layers; s.debris = D.count; s.fires = fires;
     },
-    reset(): void { S.clear(); K.clear(); D.clear(); W.clear(); queue.length = 0; batch.length = 0; clusterOf.clear(); for (const m of emitters) m.kind = E.Off; for (const f of flashes) { f.life = 0; f.now = 0; } for (const w of waves) w.strength = 0; for (const r of recent) r.on = false; for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); st.time = 0; st.shake = st.flash = 0; st.dust = 14; st.rubble = 420; lastBig = -9; warm = false; blasts.reset(); blast.intensity = 0; },
+    reset(): void { S.clear(); K.clear(); D.clear(); W.clear(); queue.length = 0; batch.length = 0; clusterOf.clear(); hotness.fill(0); for (const m of emitters) m.kind = E.Off; for (const f of flashes) { f.life = 0; f.now = 0; } for (const w of waves) w.strength = 0; for (const r of recent) r.on = false; for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); st.time = 0; st.shake = st.flash = 0; st.dust = 14; st.rubble = 420; lastBig = -9; warm = false; blasts.reset(); blast.intensity = 0; },
     prime(camera: THREE.PerspectiveCamera): void { const p = camera.getWorldDirection(v3).multiplyScalar(60).add(camera.position), { x, y, z } = p; eye.copy(camera.position); st.air = true; blasts.explode(layout, { t: 'explosion', kind: 'transformer', pos: [x, y, z], radius: 20, power: 1 }, -9); blasts.explode(layout, { t: 'explosion', kind: 'tank', pos: [x, y, z], radius: 30, power: 1 }, -9); K.motes.visible = true; for (let i = 0; i < 3; i++) S.simulate(0.05, 0.05, 0, true); S.build(camera, p, 0); K.update(0.05, 0, true, 0.5, new THREE.Vector3(100, 0, 0)); D.update(0.05); W.update(0.05); },
     setQuality(q: Quality): void { st.quality = q; st.q = TIER[q.tier].q; st.low = q.tier === 'low'; S.limit = TIER[q.tier].layers; },
   };

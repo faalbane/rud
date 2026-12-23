@@ -33,8 +33,8 @@ const slab = (n: number, rods: number): T[] => {
 };
 /** A lump: a dented ball with two or three flat sides, one of them painted. */
 const lump = (fine: boolean, rods: number): T[] => {
-  const g = fine ? new THREE.IcosahedronGeometry(0.5, 1) : new THREE.OctahedronGeometry(0.5, 1), a = g.getAttribute('position'), seen = new Map<string, P>(), cuts = [0, 1, 2].map((i) => ({ n: new THREE.Vector3(r(-1, 1), i ? r(-1, 1) : r(1, 2), r(-1, 1)).normalize(), d: r(0.24, 0.36) })), on = (p: P, i: number): boolean => Math.abs(p[0] * cuts[i].n.x + p[1] * cuts[i].n.y + p[2] * cuts[i].n.z - cuts[i].d) < 1e-3;
-  const at = (i: number): P => { const key = [a.getX(i), a.getY(i), a.getZ(i)].map((v) => Math.round(v * 1e3)).join(), old = seen.get(key); if (old) return old; const k = r(0.70, 1.12), p: P = [a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k]; for (const c of cuts) { const d = p[0] * c.n.x + p[1] * c.n.y + p[2] * c.n.z - c.d; if (d > 0) { p[0] -= c.n.x * d; p[1] -= c.n.y * d; p[2] -= c.n.z * d; } } seen.set(key, p); return p; };
+  const g = fine ? new THREE.IcosahedronGeometry(0.5, 1) : new THREE.SphereGeometry(0.5, 6, 5).toNonIndexed(), a = g.getAttribute('position'), seen = new Map<string, P>(), cuts = [0, 1, 2].map((i) => ({ n: new THREE.Vector3(r(-1, 1), i ? r(-1, 1) : r(1, 2), r(-1, 1)).normalize(), d: r(0.24, 0.36) })), on = (p: P, i: number): boolean => Math.abs(p[0] * cuts[i].n.x + p[1] * cuts[i].n.y + p[2] * cuts[i].n.z - cuts[i].d) < 1e-3;
+  const at = (i: number): P => { const key = [a.getX(i), a.getY(i), a.getZ(i)].map((v) => Math.round(v * 1e3)).join(), old = seen.get(key); if (old) return old; const k = r(0.62, 1.16), p: P = [a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k]; for (const c of cuts) { const d = p[0] * c.n.x + p[1] * c.n.y + p[2] * c.n.z - c.d; if (d > 0) { p[0] -= c.n.x * d; p[1] -= c.n.y * d; p[2] -= c.n.z * d; } } seen.set(key, p); return p; };
   const o: T[] = []; for (let i = 0; i < a.count; i += 3) { const t = [at(i), at(i + 1), at(i + 2)]; o.push([t[0], t[1], t[2], t.every((p) => on(p, 0)) ? OUTSIDE : t.every((p) => on(p, 1)) ? INSIDE : BREAK]); } return [...o, ...bars(rods, 0.1, 1.2)];
 };
 /** Seven bricks that still hold on to each other. */
@@ -59,7 +59,7 @@ const small = (): T[][] => [
   ball(0.8).map((t): T => [t[0], t[1], t[2], OWN]), strip((u) => [[u - 0.5, Math.sin(u * 3.1) * 0.5, -0.5], [u - 0.5, Math.sin(u * 3.1 + 0.7) * 0.5, 0.5]], 6), [...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5, -0.5, 0.5]], 3), ...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5, 0.5 + r(-0.1, 0.1), -0.5]], 3)],
 ];
 const large: readonly (readonly [number, () => T[]])[] = [
-  [SLAB, () => slab(14, 0)], [SLAB, () => slab(12, 0)], [SLAB, () => slab(14, 0)], [SLAB, () => slab(13, 0)], [SLAB, () => slab(10, 3)], [SLAB, () => slab(9, 3)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(false, 4)],
+  [SLAB, () => slab(14, 0)], [SLAB, () => slab(12, 0)], [SLAB, () => slab(14, 0)], [SLAB, () => slab(13, 0)], [SLAB, () => slab(10, 3)], [SLAB, () => slab(9, 3)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(true, 0)], [LUMP, () => lump(false, 3)],
   [CLUMP, clump], [CLUMP, clump], [CLUMP, clump], [SPLINTER, splinters], [SPLINTER, splinters], [SHEET, crumpled], [SHEET, crumpled], [ROD, tangle], [ANGLE, () => beam(0.5, 0.5)], [ANGLE, () => beam(-1.1, 1.6)], [FRAME, frame], [BLINDS, blinds], [CHAIR, chair], [SCREEN, screen], [DESK, desk], [SHELF, shelf],
 ];
 /** First row and number of variants of the large version of every kind. */

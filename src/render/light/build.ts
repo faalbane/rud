@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 
-interface Program { isReady(): boolean }
+interface Program { program: WebGLProgram; isReady(): boolean }
 /** What a generator of work may yield (src/boot/warm.ts): 'program' = what comes next is a first draw, leave the card some air before it. */
 export type Step = 'program' | Promise<void> | void;
 export type Work = Generator<Step, void, void>;
@@ -30,6 +30,8 @@ export class Builder {
   ready(m: THREE.Mesh, d: THREE.Material = m.material as THREE.Material, into: THREE.WebGLRenderTarget | null = null): boolean { return this.program(m, d, into)?.isReady() ?? true; }
   /** True once per program: this is its first draw. */
   fresh(m: THREE.Mesh, d: THREE.Material = m.material as THREE.Material, into: THREE.WebGLRenderTarget | null = null): boolean { const p = this.program(m, d, into); if (!p || this.drawn.has(p)) return false; this.drawn.add(p); return true; }
+  /** Leaves this program as the last one used: whoever writes down first draws (Warmer.watch) asks the card which one it was. */
+  use(m: THREE.Mesh, d: THREE.Material = m.material as THREE.Material, into: THREE.WebGLRenderTarget | null = null): void { const p = this.program(m, d, into); if (p) this.r.state.useProgram(p.program); }
   /** Would be the first draw. */
   virgin(m: THREE.Mesh, d: THREE.Material = m.material as THREE.Material, into: THREE.WebGLRenderTarget | null = null): boolean { const p = this.program(m, d, into); return !!p && !this.drawn.has(p); }
 }
