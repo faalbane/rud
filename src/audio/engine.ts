@@ -17,7 +17,9 @@ type Ev<T extends SimEvent['t']> = Extract<SimEvent, { t: T }>;
 /** Level of the music under the crash: felt, never in front of what breaks. */
 const RUSH = 0.8;
 const ALARMS: Sound[] = ['alarm3', 'alarm1', 'alarm5', 'alarm2', 'alarm6', 'alarm4', 'icecream'];
-interface Alarm { v: VehicleDef; loop: Loop; from: number; until: number; dying: number; gain: number; rate: number }
+/** The bill is counted in front of everything else, and every item is a little higher than the one before. */
+const COUNTING: { bus: Bus; prio: number } = { bus: 'hero', prio: 4 }, STEPS = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+interface Alarm { v: VehicleDef; at: Vec3; loop: Loop; from: number; until: number; dying: number; gain: number; rate: number }
 
 /** tap: for the bench in dev/audio.html, which listens to one storey at a time. */
 export function createAudio(ctx: BaseAudioContext, assets?: Assets, tap?: (mix: Mixer) => void, small = !(ctx instanceof OfflineAudioContext) && isMobile()): AudioEngine {
@@ -222,19 +224,22 @@ class Engine {
   }
 
   // ───────────────────────────── the parking ─────────────────────────────
-  private alarm(v: VehicleDef, s: Sound, from: number, until: number, gain = 1): void { this.alarms.push({ v, loop: new Loop(this.mix, this.d.a.sounds[s], { tau: 0.012, at: this.d.rnd() }), from, until, dying: 0, gain, rate: this.d.rnd(0.94, 1.07) }); }
+  private alarm(v: VehicleDef, s: Sound, from: number, until: number, gain = 1): void { this.alarms.push({ v, at: [v.x, v.y, v.z], loop: new Loop(this.mix, this.d.a.sounds[s], { tau: 0.012, at: this.d.rnd() }), from, until, dying: 0, gain, rate: this.d.rnd(0.94, 1.07) }); }
   /** Every parked car that is still a car objects, one after the other. */
   private chorus(f: AudioFrame, now: number, scene: string): void {
     const { sim } = f; if (this.crashT < 0 || sim.rocket.pos[1] < -20) return;
     if (this.crashT > 2.6 && !this.roused && scene !== 'bill') { // not over the paperwork: a clip saved there starts the clock again, not the cars
       this.roused = true;
-      const P = this.wreck.hit, near = sim.layout.vehicles.filter((v) => v.mode === 0 && v.type !== 'forklift' && !sim.vehicleWrecked[v.id]).map((v) => ({ v, d: Math.abs(Math.hypot(v.x - P[0], v.z - P[2]) - 90) + ((v.id * 37) % 60) })).sort((a, b) => a.d - b.d);
-      const seen = new Set<string>(); let n = 0; for (const { v } of near) { const cell = `${Math.round(v.x / 26)},${Math.round(v.z / 26)}`; if (seen.has(cell)) continue; seen.add(cell); const from = now + n * 0.8 + this.d.rnd(0, 0.5); this.alarm(v, ALARMS[n], from, n === 2 || n === 5 ? 1e9 : from + this.d.rnd(9, 17), n === 6 ? 0.9 : 1); if (++n >= ALARMS.length) break; }
+      const P = this.wreck.hit, V = sim.layout.vehicles, seen = new Set<number>(), far = (v: VehicleDef) => Math.abs(Math.hypot(v.x - P[0], v.z - P[2]) - 90) + ((v.id * 37) % 60), block = (v: VehicleDef) => Math.round(v.x / 26) * 4096 + Math.round(v.z / 26);
+      for (let n = 0; n < ALARMS.length; n++) { // the seven that stand best, no two of them side by side
+        let v: VehicleDef | null = null, best = Infinity; for (let i = 0; i < V.length; i++) { const w = V[i]; if (w.mode !== 0 || w.type === 'forklift' || sim.vehicleWrecked[w.id] || seen.has(block(w))) continue; const q = far(w); if (q < best) { best = q; v = w; } }
+        if (!v) break; seen.add(block(v)); const from = now + n * 0.8 + this.d.rnd(0, 0.5); this.alarm(v, ALARMS[n], from, n === 2 || n === 5 ? 1e9 : from + this.d.rnd(9, 17), n === 6 ? 0.9 : 1);
+      }
     }
     if (this.holdOn) this.shut += f.realDt; const lift = this.wreck.blackout ? 0 : scene === 'crash' ? 0.36 + 0.44 * smooth(this.crashT, 5, 11) : 0.85 * (1 - smooth(this.shut, 1, 8)); // batteries run out; the last two hold on until we are on hold
-    for (const a of this.alarms) {
-      if (now < a.from) continue; if (now > a.until) { a.loop.set(now, 0); continue; }
-      const body = sim.vehicleAwake[a.v.id] ? sim.bodies.find((b) => b.kind === 'vehicle' && b.ref === a.v.id) : null, p: Vec3 = body ? body.pos : [a.v.x, a.v.y, a.v.z], l = this.d.locate(p, 150);
+    for (let i = 0; i < this.alarms.length; i++) {
+      const a = this.alarms[i]; if (now < a.from) continue; if (now > a.until) { a.loop.set(now, 0); continue; }
+      let p = a.at; if (sim.vehicleAwake[a.v.id]) { const B = sim.bodies; for (let k = 0; k < B.length; k++) if (B[k].ref === a.v.id && B[k].kind === 'vehicle') { p = B[k].pos; break; } } const l = this.d.locate(p, 150);
       if (!a.dying && sim.vehicleWrecked[a.v.id] && a.v.type !== 'icecream') { a.dying = now; a.until = now + 1.1; } // run over mid-sentence
       const sag = a.dying ? clamp((now - a.dying) / 1.1) : a.v.type === 'icecream' ? 0.12 : 0; a.loop.set(now, 0.55 * a.gain * lift * (0.25 + 0.75 * l.gain) * (1 - sag * 0.5), a.rate * (1 - 0.7 * sag), l.d < 200 ? 9000 : l.d < 450 ? 3800 : 1700, l.pan);
     }
@@ -242,9 +247,9 @@ class Engine {
 
   // ───────────────────────────── the bill ─────────────────────────────
   private tally(f: AudioFrame, now: number, dt: number): void {
-    const T = f.tour!, { sim } = f, d = Math.max(1, sim.damage), hero = { bus: 'hero' as Bus, prio: 4 };
+    const T = f.tour!, { sim } = f, d = Math.max(1, sim.damage), hero = COUNTING;
     if (!this.honked && T.t > 0.95 && this.alarms.length) { this.honked = true; this.d.one('haircut', now, { gain: 0.4, pan: 0.35, bus: 'mid', prio: 5 }); }
-    if (T.shown.length > this.shown) { this.shown = T.shown.length; if (this.slamT < 0 && this.d.every('ding', 0.16, now)) this.d.one('cash', now, { ...hero, gain: 0.42, rate: 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(10, this.shown - 1)] / 24) }); }
+    if (T.shown.length > this.shown) { this.shown = T.shown.length; if (this.slamT < 0 && this.d.every('ding', 0.16, now)) this.d.one('cash', now, { ...hero, gain: 0.42, rate: 2 ** (STEPS[Math.min(10, this.shown - 1)] / 24) }); }
     if (this.slamT < 0) {
       const p = clamp(T.counted / d); this.score.level(now, 0.5 + 0.12 * p, 0.4 * p * p, 0.3); this.mix.musicCut.to(mixf(900, 7000, p), now, 0.25); this.ticks += dt * (11 + 25 * p * p); if (this.ticks >= 1 && T.counted > 0) { this.ticks %= 1; this.d.one(this.d.pick('tick'), now, { ...hero, prio: 2, gain: 0.18 + 0.16 * p, rate: 0.75 + 0.85 * p }); }
       if (T.t > 0.5 && (T.counted >= sim.damage * 0.9999 || T.t >= T.duration - 1.2)) { this.slamT = 0; this.score.stop(now, 0.01); this.d.one('slam', now, { ...hero, gain: sim.multiplier > 1 ? 1.2 : 0.9, prio: 9 }); this.mix.duck(now, 0.8, 0.7, 0.5); if (sim.multiplier < 1) this.d.one('womp', now, { ...hero, gain: 0.6, delay: 0.35, prio: 8 }); }

@@ -96,7 +96,7 @@ export class Voices {
   private list: Voice[] = []; private rate = 1;
   constructor(private mix: Mixer, private max = 32) {}
   get count(): number { return this.list.length; }
-  playing(tag: string): number { let n = 0; for (const v of this.list) if (v.tag === tag) n++; return n; }
+  playing(tag: string): number { let n = 0; for (let i = 0; i < this.list.length; i++) if (this.list[i].tag === tag) n++; return n; }
 
   play(s: Sample, now: number, o: PlayOpts = {}, tag = ''): Voice | null {
     const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero', big = false } = o; if (gain < 0.004 || !s.buffer) return null;
@@ -110,9 +110,9 @@ export class Voices {
   }
   kill(v: Voice, now: number, tau = 0.012): void { const i = this.list.indexOf(v); if (i < 0) return; this.list.splice(i, 1); v.amp.gain.cancelScheduledValues(now); v.amp.gain.setTargetAtTime(0, now, tau); v.src.stop(now + tau * 8); }
   /** Somebody else is speaking now: what these had left to say goes on far behind. The blow that makes it necessary also covers it up. */
-  back(now: number, tags: ReadonlySet<string>, older = 0.09): void { for (const v of this.list) if (!v.back && now - v.at > older && tags.has(v.tag)) { v.back = true; v.amp.gain.setTargetAtTime(v.gain * 0.16, now, 0.035); } }
+  back(now: number, tags: ReadonlySet<string>, older = 0.09): void { for (let i = 0; i < this.list.length; i++) { const v = this.list[i]; if (!v.back && now - v.at > older && tags.has(v.tag)) { v.back = true; v.amp.gain.setTargetAtTime(v.gain * 0.16, now, 0.035); } } }
   update(now: number, slow: number): void {
-    let k = 0; for (const v of this.list) if (v.end > now) this.list[k++] = v; this.list.length = k;
+    const L = this.list; let k = 0; for (let i = 0; i < L.length; i++) if (L[i].end > now) L[k++] = L[i]; if (k < L.length) L.length = k;
     if (Math.abs(slow - this.rate) > 0.012) { this.rate = slow; for (const v of this.list) if (v.world) { v.src.playbackRate.setTargetAtTime(v.rate * slow, now, 0.03); if (slow < 1) v.end = Math.max(v.end, now + (v.end - now) / slow); } }
   }
   /** Kill everything below a priority. */

@@ -12,6 +12,8 @@ const VOICE: Record<Material, { soft: Family | 'dough'; hard: Family | 'dough'; 
 };
 /** Something that touches is 14 dB quieter than something that breaks. */
 const strong = (k: number): number => 0.16 + 0.95 * k ** 1.9;
+/** The first of a handful, and what bounces after it. */
+const AFTER = [1, 0.7, 0.56, 0.48];
 const SINGLE = new Set(['contact', 'ram', 'wall', 'floor']);
 interface Offer { score: number; kind: 'contact' | 'car' | 'cell'; e: Ev<'contact'> | Ev<'vehicle'> | Ev<'cell'>; k: number }
 const HEAVY = new Set(['bus', 'semi', 'tanker', 'mixer', 'garbage', 'schoolbus', 'boxtruck', 'rv']);
@@ -55,7 +57,7 @@ export class Wreckage {
     const Q = this.offers; this.peak *= Math.exp(-dt / 1.1); this.under = slow > 0.4;
     for (let i = 0; i < this.taken; i++) {
       const o = Q[i], burst = o.score > this.last * 1.7; if (now >= this.next || burst) {
-        this.nth = burst || now > this.next + 0.06 || this.gap ? 0 : this.nth + 1; this.peak = Math.max(this.peak, o.score); this.accent = (0.4 + 0.6 * (o.score / this.peak) ** 1.5) * [1, 0.7, 0.56, 0.48][Math.min(3, this.nth)];
+        this.nth = burst || now > this.next + 0.06 || this.gap ? 0 : this.nth + 1; this.peak = Math.max(this.peak, o.score); this.accent = (0.4 + 0.6 * (o.score / this.peak) ** 1.5) * AFTER[Math.min(3, this.nth)];
         if (this.nth === 0) this.d.v.back(now, SINGLE); if (this.sound(o, sim, now)) { this.last = o.score; const more = this.nth < 3 && this.d.rnd() < 0.58; this.gap = !more; this.next = now + (more ? this.d.rnd(0.04, 0.095) : this.d.rnd(0.13, 0.34)) * (1 + 0.8 * slow); }
       }
       o.e = null as unknown as Offer['e'];
@@ -141,23 +143,23 @@ export class Wreckage {
     if (scene === 'crash' && sim.phase === 'settled') this.rubble *= fall;
     const l = d.locate(this.at, 190), g = 0.35 + 0.65 * l.gain, r = clamp(this.rubble), k = 1 - 0.3 * slow, cut = l.d < 220 ? 16000 : 5200, bed = g * (1 - 0.55 * slow);
     L.rumble.set(now, Math.max(0.3 * r * bed, 0.4 * shake), k * (0.9 + 0.15 * r), cut); L.debris.set(now, 0.26 * r * bed, k, cut); L.glass.set(now, 0.2 * clamp(this.shards) * bed, k, 16000);
-    for (const p of sim.pools ?? []) if (p.state === 'burning') { this.blaze = Math.max(this.blaze, 0.75); break; }
+    const O = sim.pools; if (O) for (let i = 0; i < O.length; i++) if (O[i].state === 'burning') { this.blaze = Math.max(this.blaze, 0.75); break; }
     const F = d.locate(this.hit, 200); L.fire.set(now, 0.34 * this.blaze * (0.4 + 0.6 * F.gain) * smooth(since, 0.8, 3), 1, 9000, F.pan * 0.5);
-    this.rollers(sim, now); if (live) { this.incoming(sim, now, k); this.alarm(sim, now); } else { this.hush = false; L.siren.set(now, 0); for (const q of this.falling) q.loop.set(now, 0); }
+    this.rollers(sim, now); if (live) { this.incoming(sim, now, k); this.alarm(sim, now); } else { this.hush = false; L.siren.set(now, 0); for (let i = 0; i < 3; i++) this.falling[i].loop.set(now, 0); }
   }
   /** The two things in this game that are round. */
   private rollers(sim: SimView, now: number): void {
     let donut = 0, ring = 0, D: Vec3 = this.at, R: Vec3 = this.at;
-    for (const b of sim.bodies) { if ((b.kind !== 'donut' && b.kind !== 'ring') || b.asleep || b.hidden) continue; const s = Math.hypot(b.vel[0], b.vel[2]), low = b.pos[1] < b.hy * (b.kind === 'ring' ? 1.35 : 2.5); if (!low) continue; if (b.kind === 'donut') { donut = clamp(s / 22); D = b.pos; } else { ring = clamp(s / 60); R = b.pos; } }
+    const B = sim.bodies; for (let i = 0; i < B.length; i++) { const b = B[i]; if ((b.kind !== 'donut' && b.kind !== 'ring') || b.asleep || b.hidden) continue; const s = Math.hypot(b.vel[0], b.vel[2]), low = b.pos[1] < b.hy * (b.kind === 'ring' ? 1.35 : 2.5); if (!low) continue; if (b.kind === 'donut') { donut = clamp(s / 22); D = b.pos; } else { ring = clamp(s / 60); R = b.pos; } }
     const { d, loops: L } = this; if (donut) { const l = d.locate(D, 170); L.donut.set(now, 0.8 * donut ** 0.7 * l.gain, 0.55 + donut * 0.8, 9000, l.pan); } else L.donut.set(now, 0);
     if (ring) { const l = d.locate(R, 260); L.roll.set(now, 0.95 * ring ** 0.6 * (0.3 + 0.7 * l.gain), 0.6 + ring * 0.6, 7000, l.pan * 0.7); } else L.roll.set(now, 0);
   }
   /** Satellites on their way down, the next three to arrive. Pitch falls as they get closer, because it always does. */
   private incoming(sim: SimView, now: number, k: number): void {
-    const P = sim.orbital ?? [], Q = this.falling;
-    for (const q of Q) {
-      let p: OrbitalPiece | null = null, t = SOON; for (const o of P) if (o.id === q.id) { t = eta(o); if (t < SOON) p = o; }
-      if (!p) { q.id = -1; t = SOON; for (const o of P) { const e = eta(o); if (e < t && Q[0].id !== o.id && Q[1].id !== o.id && Q[2].id !== o.id) { t = e; p = o; } } if (p) q.id = p.id; }
+    const P = sim.orbital, Q = this.falling, n = P?.length ?? 0;
+    for (let k3 = 0; k3 < 3; k3++) {
+      const q = Q[k3]; let p: OrbitalPiece | null = null, t = SOON; for (let i = 0; i < n; i++) { const o = P![i]; if (o.id === q.id) { t = eta(o); if (t < SOON) p = o; } }
+      if (!p) { q.id = -1; t = SOON; for (let i = 0; i < n; i++) { const o = P![i], e = eta(o); if (e < t && Q[0].id !== o.id && Q[1].id !== o.id && Q[2].id !== o.id) { t = e; p = o; } } if (p) q.id = p.id; }
       if (!p) { q.loop.set(now, 0); continue; } const u = t / SOON, l = this.d.locate(p.pos, 520); q.loop.set(now, (0.05 + 0.46 * (1 - u) ** 2) * (0.35 + 0.65 * l.gain) * clamp(0.5 + p.r * 0.09, 0.5, 1), k * (0.72 + 0.95 * u) * (1.15 - 0.03 * p.r), 2400 + 9000 * (1 - u), l.pan);
     }
   }
