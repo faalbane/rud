@@ -108,6 +108,12 @@ test('the giant donut leaves the way the ship pushes it, from wherever it comes'
     const b = s.phys.donut!, dx = b.pos[0] - d.x, dz = b.pos[2] - d.z, far = Math.hypot(dx, dz); assert.ok(far > 40, `${far} m`); assert.ok((dx * hx + dz * hz) / far > 0.9, `yaw ${yaw}: ${dx}, ${dz}`); assert.ok(b.pos[1] < 60, `${b.pos[1]} m up`); s.free();
   }
 });
+test('the rarest ending is within reach of a straight shot, and not of a crooked one', () => {
+  const L = layoutOf(1), d = L.donut!, S = L.structures[L.roles.silo![0]], line = Math.atan2(d.x - S.x, d.z - S.z), shot = (turn: number, pitch: number): number => {
+    const s = dive({ place: 1, at: [d.x, 13, d.z], yaw: line + turn, pitch, speed: 640, fuel: 1 }); let best = 1e9; while (s.settledStep < 0 && !s.doom) { s.tick(idle(s)); s.drain(); const p = s.phys.donut!.pos; best = Math.min(best, Math.hypot(p[0] - S.x, p[2] - S.z)); } const at = s.doom ? 0 : best; s.free(); return at;
+  };
+  assert.ok(Math.min(shot(-0.1, -0.4), shot(-0.1, -0.6), shot(-0.05, -0.4), shot(0, -0.6)) < 45); assert.ok(Math.min(shot(1.4, -0.6), shot(-1.4, -0.6)) > 250);
+});
 test('a rehearsal goes through without anybody noticing, and changes nothing', () => {
   const run = () => { const s = dive(named(1, 'data')); play(s, hunter, 200); const h = s.hash(); s.free(); return h; }, before = run(); let n = 0; for (const g = rehearse(241); !g.next().done; ) n++; assert.ok(n > 200, `${n} slices`); assert.equal(run(), before);
 });
