@@ -9,7 +9,7 @@ P = lambda pts: [((.5 + x * .5) * N, (.5 - y * .5) * N) for x, y in pts]
 def text(s, high, dx=0., dy=0., im=None):
     im = im or Image.new('L', (N, N)); f = ImageFont.truetype(FONT, int(N * high)); l, t, r, b = f.getbbox(s); ImageDraw.Draw(im).text((N / 2 - (l + r) / 2 + dx * N / 2, N / 2 - (t + b) / 2 - dy * N / 2), s, 255, font=f); return im
 def times(d):
-    im = text(d, .86, .24); q = ImageDraw.Draw(im); c, r, w = (-.56, -.12), .19, .085  # a cross of our own: heavier than the one in the font
+    im = text(d, .84, .30); q = ImageDraw.Draw(im); c, r, w = (-.54, -.10), .25, .095  # a cross of our own: heavier than the one in the font
     for a in (45, 135): u = np.array([math.cos(math.radians(a)), math.sin(math.radians(a))]); v = np.array([-u[1], u[0]]); q.polygon(P([(c[0] + u[0] * i * r + v[0] * j * w, c[1] + u[1] * i * r + v[1] * j * w) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]), fill=255)
     return im
 def half(): return text('½', .92)

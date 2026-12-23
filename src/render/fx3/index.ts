@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GRAVITY } from '../../config.ts';
-import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle } from '../../types.ts';
+import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle, StructureDef } from '../../types.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
 import { makeBlasts } from './blasts.ts';
@@ -40,7 +40,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
   const sheets = await loadSheets(renderer, quality.tier === 'low'); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
   const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(24), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
-  let layout: PlaceLayout | null = null, lastBig = -9, fires = 0, wakeAcc = 0, warm = false; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
+  let layout: PlaceLayout | null = null, lastBig = -9, fires = 0, wakeAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
   const dustOf = (s: number): RGB => { const S0 = layout?.structures[s]; if (!S0) return STREET; const t = S0.tint, p = POWDER[S0.mat] ?? STREET; return [p[0] * 0.8 + t[0] * 0.14, p[1] * 0.8 + t[1] * 0.13, p[2] * 0.8 + t[2] * 0.12]; };
@@ -86,7 +86,8 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
         lastBig = st.time; const [x, y, z] = e.pos, s = Math.min(1.5, 0.8 + 0.45 * e.power), g = ground.top(x, z); S.sweep(x, y, z, 90 * s, 85); detonate(x, y, z, s, 0, 12, 0, { heat: 1.2, life: 4.4, rise: 1.3, ring: 1.4, trail: 1.5, front: 0 });
         glow(LOOK.flare, x, y, z, 120 * s, 170 * s, 0.14, 26, 30, 40); light(x, y + 14, z, 48000 * s, 0.3, 0.75, 0.85, 1.1, 1.4, 14); front(x, y, z, 340 * s, 560, 270, 0.9, 1.1, 3, [0.8, 0.9, 1.1]); front(x, y, z, 220 * s, 330, 200, 0, 0.7, 1.4, [1, 0.6, 0.3], 0.1); kit.wave(x, y, z, 380, 0.9, 1); jolt(x, y, z, 1, 420, 1);
         kit.spikes(8, x, y, z, 74 * s, 3.6 * s, 3, STREET, 0.1, 1.4, 0, 0, 1); if (y - g < 26) skirt(x, z, 14 * s, 11, 105, 7, 19, 4, STREET, 0.8); burn(x, g, z, 5 * s); kindle(x, y, z, 90, 3, 3); blasts.windows(layout, x, z, 240, 44, 480); break; }
-      case 'explosion': blasts.explode(layout, e, lastBig); break;
+      case 'explosion': { blasts.explode(layout, e, lastBig); const [x, , z] = e.pos, S0 = chains.find((c) => Math.abs(c.x - x) < 1 && Math.abs(c.z - z) < 1); // what hangs on the same pipe: you can see it coming
+        for (const c of S0?.explosive?.lights ?? []) { const T = layout?.structures[c.id]; if (!T) continue; const t = Math.max(0.3, c.after); emitter(E.Fuse, x, ground.land(x, z) + 0.3, z, (T.x - x) / t, 0, (T.z - z) / t, 1, t); } break; }
       case 'orbitalHit': { const v = f.sim.orbital?.[e.id]?.vel; if (v) { const l = Math.hypot(v[0], v[1], v[2]) + 1e-3; blasts.incoming[0] = v[0] / l; blasts.incoming[1] = v[1] / l; blasts.incoming[2] = v[2] / l; } break; }
       case 'satellite': blasts.knock(e, 16); break; case 'airborne': blasts.knock(e, layout?.airborne[e.id]?.r ?? 8); break;
       case 'cell': batch.push(e); break;
@@ -142,6 +143,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
         const v = Math.hypot(m.vx, m.vy, m.vz) + 1e-3, X = m.vx / v, Y = m.vy / v, Z = m.vz / v, step = s * 2.5; m.acc += v * dt; m.acc2 += dt * 34 * (1 - k); // one unbroken line of smoke, burning where it is youngest
         while (m.acc > step) { m.acc -= step; const p = puff(m.x - X * m.acc, m.y - Y * m.acc, m.z - Z * m.acc, m.vx * 0.04, 0.5, m.vz * 0.04, s * 1.6, s * 2.5, rnd(1.3, 2) * (1.15 - 0.5 * k), SOOT, 0.88, 0, 0.6); if (!p) continue; p.slim = 0.40; p.ax = X; p.ay = Y; p.az = Z; p.f0 = 0.22; p.f1 = 0.9; p.fadeIn = 0.02; p.fadeOut = 0.3; p.drag = 1.5; p.wind = 0.5; p.heat = 1 - k; p.cool = 5; }
         while (m.acc2 > 1) { m.acc2 -= 1; K.add(SPARK, m.x, m.y, m.z, m.vx * 0.75 + rnd(-4, 4), m.vy * 0.75 + rnd(-4, 4), m.vz * 0.75 + rnd(-4, 4), rnd(0.2, 0.6), 0.10, 0.07, 9, 0.8, 24, 11, 3, 16, 4, 0.6); } break; }
+      case E.Fuse: { m.x += m.vx * dt; m.z += m.vz * dt; m.y = ground.land(m.x, m.z) + 0.4; m.acc += Math.hypot(m.vx, m.vz) * dt; if (m.acc < 1.8) break; m.acc = 0; const p = fireball(m.x, m.y + 0.6, m.z, m.vx * 0.1, 2, m.vz * 0.1, rnd(1.6, 2.4), rnd(0.5, 0.9), 1.3, 0, 0.6); if (p) p.pace = 1; if (Math.random() < 0.6) billow(m.x, m.z, rnd(-3, 3), rnd(-3, 3), 1, rnd(3, 4.5), rnd(1.4, 2.2), STREET, 0.7, 0, 0.4); sparks(8, m.x, m.y, m.z, m.vx * 0.004, 0.6, m.vz * 0.004, 0.7, 14, 0.6, 0.06); light(m.x, m.y + 2, m.z, 1600, 0.2, 1, 0.55, 0.2, 1, 2); break; }
       case E.Shell: { m.vy -= 9 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; S.spot(LOOK.glow, m.x, m.y, m.z, 2.4, 14, 9, 4); m.acc += dt * 60; while (m.acc > 1) { m.acc -= 1; K.add(SPARK, m.x, m.y, m.z, m.vx * 0.2 + rnd(-2, 2), m.vy * 0.2 + rnd(-2, 2), m.vz * 0.2 + rnd(-2, 2), rnd(0.4, 1), 0.12, 0.08, 6, 1.4, 20, 11, 3, 14, 4, 0.6); } break; }
       case E.Jet: { const k = 1 - m.age / m.life; m.acc += dt * 22; while (m.acc > 1) { m.acc -= 1; const p = fireball(m.x, m.y, m.z, m.vx * rnd(0.8, 1.1), m.vy, m.vz * rnd(0.8, 1.1), s * rnd(0.9, 1.3), 0.7, 1.2 * k + 0.2, 0, 0.8); if (p) { p.drag = 2.2; p.f0 = 0.05; p.f1 = 0.75; p.s0 = s * 0.4; } } light(m.x + m.vx * 0.2, m.y + 4, m.z + m.vz * 0.2, 5000 * k, 0.12, 1, 0.55, 0.2, 1, 3); break; }
       case E.Billow: { const k = 1 - m.age / m.life; m.acc += dt * 3.2 * k * Math.max(0.3, S.room); while (m.acc > 1) { m.acc -= 1; const a = rnd(0, TAU), v = rnd(10, 26); billow(m.x + Math.cos(a) * s * 0.6, m.z + Math.sin(a) * s * 0.6, Math.cos(a) * v, Math.sin(a) * v, s * 0.8, s * rnd(2, 2.8), rnd(6, 9), [m.r, m.g, m.b], 0.92); } break; }
@@ -174,7 +176,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
   const api: Fx3 = {
     object, distortions: waves, blast, shake: 0, flash: 0, stats: { sprites: 0, layers: 0, debris: 0, fires: 0 },
     *load(l: PlaceLayout): Generator<void, void, void> {
-      layout = l; api.reset(); vents.length = 0; signs.load(l); yield; yield* ground.load(l); yield;
+      layout = l; api.reset(); vents.length = 0; signs.load(l); chains = l.structures.filter((s) => s.explosive?.lights?.length); yield; yield* ground.load(l); yield;
       for (const s of l.structures) if (s.style === 'cooling' || (s.style === 'brick' && s.nx === 1 && s.nz === 1 && s.ny > 3)) { const steam = s.style === 'cooling'; if (vents.length < 10) vents.push({ x: s.x, y: s.y + s.ny * s.sy, z: s.z, r: steam ? s.nx * s.sx * 0.32 : 2.2, s: s.id, steam, acc: Math.random() }); }
     },
     onEvents,
