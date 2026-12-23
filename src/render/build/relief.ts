@@ -5,7 +5,7 @@ import { accentOf } from './dress.ts';
 import { MODE } from './glsl.ts';
 import { bits, type Store, W } from './store.ts';
 import { d0, dice } from './styles.ts';
-import { type Block, cellBehind, colour, FACES, gridOf, has, local, onFaceXZ, planeOf, SIDES } from './town.ts';
+import { type Block, colour, FACES, gridOf, onFaceXZ, planeOf, SIDES } from './town.ts';
 
 const FAR = 92, s16 = (x: number): number => Math.round(x * 32767) & 0xffff;
 export class Relief {
@@ -13,7 +13,7 @@ export class Relief {
   constructor(private readonly st: Store, private readonly a: Assets, private readonly rows: Float32Array, private readonly sw: number) { this.faces = new Int32Array(24000 * 4); }
   /** All outer wall cells: cell, face, column | row << 8, layer. */
   load(blocks: Block[]): void {
-    this.blocks = blocks; this.n = 0; const F = this.faces; blocks.forEach((b, i) => { this.from[i] = this.n; if (!b.walled) return; const { s } = b; for (const f of SIDES) { const [layers, NU, NV] = gridOf(s, f), n = FACES[f].n; for (let l = 0; l < layers; l++) for (let v = 0; v < NV; v++) for (let u = 0; u < NU; u++) { const [x, y, z] = cellBehind(s, f, l, u, v); if (!has(s, x, y, z) || has(s, x + n[0], y, z + n[2]) || this.n >= 24000) continue; const o = this.n++ * 4; F[o] = s.cell0 + local(s, x, y, z); F[o + 1] = f; F[o + 2] = u | (v << 8); F[o + 3] = l; } } }); this.from[blocks.length] = this.n; this.at.x = 1e9;
+    this.blocks = blocks; this.n = 0; const F = this.faces; blocks.forEach((b, i) => { this.from[i] = this.n; if (!b.walled) return; const { s } = b; for (const f of SIDES) { const { layers, nu, nv, at, dl, du, dv } = gridOf(s, f), m = s.mask; for (let l = 0; l < (m ? layers : 1); l++) for (let v = 0; v < nv; v++) for (let u = 0, c = at + l * dl + v * dv; u < nu; u++, c += du) { if ((m && (!m[c] || (l > 0 && m[c - dl]))) || this.n >= 24000) continue; const o = this.n++ * 4; F[o] = s.cell0 + c; F[o + 1] = f; F[o + 2] = u | (v << 8); F[o + 3] = l; } } }); this.from[blocks.length] = this.n; this.at.x = 1e9;
   }
   update(c: THREE.PerspectiveCamera, sink: THREE.Vector2, version: number): void {
     const e = c.matrixWorld.elements, X = e[12], Y = e[13], Z = e[14]; this.d.set(e[8], e[9], e[10]); if (this.version === version && this.fov === c.fov && Math.hypot(X - this.at.x, Y - this.at.y, Z - this.at.z) < 0.6 && this.d.dot(this.dir) > 0.9995) return;
