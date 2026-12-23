@@ -109,12 +109,12 @@ export class Game implements GameHost, ReplayHost {
    */
   private *inked(sim: SimView, events: readonly SimEvent[], camera: THREE.PerspectiveCamera, replay: boolean): Work {
     const c = document.createElement('canvas'), ink = c.getContext('2d')!, hud = createHud(), { w, h } = this, k = (c.width = this.sheet.width) / w; c.height = this.sheet.height; ink.setTransform(k, 0, 0, k, 0, 0);
-    for (let i = 0; i < 8; i++) {
+    try { for (let i = 0; i < 8; i++) {
       yield 'program'; if (RULES[this.state].hud && (!replay || this.state !== 'flight')) return; // the real one is up already
       ink.save(); ink.beginPath(); ink.rect(i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); ink.clip();
       hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events: i ? NONE : events, camera, mode: 'chase', w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset });
       ink.restore(); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true;
-    }
+    } } finally { c.width = c.height = 0; } // as large as the screen, and browsers take their time to give a canvas back
   }
   /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {

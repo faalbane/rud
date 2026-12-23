@@ -22,7 +22,7 @@ import { pad } from './input.ts';
 import { Messages } from './messages.ts';
 import './remarks.ts';
 import { Signs } from './signs.ts';
-import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
+import { slam, slamWidth, tidyLetters, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
 import { voyage } from './voyage.ts';
@@ -39,7 +39,7 @@ export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
   /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
   let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
-  const reset = () => { for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
+  const reset = () => { tidyLetters(); for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
 
   const events = (f: HudFrame) => {
     const { sim } = f;
