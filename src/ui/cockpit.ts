@@ -16,8 +16,8 @@ const globeKmh = (v: number) => (ORBIT + Math.max(-2, (v - GLOBE.SPEED) / (GLOBE
 let last = ORBIT * 3600;
 /** km/h that somebody with a stopwatch on the real Earth would measure. During the entry it runs down from orbital speed to that of a falling rocket. */
 export function kmh(sim: SimView): number { const v = sim.rocket.speed; if (sim.globe) return (last = globeKmh(v)); if (sim.phase !== 'entry') return v * 3.6; const t = clamp(sim.phaseTime / ENTRY.DURATION); return Math.exp(lerp(Math.log(last), Math.log(Math.max(30, v * 3.6)), t)); }
-/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. */
-const above = (sim: SimView): number => (sim.phase === 'entry' ? (sim.rocket.altKm * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
+/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. From the position: in the tick of the change altKm still holds the kilometres of the globe, which times the scale made 234,124 of them. */
+const above = (sim: SimView): number => (sim.phase === 'entry' ? ((Math.max(0, sim.rocket.pos[1]) / 1000) * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
 const height = (km: number): [string, string] => (km >= 100 ? [commas(Math.round(km)), 'km'] : km >= 10 ? [km.toFixed(1), 'km'] : [commas(Math.max(0, Math.round((km * 1000) / 10) * 10)), 'm']);
 
 export class Cockpit {
