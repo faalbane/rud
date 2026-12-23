@@ -11,7 +11,7 @@ interface Hand { w: Worker; /** All its jobs, and the large one it is at. */ job
 interface Open { hand: Hand; trade: string; large: boolean; asked: number; got(r: unknown): void; ok(): void; no(e: unknown): void }
 const SIZE = 2, PATIENCE = 4000, open = new Map<number, Open>(); let crew: Hand[] = [], none = !inWorker || typeof Worker === 'undefined', last = 0, bell = 0;
 /** Large jobs, one at a time for each of them, in this order: the Earth is on screen, the ground is what everything stands on; what only makes something sharper comes last (4). What takes no longer than a frame or five goes in between at once (0). */
-const TURN: Record<keyof Trades, number> = { picture: 0, png: 0, cars: 0, street: 0, signs: 0, step: 0, map: 1, ground: 2, houses: 3 };
+const TURN: Record<keyof Trades, number> = { picture: 0, png: 0, cars: 0, street: 0, signs: 0, step: 0, map: 1, kit: 1, ground: 2, houses: 3 };
 const waiting: { turn: number; give(h: Hand): void; no(e: unknown): void }[] = [];
 /** What they have done: which trade, when it was asked for and when it was finished (page clock, ms), and how long somebody was at it. For the curious. */
 export const diary: [trade: string, asked: number, done: number, took: number][] = [];

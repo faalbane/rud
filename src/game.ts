@@ -83,7 +83,7 @@ export class Game implements GameHost, ReplayHost {
     performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = tierAsked(); this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('pointerdown', () => { this.felt = performance.now(); }, true); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
-    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
+    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); yield sound.stirred; sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
     await scene;
 
@@ -210,10 +210,13 @@ export class Game implements GameHost, ReplayHost {
   /** Play recorded inputs through the live camera (tests). */
   fly(code: string): void { const r = this.playable(code); if (!r) return; this.prepare(this.placeOf(r)); this.begin(session(createSim(r.start), r.name, r.frames, code, false)); this.screens.show('run'); }
   skipTour(): void { if (this.state !== 'tour') return; const T = this.director.tour; if (T?.active) { this.director.skipTour(); this.wait = 0.25; } else this.wait = Math.min(this.wait, 0.02); }
+  /** When the last key or thumb came down that would say "seen enough". */
+  private struck = 0;
   private action(a: 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm'): void {
+    const now = performance.now(), hammering = now - this.struck < 700; if (a === 'skip') this.struck = now;
     if (this.clip) return; if (a === 'skip' && this.trip > VOYAGE.HOLD) this.trip = VOYAGE.LENGTH; const paper = this.state === 'invoice' && this.screens.current === 'invoice', on = this.state === 'flight' || this.state === 'crash' || this.state === 'tour' || this.state === 'replay';
     if (a === 'mute') this.setMuted(!this.muted()); else if (a === 'retry' && (this.state === 'invoice' ? paper : OVER.has(this.state))) this.retry(); else if (a === 'menu' && (on || paper)) this.menu();
-    else if (a === 'camera' && (this.state === 'flight' || this.state === 'crash')) this.director.cycleView(); else if (this.state === 'tour' && a === 'skip' && (this.director.tour?.t ?? 1) > 0.15) this.skipTour();
+    else if (a === 'camera' && (this.state === 'flight' || this.state === 'crash')) this.director.cycleView(); else if (this.state === 'tour' && a === 'skip' && (this.director.tour?.t ?? 9) > (hammering ? 2.5 : 0.6)) this.skipTour(); // whoever hammers the crashbreaker as the wreck comes to rest wants to see what it did
   }
   private finish(): void {
     const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
@@ -231,7 +234,7 @@ export class Game implements GameHost, ReplayHost {
     }
     for (const e of this.events) if (e.t === 'arrive') { this.prepare(e.place); if (s.mine && e.place < 240) prefs.visit(e.place); performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
-    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, 5); if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
+    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, Math.min(10, 300 * dt)); /* a phone that draws 30 pictures a second has half as many to do it in */ if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
     else if (st === 'invoice' && s.encore && over && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
     else if (st === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
   }

@@ -30,6 +30,8 @@ export interface MoonModule extends RenderModule {
   transfer(f: FrameCtx): number;
   /** Builds geometry in small slices. Everything still works without it, after one long frame. */
   preload(): Promise<void>;
+  /** The same, a millisecond or two at a time, for whoever knows what a frame can take (boot/warm.ts). */
+  grow(): Generator<void | Promise<unknown>, void, unknown>;
   /** Keep showing the Moon during phase 'doom' (and afterwards), with the Earth coming up to meet it. Off: some other module shows the end. */
   showDoom: boolean;
   /** Own fireballs, dust and glitter. Switch off if another module covers 'explosion' events on the Moon. */
@@ -62,7 +64,7 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
     stones = makeStones(S, quality); add('stones', stones); yield; sky = makeSky(S, quality); add('sky', sky.group); yield; fx = yield* makeFx(L, S, quality, signs, lamps, h); add('fx', fx.group); add('lumps', fx.lumps); yield; glow = new GlowMap(L, S, pools); yield; yield* bake();
     root.traverse((o) => { o.matrixAutoUpdate = false; }); built = true;
   }
-  let job: Slices | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done) break; };
+  let job: Slices | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done && !built) throw new Error('moon: the scenery broke off half-way'); };
 
   /** GPU-side one-offs: crater and cell textures, and the exact shadow every exhibit throws. Painted ahead by whoever builds the programs, or in the first frame up here. */
   function* bake(): Slices {
@@ -92,6 +94,7 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
   const api: MoonModule = {
     object, sun, parts, showDoom: false, effects: true,
     async preload() { await signFonts(); while (!built) { step(4); if (!built) await new Promise((ok) => setTimeout(ok)); } await spaceReady(); },
+    *grow() { yield signFonts(); while (!built) { step(1); yield; } yield spaceReady(); },
     transfer(f) { const s = f.sim, t = s.phaseTime; if (f.phase === 'orbit') return smooth(0.86, 1, s.tli); if (f.phase !== 'lunar') return 0; return 1 - smooth(LUNAR.TRANSFER * 0.42, LUNAR.TRANSFER * 0.80, t); },
     update(f) {
       const on = shown(f), { sim, camera, alpha, renderer } = f, soon = sim.world === 'orbit' && sim.tli > 0.02; if (soon && !built) step(4); if (on && !built) step(1e9); if (built && bakes.length) { for (const x of bakes) { x.do(renderer); x.over(); } bakes = []; }
