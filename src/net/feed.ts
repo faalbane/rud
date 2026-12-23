@@ -38,7 +38,8 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
   const get = async (query: string, wait = timeout): Promise<Submission[]> => {
     const r = await fetch(`${root}.json?${query}`, { signal: AbortSignal.timeout(wait) }); if (!r.ok) throw new Error(`database: ${r.status}`);
     const rows = ((await r.json()) ?? {}) as Record<string, unknown>, out: Submission[] = [];
-    for (const id in rows) { const s = parseRow(id, rows[id]); if (s) out.push(s); }
+    // The database cannot work out ids itself: drop copies of somebody's run under a made-up one.
+    for (const id in rows) { const s = parseRow(id, rows[id]); if (s && (await runId(s.code).catch(() => '')) === id) out.push(s); }
     return out;
   };
   const by = (key: 's' | 't', o: Record<string, number>) => `orderBy="${key}"&` + Object.entries(o).map(([k, v]) => `${k}=${v}`).join('&');

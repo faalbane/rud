@@ -39,6 +39,7 @@ test('adding works once per run and never replaces anything; dead databases say 
   const code = encodeReplay(run(2, 700)), f = firebaseFeed(good.url), s = { name: 'ACE', score: 700, code, player };
   const first = await f.add(s); assert.equal(first.ok, true);
   assert.equal((await f.add({ ...s, name: 'THIEF', score: 800 })).ok, true, 'already there counts as delivered'); assert.equal(good.db.get(first.id)?.n, 'ACE'); assert.equal(good.db.get(first.id)?.s, 700);
+  good.db.set('f'.repeat(32), { n: 'THIEF', s: 700, t: Date.now(), c: code, p: player }); assert.deepEqual((await f.read(0, 9)).map((x) => x.name), ['ACE'], 'a copy under a made-up id is ignored');
   const [a, b] = await Promise.all([firebaseFeed(silent.url, 200).add(s), firebaseFeed(down.url).add(s)]); assert.deepEqual([a.ok, b.ok], [false, false]);
   assert.deepEqual(await firebaseFeed(silent.url, 200).read(0, 5), []); await assert.rejects(firebaseFeed(down.url).all(0)); good.db.clear();
 });
