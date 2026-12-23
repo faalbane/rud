@@ -36,6 +36,9 @@ export const lowerTier = (t: QualityTier): QualityTier => TIER_ORDER[Math.max(0,
 export const isMobile = (): boolean =>
   typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 2 && matchMedia('(pointer: coarse)').matches));
 
+/** Safari, and every browser on an iPhone. */
+export const isWebKit = (): boolean => typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent);
+
 /** GPU name -> tier. The marketing name is a far better predictor than any 50 ms micro-benchmark. */
 export function tierFromName(gpu: string, mobile: boolean): QualityTier | null {
   const g = gpu.toLowerCase();

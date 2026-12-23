@@ -8,6 +8,7 @@ import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
 import { isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
+import { Snap } from './snap.ts';
 
 /** Modules (by the name of their object) the town consists of: they darken its streets and stand in its mirrors. */
 const SOLID = new Set(['land', 'buildings', 'terrain', 'ground', 'structures', 'stand-in']), MIRRORED = new Set([...SOLID, 'sky', 'water']);
@@ -24,7 +25,7 @@ export class Engine {
   readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 30000);
   /** Sun and sky for three's own materials. */
   readonly sun: THREE.DirectionalLight; readonly hemi: THREE.HemisphereLight;
-  readonly build: Builder; readonly chain: PostChain; readonly shadows: Shadows; town!: TownLight; mirrors!: Mirrors;
+  readonly build: Builder; readonly chain: PostChain; readonly shadows: Shadows; /** Copies of the finished picture. */ readonly snap: Snap; town!: TownLight; mirrors!: Mirrors;
   readonly governor = new ResolutionGovernor(17);
   quality: Quality; spec: PipelineSpec;
   /** Draw statistics of the last frame. */
@@ -58,7 +59,7 @@ export class Engine {
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
     const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; for (const l of [sun, hemi]) { l.layers.enable(LAYER_FX); l.layers.enable(LAYER_MIRROR); }
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.build = new Builder(r); this.build.impatient = this.eager; this.shadows = new Shadows(r, this.build); this.chain = new PostChain(r, this.build); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
+    this.snap = new Snap(r); this.build = new Builder(r); this.build.impatient = this.eager; this.shadows = new Shadows(r, this.build); this.chain = new PostChain(r, this.build); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
     onLight.push(() => { this.relit = true; }); this.applyTier();
   }
 
