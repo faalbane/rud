@@ -2,20 +2,28 @@
 /**
  * Writes into index.html what has to be there before there is a game.
  *   node src/boot/bake.mjs --atlas                     -> the strip of places in index.html and the table in src/ui/atlas.ts, out of src/sim/places (two seconds)
- *   node src/boot/bake.mjs wide.png tall.png           -> public/assets/poster.webp, poster-tall.webp, og.jpg and the thumbnail inside index.html, out of two pictures of the opening scene
- * Run the first whenever a place, its name or its prices change, the second whenever the Earth, the ship or the first camera does. The two pictures (1600 x 1000 and 1000 x 1600, or
- * larger) come from the running game, best from a machine with a real graphics card; anywhere:
- *   bare="for (const id of ['home', 'hud', 'poster', 'ui']) document.getElementById(id)?.style.setProperty('display', 'none', 'important'); __rud.step(1e-3, 8)"
- *   node tools/shot.mjs "/?q=high&freeze" wide.png --w 1600 --h 1000 --timeout 600 --eval "$bare"      node tools/shot.mjs "/?q=high&freeze" tall.png --w 1000 --h 1600 --timeout 600 --eval "$bare"
+ *   node src/boot/bake.mjs --shoot [dist]              -> public/assets/poster.webp, poster-tall.webp, og.jpg and the thumbnail inside index.html: photographs the opening scene twice (of a finished build, if its folder is given), then the same as
+ *   node src/boot/bake.mjs wide.png tall.png           -> with two pictures of that scene which are there already, 1600 x 1000 and 1000 x 1600 or larger
+ * Run the first whenever a place, its name or its prices change, the second whenever the Earth, the ship or the first camera does: seconds with a real graphics card, ten minutes without.
  * The camera is homePose() of the director: whatever a window crops from the still, the live view crops as well.
  */
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 let pw; try { pw = createRequire(import.meta.url)('playwright'); } catch { pw = createRequire('/opt/node22/lib/node_modules/')('playwright'); }
-const root = fileURLToPath(new URL('../../', import.meta.url)), given = process.argv.slice(2).filter((a) => !a.startsWith('--')); if (given.length !== 2 && !process.argv.includes('--atlas')) { console.log('usage: bake.mjs --atlas | wide.png tall.png'); process.exit(1); }
+const root = fileURLToPath(new URL('../../', import.meta.url)), given = process.argv.slice(2).filter((a) => !a.startsWith('--')); const shoot = process.argv.includes('--shoot'), made = []; if (!shoot && given.length !== 2 && !process.argv.includes('--atlas')) { console.log('usage: bake.mjs --atlas | --shoot [dist] | wide.png tall.png'); process.exit(1); }
 const SHEETS = [{ file: 'poster', w: 1600, h: 1000, kb: 118 }, { file: 'poster-tall', w: 1000, h: 1600, kb: 108 }];
+/** Run in the page: long steps put every map on the card at once and fade in the sharp one under the ship; when nothing is on its way any more, the camera's clock goes back to the moment of the still (t = 0 in homePose). */
+const SCENE = `for (const id of ['home', 'hud', 'poster', 'ui']) document.getElementById(id)?.style.setProperty('display', 'none', 'important');
+const G = __rud.game, { maps } = G.stage.parts.space.m; for (let i = 0, calm = 0; i < 200 && calm < 8; i++) { __rud.step(0.35); await new Promise((ok) => setTimeout(ok, 250)); calm = maps.quiet ? calm + 1 : 0; }
+G.director.reset('menu'); return __rud.step(1e-5, 3);`;
+if (shoot) for (const s of SHEETS) {
+  const f = `${root}node_modules/.${s.file}-${process.pid}.png`, r = spawnSync(process.execPath, ['tools/shot.mjs', '/?q=high&freeze', f, '--w', s.w, '--h', s.h, '--timeout', 900, '--eval', SCENE, ...(given[0] ? ['--dist', given[0]] : [])].map(String), { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+  if (r.status || !existsSync(f)) { console.log(r.stdout.slice(-2000)); process.exit(1); } console.log(s.file, r.stdout.match(/^=> .*/m)?.[0].slice(0, 200)); made.push(f);
+}
+if (shoot) given.splice(0, given.length, ...made);
 /** Chromium wraps an sRGB profile around every picture; browsers assume sRGB anyway. */
 const bare = (b) => { if (b.toString('latin1', 12, 16) !== 'VP8X') return b; const keep = []; for (let i = 12; i + 8 <= b.length; ) { const id = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4), end = i + 8 + n + (n & 1); if (id !== 'ICCP' && id !== 'VP8X') keep.push(b.subarray(i, end)); i = end; } const body = Buffer.concat(keep), head = Buffer.from('RIFF....WEBP', 'latin1'); head.writeUInt32LE(body.length + 4, 4); return Buffer.concat([head, body]); };
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, cacheDir: `node_modules/.vite-${process.pid}` }); await server.listen();
@@ -48,4 +56,4 @@ for (const [i, s] of SHEETS.entries()) {
   const out = bare(Buffer.from(r.data, 'base64')), thumb = bare(Buffer.from(r.thumb, 'base64')).toString('base64'); writeFileSync(`${root}public/assets/${s.file}.webp`, out); console.log(s.file, `${s.w}x${s.h}`, out.length, 'bytes, quality', r.quality.toFixed(2));
   if (s.file === 'poster') { const f = `${root}index.html`; writeFileSync(f, readFileSync(f, 'utf8').replace(/(#poster\{[^}]*url\(data:image\/webp;base64,)[^)]*/, `$1${thumb}`)); console.log('thumbnail', thumb.length, 'characters'); }
 }
-await browser.close(); await server.close(); rmSync(`${root}node_modules/.vite-${process.pid}`, { recursive: true, force: true }); process.exit(0);
+for (const f of made) rmSync(f, { force: true }); await browser.close(); await server.close(); rmSync(`${root}node_modules/.vite-${process.pid}`, { recursive: true, force: true }); process.exit(0);

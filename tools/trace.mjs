@@ -76,6 +76,7 @@ function where(f) {
   let a = 0, b = l.length / 4 - 1; while (a < b) { const c = (a + b + 1) >> 1; if (l[c * 4] <= f.columnNumber) a = c; else b = c - 1; } const [, src, line, col] = l.slice(a * 4, a * 4 + 4), name = m.m.sources[src].replace(/^.*node_modules\//, '~').replace(/^.*?(src\/)/, (a, b) => (m.m.sources[src].includes('node_modules') ? a : b)); let t = m.text.get(src); if (!t) m.text.set(src, (t = (m.m.sourcesContent?.[src] ?? '').split('\n')));
   return `${name}:${line + 1} ${(t[line] ?? '').slice(Math.max(0, col - 26), col + 46).trim()}`;
 }
+const own0 = own;
 const prof = [...profiles.values()].sort((a, b) => b.t.length - a.t.length)[0];
 if (prof?.t.length) {
   const t = prof.t.map((x) => x - zero), memo = new Map(), name = (n) => { let s = memo.get(n); if (s === undefined) memo.set(n, (s = where(prof.nodes.get(n).f))); return s; }, idle = /^\((idle|program|root)\)/, own = (s) => /^src\//.test(s);
@@ -84,5 +85,6 @@ if (prof?.t.length) {
     const show = (m, k) => [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, k).map(([s, d]) => `${String(Math.round(d / 1e3)).padStart(6)} ms  ${s}`).join('\n'); return { sum, self: show(self, n), file: show(file, n), top: show(top, Math.ceil(n * 0.7)) }; };
   console.log(`\n== our own functions: ${prof.t.length} samples`); const cuts = (process.env.CUTS ?? '').split(',').filter(Boolean).map((x) => +x * 1e6), edges = [FROM, ...cuts, Math.min(TO, t.at(-1))];
   for (let i = 0; i + 1 < edges.length; i++) { const r = table(edges[i], edges[i + 1], 26); console.log(`\n---- ${(edges[i] / 1e6).toFixed(1)} to ${(edges[i + 1] / 1e6).toFixed(1)} s: ${Math.round(r.sum / 1e3)} ms of JavaScript\nby file\n${r.file}\nby function (itself)\n${r.self}\nstarted by\n${r.top}`); }
-  if (main) { console.log('\n---- the long tasks of the page'); for (const e of outer(main.l).filter((x) => x[1] >= 150e3 && x[0] >= FROM && x[0] <= TO).slice(0, 30)) { const r = table(e[0], e[0] + e[1], 5); console.log(`${(e[0] / 1e6).toFixed(2)} s ${Math.round(e[1] / 1e3)} ms, JavaScript ${Math.round(r.sum / 1e3)}\n${r.self}\n   started by\n${r.top}`); } }
+  const own_ = (e) => own0(main.l, e[0], e[0] + e[1]).slice(0, 6).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ');
+  if (main) { console.log('\n---- the long tasks of the page'); for (const e of outer(main.l).filter((x) => x[1] >= 150e3 && x[0] >= FROM && x[0] <= TO).slice(0, 30)) { const r = table(e[0], e[0] + e[1], 5); console.log(`${(e[0] / 1e6).toFixed(2)} s ${Math.round(e[1] / 1e3)} ms, JavaScript ${Math.round(r.sum / 1e3)}${r.sum < e[1] * 0.7 ? `; the rest: ${own_(e)}` : ''}\n${r.self}\n   started by\n${r.top}`); } }
 }

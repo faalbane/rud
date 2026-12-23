@@ -21,18 +21,21 @@ const FRAGMENT = /* glsl */ `
 varying vec2 vQ, vP; flat varying vec4 vA, vB; uniform sampler2D tNoise; uniform vec4 uWin; // middle, 1 / half width, metres per texel
 ${FILTER_GLSL}
 void main() {
-  int k = int(vA.w + 0.5); vec2 h = max(vB.xy, vec2(0.01)), q = vQ / h; float r = length(q), w = uWin.w, s = vB.z; vec4 n = texture2D(tNoise, vP / 11.0 + vB.w), m = texture2D(tNoise, vP / 3.3), o = vec4(0.0); vec2 d = q / max(r, 1e-3);
-  if (k == 0) { float ray = texture2D(tNoise, d * 0.21 + vB.w).g * 0.7 + texture2D(tNoise, d * 0.55 + vB.w * 1.7).r * 0.5; o.r = s * smoothstep(1.0, 0.30, r * (0.62 + 0.75 * ray) + (n.r - 0.5) * 0.35); }
-  else if (k == 1) { float ray = texture2D(tNoise, d * 0.17 + vB.w).g; o.g = s * pow(max(1.0 - r * (0.75 + 0.5 * ray), 0.0), 0.8) * (0.62 + 0.75 * n.g); }
+  int k = int(vA.w + 0.5); vec2 h = max(vB.xy, vec2(0.01)), q = vQ / h; float r = length(q), w = uWin.w, s = vB.z, far = max(length(vQ), w); vec4 n = textureLod(tNoise, vP / 11.0 + vB.w, levelOf(w / 11.0)), m = textureLod(tNoise, vP / 3.3, levelOf(w / 3.3)), o = vec4(0.0); vec2 d = q / max(r, 1e-3);
+  // two more looks at the clouds, along the edge or along the way: first where and how large, then one reading for all kinds
+  vec3 u = k == 5 ? vec3(vQ.x * 3.1, dot(vP, vec2(0.02, 0.03)), 3.1) : k == 6 ? vec3(vQ.x * 0.9 + vB.w, dot(vP, vec2(0.013, 0.017)), 0.9) : k == 7 ? vec3(vP / 61.0 + vB.w, 0.0164) : vec3(d, 1.0 / far) * (k == 0 ? 0.21 : k == 1 ? 0.17 : 0.33) + vec3(vB.w, vB.w, 0.0), v = k == 6 ? vec3(vQ.x * 0.31 + vB.w, dot(vP, vec2(0.02, 0.011)), 0.31) : vec3(d * 0.55 + vB.w * 1.7, 0.55 / far);
+  vec4 a = textureLod(tNoise, u.xy, levelOf(w * u.z)), c = textureLod(tNoise, v.xy, levelOf(w * v.z));
+  if (k == 0) { float ray = a.g * 0.7 + c.r * 0.5; o.r = s * smoothstep(1.0, 0.30, r * (0.62 + 0.75 * ray) + (n.r - 0.5) * 0.35); }
+  else if (k == 1) { float ray = a.g; o.g = s * pow(max(1.0 - r * (0.75 + 0.5 * ray), 0.0), 0.8) * (0.62 + 0.75 * n.g); }
   else if (k == 2) { o.b = s * smoothstep(1.0, 0.1, r) * smoothstep(0.25, 0.75, n.r * 0.5 + m.g * 0.6 + 0.35 * (1.0 - r)); }
-  else if (k == 3) { float ray = texture2D(tNoise, d * 0.33 + vB.w).r; o.a = s * clamp(1.0 - r * (0.86 + 0.30 * ray) + (n.g - 0.5) * 0.10, 0.0, 1.0); o.g = 0.75 * s * smoothstep(1.0, 0.5, r); }
+  else if (k == 3) { float ray = a.r; o.a = s * clamp(1.0 - r * (0.86 + 0.30 * ray) + (n.g - 0.5) * 0.10, 0.0, 1.0); o.g = 0.75 * s * smoothstep(1.0, 0.5, r); }
   else if (k == 4) { vec2 e = vec2(vQ.x, max(abs(vQ.y) - (h.y - h.x), 0.0)); float x = length(e) / h.x; o.a = s * clamp(1.0 - x * 1.75 + (m.r - 0.5) * 0.22 + (n.g - 0.5) * 0.2, 0.0, 1.0); o.g = 0.85 * s * smoothstep(1.0, 0.45, x + (n.r - 0.5) * 0.6); o.r = 0.25 * s * smoothstep(0.6, 0.2, x) * n.g; }
-  else if (k == 5) { float tw = vB.w, x = abs(vQ.x), rib = 0.72 + 0.5 * (texture2D(tNoise, vec2(vQ.x * 3.1, dot(vP, vec2(0.02, 0.03)))).r - 0.5); o.r = s * rib * clamp(bar(x - tw, 0.10, max(w, 0.02)), 0.0, 1.0) * (0.65 + 0.7 * m.g); }
-  else if (k == 6) { float g = texture2D(tNoise, vec2(vQ.x * 0.9 + vB.w, dot(vP, vec2(0.013, 0.017)))).a, t = texture2D(tNoise, vec2(vQ.x * 0.31 + vB.w, dot(vP, vec2(0.02, 0.011)))).r, e = smoothstep(1.0, 0.7, abs(q.x)); o.r = s * e * smoothstep(0.42, 0.75, t * 0.8 + g * 0.5) * 0.75; o.b = 0.35 * s * e * smoothstep(0.55, 0.8, t); }
+  else if (k == 5) { float tw = vB.w, x = abs(vQ.x), rib = 0.72 + 0.5 * (a.r - 0.5); o.r = s * rib * clamp(bar(x - tw, 0.10, max(w, 0.02)), 0.0, 1.0) * (0.65 + 0.7 * m.g); }
+  else if (k == 6) { float g = a.a, t = c.r, e = smoothstep(1.0, 0.7, abs(q.x)); o.r = s * e * smoothstep(0.42, 0.75, t * 0.8 + g * 0.5) * 0.75; o.b = 0.35 * s * e * smoothstep(0.55, 0.8, t); }
   else if (k == 7) { // what is left of a house, and its dust far over the kerbs
-    vec2 e = abs(vQ) - h + 8.0; float x = 8.0 - length(max(e, 0.0)) - min(max(e.x, e.y), 0.0), y = x - 6.0 + (texture2D(tNoise, vP / 61.0 + vB.w).r - 0.5) * 15.0 + (n.g - 0.5) * 8.0, rim = smoothstep(0.0, 3.0, x);
+    vec2 e = abs(vQ) - h + 8.0; float x = 8.0 - length(max(e, 0.0)) - min(max(e.x, e.y), 0.0), y = x - 6.0 + (a.r - 0.5) * 15.0 + (n.g - 0.5) * 8.0, rim = smoothstep(0.0, 3.0, x);
     o.g = s * rim * (0.42 * smoothstep(-6.0, 4.0, y) + 0.58 * smoothstep(1.0, 11.0, y)) * (0.60 + 0.65 * n.r); o.b = 0.30 * s * rim * smoothstep(0.0, 8.0, y) * smoothstep(0.5, 0.7, m.r); }
-  else { float x = vB.x * 0.80 - length(vQ) + (n.r - 0.5) * vB.x * 0.42 + (n.g - 0.5) * 1.2; if (k == 8) { o.r = s * smoothstep(-1.1, 0.7, x + (m.g - 0.5) * 1.1) * (0.85 + 0.3 * m.r); } else if (k == 9) { o.r = clamp(x / 8.0 + 0.5, 0.0, 1.0); o.g = s * smoothstep(-0.1, 0.5, x); } else o.b = clamp(x / 8.0 + 0.5, 0.0, 1.0); }
+  else { float x = vB.x * 0.80 - length(vQ) + (n.r - 0.5) * vB.x * 0.42 + (n.g - 0.5) * 1.2; if (k == 8) { o.r = s * smoothstep(-1.1, 0.7, x + (m.g - 0.5) * 1.1) * (0.85 + 0.3 * m.r); } else if (k == 9) { o.r = clamp(x / 8.0 + 0.5, 0.0, 1.0); o.g = s * smoothstep(-0.8, 1.6, vB.x * 0.80 - length(vQ) + 1.0); } else o.b = clamp(x / 8.0 + 0.5, 0.0, 1.0); }
   gl_FragColor = clamp(o, 0.0, 1.0);
 }`;
 
@@ -49,7 +52,7 @@ class Marks {
 }
 
 export class Hurt {
-  readonly uniforms = { tHurt: { value: null as THREE.Texture | null }, uHurt: { value: HURT.map((w) => new THREE.Vector4(0, 0, 1 / w, w / T)) }, uHurts: { value: 0 }, tWet: { value: null as THREE.Texture | null }, uWet: { value: new THREE.Vector4(0, 0, 1 / 192, 0) } };
+  readonly uniforms = { tHurt: { value: null as THREE.Texture | null }, uHurt: { value: HURT.map((w) => new THREE.Vector4(0, 0, 1 / w, w / T)) }, uHurts: { value: 0 }, tWet: { value: null as THREE.Texture | null }, uWet: { value: new THREE.Vector4(0, 0, 1 / 192, 0) }, uFire: { value: new THREE.Vector3() } };
   /** Keeps the painter's program in the list of what has to be built. */ readonly keep: THREE.Object3D;
   private readonly maps = new THREE.WebGLArrayRenderTarget(T, T, HURT.length, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false }); private readonly wet = new THREE.WebGLRenderTarget(WET, WET, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly win = { value: new THREE.Vector4() }; private readonly all: Marks; private readonly fresh: Marks; private readonly wets: Marks; private readonly scene = new THREE.Scene(); private readonly eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly dir = new THREE.Vector3(); private readonly clear = new THREE.Color();
@@ -112,12 +115,13 @@ export class Hurt {
   }
   /** Lays out the liquids; true = something is still moving. */
   private pour(sim: SimView, f: FrameCtx): boolean {
-    const u = this.uniforms.uWet.value, W = this.wets, px = f.focus.x, pz = f.focus.z; let n = 0, live = false;
-    for (const p of sim.pools) { if (n >= WETS || p.y > 3) continue; const R = poolRadius(p, sim.step); if (R < 0.2) continue; const dx = p.x - px, dz = p.z - pz; if (dx * dx + dz * dz > 170 * 170) continue; W.set(n++, MARK.fuel, p.x, p.z, 0, R * 1.25 + 2, R * 1.25 + 2, poolHeat(p, sim.step), hash(p.id, 61)); if ((sim.step - p.since) * SIM_DT < 6) live = true; }
+    const u = this.uniforms.uWet.value, W = this.wets, px = f.focus.x, pz = f.focus.z; let n = 0, live = false, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const p of sim.pools) { if (n >= WETS || p.y > 3) continue; const R = poolRadius(p, sim.step); if (R < 0.2) continue; const dx = p.x - px, dz = p.z - pz; if (dx * dx + dz * dz > 170 * 170) continue; W.set(n++, MARK.fuel, p.x, p.z, 0, R * 1.25 + 2, R * 1.25 + 2, poolHeat(p, sim.step), hash(p.id, 61)); if (p.state === 'burning') { x0 = Math.min(x0, p.x - R); x1 = Math.max(x1, p.x + R); z0 = Math.min(z0, p.z - R); z1 = Math.max(z1, p.z + R); } if ((sim.step - p.since) * SIM_DT < 6) live = true; }
+    this.uniforms.uFire.value.set((x0 + x1) / 2, (z0 + z1) / 2, x1 > x0 ? Math.hypot(x1 - x0, z1 - z0) / 2 + 2 : 0);
     for (let i = 0; i < this.spouts.length && n < WETS; i += 3) { const age = sim.time - this.spouts[i + 2], R = 6.5 * (1 - Math.exp(-age / 6)) + 0.8; W.set(n++, MARK.water, this.spouts[i], this.spouts[i + 1], 0, R * 1.25 + 2, R * 1.25 + 2, 1, hash(i, 91)); if (age < 24) live = true; }
     const any = n > 0; if (!any) { const c = this.wasWet; this.wasWet = false; u.w = 0; return c; } const moved = Math.max(Math.abs(px - u.x), Math.abs(pz - u.y)) > 30; if (!live && !moved && this.wasWet && this.shown === n) return false; if (moved || !this.wasWet) { u.x = Math.round(px / 6) * 6; u.y = Math.round(pz / 6) * 6; } this.wasWet = true; this.shown = n; W.send(0, n); W.count = n; u.w = 1; return true;
   }
-  reset(): void { this.big = this.small = this.added = this.all.n = 0; this.full.fill(true); this.cells.fill(0); this.ids.fill(0); this.plough[0] = 1e9; this.spouts.length = 0; this.lastHit.clear(); this.uniforms.uHurts.value = 0; this.uniforms.uWet.value.w = 0; this.wasWet = false; }
+  reset(): void { this.big = this.small = this.added = this.all.n = 0; this.full.fill(true); this.cells.fill(0); this.ids.fill(0); this.plough[0] = 1e9; this.spouts.length = 0; this.lastHit.clear(); this.uniforms.uHurts.value = 0; this.uniforms.uWet.value.w = this.uniforms.uFire.value.z = 0; this.wasWet = false; }
 }
 const c0 = (c: THREE.PerspectiveCamera, out: THREE.Vector3) => { const e = c.matrixWorld.elements; out.set(-e[8], -e[9], -e[10]); };
 const smooth = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };

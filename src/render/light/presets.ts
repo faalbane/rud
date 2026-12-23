@@ -28,7 +28,7 @@ export interface LightPreset {
 
 export const PRESETS: Record<LightName, LightPreset> = {
   /** Late golden afternoon. Los Angeles. */
-  gold: { el: 27, az: 118, sun: [7.6, 5.3, 2.75], zenith: [0.06, 0.18, 0.5], horizon: [0.62, 0.82, 1.06], under: [1.35, 1.05, 0.7], glow: [1.0, 0.72, 0.40], ground: [0.24, 0.20, 0.16], haze: 0.00012, hazeTop: 620, night: 0, wet: 0, exposure: 1, clouds: 0.42 },
+  gold: { el: 27, az: 118, sun: [8.2, 5.9, 3.2], zenith: [0.055, 0.175, 0.5], horizon: [0.56, 0.8, 1.08], under: [1.1, 0.98, 0.8], glow: [1.0, 0.78, 0.5], ground: [0.24, 0.20, 0.16], haze: 0.00007, hazeTop: 620, night: 0, wet: 0, exposure: 1, clouds: 0.42 },
   /** Clean morning sun between tall buildings. New York. */
   crisp: { el: 36, az: 62, sun: [7, 6, 4.6], zenith: [0.055, 0.185, 0.52], horizon: [0.54, 0.8, 1.12], under: [1.05, 0.98, 0.86], glow: [0.9, 0.78, 0.58], ground: [0.22, 0.21, 0.20], haze: 0.00008, hazeTop: 700, night: 0, wet: 0, exposure: 1, clouds: 0.38 },
   /** High sun over a blue bay. San Diego. */
