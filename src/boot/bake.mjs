@@ -15,10 +15,10 @@ import { createServer } from 'vite';
 let pw; try { pw = createRequire(import.meta.url)('playwright'); } catch { pw = createRequire('/opt/node22/lib/node_modules/')('playwright'); }
 const root = fileURLToPath(new URL('../../', import.meta.url)), given = process.argv.slice(2).filter((a) => !a.startsWith('--')); const shoot = process.argv.includes('--shoot'), made = []; if (!shoot && given.length !== 2 && !process.argv.includes('--atlas')) { console.log('usage: bake.mjs --atlas | --shoot [dist] | wide.png tall.png'); process.exit(1); }
 const SHEETS = [{ file: 'poster', w: 1600, h: 1000, kb: 118 }, { file: 'poster-tall', w: 1000, h: 1600, kb: 108 }];
-/** Run in the page: long steps put every map on the card at once and fade in the sharp one under the ship; when nothing is on its way any more, the camera's clock goes back to the moment of the still (t = 0 in homePose). */
+/** Run in the page: long steps put every map on the card at once and fade in the sharp one under the ship. When nothing is on its way any more, everything that moves goes back to the first moment (the camera drifts, the Earth creeps by), and a few frames smooth the edges. */
 const SCENE = `for (const id of ['home', 'hud', 'poster', 'ui']) document.getElementById(id)?.style.setProperty('display', 'none', 'important');
 const G = __rud.game, { maps } = G.stage.parts.space.m; for (let i = 0, calm = 0; i < 200 && calm < 8; i++) { __rud.step(0.35); await new Promise((ok) => setTimeout(ok, 250)); calm = maps.quiet ? calm + 1 : 0; }
-G.director.reset('menu'); return __rud.step(1e-5, 3);`;
+G.stage.reset(); G.director.reset('menu'); return __rud.step(1e-5, 12);`;
 if (shoot) for (const s of SHEETS) {
   const f = `${root}node_modules/.${s.file}-${process.pid}.png`, r = spawnSync(process.execPath, ['tools/shot.mjs', '/?q=high&freeze', f, '--w', s.w, '--h', s.h, '--timeout', 900, '--eval', SCENE, ...(given[0] ? ['--dist', given[0]] : [])].map(String), { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
   if (r.status || !existsSync(f)) { console.log(r.stdout.slice(-2000)); process.exit(1); } console.log(s.file, r.stdout.match(/^=> .*/m)?.[0].slice(0, 200)); made.push(f);
