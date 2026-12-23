@@ -217,7 +217,7 @@ function markdown(rows) { return [rows[0], rows[0].map(() => '---'), ...rows.sli
 const R = { title: opt.title, when: new Date().toISOString(), commit: process.env.PROBE_COMMIT ?? process.env.GITHUB_SHA ?? null, options: opt, machine: { os: `${platform()} ${release()} ${arch()}`, image: [process.env.ImageOS, process.env.ImageVersion].filter(Boolean).join(' ') || null, cpu: cpus()[0]?.model, cores: cpus().length, memoryGB: +(totalmem() / 2 ** 30).toFixed(1) }, browser: null, control: null, start: {}, phases: [], pictures: [], notes: [] };
 const { srv, base } = await serve(); let D = null, last = null, blind = !!opt['canvas-pictures'], finished = false;
 const note = (s) => { R.notes.push(`${secs().toFixed(0)}s ${s}`); say('NOTE', s); };
-const ask = (js, ms = 30000) => within(D.eval(js), ms, 'the page'), peek = async () => JSON.parse(await ask(`JSON.stringify((()=>{const P=window.__probe,g=window.__rud?.game,s=g?.s?.sim;return{run:P?.run??0,label:P?.labels[P.frames.at(-1)?.[2]]??'',launch:!!(P?.marks['rud:launch']||window.__ready),built:!!P?.marks['rud:ready'],state:g?.state??'',step:s?.step??-1,hit:s?.sinceImpact??-1,place:s?.place??0,due:P?.due??[],dead:!!document.querySelector('.scr.on.fatal,#boot.dead')}})())`));
+const ask = (js, ms = 30000) => within(D.eval(js), ms, 'the page'), peek = async () => { asked = secs(); try { return JSON.parse(await ask(`JSON.stringify((()=>{const P=window.__probe,g=window.__rud?.game,s=g?.s?.sim;return{run:P?.run??0,label:P?.labels[P.frames.at(-1)?.[2]]??'',launch:!!(P?.marks['rud:launch']||window.__ready),built:!!P?.marks['rud:ready'],state:g?.state??'',step:s?.step??-1,hit:s?.sinceImpact??-1,place:s?.place??0,due:P?.due??[],dead:!!document.querySelector('.scr.on.fatal,#boot.dead')}})())`)); } finally { asked = 0; } };
 /** The keyboard, as a player would. If the driver's key does not reach the page, by hand, and say so. */
 async function key(k, by, ok) { await D.press(k); const t = secs(); for (let byHand = false; ; await sleep(40)) { const s = await peek(); if (ok(s)) return s; if (!byHand && secs() - t > 6) { byHand = true; note(`the ${k} key did nothing for 6 s: ${by} called instead`); await ask(`void window.__rud.game.${by}()`); } if (secs() - t > 40) throw new Error(`${k} did nothing`); } }
 const collect = async () => { try { last = JSON.parse(await ask('window.__probe.report()', 60000)); } catch (e) { note('could not collect: ' + e.message); } return last; };
@@ -240,11 +240,21 @@ async function watchMemory() {
     if (gpu) { const o = await run('sudo', '-n', 'footprint', gpu[1]), total = o.match(/Footprint:\s*([\d.]+) (KB|MB|GB)/); row.pid = +gpu[1]; row.gpu = total ? Math.round(total[1] * MB[total[2]]) : Math.round(gpu[2] / 1024); row.kinds = [...o.matchAll(/^\s*([\d.]+) (KB|MB|GB)\s.*?\s\d+\s+(\S.*)$/gm)].map((m) => [m[3].trim(), Math.round(m[1] * MB[m[2]])]).filter((k) => k[1] > 7 && !/TOTAL/i.test(k[0])).sort((a, b) => b[1] - a[1]).slice(0, 5); }
     if (gpu && row.gpu > 1200 && !memory.some((m) => m.sizes)) { const o = await run('sudo', '-n', 'vmmap', gpu[1]), n = {}; for (const m of o.matchAll(/^(IOAccelerator|IOSurface|MALLOC_LARGE|Owned)[^\n]*?\[\s*([\d.]+[KMG])/gm)) { const k = `${m[1]} ${m[2]}`; n[k] = (n[k] ?? 0) + 1; } row.sizes = Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, c]) => `${c} x ${k}`).join(', '); }
     if (page) { row.page = Math.round(page[2] / 1024); if (opt.browser !== 'chrome') { const m = (await run('sudo', '-n', 'footprint', page[1])).match(/Footprint:\s*([\d.]+) (KB|MB|GB)/); if (m) row.page = Math.round(m[1] * MB[m[2]]); } } row.free = +((await run('memory_pressure', '-Q')).match(/free percentage:\s*(\d+)/)?.[1] ?? -1); row.label = was0; memory.push(row);
-    if (opt.browser !== 'chrome' && gpu && !frozen && /dive|crash|entry/.test(was0) && secs() - since0 > 7) { frozen = (await run('sudo', '-n', 'sample', gpu[1], '2', '-mayDie', '-file', '/dev/stdout')).split('Total number in stack')[0].split('\n').filter((l) => /^\s+[+!:| ]*\s*\d+ /.test(l)).map((l) => l.replace(/\s+\(in ([^)]+)\).*$/, ' ($1)')).slice(0, 260).join('\n'); }
+    if (gpu && page) pids = [page[1], gpu[1]];
     await sleep(2500);
   }
 }
-let was0 = '', since0 = 0, frozen = '';
+let was0 = '', since0 = 0, frozen = '', asked = 0, pids = null;
+/** The page has not answered for a while: what do its two processes do? */
+async function watchFreeze() {
+  const run = (cmd, ...a) => new Promise((ok) => execFile(cmd, a, { timeout: 40000, maxBuffer: 4e6 }, (e, out, err) => ok(String(out ?? '') + (e ? String(err ?? e.message) : ''))));
+  while (watching && opt.browser !== 'chrome') {
+    await sleep(400); if (!asked || secs() - asked < 2.5 || !pids || !was0) continue; const at = asked; frozen = `the page has not answered since ${at.toFixed(1)} s (${was0})\n`;
+    const look = async (what, pid) => { const f = join(OUT, `sample-${what}.txt`), said = await run('sudo', '-n', 'sample', pid, '1', '10', '-mayDie', '-file', f); await run('sudo', '-n', 'chmod', '644', f); let o = ''; try { o = readFileSync(f, 'utf8'); } catch { o = said; }
+      const lines = o.split('Total number in stack')[0].split('\n').filter((l) => /^\s+[+!:| ]*\s*\d+ /.test(l)).map((l) => l.replace(/\s+\(in ([^)]+)\).*$/, ' ($1)')); return `-- ${what} ${pid}, looked at until ${secs().toFixed(1)} s, ${o.length} characters\n${lines.length ? lines.slice(0, what === 'page' ? 170 : 420).join('\n') : o.slice(0, 1500)}`; };
+    frozen += (await Promise.all([look('page', pids[0]), look('card', pids[1])])).join('\n'); while (asked === at) await sleep(200); frozen += `\nthe page answered again, or not, at ${secs().toFixed(1)} s`; return;
+  }
+}
 const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
 async function follow(done, shoot) { let was = '', top = 0; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.run < top) throw new Error('the page started over: the browser threw it away, or the game reloaded itself'); top = s.run; if (s.label !== was) { was0 = `${s.run} ${s.label}`; since0 = secs(); if (opt.browser !== 'chrome') await collect(); say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
@@ -289,7 +299,7 @@ function publish() {
     `memory (s, phase: graphics process MB [by kind], page MB, machine free %):\n${memory.map((m) => `        ${m.t} ${m.label}: ${m.gpu ?? '-'} [${(m.kinds ?? []).map((k) => k.join(' ')).join(', ')}] pid ${m.pid ?? '-'}, page ${m.page ?? '-'}, free ${m.free}${m.sizes ? `\n            regions: ${m.sizes}` : ''}`).join('\n')}`,
     `sent to the card (s, phase, frames so far, buffers MB, pictures MB, sums): ${(r?.flow ?? []).filter((_, i) => i % 2 === 0).map((f) => `${(f[0] / 1000).toFixed(0)} ${f[1]} ${f[2]} ${f[3]} ${f[4]}`).join(' | ')}`,
     `pictures: ${pics || 'none'}   (sharpness: no absolute scale, compare the same moment at the same window size only; whether the picture is enlarged is in the column drawn at)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
-  if (frozen) console.log(`what the graphics process does (7 s into one phase):\n${frozen}`);
+  if (frozen) console.log(`what the graphics process does while the page hangs:\n${frozen}`);
   console.log(`\n${'='.repeat(120)}\n${head.join('\n')}\n\n${table(rows)}\n\n${tail.join('\n')}\n${'='.repeat(120)}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${head[0]}\n\n${head.slice(1).map((l) => `- ${l}`).join('\n')}\n\n${markdown(rows)}\n\n${tail.map((l) => `- ${l.replaceAll('\n', '<br>')}`).join('\n')}\n\n`);
 }
@@ -302,5 +312,5 @@ async function printPictures() {
   } catch (e) { say(`could not print ${p.file}: ${e.message}`); }
 }
 const dog = setTimeout(() => { note('hard stop'); publish(); process.exit(3); }, (+opt.limit + 75) * 1000);
-void watchMemory(); let code = 0; try { await visit(); } catch (e) { note('STOPPED: ' + e.message); code = 1; if (D && !/started over/.test(e.message)) await collect(); }
-watching = false; clearTimeout(dog); publish(); if (opt['log-pictures']) await printPictures(); await D?.close(); srv.close(); process.exit(code);
+void watchMemory(); const freeze = watchFreeze(); let code = 0; try { await visit(); } catch (e) { note('STOPPED: ' + e.message); code = 1; if (D && !/started over/.test(e.message)) await collect(); }
+watching = false; await Promise.race([freeze, sleep(25000)]); clearTimeout(dog); publish(); if (opt['log-pictures']) await printPictures(); await D?.close(); srv.close(); process.exit(code);
