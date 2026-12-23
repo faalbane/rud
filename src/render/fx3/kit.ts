@@ -17,8 +17,8 @@ export const rnd = (a: number, b: number): number => a + Math.random() * (b - a)
 export type RGB = readonly [number, number, number];
 /** Dust and smoke by day: concrete dust is pale, brick dust pink, soil brown, oil smoke black. */
 export const STREET: RGB = [0.50, 0.46, 0.41], SOIL: RGB = [0.27, 0.20, 0.14], STEAM: RGB = [0.86, 0.88, 0.90], SOOT: RGB = [0.085, 0.072, 0.061];
-/** What goes on for a while. Fire stands still, Trail and Shell fly, Jet and Vent blow along (vx, vy, vz), Pool covers a disc, Core glows in a crater, Billow pours out of a ruin. */
-export const enum E { Off, Fire, Trail, Shell, Jet, Billow, Pool, Vent, Core }
+/** What goes on for a while. Fire stands still, Trail and Shell fly, Jet and Vent blow along (vx, vy, vz), Pool covers a disc, Core glows in a crater, Billow pours out of a ruin, Fuse runs along the ground to the next thing that will go off. */
+export const enum E { Off, Fire, Trail, Shell, Jet, Billow, Pool, Vent, Core, Fuse }
 export interface Emitter { kind: E; x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; acc: number; acc2: number; seed: number; r: number; g: number; b: number }
 export interface Flash { x: number; y: number; z: number; r: number; g: number; b: number; power: number; age: number; life: number; pow: number; now: number; size: number }
 
@@ -44,16 +44,16 @@ export function makeKit(quality: Quality) {
 
   /** Rolling fuel fire that chars into black smoke: there at once, then slower and slower. size = half width when it is largest. */
   const fireball = (x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, heat = 1, delay = 0, prio = 1): Sprite | null => {
-    const p = S.add(LOOK.blast, x, y, z, vx, vy, vz, size * 0.70, size * 1.10, life, prio); if (!p) return p; tint(p, SOOT, rnd(0.8, 1.25)); p.age = -delay; p.rot = rnd(-0.7, 0.7); p.spin = rnd(-0.1, 0.1) / life; p.drag = 1.5; p.buoy = st.air ? 2.5 + size * 0.10 : 0; p.turb = st.air ? 1.2 : 0; p.heat = heat * rnd(0.96, 1.15); p.fadeOut = 0.74; p.erode = 0.85; p.fadeIn = 0.003; p.pace = 0.72; p.grow = 9; return p;
+    const p = S.add(LOOK.blast, x, y, z, vx, vy, vz, size * 0.70, size * 1.10, life, prio); if (!p) return p; tint(p, SOOT, rnd(0.8, 1.25)); p.age = -delay; p.rot = rnd(-0.7, 0.7); p.spin = rnd(-0.1, 0.1) / life; p.drag = 1.5; p.buoy = st.air ? 2.5 + size * 0.10 : 0; p.turb = st.air ? 1.2 : 0; p.heat = heat * rnd(0.96, 1.15); p.fadeOut = 0.74; p.erode = 0.85; p.fadeIn = 0.003; p.pace = 1.25; p.grow = 9; return p;
   };
   /** Pushed out of the middle and braked hard: ends up `reach` metres away in direction (dx, dy, dz) and climbs from there. Several of these around a heart stay one mass. */
   const lobe = (p: Sprite | null, dx: number, dy: number, dz: number, reach: number, rise: number): Sprite | null => { if (!p) return p; const k = 9; p.drag = k; p.vx = dx * reach * k; p.vy = dy * reach * k; p.vz = dz * reach * k; p.buoy = rise * k; p.wind = 0.6; return p; };
-  /** A straight finger of dirt or smoke shot out of a blast: three long lumps that overlap, thinner towards the tip. */
+  /** A straight finger of dirt or smoke shot out of a blast: long lumps that overlap, thinner towards the tip. */
   const finger = (x: number, y: number, z: number, dx: number, dy: number, dz: number, long: number, wide: number, life: number, c: RGB, heat = 0): void => {
-    const k = 3.2, n = st.low ? 2 : 3; for (let j = 0; j < n; j++) { const u = n > 2 ? 0.20 + j * 0.29 : 0.28 + j * 0.42, l = long * (n > 2 ? 0.27 : 0.36), p = puff(x, y, z, dx * long * u * k, dy * long * u * k, dz * long * u * k, l * 0.10, l * (1.05 - 0.1 * j), life * rnd(0.85, 1.1) * (1 - 0.12 * j), c, 0.94, 0, 1); if (!p) continue; p.slim = (wide / l) * (1.15 - 0.33 * j) * rnd(0.85, 1.15); p.ax = dx; p.ay = dy; p.az = dz; p.drag = k; p.grow = k * life; p.wind = 0.35; p.turb = 0.3; p.buoy = -2.4 * k * 0.5; p.fadeIn = 0.004; p.f0 = 0.36; p.f1 = 0.93; p.fadeOut = 0.35; if (heat > 0) { p.heat = heat; p.cool = 3; p.f0 = 0.10; } }
+    const k = 3.2, n = st.low ? 2 : 5; for (let j = 0; j < n; j++) { const u = (0.18 + j * 0.86) / n + 0.06, l = (long * 0.88) / n, p = puff(x, y, z, dx * long * u * k, dy * long * u * k, dz * long * u * k, l * 0.10, l * rnd(0.95, 1.2), life * rnd(0.85, 1.1) * (1 - (0.35 * j) / n), c, 0.94, 0, 1); if (!p) continue; p.slim = Math.min(1, (wide / l) * (1.2 - (0.85 * j) / n) * rnd(0.8, 1.25)); p.ax = dx; p.ay = dy; p.az = dz; p.drag = k; p.grow = k * life; p.wind = 0.35; p.turb = 0.3; p.buoy = -2.4 * k * 0.5; p.fadeIn = 0.004; p.f0 = rnd(0.30, 0.42); p.f1 = 0.93; p.fadeOut = 0.35; if (heat > 0) { p.heat = heat; p.cool = 3; p.f0 = 0.10; } }
   };
   /** Fuel going up from the ground: rolls itself into a ring, climbs, pulls a stem behind it. */
-  const mushroom = (x: number, z: number, size: number, life: number, heat = 1, delay = 0): Sprite | null => { const p = S.add(LOOK.mushroom, x, ground.land(x, z), z, 0, 0, 0, size * 0.92, size * 1.06, life, 2); if (!p) return p; tint(p, SOOT, 1.2); p.age = -delay; p.wind = 0.5; p.drag = 0.15; p.heat = heat; p.fadeOut = 0.8; p.erode = 0.8; p.fadeIn = 0.003; p.pace = 0.95; return p; };
+  const mushroom = (x: number, z: number, size: number, life: number, heat = 1, delay = 0): Sprite | null => { const p = S.add(LOOK.mushroom, x, ground.land(x, z), z, 0, 0, 0, size * 0.92, size * 1.06, life, 2); if (!p) return p; tint(p, SOOT, 1.2); p.age = -delay; p.wind = 0.5; p.drag = 0.15; p.heat = heat; p.fadeOut = 0.8; p.erode = 0.8; p.fadeIn = 0.003; p.pace = 1.1; return p; };
   /** A lump of smoke, cut out of the later, colder part of an explosion. */
   const puff = (x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, s1: number, life: number, c: RGB, alpha = 0.9, delay = 0, prio = 0.5): Sprite | null => {
     const p = S.add(LOOK.blast, x, y, z, vx, vy, vz, s0, s1, life, prio); if (!p) return p; tint(p, c, rnd(0.9, 1.08)); p.age = -delay; p.rot = rnd(-3, 3); p.spin = rnd(-0.35, 0.35) / Math.sqrt(life); p.wind = 1; p.turb = 1.4; p.f0 = rnd(0.30, 0.52); p.f1 = rnd(0.86, 0.97); p.aspect = rnd(0.86, 1.16); p.fadeIn = Math.min(0.12, 0.2 / life); p.fadeOut = 0.45; p.erode = 0.85; p.alpha = alpha; return p;
