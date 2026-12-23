@@ -38,7 +38,7 @@ void main() { vec3 p = position * 13.0, n = normal; pose(p, n); vec4 w = modelMa
 const FRAGMENT = /* glsl */ `uniform sampler2D tSkin, tForm, tMask; uniform float uHeat, uChar, uGlow, uFlame, uShift; varying vec3 vW, vN, vO; varying vec2 vU; varying vec4 vC, vS;
 void main() {
   vec3 n = normalize(gl_FrontFacing ? vN : -vN), skin = texture2D(tSkin, vU).rgb, mask = texture2D(tMask, vU).rgb; vec2 f = (texture2D(tForm, vU).rg * 255.0 - 128.0) / 127.0; float t = step(0.25, vS.z), z = vO.z + uShift;
-  { vec3 dx = dFdx(vW), dy = dFdy(vW), a = cross(dy, n), b = cross(n, dx), T = a * dFdx(vU.x) + b * dFdy(vU.x), B = a * dFdx(vU.y) + b * dFdy(vU.y); float l = max(dot(T, T), dot(B, B)); if (t > 0.5 && l > 0.0) n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f) * 0.5)) + normalize(T) * f.x * 0.72 + normalize(B) * f.y * 0.72); }
+  { vec3 dx = dFdx(vW), dy = dFdy(vW), a = cross(dy, n), b = cross(n, dx), T = a * dFdx(vU.x) + b * dFdy(vU.x), B = a * dFdx(vU.y) + b * dFdy(vU.y); float l = max(dot(T, T), dot(B, B)); if (t > 0.5 && l > 0.0) n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f) * 0.5)) + (T * f.x + B * f.y) * (0.72 * inversesqrt(l))); }
   Surf s = rudSurf(mix(vC.rgb * vC.rgb, skin, t), n); s.rough = mix(vS.x, mask.r, t); s.metal = mix(vS.y, mask.g, t); s.ao = vC.a * mix(1.0, mask.b, t);
   float lead = smoothstep(-6.0, -11.8, z), burnt = uChar * clamp(lead * 1.1 + 0.55 * smoothstep(0.0, -6.0, z) * (0.4 + mask.r), 0.0, 1.0); s.albedo *= mix(vec3(1.0), vec3(0.20, 0.17, 0.15), burnt * 0.8); s.rough = mix(s.rough, 0.8, burnt * 0.6);
   float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * vS.w * vS.w * (0.5 + skin.g + 0.5 * mask.r); // the nose in the air stream; torn edges, or the inside of the bells

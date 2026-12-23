@@ -83,7 +83,7 @@ void main() {
     vec3 lit = uSunColor * (vMisc.y * max(sun, 0.0) * 1.25);
     lit += (vTop.rgb * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
     float fl = dot(vFire.xyz, vFire.xyz); lit += vFireCol.rgb * (six(vFire.xyz, pos, neg) + side * max(0.0, 1.0 - fl));
-    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(min(e, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
+    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(clamp(e, 0.0, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
   } else {
     float r = length(P), edge = 1.0 - r; if (r >= 1.0) discard; a = 0.0;
     if (vLook.x < 5.5) col = vCol.rgb * edge * edge * (exp(-r * 6.0) + 0.10 * edge);
@@ -160,7 +160,7 @@ export class Cloud {
         p.vx = vx; p.vy = vy; p.vz = vz;
       }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt;
-      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } }
+      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } else if (p.hug && p.y > rest + size * 0.05) p.y = Math.max(rest + size * 0.05, p.y - (5 + size * 0.6) * dt); } // rolling dust is heavier than air: past an edge it pours down, its flat foot never hangs in the sky
       const a = (u < p.fadeIn ? u / p.fadeIn : 1) * (u > p.fadeOut ? 1 - (u - p.fadeOut) / (1 - p.fadeOut) : 1); p.opac = p.alpha * (p.look > 4 ? a * a * a : a); // light is far brighter than white: a linear fade would sit at white and then blink out
       const B = SHELF[p.look]; if (!B) continue;
       let w = p.f0 + (p.f1 - p.f0) * (p.pace === 1 ? u : Math.pow(u, p.pace)); const base = B.at;
