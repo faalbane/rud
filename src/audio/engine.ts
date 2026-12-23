@@ -34,7 +34,7 @@ class Engine {
   private d: Desk; private score: Score; private wreck: Wreckage; private trip: Voyage; private loops: Record<'engine' | 'scream' | 'tear' | 'entry' | 'rattle' | 'wind' | 'city', Loop>;
   // run state
   private crashT = -1; private slow = 0; private burn = 0; private burnFor = 0; private riser: Voice | null = null; private beat = 0; private wasSlow = 0; private music = -1; private sec = 0; private lastFuel = 1; private leak = 0;
-  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = '';
+  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = ''; /** The highest medal still to be announced, and when. */ private award = 0; private awardAt = 0;
 
   constructor(private mix: Mixer, a: Assets) {
     const d = (this.d = new Desk(mix, a)); this.score = new Score(mix, a); this.wreck = new Wreckage(d); this.trip = new Voyage(d, this.score);
@@ -43,7 +43,7 @@ class Engine {
 
   reset(now: number): void {
     this.d.reset(now); this.wreck.reset(); this.trip.reset(); for (const a of this.alarms) a.loop.stop(now); this.score.stop(now, 0.03); this.mix.open(now);
-    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.scene = '';
+    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.scene = '';
   }
 
   ui(s: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now: number): void {
@@ -70,6 +70,7 @@ class Engine {
     if (scene === 'docking') this.trip.docking(sim, now, dt); else if (moon && (scene === 'lunar' || scene === 'crash')) this.trip.lunar(sim, now, dt, scene === 'crash'); else { this.trip.rest(now, scene); if (scene === 'approach' || scene === 'crash') this.trip.flyby(sim, now, dt); }
     if (scene === 'orbit' || scene === 'entry' || scene === 'approach') this.trip.towing(sim, now, dt, scene === 'orbit'); if (scene === 'orbit') this.trip.leaving(sim, now);
     if (this.music > 0 && (this.music -= dt) <= 0 && scene === 'orbit') this.launch(now, 0.35);
+    if (this.award && now >= this.awardAt) { d.hero(`medal${this.award}` as Sound, now, 0.6 + 0.08 * this.award, { prio: 8 }); mix.duck(now, 0.3 + 0.08 * this.award, 0.45, 0.5); this.award = 0; this.awardAt = now + 0.9; }
     if (scene === 'crash' && !moon) this.fifteen(f, now); if (scene === 'tour') this.tally(f, now, dt); else if (scene === 'bill') this.bill(now);
   }
 
@@ -97,7 +98,7 @@ class Engine {
       case 'arrive': d.hero('arrive', now, 0.85, { prio: 8 }); break;
       case 'dry': d.hero('dry', now, 0.7, { prio: 8 }); mix.duck(now, 0.55, 0.9, 0.8); break;
       case 'wave': d.spot(`horn${(e.n - 1) % 3 + 1}` as Sound, e.pos, now, 1.1, { ref: 330, prio: 6, rate: d.rnd(0.94, 1.06) }); break;
-      case 'medal': d.hero(`medal${e.tier}` as Sound, now, 0.6 + 0.08 * e.tier, { prio: 8 }); mix.duck(now, 0.3 + 0.08 * e.tier, 0.45, 0.5); break;
+      case 'medal': this.award = Math.max(this.award, e.tier); this.awardAt = Math.max(this.awardAt, now + Math.max(0, 1.1 - this.crashT)); break; // a good hit wins two at once: the hit first, then one fanfare, the best
       case 'mach': this.mach(e.n, now); break;
       case 'satellite': d.hero(d.pick('smash'), now, 0.95, { pan: d.locate(e.pos).pan * 0.6, rate: d.rnd(0.9, 1.08) }); d.one(d.pick('boomM'), now, { gain: 0.45, bus: 'mid', prio: 4 }); d.hero('cash', now, 0.35, { delay: 0.42, prio: 4 }); mix.duck(now, 0.45, 0.2); break;
       case 'deorbit': { const big = clamp(e.pieces / 14); d.one('beam2', now, { gain: 0.5 + 0.4 * big, rate: 0.9 - 0.35 * big, bus: 'mid', delay: 0.06, prio: 5 }); if (big > 0.4) d.one('moan1', now, { gain: 0.7 * big, rate: 0.75, bus: 'mid', delay: 0.35, prio: 4 }); break; }
