@@ -107,10 +107,30 @@ function mansard(p: Pen): void {
     p.part('box_seam', r.cell, x + (x0 + x1) / 2, y + ATTIC - 0.1, z + (z0 + z1) / 2, x1 - x0, 0.35, z1 - z0, { tint: ZINC }); if (d0(hh) < 0.55) p.part('pots', r.cell, x + s.sx / 2, y + ATTIC - 0.6, z + s.sz / 2, 1, 1.1, 1, { yaw: d1(hh) < 0.5 ? 0 : Math.PI / 2, tint: colour(look.wall), group: 1 });
   }
 }
+/** Every part of a house has a roof of its own: the highest one a gable or a hip, a wing that leans against a higher part a lean-to, wings that meet run into each other. */
 function houseRoof(p: Pen): void {
-  const { s, look } = p.b, W = s.nx * s.sx, D = s.nz * s.sz, y = s.ny * s.sy, k = dice(s.id, s.seed, 5), clay = look.plan === 'mission' || look.plan === 'stucco', kind = clay ? 'claytile' : 'shingle', c: Vec3 = clay ? [0.34, 0.14, 0.075] : [[0.075, 0.073, 0.07], [0.13, 0.10, 0.08], [0.10, 0.115, 0.13], [0.17, 0.085, 0.06]][k & 3] as Vec3, along = W >= D, L = along ? W : D, B = along ? D : W, rise = B * (clay ? 0.22 : 0.34), cell = s.cell0 + local(s, 0, s.ny - 1, 0);
-  p.part((k & 4 && !clay ? 'gable_' : 'hip_') + kind, cell, 0, y - 0.05, 0, L + 1.1, rise, B + 1.1, { yaw: along ? 0 : Math.PI / 2, tint: colour(c) }); if (!clay) p.part('chimney', cell, W * 0.22, y + rise * 0.45, D * 0.1, 0.9, 1.1, 0.9, { group: 1 });
-  if (s.style === 'house') p.part('gutter', cell, 0, y - 0.03, 0, L + 1.2, 1, B + 1.2, { yaw: along ? 0 : Math.PI / 2, group: 2 });
+  const { s, look } = p.b, k = dice(s.id, s.seed, 5), clay = look.plan === 'mission' || look.plan === 'stucco', kind = clay ? 'claytile' : 'shingle', tint = colour(clay ? [0.34, 0.14, 0.075] : [[0.075, 0.073, 0.07], [0.13, 0.10, 0.08], [0.10, 0.115, 0.13], [0.17, 0.085, 0.06]][k & 3] as Vec3), home = s.style === 'house', { nx, nz } = s; let top = true;
+  for (let iy = s.ny - 1; iy >= 0; iy--) {
+    const free = new Uint8Array(nx * nz), high = (x: number, z: number): boolean => has(s, x, iy + 1, z), y = (iy + 1) * s.sy - 0.05; let left = 0, all = true; for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { if (!has(s, x, iy, z)) all = false; else if (!high(x, z)) { free[x + nx * z] = 1; left++; } } if (!left) continue;
+    if (all && left < nx * nz) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) if ((x === 0 || z === 0 || x === nx - 1 || z === nz - 1) && high(x, z)) all = false;
+    while (left) {
+      let a = 0, x0 = 0, x1 = nx - 1, z0 = 0, z1 = nz - 1; if (all) left = 0; else {
+        for (let p0 = 0; p0 < nx * nz; p0++) { const u = p0 % nx, v = (p0 - u) / nx; let wide = nx; for (let w = v; w < nz && wide; w++) { let n = 0; while (n < wide && u + n < nx && free[u + n + nx * w]) n++; wide = n; const area = n * (w - v + 1); if (area > a) { a = area; x0 = u; x1 = u + n - 1; z0 = v; z1 = w; } } }
+        for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) free[x + nx * z] = 0; left -= a;
+      }
+      const W = (x1 - x0 + 1) * s.sx, D = (z1 - z0 + 1) * s.sz, cx = ((x0 + x1 + 1) / 2 - nx / 2) * s.sx, cz = ((z0 + z1 + 1) / 2 - nz / 2) * s.sz, cell = s.cell0 + local(s, (x0 + x1) >> 1, iy, (z0 + z1) >> 1);
+      /** What stands beside it at +x, -x, +z, -z: 2 = a higher wall all along, 1 = something as high, 0 = nothing. */
+      const side = (dx: number, dz: number): number => { let up = true, any = false; for (let i = dx ? z0 : x0; i <= (dx ? z1 : x1); i++) { const x = dx > 0 ? x1 + 1 : dx < 0 ? x0 - 1 : i, z = dz > 0 ? z1 + 1 : dz < 0 ? z0 - 1 : i; if (!high(x, z)) up = false; if (has(s, x, iy, z)) any = true; } return up ? 2 : any ? 1 : 0; };
+      const next = [side(1, 0), side(-1, 0), side(0, 1), side(0, -1)], wall = next.findIndex((v, i) => v === 2 && next[i ^ 1] === 0 && (i < 2 ? W <= D + 0.1 : D <= W + 0.1));
+      if (wall >= 0) { // a lean-to, away from the wall
+        const out = wall ^ 1, F = [[1, 0], [-1, 0], [0, 1], [0, -1]][out], yaw = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][out], long = wall < 2 ? D : W, deep = (wall < 2 ? W : D) + 0.55, ex = cx + F[0] * (W / 2 + 0.55), ez = cz + F[1] * (D / 2 + 0.55); p.part('slope_' + kind, cell, ex, y, ez, long + 1.1, Math.min(1.05, deep * 0.2), deep, { yaw, tint });
+        if (home) p.part('gutter', cell, ex - F[0] * (deep / 2 - 0.05), y + 0.02, ez - F[1] * (deep / 2 - 0.05), long + 1.2, 1, deep, { yaw, group: 2 }); continue;
+      }
+      const along = W === D ? next[0] + next[1] >= next[2] + next[3] : W > D, B = along ? D : W, [e1, e0] = along ? [next[0], next[1]] : [next[2], next[3]], grow = (v: number): number => (v ? B / 2 : 0.55), L = (along ? W : D) + grow(e0) + grow(e1), off = (grow(e1) - grow(e0)) / 2, rise = B * (clay ? 0.22 : 0.34), yaw = along ? 0 : Math.PI / 2, x = cx + (along ? off : 0), z = cz + (along ? 0 : off);
+      p.part(((k & 4 && !clay) || (e0 && e1) ? 'gable_' : 'hip_') + kind, cell, x, y, z, L, all ? Math.min(rise, s.sy * 0.8) : rise, B + 1.1, { yaw, tint }); if (home) p.part('gutter', cell, x, y + 0.02, z, L + 0.1, 1, B + 1.2, { yaw, group: 2 });
+      if (top && !clay) p.part('chimney', cell, cx + (along ? L * 0.22 : B * 0.1), y + 0.05 + rise * 0.45, cz + (along ? B * 0.1 : L * 0.22), 0.9, 1.1, 0.9, { group: 1 }); top = false;
+    }
+  }
 }
 function name(p: Pen, hero: number): void { // landmarks carry their name along the top, in pieces that go with the wall behind them
   const { s } = p.b; if (hero < 0) return; const first = s.nx * s.sx >= s.nz * s.sz ? 4 : 0;

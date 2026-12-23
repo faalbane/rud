@@ -23,11 +23,11 @@ export type Work = Generator<Step, void, unknown>;
 export type Pace = 'blank' | 'held' | 'menu' | 'flight' | 'dive' | 'crash' | 'tour' | 'still';
 /**
  * least, most: ms of the main thread per sixtieth of a second; in between, whatever the game itself leaves free (on a slow card a frame takes longer, and the main thread idles: more). gap: pause between two first draws, ms.
- * rank: what may be worked on, up to this one (nobody flies through a hitch for a Moon he may never see).
+ * rank: what may be worked on, up to this one (nobody flies through a hitch for a Moon he may never see). What is above VITAL may cost a hitch and nobody is waiting for it: never on the way down and in the crash, in the tour only with a cut, which hides it.
  */
 const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number }> = {
-  blank: { least: 10, most: 10, gap: 0, rank: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 9 },
-  dive: { least: 3, most: 8, gap: 100, rank: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99 },
+  blank: { least: 10, most: 10, gap: 0, rank: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 10 },
+  dive: { least: 3, most: 8, gap: 100, rank: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 12 }, still: { least: 3, most: 7, gap: 60, rank: 99 },
 };
 /** Of every frame, ms the browser wants for itself. Deliveries the card may still be chewing on when the next one is sent. */
 const SELF = 5.5, OPEN = 3;
@@ -48,8 +48,9 @@ const HURRY = 12;
 const SPARE = 0.8;
 /** A wedged driver must not strand the player. */
 const PATIENCE = 15_000;
-/** Full editions may come at any time, also in the middle of a crash, but after everything that is missing altogether. */
-const FINER = 8.5;
+const VITAL = 9;
+/** Full editions: after everything that is missing altogether, and best while the town is out of sight. */
+const FINER = 9.5;
 const channel = new MessageChannel(), turns: (() => void)[] = []; channel.port1.onmessage = () => turns.shift()?.();
 /** Let the browser breathe. Unlike a timer this is not slowed down in a background tab. */
 export const turn = () => new Promise<void>((ok) => { turns.push(ok); channel.port2.postMessage(0); });
@@ -73,6 +74,8 @@ export class Backlog {
   did = '';
   /** Seconds until the ship comes down on something that is still being built; and how many first draws that takes. In a hurry the hitches stand closer together, rather than all in the one frame that opens the town. */
   due = Infinity; left: () => number = () => 0;
+  /** The picture that has just been drawn is a new shot: if the next one is late, nobody can tell. */
+  cut = false;
   /** What every kind of work has cost the main thread so far: ms, the longest step, steps. */
   readonly bill = new Map<string, [ms: number, most: number, steps: number]>();
   constructor(private gl: WebGL2RenderingContext) {}
@@ -103,7 +106,8 @@ export class Backlog {
   private slice(ms: number, open = OPEN): boolean {
     const { rank } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
     if (this.pace_ === 'flight' && this.due < 60) gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left())));
-    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, gap && x.rank >= IDLE ? Math.max(gap, CALM) : gap, open)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
+    const wait = (r: number): number => (r > VITAL && this.pace_ === 'tour' ? (this.cut ? 0 : Infinity) : gap && r >= IDLE ? Math.max(gap, CALM) : gap);
+    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, wait(x.rank), open)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
     return did;
   }
   private may(s: Step, gap: number, open: number): boolean { return typeof s !== 'string' || (s === 'card' ? this.open_.length < open : !this.open_.some((f) => f.first) && performance.now() - this.drew >= gap); }
@@ -126,6 +130,8 @@ export class Backlog {
 }
 
 export type Drawable = THREE.Mesh & { count?: number };
+/** userData.easel of a mesh that only stands for its material: the module paints with it into a picture of its own. That is another program than it would be in the town (light, fog) and has to be built for it, or it is built in the middle of the first crash. */
+export interface Easel { scene: THREE.Scene; camera: THREE.Camera; into: THREE.WebGLRenderTarget; /** Paints something that nobody sees. */ dab(r: THREE.WebGLRenderer): void }
 /** One program: whose it is, when it was asked for, when the driver had compiled it, when it was drawn first and how long that took (ms, page clock). */
 export interface Built { name: string; of: string; asked: number; linked: number; drawn: number; cost: number }
 interface Program { name: string; type: string; program: WebGLProgram; isReady(): boolean }
@@ -168,7 +174,8 @@ export class Warmer {
   private *grant(): Work {
     try {
       while (this.wishes.length) {
-        yield* this.turn(); const w = this.wishes.shift(); if (!w) continue;
+        yield* this.turn(); if (this.wishes[0]?.what === 'full' && CORES < 8 && /^(dive|crash)$/.test(this.work.pace)) { yield pause(100); continue; } // its compilers would take the cores the crash needs
+        const w = this.wishes.shift(); if (!w) continue;
         if (w.what === 'shadow') this.wrote(w.of, () => this.E.shadows.ask([w.m])); else if (w.what === 'full') this.full(w.m, w.of); else if (this.met.get(w.m) !== version(w.m)) this.compile(w.m, w.of);
       }
     } finally { this.asking = false; }
@@ -193,7 +200,7 @@ export class Warmer {
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
-    for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
+    const solid = list.filter((m) => !m.userData.easel); for (let i = 0; i < solid.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < solid.length && (bytes < 3e6 || !some.length); i++) { some.push(solid[i]); bytes += weight(solid[i]); } yield 'card'; this.unload(some); }
     if (late) for (const m of list) { m.layers.mask = this.mask(m); this.veiled.delete(m); }
   }
 
@@ -233,7 +240,8 @@ export class Warmer {
     if (this.single) { for (const x of materials(m)) if (x.userData.plain === true) edition(x, true); }
     else if (this.slow) for (const x of materials(m)) if (x.userData.plain && !this.fine.has(x)) { let r = this.rough.get(x); if (!r) { this.rough.set(x, (r = { full: null, meshes: new Set(), of })); edition(x, true); void this.work.add(`${of}: finer`, FINER, this.finer(x, r)).catch((e: unknown) => console.warn('[warm] finer', e)); } r.meshes.add(m); }
     this.met.set(m, version(m)); if (this.mask(m) & 1) materials(m).forEach(encodeOutput);
-    const { renderer: r, scene, camera } = this.E, was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
+    const { renderer: r, scene, camera } = this.E, was = r.getRenderTarget(), easel = m.userData.easel as Easel | undefined; if (easel) { r.setRenderTarget(easel.into); try { this.wrote(of, () => r.compile(alias(m), easel.camera, easel.scene)); } finally { r.setRenderTarget(was); } return; }
+    const layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
     r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
     try { this.wrote(of, () => r.compile(alias(m), camera, scene)); } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
@@ -263,6 +271,7 @@ export class Warmer {
 
   /** One mesh, alone in the world, a few pixels big, whatever is hidden or empty right now. */
   private dab(m: Drawable): void {
+    const easel = m.userData.easel as Easel | undefined; if (easel) { const r = this.E.renderer, was = r.getRenderTarget(), auto = r.autoClear; r.autoClear = false; try { easel.dab(r); } finally { r.autoClear = auto; r.setRenderTarget(was); } return; }
     const { renderer: r, scene, camera } = this.E, T = this.E.twins, undo: (() => void)[] = [], fx = !(this.mask(m) & 1), on = new Set<THREE.Object3D>(), root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); }
     const put = putter(undo); for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) on.add(p);
     const strip = (o: THREE.Object3D) => { for (const c of o.children) if (!(c as THREE.Light).isLight) { put(c, 'visible', on.has(c)); if (on.has(c)) strip(c); } }; strip(scene);
@@ -292,7 +301,7 @@ export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.M
 const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
-const edition = (x: THREE.Material, plain: boolean): void => { const d = (x.defines ??= {}); if (plain === 'PLAIN' in d) return; if (plain) d.PLAIN = 1; else delete d.PLAIN; x.needsUpdate = true; };
+const edition = (x: THREE.Material, plain: boolean): void => { const d = (x.defines ??= {}); if (plain === 'PLAIN' in d) return; if (plain) { d.PLAIN = 1; if ('FAR' in d) { delete d.FAR; x.userData.far = true; } /* near and far share the plain one */ } else { delete d.PLAIN; if (x.userData.far) d.FAR = ''; } x.needsUpdate = true; };
 const version = (m: Drawable): string => materials(m).map((x) => `${x.uuid} ${x.version}`).join();
 const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
 /** The same mesh without its children. */

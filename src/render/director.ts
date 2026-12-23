@@ -4,6 +4,7 @@
  * Presentation only: reads SimView, owns the PerspectiveCamera, never touches the simulation. The same frames in give the same pictures out.
  */
 import * as THREE from 'three';
+import { START } from '../config.ts';
 import type { TourState } from '../contracts.ts';
 import type { CameraMode, SimEvent, SimView } from '../types.ts';
 import type { Film } from '../clip/film.ts';
@@ -22,9 +23,9 @@ export { homePose } from './director/chase.ts';
 export { CLIP_TOUR } from './director/tour.ts';
 export type { Probe } from './director/probe.ts';
 
-/** Seconds from the home screen to the seat behind the ship. */
-const LAUNCH = 0.9;
-const UP = new THREE.Vector3(0, 1, 0);
+/** Seconds from the home screen to the seat behind the ship: it is reached just before GO. */
+const LAUNCH = START.BEAT * 2.7;
+const UP = new THREE.Vector3(0, 1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 
 /** Whoever asked the device for less motion gets a fifth of the shaking. */
 const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
@@ -53,8 +54,8 @@ export class Director {
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
   private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
   /** What the hands ask of the wreck, -1..1, y = away, and where it is drawn. The camera leans into it, the HUD points. */
-  readonly push = { x: 0, y: 0, at: this.s.p };
-  private fresh = true; private idle = 0; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
+  readonly push = { x: 0, y: 0, at: this.s.p, sees: (x: number, y: number, z: number): boolean => { const c = this.last.p, w = this.stagehands?.sim; return !w || (1 - this.probe.ray(w, c.x, c.y, c.z, x, y, z)) * Math.hypot(x - c.x, y - c.y, z - c.z) < 4; } };
+  private fresh = true; /** How much of the way to the seat is still ahead, 1 to 0, and in how many seconds. */ private idle = 0; private within = 1; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
   /** What is left of the pose before a change of hands; melts away. */
   private soft = { p: new THREE.Vector3(), q: new THREE.Quaternion(), t: 9, w: 6 };
   /** The last blow to the camera itself: where it pushed, how hard, seconds ago. It lurches away from the blast, rolls and swings back twice, in the time of the audience, while the world stands still. */
@@ -72,6 +73,8 @@ export class Director {
   }
   /** LAUNCH: out of the home pose into the seat behind the ship. The run must begin where the home screen stood. */
   launch(): void { if (this.mode !== 'menu') { this.reset('chase'); return; } const t = this.menuT; this.reset('chase'); this.menuT = t; this.leaving = 0; }
+  /** Counted in without the way from the home screen, after a RETRY: time stands still for so many seconds, the camera does not. It comes up from behind, a little to the side, and sits when the run is off. */
+  close(seconds: number): void { this.idle = 1; this.within = seconds; }
   /** Peaks win, repeats only nudge: a chain of blasts must not turn into a permanent earthquake. */
   addTrauma(x: number): void { this.trauma = Math.min(1, Math.max(this.trauma, x) + Math.min(this.trauma, x) * 0.25); }
   private strike(p: readonly number[], k: number): void { const B = this.blow; B.d.copy(this.rig.p).sub(this.a.fromArray(p)); const l = B.d.length(); if (l < 1) return; B.d.divideScalar(l); B.k = k * clamp(1.5 - l / 90, 0.25, 1); B.t = 0; B.side = -B.side; }
@@ -154,8 +157,7 @@ export class Director {
       this.leaving += dt / LAUNCH; const u = ease(this.leaving), H = homePose(this.camera.aspect, this.menuT, this.home); this.q.setFromAxisAngle(UP, s.yaw); H.p.applyQuaternion(this.q); H.q.premultiply(this.q); const a = this.a.copy(H.p), b = this.b.copy(r.p).sub(s.p), la = a.length(), lb = b.length(); a.divideScalar(la); b.divideScalar(lb);
       this.r.setFromUnitVectors(a, b); this.q.identity().slerp(this.r, u); r.p.copy(a).applyQuaternion(this.q).multiplyScalar(lerp(la, lb, u)).add(s.p); r.q.slerp(H.q, 1 - u); r.fov = lerp(H.fov, r.fov, u); if (this.leaving >= 1) this.leaving = -1;
     }
-    // On the start line time stands still, the camera does not: a slow look round the ship, gone as soon as it sets off.
-    this.idle = damp(this.idle, sim.step ? 0 : 1, sim.step ? 5 : 1, dt); if (this.idle > 0.002) { const u = this.idle; this.q.setFromAxisAngle(UP, Math.sin(this.clock * 0.45) * 0.11 * u); r.p.sub(s.p).applyQuaternion(this.q).multiplyScalar(1 + Math.sin(this.clock * 0.31) * 0.03 * u).add(s.p); r.q.premultiply(this.q); }
+    if (this.idle > 0.002) { this.idle = sim.step ? damp(this.idle, 0, 7, dt) : Math.max(0, this.idle - dt / this.within); const u = this.idle * this.idle * (3 - 2 * this.idle); this.q.setFromAxisAngle(UP, 0.2 * u); r.p.sub(s.p).applyQuaternion(this.q).multiplyScalar(1 + 0.45 * u).add(s.p); r.q.premultiply(this.q); }
     // Shadows and detail care about where we are going, not where we are.
     if (sim.world !== 'city') this.focus.copy(s.p); else { const t = s.f.y < -0.02 ? Math.min(2600, (s.p.y - 20) / -s.f.y) : 500; this.focus.copy(s.p).addScaledVector(s.f, t); const B = sim.layout.bounds; this.focus.set(clamp(this.focus.x, B.x0, B.x1), 20, clamp(this.focus.z, B.z0, B.z1)); if (heightOf(sim, s.p.y) < 120) this.focus.copy(s.p).addScaledVector(s.f, Math.min(t, 60)); }
   }
@@ -183,7 +185,7 @@ export class Director {
   private reel(f: FrameCtx, r: Rig): boolean {
     const F = this.film!, shot = F.frame(f.sim, f.sim.step + f.alpha - 1, f.realDt, this.probe, this.street, this.haze, this.camera.aspect);
     if (!shot) { if (F.fresh) { this.cut = true; if (f.sim.sinceImpact < 0) this.fresh = true; else this.hit = false; } return false; }
-    if (F.fresh) this.cut = true; this.mode = 'cinematic'; r.p.copy(shot.p); r.fov = shot.fov; lookTo(r, shot.look); this.lens.focus = shot.focus; this.lens.aperture = shot.aperture; this.lens.shake = shot.shake; this.trauma *= 0.35 + 0.65 * shot.shake; this.soft.t = 9; this.focus.copy(shot.look); return true;
+    if (F.fresh) this.cut = true; this.mode = 'cinematic'; r.p.copy(shot.p); r.fov = shot.fov; lookTo(r, shot.look); const up = f.sim.world === 'orbit' ? 0 : 0.1 * smooth(1.05 - this.camera.aspect, 0, 0.4) * (1 - smooth((shot.look.y - shot.p.y) / (shot.focus + 1), 0.05, 0.4)); if (up) r.q.multiply(this.q.setFromAxisAngle(ACROSS, rad(shot.fov) * up)); /* an upright picture is half asphalt otherwise: from a metre above the road the horizon lies in its middle */ this.lens.focus = shot.focus; this.lens.aperture = shot.aperture; this.lens.shake = shot.shake; this.trauma *= 0.35 + 0.65 * shot.shake; this.soft.t = 9; this.focus.copy(shot.look); return true;
   }
 
   // ── Handing over ──

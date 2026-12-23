@@ -14,16 +14,17 @@ import { fetchAssets } from './assets.ts';
 import { accents } from './dress.ts';
 import { Town } from './fill.ts';
 import { KIT_FRAGMENT, selfShaded, VERTEX, WALL_FRAGMENT } from './glsl.ts';
-import { heroSigns } from './signs.ts';
+import { heroSigns, named } from './signs.ts';
 import type { Store } from './store.ts';
 
 export { steamVents } from './steam.ts';
+/** Before there is a town nothing makes way. */ const STILL = new Float32Array(20);
 const METAL: Record<string, number> = { galv: 0.75, zinc: 0.6, steel: 0.4, lead: 0.4, copper: 0.3, lampw: 2, beacr: 2 };
 
 export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
   const root = new THREE.Group(), r = c.renderer, town = new Town(c.quality.tier === 'low'), { st } = town; root.name = 'buildings'; root.userData.town = town; // for dev/ and tools/
   const none = { value: null as THREE.Texture | null }, tex = { tQuad: { ...none }, tFaceA: { ...none }, tFaceB: { ...none }, tMat: { ...none }, tRoom: { ...none }, tSign: { ...none } }, uPal = { value: Array.from({ length: 60 }, () => new THREE.Vector4()) }, uSink = { value: new THREE.Vector2(80, 45) };
-  const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
+  const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, uWay: { get value() { return town.live?.ruins.way.v ?? STILL; } }, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
   const wall = mat('build-wall', 'WALL', WALL_FRAGMENT), kit = mat('build-kit', 'KIT', KIT_FRAGMENT), cut = mat('build-cut', 'KIT CUT', KIT_FRAGMENT, { side: THREE.DoubleSide }), depth = rudDepth('build-depth', VERTEX, shared, 'void main() { gl_FragColor = vec4(1.0); }');
   /** Mirrors are a few hundred pixels wide: they get whole walls, those behind the camera too, and none of what sticks out of them. */
   const mirrored = new Set(['walls-shadow', 'broken']);
@@ -44,10 +45,11 @@ export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
 
   const a = await fetchAssets(r, c.quality); tex.tQuad.value = a.quads; tex.tFaceA.value = a.faceA; tex.tFaceB.value = a.faceB; tex.tMat.value = a.mats; tex.tRoom.value = a.rooms; tex.tSign.value = a.signs;
   for (const [n, [slot, x, y, z]] of Object.entries(a.palette)) uPal.value[slot].set(x, y, z, METAL[n] ?? 0); accents.forEach((v, i) => uPal.value[44 + i].set(v[0], v[1], v[2], 0)); town.arm(a);
-  setRubble({ get all() { return town.live.ruins.all; }, height: (x, z) => town.live.ruins.height(x, z) }); // not before there is a town.live: on a slow machine a crash asks earlier
+  setRubble({ get all() { return town.live.ruins.all; }, height: (x, z, soon) => town.live.ruins.height(x, z, soon) }); // not before there is a town.live: on a slow machine a crash asks earlier
   let q = c.quality; const mid = new THREE.Vector2(), half = new THREE.Vector2();
   return {
     object: root,
+    there: () => named,
     *load(l: PlaceLayout) { root.visible = false; yield* town.load(l, heroSigns); const g = l.grid; half.set((g.cols * g.pitch) / 2, (g.rows * g.pitch) / 2); mid.set(g.x0, g.z0).add(half); half.subScalar(160); root.visible = true; },
     update(f: FrameCtx) { const p = f.camera.position; edge = Math.abs(p.x - mid.x) > half.x || Math.abs(p.z - mid.y) > half.y; town.live.update(f); town.view.update(f.camera, q); town.relief.update(f.camera, uSink.value, town.live.version); },
     onEvents(e: readonly SimEvent[], f: FrameCtx) { town.live.events(e, f); },

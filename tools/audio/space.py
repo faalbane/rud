@@ -2,6 +2,7 @@
 from dsp import *
 from sfx import sfx, bell
 from hazards import whole, flutter, crumbs, takes
+from nature import ring, st
 from real import pile, rec
 
 mid = lambda m: 440.0 * 2 ** ((m - 69) / 12)
@@ -18,7 +19,7 @@ def cabin():
 @sfx('jet', loop=True, db=-3)
 def jet():
     """Cold-gas thrusters, heard through the wall they are bolted to."""
-    n = secs(1.3); x = noise(n, 2011, curve((80, -16), (240, 0), (700, -3), (1800, -14), (6000, -34))) * flutter(n, 2012, 28, 60, 0.45, 0.2); f = whole(np.full(n, 146.0)); return np.tanh(0.5 * x + 0.12 * osc(f, 'tri') * flutter(n, 2013, 6, 20, 0.4, 0.2))
+    n = secs(1.7); x = noise(n, 2011, curve((80, -24), (564, -11.7), (1200, 0), (3000, -4.5), (9000, -18.5))); return np.tanh((st(x) + 0.87 * ring('sfx100v2_air_01', n, 1.03)) * np.clip(0.9 + 0.19 * noise(n, 2012, curve((1, 0), (6.8, 0), (20, -18))), 0.2, 2) * 0.4)
 
 
 def valve(seed):

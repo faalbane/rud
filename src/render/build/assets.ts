@@ -54,7 +54,7 @@ export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<A
     }
     (t.image as { data: Uint8Array | null }).data = null; data.delete(s.name); free(d); // the card has it now
   }
-  const sg = await signs(r, breath, small); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
+  const sg = await signs(r, small); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
   // how far every meshlet reaches: whoever lays one on its side has to know, and px need not stay for it
   let nBox = 0; for (const m of models.values()) nBox += m.count; const reach = new Float32Array(nBox * 6), where = new Map<number, Float32Array>(); nBox = 0;
   for (const m of models.values()) for (let k = 0; k < m.count; k++) { const first = m.first + k * m.cls, B = reach.subarray(nBox * 6, nBox * 6 + 6); where.set(first, B); nBox++; B.fill(1e9, 0, 3); B.fill(-1e9, 3); for (let i = first * 32, e = i + m.cls * 32; i < e; i += 8) { if (!px[i + 6] && !px[i] && !px[i + 1] && !px[i + 2]) continue; for (let c = 0; c < 3; c++) { B[c] = Math.min(B[c], px[i + c]); B[c + 3] = Math.max(B[c + 3], px[i + c]); } } }

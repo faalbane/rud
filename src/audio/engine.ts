@@ -3,7 +3,8 @@ import type { AudioEngine, AudioFrame } from '../contracts.ts';
 import { isMobile } from '../render/quality.ts';
 import { CRASH, GLOBE } from '../config.ts';
 import type { SimEvent, SimView, VehicleDef, Vec3 } from '../types.ts';
-import { audioAssets, type Assets, type Sound } from './assets.ts';
+import { audioAssets, stems, type Assets, type Sound } from './assets.ts';
+import { countIn } from './count.ts';
 import { clamp, Desk, mixf, smooth } from './desk.ts';
 import { Loop, Mixer, type Bus, type PlayOpts, type Voice } from './mixer.ts';
 import { Score } from './score.ts';
@@ -37,7 +38,7 @@ class Engine {
   private d: Desk; private score: Score; private wreck: Wreckage; private trip: Voyage; private street: Street; private loops: Record<'engine' | 'scream' | 'tear' | 'entry' | 'rattle' | 'wind' | 'city' | 'surf', Loop>;
   // run state
   private crashT = -1; private dive = 0; private slow = 0; private burn = 0; private burnFor = 0; private riser: Voice | null = null; private beat = 0; private wasSlow = 0; private music = -1; private sec = 0; private lastFuel = 1; private leak = 0;
-  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = ''; /** Something stands here that can end more than an evening: its sounds are unpacked on the way down. */ private special = false; /** The highest medal still to be announced, and when. */ private award = 0; private awardAt = 0;
+  private alarms: Alarm[] = []; private roused = false; private honked = false; private hushed = false; private ticks = 0; /** The figure that has been struck last, 0 = off. */ private figure = 0; private shown = 0; private slamT = -1; private shut = 0; private landed = false; private holdOn = false; private scene = ''; /** Something stands here that can end more than an evening: its sounds are unpacked on the way down. */ private special = false; /** The highest medal still to be announced, and when. */ private award = 0; private awardAt = 0;
 
   constructor(private mix: Mixer, private a: Assets) {
     const d = (this.d = new Desk(mix, a)); this.score = new Score(mix, a); this.wreck = new Wreckage(d); this.trip = new Voyage(d, this.score); this.street = new Street(d);
@@ -46,7 +47,7 @@ class Engine {
 
   reset(now: number): void {
     this.d.reset(now); this.wreck.reset(); this.trip.reset(); this.street.reset(); for (const a of this.alarms) a.loop.stop(now); this.score.stop(now, 0.03); this.mix.open(now);
-    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.scene = ''; this.dive = 0;
+    this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.figure = 0; this.scene = ''; this.dive = 0;
   }
 
   ui(s: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now: number): void {
@@ -58,8 +59,8 @@ class Engine {
   update(f: AudioFrame, now: number): void {
     const { sim, realDt: dt } = f, { d, mix } = this; d.look(f.cam); const moon = sim.world === 'moon';
     const billed = f.screen === 'invoice' || f.screen === 'clip' || (f.screen === 'board' && f.mode === 'tour'), scene = f.mode === 'menu' ? 'menu' : sim.doom ? 'doom' : billed ? 'bill' : f.tour ? 'tour' : sim.phase === 'settled' ? 'crash' : sim.phase;
-    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim); if (scene === 'approach') { this.street.arrive(sim.place); d.sea = sim.place === 240; } }
-    if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
+    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim, (f.count ?? 0) > 0); if (scene === 'approach') { this.street.arrive(sim.place); d.sea = sim.place === 240; } }
+    if (f.count !== undefined) this.count(f.count, now, sim); if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
     const deep = this.crashT >= 0 && scene === 'crash' ? smooth(0.62 - f.timeScale, 0, 0.5) ** 1.4 : 0; this.slow += (deep - this.slow) * (1 - Math.exp(-dt * 10));
@@ -67,7 +68,7 @@ class Engine {
     const shut = scene === 'doom' || this.wreck.hush, crash = scene === 'crash', C = this.crashT, paper = scene === 'bill' || this.holdOn;
     mix.worldCut.to(moon ? (scene === 'lunar' ? 620 : 430) : mixf(20000, 1500, Math.max(this.slow ** 1.5, calm)), now); mix.worldGain.to(shut ? 0 : paper ? 0.4 : scene === 'tour' ? 0.5 : 1, now, shut ? 0.025 : 0.2);
     mix.detail.to(0.8, now); mix.blast.to(crash ? 0.5 : 0.7, now); mix.bedding.to(crash ? 0.5 + 0.2 * smooth(C, 6, 12) : 1, now, crash ? 0.1 : 0.3); mix.wet.to(moon || scene === 'menu' || scene === 'orbit' || scene === 'docking' || scene === 'lunar' ? 0 : scene === 'entry' ? 0.3 : crash && sim.phase !== 'settled' ? 0.5 : 1, now, 0.3); // an echo needs air and walls, and in the thick of it, some restraint
-    d.v.update(now, 1 - 0.25 * smooth(this.slow, 0.04, 0.4)); this.heartbeat(f, now, dt);
+    d.v.update(now, 1 - 0.25 * smooth(this.slow, 0.04, 0.4)); this.score.tick(now); this.heartbeat(f, now, dt);
 
     if (scene === 'doom') { this.trip.doom(f, now); return; } // nothing else matters now
     for (const e of f.events) this.on(e, f, now, moon); this.wreck.settle(sim, now, dt, this.slow);
@@ -81,11 +82,18 @@ class Engine {
 
   /** Out there the music is far away: it comes closer when there is somewhere to go. */
   private launch(now: number, attack: number): void { this.score.hit(now, 0.46, 0, attack); this.mix.musicCut.jump(7000, now); this.mix.musicCut.to(2600, now, 1.2); }
-  private enter(scene: string, now: number, moon: boolean, sim: SimView): void {
-    const was = this.scene, S = this.score, G = sim.globe; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
+  /** Off: nine engines (who starts above the roofs has had them on all the time) and the music. */
+  private off(now: number, sim: SimView, attack: number): void { const G = sim.globe; this.launch(now, attack); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } }
+  /** The run is counted in: quiet, one stroke to every figure, and at GO everything at once. (left = figures until then) */
+  private count(left: number, now: number, sim: SimView): void {
+    const n = left > 0 ? Math.ceil(left) : 0; if (n === this.figure) return; const { beat, go } = countIn(this.mix.ctx); this.figure = n;
+    if (n) this.d.v.play(beat, now, { gain: 0.42, bus: 'hero', prio: 9 }, 'count'); else { this.d.v.play(go, now, { gain: 0.5, bus: 'hero', prio: 9 }, 'count'); if (this.scene === 'orbit') this.off(now, sim, 0.012); }
+  }
+  private enter(scene: string, now: number, moon: boolean, sim: SimView, counted: boolean): void {
+    const was = this.scene, S = this.score; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
     if (scene === 'docking' || scene === 'lunar' || scene === 'doom' || (scene === 'approach' && this.special)) void this.a.want('pads').catch(() => {});
     if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9); this.mix.musicCut.jump(1300, now); }
-    else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else { this.launch(now, 0.35); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } } } // who starts above the roofs has no countdown
+    else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else if (counted) void this.a.want('lift', ...stems(this.a.tune)).catch(() => {}); /* they are to sound at GO */ else this.off(now, sim, 0.35); }
     else if (scene === 'approach') { S.hit(now, 0.2, 0.26); this.mix.musicCut.jump(20000, now); }
     else if (scene === 'docking') { S.stop(now, 0.1); this.mix.musicCut.jump(420, now); }
     else if (scene === 'lunar') { S.stop(now, 0.1); this.mix.musicCut.jump(500, now); }
@@ -160,11 +168,11 @@ class Engine {
   private impact(e: Ev<'impact'>, f: AudioFrame, now: number): void {
     const wet = e.surface === 'water', { mix } = this; this.score.stop(now); if (!wet && f.sim.place > 0 && f.sim.place < 240) this.score.rush(now, 0, RUSH); if (this.riser) { this.d.v.kill(this.riser, now, 0.004); this.riser = null; }
     this.crashT = 0; this.wreck.begin(e.pos, e.surface); mix.duck(now, 0.94, 0.3, 0.35, 0.8, 0.75);
-    // One blow, always the same size, and over it what was hit: the ship itself is steel, the house has windows, and a wall comes down after the rest.
+    // One blow, always the same size, and over it what was hit: the ship itself is steel, the house has windows, and a wall comes down after the rest. The tanks go up a fifth of a second later: two low blows at once eat each other.
     const { d } = this, m = wet ? null : e.surface === 'building' ? (this.wreck.material(e.pos, f.sim) ?? 'concrete') : e.surface === 'vehicle' ? 'steel' : 'asphalt', o = { bus: 'hero' as Bus, prio: 8 };
     d.one('impact', now, { ...o, gain: wet ? 0.8 : 1.12, prio: 9, rate: wet ? 0.86 : d.rnd(0.97, 1.03) });
     if (wet) d.one('splash', now, { ...o, gain: 1.2, delay: 0.01, rate: 0.9 });
-    else { d.one(d.pick('rend'), now, { ...o, gain: m === 'steel' ? 0.95 : 0.7, delay: 0.05, rate: d.rnd(0.92, 1.05) }); if (m !== 'asphalt') d.one('shatter', now, { ...o, gain: m === 'glass' ? 0.72 : 0.45, delay: 0.09, rate: d.rnd(0.92, 1.05) }); if (m !== 'steel') d.one('rubble', now, { ...o, gain: m === 'glass' ? 0.4 : 0.6, delay: 0.16, rate: d.rnd(0.9, 1.05) }); }
+    else { d.one(d.pick('boomL'), now, { ...o, gain: 0.8, delay: 0.19, rate: d.rnd(0.84, 0.94) }); d.one(d.pick('rend'), now, { ...o, gain: m === 'steel' ? 1.15 : 0.95, delay: 0.05, rate: d.rnd(0.86, 0.98) }); if (m !== 'asphalt') d.one('shatter', now, { ...o, gain: m === 'glass' ? 0.55 : 0.3, delay: 0.09, rate: d.rnd(0.92, 1.05) }); if (m !== 'steel') d.one('rubble', now, { ...o, gain: m === 'glass' ? 0.75 : 0.95, delay: 0.14, rate: d.rnd(0.84, 0.98) }); }
     // Whoever was still driving has just seen it.
     const cars = f.sim.layout.vehicles.filter((c) => c.mode === 1 && Math.hypot(c.z - e.pos[2], c.x - e.pos[0]) < 260); for (let i = 0; i < Math.min(3, cars.length); i++) this.d.one(this.d.pick('screech'), now, { gain: 0.3, rate: this.d.rnd(0.85, 1.25), pan: this.d.rnd(-0.8, 0.8), bus: 'near', delay: 0.5 + i * this.d.rnd(0.3, 0.55), prio: 2 });
   }

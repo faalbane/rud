@@ -23,11 +23,14 @@ export class Score {
   level(now: number, pulse: number, drive: number, tau?: number): void { if (this.due && !this.flight) { this.due.gains[0] = pulse; this.due.gains[1] = drive; this.join(now); } this.flight?.knobs[0].to(pulse, now, tau); this.flight?.knobs[1].to(drive, now, tau); }
   /** The flight is over: the next one gets another piece, and only that one stays in memory. */
   next(): void { if (this.mix.ctx instanceof OfflineAudioContext) return; this.a.drop(...stems(this.a.tune)); this.a.tune = (this.a.tune + 1) % TUNES; void this.a.want(...stems(this.a.tune)).catch(() => {}); }
+  /** Once a frame: whatever was not here yet when it should have started joins in where it would be by now. */
+  tick(now: number): void { this.join(now); const W = this.late; if (W && this.a.rush.buffer) this.rush(now, now - W.from, W.gain, 0.4); }
+  private late: { from: number; gain: number } | null = null;
   /** The crash, from its second `at` on. */
-  rush(now: number, at: number, gain: number, attack = 0.003): void { if (this.rush_) this.drop(this.rush_, now, 0.05); this.rush_ = null; if (at >= this.a.rush.dur - 0.1) return; this.rush_ = this.deck([this.a.rush], now, Math.max(0, at), [gain], attack); this.began = now - at; }
+  rush(now: number, at: number, gain: number, attack = 0.003): void { if (this.rush_) this.drop(this.rush_, now, 0.05); this.rush_ = this.late = null; if (at >= this.a.rush.dur - 0.1) return; if (!this.a.rush.buffer) { this.late = { from: now - at, gain }; return; } this.rush_ = this.deck([this.a.rush], now, Math.max(0, at), [gain], attack); this.began = now - at; }
   /** Which second of the crash is playing, or -1. */
   rushing(now: number): number { return this.rush_ ? now - this.began : -1; }
-  stopRush(now: number, tau: number): void { this.drop(this.rush_, now, tau); this.rush_ = null; }
+  stopRush(now: number, tau: number): void { this.drop(this.rush_, now, tau); this.rush_ = this.late = null; }
   hold(now: number, gain: number): void { if (!this.hold_) { void this.a.want('hold').catch(() => {}); this.hold_ = this.deck([this.a.hold], now, this.a.hold.dur - 0.015, [gain], 0.004); } this.hold_?.knobs[0].to(gain, now); }
   /** The organ: soft = pedal and flutes, full = everything. Starts on its first bar whenever it is not running yet. */
   choir(now: number, soft: number, full: number, tau = 0.3): void { this.choir_ ??= this.deck([this.a.sounds.organ1, this.a.sounds.organ2], now, 0, [soft, full], 0.5); this.choir_?.knobs[0].to(soft, now, tau); this.choir_?.knobs[1].to(full, now, tau); }

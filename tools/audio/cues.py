@@ -1,6 +1,6 @@
 """What version 3 says out loud: a place in reach, the way down, a dry tank, traffic that is late, medals, the last five seconds, and a town with nobody in it."""
 from dsp import *
-from sfx import sfx
+from sfx import cone, sfx
 
 
 @sfx('lock', db=-4)
@@ -32,7 +32,12 @@ def horn(fs, blasts, seed):
 
 
 @sfx('horn1', db=-2)
-def horn1(): return horn([233.1, 277.2, 349.2], [(0, 0.2), (0.32, 0.85)], 3040)
+def horn1():
+    """Three notes, twice: one to say that you are there, one to say that you should not be."""
+    f, n = 516.9, secs(1.58); r = rng(3040); out = np.zeros(n)
+    for at, d in ((0, 0.151), (0.301, 0.975)):
+        k = secs(d + 0.1); t = tline(k); y = np.tanh(1.26 * sum(osc(f * q * (1 - 0.04 * np.exp(-t / 0.02)) * (1 + r.uniform(-0.004, 0.004)), 'saw', r.random()) for q in (1, 1.166, 1.448))); add(out, cone(svf(y, 4930, 0.9) + 0.69 * svf(y, 1500, 2, 'bp')) * seg(k, [(0, 0), (0.012, 1), (d, 0.95), (d + 0.1, 0)]), at, 0.5)
+    return echoes(out, [(0.09, 0.2, 2000), (0.21, 0.1, 1300)])[:n]
 @sfx('horn2', db=-3)
 def horn2(): return horn([415.3, 523.3], [(0, 0.1), (0.19, 0.42)], 3041)
 
