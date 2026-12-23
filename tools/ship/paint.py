@@ -28,7 +28,7 @@ box = lambda c, w, z0, z1, e=.012: np.clip((w / 2 - np.abs(arc(c))) / e, 0, 1) *
 def ring(z0, z1, e=.012): return np.clip((z - z0) / e, 0, 1) * np.clip((z1 - z) / e, 0, 1)
 
 # ── metal: one sheet after the other, every one rolled a little differently ──
-BAR = 1.2; n0, n1, n2 = noise(.9, .9, 1), noise(.05, .5, 2, 3), noise(3.5, .12, 3); bar = np.floor((z + 3.2) / BAR); sheet = np.floor((a + 90 + 23 * bar) / 60); tone = np.modf(np.abs(np.sin(bar * 7.31 + sheet * 3.17) * 4375.85))[0]
+BAR = 1.2; n0, n1, n2, n3 = noise(.9, .9, 1), noise(.05, .5, 2, 3), noise(3.5, .12, 3), noise(.9, .045, 4); bar = np.floor((z + 3.2) / BAR); sheet = np.floor((a + 90 + 23 * bar) / 60); tone = np.modf(np.abs(np.sin(bar * 7.31 + sheet * 3.17) * 4375.85))[0]
 steel = lin('#b9bcbe') * (1 + .16 * (tone - .5) + .035 * n0 + .02 * n1)[..., None]; col[:] = steel; rough[:] = np.clip(.27 + .10 * (tone - .5) + .035 * n0 + .02 * n1, .14, .6); metal[:] = 1
 def seam(d, w=.022, h=.004): global hgt; hgt = np.maximum(hgt, h * np.exp(-(d / (w * .55)) ** 2)); return np.exp(-(d / w) ** 2), np.exp(-(d / (w * 3)) ** 2)
 for m, halo in [seam(((z + 3.2 + BAR / 2) % BAR) - BAR / 2)]: g = m * (z > -.4); h = halo * (z > -.4); lay(h * .30, lin('#8d8478')); lay(g * .55, lin('#85878a'), .42)
@@ -49,20 +49,20 @@ rivets(gapz - .045, a * math.pi / 180 * R, inw); rivets(np.where(z < -10.4, 9, g
 for p in (6.95, 7.6, 8.4, 9.1): rivets(np.abs(z - p), a * math.pi / 180 * R, True)
 
 # ── the engine bay, bands, the cap ──
-bay = sst(6.9, 6.93, z); lay(bay, np.array([.085, .083, .080]) * (1 + .10 * n0)[..., None], np.clip(.55 + .06 * n0, .3, .9), .3)
+bay = sst(6.9, 6.93, z); lay(bay, np.array([.17, .167, .16]) * (1 + .10 * n0)[..., None], np.clip(.55 + .06 * n0, .3, .9), .3)
 lay(ring(-.56, -.30), ORANGE, .34, 0); lay(ring(-6.72, -6.42), ORANGE, .34, 0); lay(ring(-.27, -.22), BLACK, .4, 0); lay(ring(6.55, 6.86), ORANGE * .9, .4, 0)
 cap = sst(-11.30, -11.33, z); lay(cap, np.array([.030, .029, .029]) * (1 + .2 * n0)[..., None], .62, 0); lay(ring(-11.33, -11.27), np.array([.30, .29, .28]), .35, 1)
-for i in range(16): lay(box(i * 22.5 + 11.25, R * math.pi / 8 * (1 if i % 2 else 0), -3.18, -2.35, .008) * (np.abs((i * 22.5 + 11.25 - 90 + 180) % 360 - 180) > 30) * (np.abs((i * 22.5 + 11.25 - 58 + 180) % 360 - 180) > 26), BLACK, .42, 0)      # roll pattern, so that cameras far away can count the turns
+for i in range(16): lay(box(i * 22.5 + 11.25, R * math.pi / 8 * (1 if i % 2 else 0), -3.18, -2.35, .008) * (np.abs((i * 22.5 + 11.25 - 90 + 180) % 360 - 180) > 30), BLACK, .42, 0)      # roll pattern, so that cameras far away can count the turns
 
 # ── legs, tunnels, covers: they lie on the hull and take their paint from here ──
 lz0, lz1 = ship.LEG_Z; t = np.clip((z - lz0) / (lz1 - lz0), 0, 1); lw = np.vectorize(ship.leg_w)(np.clip((Z - lz0) / (lz1 - lz0), 0, 1))[None]
 for c in ship.LEGS:
-    m = np.clip((lw / 2 + .03 - np.abs(arc(c))) / .012, 0, 1) * ring(lz0 - .02, lz1 + .02); lay(m, np.array([.032, .032, .034]) * (1 + .15 * n2)[..., None], np.clip(.40 + .05 * n0, .2, .8), 0); hgt = np.where(m > .5, 0, hgt); e = np.exp(-((lw / 2 * .86 - np.abs(arc(c))) / .008) ** 2) * m; lay(e * .8, WHITE * .7, .4); lay(m * ring(8.30, 8.62), ORANGE, .36); lay(m * ring(3.75, 3.80), WHITE * .8, .4)
+    m = np.clip((lw / 2 + .03 - np.abs(arc(c))) / .012, 0, 1) * ring(lz0 - .02, lz1 + .02); lay(m, WHITE * (1 + .03 * n2)[..., None], np.clip(.36 + .05 * n0, .2, .8), 0); hgt = np.where(m > .5, 0, hgt); e = np.clip((np.abs(arc(c)) - lw / 2 * .80) / .010, 0, 1) * m; lay(e, BLACK * 1.3, .45); lay(m * ring(8.22, 8.66), ORANGE, .36); lay(m * ring(8.12, 8.17), BLACK, .4); lay(m * ring(3.72, 3.80), BLACK, .4)
     rivets(np.abs(lw / 2 * .93 - np.abs(arc(c))), z, m > .5); hgt -= .004 * np.exp(-((z - 5.6) / .008) ** 2) * m; hgt -= .004 * np.exp(-((z - 7.4) / .008) ** 2) * m
 for c in (45, 225): m = box(c, .34, -2.8, 9.05); lay(m, np.where((z < -.4)[..., None], WHITE * .93, lin('#9b9ea0')), .38, (z > -.4) * 1.); hgt = np.where(m > .5, 0, hgt)
 for c, p, w, l in ((112, 1.1, .42, .54), (70, 6.3, .42, .54), (110, 2.9, .42, .54), (250, .4, .42, .54), (292, 5.6, .42, .54)):
     m = box(c, w, p - l / 2, p + l / 2); lay(m, lin('#a9acae') * (1 + .03 * n1)[..., None], .36, 1); hgt = np.where(m > .5, 0, hgt); x, y = arc(c), z - p; d = np.minimum(w / 2 - np.abs(x), l / 2 - np.abs(y)); rivets(np.abs(d - .035), np.where(w / 2 - np.abs(x) < l / 2 - np.abs(y), y, x), m > .5)
-hx, hy = arc(58), z + 1.85; hd = np.maximum(np.abs(hx) - .39 + .16, 0) ** 2 + np.maximum(np.abs(hy) - .50 + .16, 0) ** 2; hd = .16 - np.sqrt(hd); hatch = np.clip(hd / .01, 0, 1); lay(hatch, WHITE * .97, .38, 0); lay(np.exp(-(hd / .010) ** 2) * .9, BLACK, .8); lay(np.exp(-((hd - .075) / .010) ** 2) * (hd > 0), ORANGE, .4); hgt -= .006 * np.exp(-(hd / .010) ** 2)
+hx, hy = arc(150), z + 1.62; hd = np.maximum(np.abs(hx) - .39 + .16, 0) ** 2 + np.maximum(np.abs(hy) - .50 + .16, 0) ** 2; hd = .16 - np.sqrt(hd); hatch = np.clip(hd / .01, 0, 1); lay(hatch, WHITE * .97, .38, 0); lay(np.exp(-(hd / .010) ** 2) * .9, BLACK, .8); lay(np.exp(-((hd - .075) / .010) ** 2) * (hd > 0), ORANGE, .4); hgt -= .006 * np.exp(-(hd / .010) ** 2)
 for c, p, w, l in ((97, 5.05, .55, .42), (160, .55, .62, .5), (20, 2.6, .5, .5)):                                         # repairs: a plate, a lot of rivets, no further questions
     m = box(c, w, p - l / 2, p + l / 2); lay(m, lin('#c4c1b8'), .33, 1); hgt = np.where(m > .5, .004, hgt); x, y = arc(c), z - p; d = np.minimum(w / 2 - np.abs(x), l / 2 - np.abs(y)); rivets(np.abs(d - .035), np.where(w / 2 - np.abs(x) < l / 2 - np.abs(y), y, x), m > .5)
 
@@ -73,16 +73,16 @@ def text(s, size, face='InterDisplay-Black.otf', gap=0):
 def print_(s, c, p, high, wide=None, along=False, colour=BLACK, face='InterDisplay-Black.otf', wear=.0, flip=False):
     """Letters `high` metres tall centred on bearing c, height p. Upright = readable with the nose up; along = running along the hull, read from the side."""
     im = np.asarray(text(s, high, face), float) / 255; h, w = im.shape; wide = wide or high * w / h; x, y = arc(c), z - p; x, y = (-x, y) if not along else ((y, x) if not flip else (-y, -x)); q = map_coordinates(im, [np.clip((y / high + .5) * h, -5, h + 5), np.clip((x / wide + .5) * w, -5, w + 5)], order=1, mode='constant'); m = np.clip((q - .5) * 3 + .5, 0, 1)
-    lay(m * (1 - wear * np.clip(n1 * 1.2 - .3, 0, 1)), colour, .40, 0)
+    lay(m * (1 - wear * np.clip(n3 * 1.1 - .55, 0, 1)), colour, .40, 0)
 for i, s in enumerate('RUD'): print_(s, 90, -5.62 + i * 1.62, 1.30, 1.02, wear=.7); lay(np.clip((.085 - np.maximum(np.abs(arc(90) + .62 * 1), np.abs(z + 5.62 - i * 1.62 - .565))) / .012, 0, 1), BLACK, .4)
-print_('REUSABLE*', 172, 1.62, .62, along=True, colour=BLACK, wear=.8); print_('*once', 150, 4.0, .16, along=True, face='Inter-Bold.otf'); print_('REUSABLE*', 8, 1.62, .62, along=True, flip=True, colour=BLACK, wear=.8); print_('*once', 30, -.75 + .9, .16, along=True, flip=True, face='Inter-Bold.otf')
 SM = 'Inter-Bold.otf'
-for s, c, p, hi, al, fl, co in (('THIS END FIRST', 90, -7.35, .13, 0, 0, ORANGE), ('KNOCK BEFORE ENTERING', 58, -1.18, .055, 0, 0, BLACK), ('MAINTENANCE', 58, -2.17, .075, 0, 0, BLACK), ('NO STEP', 90, 4.1, .12, 0, 0, WHITE * .8), ('NO STEP', 0, 4.1, .12, 0, 0, WHITE * .8), ('NO STEP', 180, 4.1, .12, 0, 0, WHITE * .8), ('LIQUID OXYGEN', 118, .1, .10, 0, 0, BLACK), ('METHANE', 66, 4.75, .10, 0, 0, BLACK), ('VENT', 72, 4.42, .07, 0, 0, BLACK), ('VENT', 108, 4.42, .07, 0, 0, BLACK), ('IF FOUND, PLEASE CALL', 112, 1.48, .045, 0, 0, BLACK), ('S/N 0013', 112, .72, .07, 0, 0, BLACK),
+for s, c, p, hi, al, fl, co in (('THIS END FIRST', 90, -7.35, .13, 0, 0, ORANGE), ('KNOCK BEFORE ENTERING', 150, -.95, .055, 0, 0, BLACK), ('MAINTENANCE', 150, -1.94, .075, 0, 0, BLACK), ('NO STEP', 90, 4.1, .12, 0, 0, WHITE * .8), ('NO STEP', 0, 4.1, .12, 0, 0, WHITE * .8), ('NO STEP', 180, 4.1, .12, 0, 0, WHITE * .8), ('LIQUID OXYGEN', 118, .1, .10, 0, 0, BLACK), ('METHANE', 66, 4.75, .10, 0, 0, BLACK), ('VENT', 72, 4.42, .07, 0, 0, BLACK), ('VENT', 108, 4.42, .07, 0, 0, BLACK), ('IF FOUND, PLEASE CALL', 112, 1.48, .045, 0, 0, BLACK), ('S/N 0013', 112, .72, .07, 0, 0, BLACK),
                        ('HOT AFTER USE', 60, 8.8, .10, 0, 0, WHITE * .8), ('HOT AFTER USE', 120, 8.8, .10, 0, 0, WHITE * .8), ('DEDUCTIBLE APPLIES', 122, -4.6, .09, 1, 0, BLACK), ('DEDUCTIBLE APPLIES', 58, -4.6, .09, 1, 1, BLACK), ('INSPECTED', 97, 5.05, .07, 0, 0, np.array([.05, .16, .04]))): print_(s, c, p, hi, along=bool(al), flip=bool(fl), colour=co, face=SM)
 for c in (72, 108): d = np.hypot(arc(c), z - 4.2); lay(np.exp(-((d - .20) / .012) ** 2), ORANGE, .4, 0)
 
 # ── what use has done to it ──
-frost = sst(-.35, .15, z) * sst(3.4 + .45 * 1, 1.9, z + .38 * n0 + .22 * noise(.5, .16, 9)) * np.clip(.80 + .22 * noise(.35, .35, 10), 0, 1); frost *= 1 - .8 * np.exp(-(np.minimum(np.abs(((z + 3.2 + BAR / 2) % BAR) - BAR / 2), 9) / .05) ** 2); lay(frost * .86, np.array([.70, .74, .78]), .72, 0); hgt += .0016 * frost * noise(.05, .05, 11, 2)
+frost = sst(-.35, .15, z) * sst(1.9, .5, z + .42 * n0 + .30 * noise(.5, .16, 9)) * np.clip(.80 + .22 * noise(.35, .35, 10), 0, 1); frost *= 1 - .8 * np.exp(-(np.minimum(np.abs(((z + 3.2 + BAR / 2) % BAR) - BAR / 2), 9) / .05) ** 2); lay(frost * .78, np.array([.70, .74, .78]), .72, 0); hgt += .0016 * frost * noise(.05, .05, 11, 2)
+for c, q, o, f in ((172, 146, 3.05, False), (8, 34, .25, True)): print_('REUSABLE*', c, 1.68, .45, along=True, flip=f, wear=.45); print_('*once', q, o, .13, along=True, flip=f, face=SM)
 s1, s2 = noise(2.6, .05, 12, 4, .7), noise(1.1, .5, 13); behind = sum(np.exp(-(arc(c) / .34) ** 2) for c in ship.FINS) * sst(-4.4, -3.4, z) * sst(2.5, -2.8, z)
 soot = np.clip(sst(2.2, 9.6, z) ** 1.35 * .92 + (.30 * s1 + .16 * s2) * sst(-1.5, 6, z) - .10, 0, .93); soot = np.maximum(soot, np.clip(behind * (.34 + .22 * s1), 0, .6)); lay(soot, np.array([.020, .018, .016]), None, None); rough += (np.maximum(rough, .74) - rough) * soot; metal *= 1 - .72 * soot
 nose = sst(-9.2, -11.3, z) * np.clip(.55 + .33 * s1 + .22 * s2, 0, 1); lay(nose * .55 * (z > -11.33), np.array([.30, .20, .11]), .55); lay(sst(-10.6, -11.3, z) * np.clip(.4 + .4 * s1, 0, 1) * .6 * (z > -11.33), np.array([.045, .036, .03]), .7)       # scorched lacquer behind the cap
@@ -95,7 +95,7 @@ for c, p, r in ((104, -3.75, .20), (64, 1.9, .26), (131, -7.9, .17), (20, -5.4, 
 
 # ── bells: brazed channels, stiffening hoops, straw to blue from throat to lip ──
 u = np.clip((np.arange(W) - UH) / (W - UH), 0, 1); u = np.clip((u - .08) / .86, 0, 1)[None].repeat(H, 0); b = np.arange(W)[None].repeat(H, 0) >= UH; ch = np.abs(np.sin((np.arange(H) + .5) / H * math.pi * 64))[:, None].repeat(W, 1); mix = lambda x, k: np.stack([np.interp(x, k[0], [c[i] for c in k[1]]) for i in range(3)], -1)
-bc = mix(u, ((0, .18, .36, .55, .75, 1), ((.42, .36, .31), (.50, .40, .30), (.40, .33, .34), (.30, .30, .37), (.42, .37, .30), (.24, .21, .19)))) * (.80 + .28 * ch)[..., None] * (1 + .05 * n0)[..., None]; col = np.where(b[..., None], bc, col); rough = np.where(b, .33 + .14 * u + .08 * (1 - ch), rough); metal = np.where(b, 1, metal); bh = .010 * np.sqrt(np.clip(ch, 0, 1))
+bc = mix(u, ((0, .18, .36, .55, .75, 1), ((.62, .55, .48), (.68, .56, .42), (.56, .46, .46), (.44, .45, .54), (.60, .54, .44), (.36, .32, .29)))) * (.80 + .28 * ch)[..., None] * (1 + .05 * n0)[..., None]; col = np.where(b[..., None], bc, col); rough = np.where(b, .33 + .14 * u + .08 * (1 - ch), rough); metal = np.where(b, 1, metal); bh = .010 * np.sqrt(np.clip(ch, 0, 1))
 for q in (.20, .48, .64, .80, .97): k = np.clip(1 - (np.abs(u - q) / .014) ** 2, 0, 1); bh = bh * (1 - k) + (.016 * np.sqrt(k)) * k; col = np.where((b & (k > .05))[..., None], np.array([.34, .33, .32]), col)
 hgt = np.where(b, bh, hgt)
 

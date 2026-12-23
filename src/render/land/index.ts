@@ -1,10 +1,9 @@
 /** Everything flat and wet: streets, pavements, plots, open country, quays, water, and what the crash does to them. Three programs for the picture (street, terrain, water), one that paints the marks (hurt). */
 import * as THREE from 'three';
-import { landHalf, shoreAt } from '../../sim/places/land.ts';
+import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { COVER, type PlaceLayout, type Quality, type SimEvent } from '../../types.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
-import { heightAt } from '../../sim/places/land.ts';
 import { Hurt } from './hurt.ts';
 import { loadMaps } from './maps.ts';
 import { Site } from './site.ts';
@@ -23,7 +22,7 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
   const maps = await loadMaps(c.renderer, c.quality), tWave = await waveTexture(turn), hurt = new Hurt(maps.tNoise), site = new Site(); await turn();
   const land = new Uint8Array(N * N * 4), cover = new Uint8Array(N * N * 4), field = (d: Uint8Array) => { const t = new THREE.DataTexture(d, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tLand = field(land), tCover = field(cover);
   const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, N, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, u = { tMat: { value: maps.tMat }, tNoise: { value: maps.tNoise }, uLay: { value: maps.uLay }, uLo: { value: maps.uLo }, uHi: { value: maps.uHi }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
-  const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street, 6000); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; await turn();
+  const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; await turn();
   const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave: { value: tWave }, tNoise: { value: maps.tNoise }, uNow: LIGHT.uTime, uRim: terrain.uRim }), object = new THREE.Group(); object.name = 'land';
   terrain.land.renderOrder = 6; terrain.walls.renderOrder = 5; terrain.runways.renderOrder = 7; tiles.meshes.forEach((m, i) => { m.renderOrder = 2 + i; }); object.add(...tiles.meshes, terrain.walls, terrain.land, terrain.runways, water.mesh, hurt.keep);
   const planes = Array.from({ length: 6 }, () => new THREE.Vector4()), eye = new THREE.Vector3(), M = new THREE.Matrix4(); let zoom = 1, time = 0;
@@ -41,7 +40,7 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
     update(f: FrameCtx) {
       time = LIGHT.uTime.value; const cam = f.camera, e = M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; eye.setFromMatrixPosition(cam.matrixWorld); zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5206; // 55 degrees is what the distances are chosen for
       for (let i = 0; i < 6; i++) { const p = planes[i], a = i >> 1, s = i & 1 ? -1 : 1; p.set(e[3] + s * e[a], e[7] + s * e[4 + a], e[11] + s * e[8 + a], e[15] + s * e[12 + a]); p.divideScalar(Math.hypot(p.x, p.y, p.z) || 1); }
-      tiles.cull(see); water.update(eye); hurt.update(f);
+      tiles.cull(see, f.focus); water.update(eye); hurt.update(f);
     },
     onEvents(ev: readonly SimEvent[], f) {
       if (f.sim.world !== undefined && f.sim.world !== 'city') return; hurt.events(ev, f.sim);

@@ -3,13 +3,13 @@
  * can stand where things are going to happen. Can be done in slices while the opening is already on screen.
  */
 import { INPUT_EVERY, SIM_DT } from '../config.ts';
-import type { CityLayout, InputFrame, Phase, SimEvent, Vec3, World } from '../types.ts';
+import type { InputFrame, Phase, PlaceLayout, SimEvent, Start, Vec3, World } from '../types.ts';
 import { cellCenter } from '../sim/city.ts';
 import { replayInput } from '../sim/replay.ts';
-import { createSim, type RecordingSim } from '../sim/sim.ts';
+import { createSim, physicsReady, type RecordingSim } from '../sim/sim.ts';
 
 /** What a shot can be about. */
-export type MomentKind = 'visitor' | 'satellite' | 'dock' | 'flyby' | 'impact' | 'boom' | 'blast' | 'fall' | 'crush' | 'pileup' | 'ram' | 'orbital' | 'ring' | 'slam' | 'launch' | 'moon' | 'core';
+export type MomentKind = 'visitor' | 'satellite' | 'dock' | 'flyby' | 'impact' | 'boom' | 'blast' | 'fall' | 'crush' | 'pileup' | 'ram' | 'orbital' | 'ring' | 'slam' | 'launch' | 'moon' | 'core' | 'wave';
 export interface Moment {
   kind: MomentKind; step: number; pos: Vec3; world: World;
   /** Radius of the thing worth seeing, metres. */
@@ -22,7 +22,8 @@ export interface Moment {
 /** A piece of building on its way down. path = centre every PATH steps. */
 export interface Fall { id: number; s: number; cells: number; from: number; to: number; hit: number; half: number; path: number[] }
 export const PATH = 2;
-const LONGEST = 60 * 100, NTH = 3;
+/** Steps: a tank lasts three minutes, with the ring ship on four and a half, then the dive and the crash. */
+const LONGEST = 60 * 330, NTH = 3;
 
 /** How much a bang is worth on screen, on top of what it costs. */
 const BANG: Partial<Record<string, number>> = { reactor: 9, tnt: 6, core: 9, fireworks: 3.5, orbital: 3, tank: 3, gas: 2.4, propane: 2, lunar: 2.5, transformer: 1.5, vehicle: 0.6 };
@@ -32,7 +33,8 @@ export const worldOf = (sim: { phase: Phase; world: World }): World => (sim.phas
 
 export class Scout {
   /** Steps recorded. After `done`, state of the world exists for steps 0..n-1. */
-  n = 0; done = false; impact = -1; doom = -1; lunar = -1;
+  n = 0; done = false; impact = -1; doom = -1; lunar = -1; /** Step at which the globe becomes a city. */ arrive = -1;
+  /** The place it came down in. Empty until then. */ layout: PlaceLayout;
   readonly pos = new Float32Array(LONGEST * 3); readonly vel = new Float32Array(LONGEST * 3); readonly scale = new Float32Array(LONGEST);
   readonly phases: { step: number; phase: Phase }[] = []; readonly falls = new Map<number, Fall>(); readonly moments: Moment[] = [];
   /** The ring ship on the loose: x, y, z per step from ringFrom on, until it lies down. */
@@ -41,11 +43,13 @@ export class Scout {
   readonly dirt: number[] = [];
   private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; private sim: RecordingSim | null; private last = 0;
 
-  constructor(private layout: CityLayout, private frames: readonly InputFrame[]) { this.sim = createSim(layout); this.last = frames.length * INPUT_EVERY + 1200; }
+  constructor(from: Start | PlaceLayout, private frames: readonly InputFrame[]) { const sim = (this.sim = createSim(from)); this.layout = sim.layout; this.last = frames.length * INPUT_EVERY + 1200; }
 
+  /** Down at the edge of the air without a physics engine (it is still loading): not a step further. */
+  private get waits(): boolean { const s = this.sim; return !!s && s.phase === 'orbit' && !!s.globe && s.rocket.pos[1] < 1100 && !physicsReady(); }
   /** Simulate for about `ms` milliseconds or up to a step. Returns true when there is nothing left to find out. */
   work(ms: number, until = Infinity): boolean {
-    const t = performance.now(); while (!this.done && this.n < until && performance.now() - t < ms) this.tick(); return this.done;
+    const t = performance.now(); while (!this.done && this.n < until && !this.waits && performance.now() - t < ms) this.tick(); return this.done;
   }
   dispose(): void { this.sim?.free(); this.sim = null; }
 
@@ -61,8 +65,10 @@ export class Scout {
     const step = this.n, world = worldOf(sim), add = (kind: MomentKind, p: Vec3, size: number, weight: number, id = -1) => this.raw.push({ kind, step, pos: [p[0], p[1], p[2]], world, size, weight, id });
     switch (e.t) {
       case 'phase': this.phases.push({ step, phase: e.phase }); if (e.phase === 'lunar') this.lunar = step; break;
-      case 'satellite': { const s = this.layout.satellites[e.id]; add('satellite', e.pos, s.r, 1.5 + Math.log10(1 + e.value / 1e7) * 2.2, e.id); break; }
+      case 'arrive': this.arrive = step; this.layout = sim.layout; break;
+      case 'satellite': { const s = sim.space.satellites[e.id]; add('satellite', e.pos, s.r, 1.5 + Math.log10(1 + e.value / 1e7) * 2.2, e.id); break; }
       case 'dock': if (e.state === 'contact') add('dock', e.pos, 45, 9); break;
+      case 'wave': add('wave', e.pos, 26, 3 + Math.min(2.5, e.n * 0.12), e.lead); break;
       case 'impact': add(world === 'moon' ? 'moon' : 'impact', e.pos, 24, 30); this.dirt.push(...e.pos, 34, step); break;
       case 'visitor': add('visitor', e.pos, 26, 16, e.id); break; // nobody will believe it without footage
       case 'boom': add('boom', e.pos, 34, 5); this.dirt.push(...e.pos, 34, step); break;
@@ -95,7 +101,7 @@ export class Scout {
   }
 
   /** Rocket or wreck at a fractional step. */
-  ship(s: number, out: Vec3): Vec3 { const a = Math.max(0, Math.min(this.n - 2, s)), i = Math.floor(a), t = a - i, k = i * 3, P = this.pos; for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * (Math.abs(P[k + 5] - P[k + 2]) > 400 ? 0 : t); return out; }
+  ship(s: number, out: Vec3): Vec3 { const a = Math.max(0, Math.min(this.n - 2, s)), i = Math.floor(a), t = a - i, k = i * 3, P = this.pos; for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * (i + 1 === this.arrive ? 0 : t); return out; }
   /** Centre of a falling piece. */
   fall(f: Fall, s: number, out: Vec3): Vec3 { const n = f.path.length / 3, a = Math.max(0, Math.min(n - 1.001, (s - f.from) / PATH)), i = Math.floor(a), t = a - i, k = i * 3, P = f.path; if (n < 2) { for (let q = 0; q < 3; q++) out[q] = P[q]; return out; } for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * t; return out; }
   /** Centre of the rolling ring. */

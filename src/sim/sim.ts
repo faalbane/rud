@@ -1,7 +1,7 @@
 /** The simulation: phases, scoring, explosions, time. Deterministic given the same inputs, on every JS engine. */
 import { CRASH, DOOM_SHOW, FAILSAFE, LAUNCH, STACK, INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
 import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
-import { layoutOf, spaceLayout } from './places/index.ts';
+import { buildLayout, layoutOf, nowhereAt, PLACES, spaceLayout } from './places/index.ts';
 import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { EMPTY } from './empty.ts';
@@ -14,6 +14,7 @@ import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
 import { doomScore, MAX_DOLLARS } from './score.ts';
 import { prepareStatic, staticCity, type StaticCity } from './static.ts';
+import { Tiles } from './tiles.ts';
 import { terrainOf, type Terrain } from './terrain.ts';
 import { len3 } from './vec.ts';
 import { Wreck } from './wreck.ts';
@@ -39,7 +40,7 @@ export const defaultCity = (): CityLayout => layoutOf(1);
 export const createSim = (start: Start | PlaceLayout = LAUNCH): RecordingSim => new RudSim('drop' in start ? start : LAUNCH);
 /** Fills every cache a place needs, in slices of 2 ms or less, so that arriving there costs next to nothing. */
 export function* prepare(n: number): Generator<void, void, void> {
-  const L = layoutOf(n); yield; yield* prepareStatic(L); terrainOf(L);
+  const L = yield* buildLayout(n); yield; yield* prepareStatic(L); yield; terrainOf(L); yield; new Tiles(L);
 }
 
 /** An expanding shock front. */
@@ -102,7 +103,7 @@ export class RudSim implements RecordingSim {
   private way = 1; private here = 1;
 
   constructor(readonly start: Start = LAUNCH) {
-    this.open(EMPTY); this.flight = new Flight(this);
+    this.open(EMPTY); this.flight = new Flight(this, PLACES, nowhereAt);
     this.emit({ t: 'phase', phase: 'orbit' });
   }
   /** Everything there is to break. */
@@ -313,7 +314,7 @@ export class RudSim implements RecordingSim {
     this.dip(0.16, 0.45); this.detonate('reactor', p[0], p[1], p[2], 8.6, 120, true); this.failsafe('cooling');
   }
   /** Queue the shock wave trailing a supersonic arrival. */
-  boomTrail(x: number, y: number, z: number, mach: number, delay: number): void { if (y < 70) this.echoes.push({ at: this.step + delay, x, y, z, mach }); }
+  boomTrail(x: number, y: number, z: number, mach: number, delay: number): void { if (y < 70) { this.stirred = true; this.echoes.push({ at: this.step + delay, x, y, z, mach }); } }
   private failsafe(id: FailsafeId): void {
     if (this.failsafes & FAILSAFE[id]) return; this.failsafes |= FAILSAFE[id]; this.emit({ t: 'failsafe', id, label: FAILSAFE_LABEL[id], down: this.safeguards });
   }
@@ -488,7 +489,7 @@ export class RudSim implements RecordingSim {
   hash(): number {
     let h = 0x811c9dc5; const f = new Float64Array(1), u = new Uint32Array(f.buffer);
     const add = (x: number) => { f[0] = x; h = Math.imul(h ^ u[0], 0x01000193); h = Math.imul(h ^ u[1], 0x01000193); h ^= h >>> 15; };
-    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); this.globe?.at.forEach(add); for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
+    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); const g = this.globe, d = this.flight; if (g) { g.at.forEach(add); g.frame.forEach(add); add(g.height); } else { add(d.yaw); add(d.pitch); add(d.speed); } for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
     for (const b of this.phys.bodies) { b.pos.forEach(add); b.quat.forEach(add); add(b.dmg); add(b.squash); }
     for (const c of this.destruct.clusters) { c.pos.forEach(add); add(c.cells.length); }
     return h >>> 0;
