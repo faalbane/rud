@@ -19,13 +19,13 @@ import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
 import { ATLAS, FIRST, isNowhere, placeInfo } from './atlas.ts';
 import { el } from './dom.ts';
-import { MEDALS, NAME_MAX, ago, commas, gapText, goalShare, isRude, money, moneyWords, nextGoal, publicPlace, safeName, tally, tidyName } from './format.ts';
+import { MEDALS, NAME_MAX, ago, commas, gapText, goalShare, isRude, money, moneyShort, moneyWords, nextGoal, publicPlace, safeName, tally, tidyName } from './format.ts';
 import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { keyOf, pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
 import { invoiceModel, invoicePaper } from './invoice.ts';
-import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
+import { boxed, canShareFiles, copyPicture, copyText, download, fileStem, postToX, renderShareImage, sendable, shareFile, shareText, shareUrl } from './share.ts';
 
 /** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
 document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
@@ -86,10 +86,13 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const again = () => { if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
   const rewatch = () => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); };
-  const saveImage = async () => {
-    if (!summary) return; const s = signed(summary); toast('Developing the evidence');
-    try { const b = await renderShareImage(s), f = new File([b], `${fileStem(s)}.png`, { type: 'image/png' }); if (matchMedia('(pointer: coarse)').matches && await shareFile(f, s)) return; download(b, f.name); toast('Image saved. Attach it to your post.'); } catch { toast('The image did not develop. Try a screenshot.'); }
-  };
+  /** The picture for a post, made once per run and name, and which of the words go with it. */
+  let card: { of: string; made: Promise<Blob>; url?: string } | null = null, wording = 0;
+  const picture = (s: RunSummary) => { if (card?.of !== s.code) { if (card?.url) URL.revokeObjectURL(card.url); card = { of: s.code, made: renderShareImage(s) }; card.made.catch(() => { card = null; }); } return card; };
+  const saveImage = async () => { if (!summary) return; if (boxed()) { posting = true; postPanel(); return; } const s = signed(summary); try { download(await picture(s).made, `${fileStem(s)}.png`); toast('Picture saved. Attach it to your post.'); } catch { toast('The picture did not develop. Try a screenshot.'); } };
+  /** Some apps take the file from the share sheet and drop what was said about it: then it can be pasted. Call it inside the click, before the sheet opens. */
+  const keepWords = (s: RunSummary) => void copyText(`${shareText(s, wording)} ${shareUrl(s.code)}`);
+  const copyLink = async () => { if (!summary) return; const u = shareUrl(signed(summary).code); toast(await copyText(u) ? 'Link copied. Send it to someone competitive.' : u); };
   /** Whatever leaves the house carries the name the player goes by now, not the one from before the launch. */
   const signed = (s: RunSummary, name = tidyName(nameBox?.value ?? '').trim()): RunSummary => {
     if (!ours(s) || !name || isRude(name) || name === s.name) return s;
@@ -106,24 +109,26 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const moneyShortWord = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1).replace(/\.0$/, '')} B` : `$${Math.round(n / 1e6)} M`);
   const buildInvoice = (s: RunSummary) => {
     nameBox = null; const place = placeInfo(s.place), lost = isNowhere(s.place), doom = isDoom(s.total);
-    const phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 620 ? 3 : innerHeight < 760 ? 4 : innerHeight < 900 ? 6 : 8) : innerHeight <= 480 ? 4 : innerHeight < 760 ? 7 : 9), r = m.rank, who = safeName(s.name);
+    const phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 620 ? 3 : innerHeight < 760 ? 4 : innerHeight < 900 ? 6 : 8) : innerHeight <= 480 ? 4 : innerHeight < 700 ? 6 : innerHeight < 760 ? 7 : innerHeight < 860 ? 8 : 9), r = m.rank, who = safeName(s.name);
     const rival = s.mine && challenge && challenge.code !== s.code && !outdated(challenge.code) ? challenge : null, gap = rival ? s.total - rival.score : 0, here = s.bestHere ?? 0, record = s.mine && !doom && !!place && s.total > here, gold = s.mine && (rival ? gap > 0 : record || s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, ...(place && !doom ? [el('b', {}, place.name), ' '] : []), !s.mine ? (ours(s) ? 'Your crash, once more' : `Filed by ${who}`) : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`)
-      : lost ? 'You missed. All of it.' : record ? (here ? `Your best here, up from ${tally(here)}` : 'Your first claim here') : here > s.total ? `Your best here is ${tally(here)}` : s.isBest ? 'Your best so far' : 'Claim assessed');
-    const side = el('div', { class: 'inv-side' }, el('div', { class: 'head' }, flag, ...goals(s)), el('p', { class: 'rank' }, el('b', {}, r.title), el('span', {}, lost ? 'There are no medals for open country.' : r.quip)),
+      : lost ? 'You missed. All of it.' : record ? (here ? `Your best here, up from ${moneyShort(here)}` : 'Your first claim here') : here > s.total ? `Your best here is ${moneyShort(here)}` : s.isBest ? 'Your best so far' : 'Claim assessed');
+    const form = ours(s) && s.total > 0 && (s.mine || !prefs.filed(s.code)) ? submitForm(s) : null, /** On phones the form is below the fold: this says that there is something to sign, and goes there. */ stand = btn('txt stand', () => { if (form && nameBox && !nameBox.disabled) { nameBox.focus({ preventScroll: true }); form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else go('board'); }); stand.hidden = true;
+    const side = el('div', { class: 'inv-side' }, el('div', { class: 'head' }, el('div', { class: 'top' }, flag, stand), ...goals(s)), el('p', { class: 'rank' }, el('b', {}, r.title), el('span', {}, lost ? 'There are no medals for open country.' : r.quip)),
       el('div', { class: 'acts' }, btn('slab big', again, s.mine ? 'Retry' : 'Beat it', el('kbd', {}, s.mine ? 'R' : 'Space')),
-        btn('slab line away2', () => host.start(), 'Fly somewhere else'), btn('slab line film', rewatch, 'Watch the replay'), btn('slab line clip', () => go('clip'), 'Make a clip'),
-        btn('slab white post', () => { postToX(signed(s)); toast('Posts with a clip attached do better.'); }, el('span', {}, 'Post on'), xMark())),
-      el('div', { class: 'links' }, btn('txt', async () => toast(await copyText(shareUrl(signed(s).code)) ? 'Link copied. Send it to someone competitive.' : shareUrl(s.code)), 'Copy the link'), btn('txt', () => void saveImage(), 'Save the picture'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', () => host.menu(), 'Home')),
-      ours(s) && s.total > 0 && (s.mine || !prefs.filed(s.code)) ? submitForm(s) : null);
+        btn('slab line away2', () => host.start(), 'Fly somewhere else'), el('div', { class: 'two' }, btn('slab line film', rewatch, 'Watch the replay'), btn('slab line clip', () => { posting = false; go('clip'); }, 'Make a clip')),
+        btn('slab white post', () => { posting = true; go('clip'); }, el('span', {}, 'Post on'), xMark())),
+      el('div', { class: 'links' }, btn('txt', () => void copyLink(), 'Copy the link'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', () => host.menu(), 'Home')),
+      form);
+    if (s.total > 0) host.board.rank(s.total).then((n) => { if (!(n > 0 && n <= LISTED)) return; stand.hidden = false; stand.replaceChildren(el('b', {}, `#${commas(n)}`), doom ? ' of all time' : ' worldwide'); if (form && !form.querySelector('button:disabled')) form.querySelector('label')!.textContent = doom ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
     invoice.replaceChildren(el('div', { class: 'inv-wrap' }, el('div', { class: 'inv-slot' }, invoicePaper(m, s.mine ? { tier: s.medal, place: place?.name ?? '' } : null)), side), el('div', { class: 'inv-shade' })); invoice.scrollTop = 0;
     invoice.classList.remove('printing'); void invoice.offsetWidth; invoice.classList.add('printing'); sfx('print'); clearTimeout(stampTimer); stampTimer = window.setTimeout(() => { if (current === 'invoice') sfx(record || s.isBest ? 'record' : 'stamp'); }, 720);
   };
   const submitForm = (s: RunSummary) => {
     const input = el('input', { id: 'rud-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'nickname', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'YOUR NAME', enterkeyhint: 'send' }), label = el('label', { for: 'rud-name' }, 'Put it on the public leaderboard'), msg = el('p', { class: 'msg', role: 'status' }), send = el('button', { type: 'submit', class: 'slab' }, 'File it');
     nameBox = input; input.value = tidyName(host.name()); const say = (t: string, c = '') => { msg.textContent = t; msg.className = `msg ${c}`; };
-    host.board.rank(s.total).then((n) => { if (n > 0 && n <= LISTED && !send.disabled) label.textContent = isDoom(s.total) ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
-    input.addEventListener('input', () => { const t = tidyName(input.value); if (t !== input.value) input.value = t; say(''); });
+    const tidy = () => { const was = input.value, t = tidyName(was); if (t !== was) input.value = t; say(t.replace(/ /g, '').length < was.replace(/\s/g, '').length && was.length <= NAME_MAX ? 'Latin letters only. The adjuster has one typewriter.' : ''); };
+    input.addEventListener('input', (e) => { if (!(e as InputEvent).isComposing) tidy(); }); input.addEventListener('compositionend', tidy);
     return el('form', { class: 'submit', onsubmit: async (e: Event) => {
       e.preventDefault(); const name = tidyName(input.value).trim(); sfx('click');
       if (!name) { say('A name, please. It does not have to be yours.', 'bad'); input.focus(); return; } if (isRude(name)) { say('Compliance has rejected that name.', 'bad'); input.focus(); return; }
@@ -144,26 +149,52 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const note = (title: string, body: string, ...kids: Node[]) => list.replaceChildren(el('li', { class: 'board-note' }, el('b', {}, title), body, el('br'), ...kids));
   /** Far down the list of a place the board only knows the amounts: the run itself is fetched when somebody asks for it. */
   const tape = async (e: BoardEntry) => { const code = e.code || (await (host.board as Partial<FullBoard>).code?.(e.id).catch(() => null)); if (code) watch({ code, name: safeName(e.name), score: e.score }); else toast('That tape is missing. Claims says it never existed.'); };
+  /** One line of the board. n: what stands in front. */
+  const boardRow = (e: Pick<BoardEntry, 'id' | 'name' | 'score' | 'at' | 'code' | 'verified' | 'mine'> & Partial<BoardEntry>, n: string, kind: Board, spot?: string) => {
+    const name = safeName(e.name), nm = el('span', { class: 'b-name' }, name); if (e.verified) { const v = svg('M2 13l7 7L22 4', true); v.removeAttribute('aria-hidden'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Flown again by the referee'); nm.append(v); }
+    const where = placeInfo(e.where ?? 0)?.name; spot ??= isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', ');
+    const b = btn('b-row', () => void tape(e as BoardEntry), el('span', { class: 'b-rank' }, n), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, e.at ? ago(e.at) : ''), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${n ? `${n}. ` : ''}${name}, ${tally(e.score)}. Watch the replay`);
+    return el('li', { class: e.mine ? 'mine' : undefined }, b);
+  };
+  /** The player's best of what this list is about, filed or not. */
+  const ownBest = (kind: Board) => (typeof kind === 'number' ? prefs.best(kind) : kind === 'recent' ? null : prefs.own(kind));
+  const ownRow = (kind: Board, spot: string) => { const o = ownBest(kind)!; return boardRow({ id: 'own', name: host.name() || 'You', score: o.score, at: 0, code: o.code, verified: false, mine: true }, '-', kind, spot); };
+  /** A young season: the next line down is still to be had. */
+  const vacant = (n: number, to: number) => el('li', { class: 'vacant' }, btn('b-row', () => { if (back === 'invoice' && summary) leave(); else launch(to); }, el('span', { class: 'b-rank' }, String(n)), el('span', { class: 'b-name' }, 'Vacant'), el('span', { class: 'b-place' }, 'This could be you. It takes one rocket.'), el('span', { class: 'b-score' }), el('span', { class: 'b-age' }), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Launch')));
   const loadBoard = async (kind: Board) => {
     const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST; for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
     list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
     try {
-      const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return;
-      if (!rows.length) { const fly = btn('slab', () => launch(to), 'Launch'); if (silent) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly); else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly); return; }
-      list.replaceChildren(...rows.map((e, i) => {
-        const name = safeName(e.name), nm = el('span', { class: 'b-name' }, name); if (e.verified) { const v = svg('M2 13l7 7L22 4', true); v.removeAttribute('aria-hidden'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Flown again by the referee'); nm.append(v); }
-        const where = placeInfo(e.where ?? 0)?.name, spot = isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', ');
-        const b = btn('b-row', () => void tape(e), el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${kind === 'recent' ? '' : `${i + 1}. `}${name}, ${tally(e.score)}. Watch the replay`);
-        return el('li', { class: e.mine ? 'mine' : undefined }, b);
-      })); if (kind !== 'recent') list.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
-    } catch { if (id === loadId) note('No answer', 'The claims department is not picking up.', btn('slab', () => void loadBoard(kind), 'Redial')); } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
+      const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return; const own = ownBest(kind), listed = !own || rows.some((e) => e.mine && e.score >= own.score);
+      if (!rows.length && !own) { const fly = btn('slab', () => launch(to), 'Launch'); if (silent) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly); else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly); return; }
+      if (kind === 'top' || kind === 'doom') prefs.see(kind, rows.slice(0, 10)); const lines = rows.map((e, i) => boardRow(e, kind === 'recent' ? '' : String(i + 1), kind));
+      if (own && !listed) { const n = rows.filter((e) => e.score > own.score).length, sure = n < rows.length || rows.length < (typeof kind === 'number' ? 25 : 100); lines.splice(n, 0, ownRow(kind, prefs.filed(own.code) ? 'Your best' : sure ? `Not filed. Would be #${n + 1}` : 'Your best, not filed')); }
+      if (kind !== 'recent' && rows.length < 10) lines.push(vacant(rows.length + 1, to)); list.replaceChildren(...lines);
+      if (kind !== 'recent') list.querySelector('.mine')?.classList.add('pinned'); // the list opens at the top, one's own line stays in sight at its edge
+    } catch { // nobody picks up: what this browser remembers is better than an empty wall
+      if (id !== loadId) return; const own = ownBest(kind), old = kind === 'top' || kind === 'doom' ? prefs.seen(kind) : [], lines = old.map((e, i) => boardRow(e, String(i + 1), kind, isDoom(e.score) ? undefined : '')); if (own && !old.some((e) => e.mine && e.score >= own.score)) lines.push(ownRow(kind, 'Your best'));
+      note('No answer', `The claims department is not picking up.${lines.length ? ' This is what we remember.' : ''}`, btn('slab', () => void loadBoard(kind), 'Redial')); if (lines.length) { list.firstElementChild!.classList.add('brief'); list.append(...lines); }
+    } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
   };
 
   // ── Clip ──
   const clip = screen('clip', ''), clipIn = el('div', { class: 'clip-in' }); clip.append(clipIn); let format: 'wide' | 'tall' = 'wide', job: AbortController | null = null, videoUrl = ''; const done = new Map<string, Blob>();
   const clipKey = () => `${format}|${summary?.code}`;
+  /** Which half of this screen: the picture with the words for a post, or the film. */
+  let posting = false;
+  const filming = () => { posting = false; if (done.has(clipKey()) && summary) clipDone(summary, done.get(clipKey())!); else clipPick(); };
+  /** What people are going to see, exactly, and the ways it can leave. The picture is on the clipboard as soon as it exists, because X takes no picture from a link: this has to begin inside the click that brought us here. */
+  const postPanel = () => {
+    if (!summary) return; const s = signed(summary), c = picture(s), sheet = sendable('image/png'), box = boxed(), words = el('p', { class: 'words' }, shareText(s, wording)), pic = el('img', { alt: 'Your crash and the bill for it', width: 1200, height: 675 }), tip = el('p', { class: 'fine', role: 'status' }, 'Developing the evidence'), say = (t: string) => { if (tip.isConnected) tip.textContent = t; };
+    const send = async () => { keepWords(s); try { if (!await shareFile(new File([await c.made], `${fileStem(s)}.png`, { type: 'image/png' }), s, shareText(s, wording))) toast('No luck. The buttons below still work.'); } catch { toast('The picture did not develop. Try a screenshot.'); } }, post = () => postToX(s, shareText(s, wording));
+    clipIn.replaceChildren(el('div', { class: 'post' }, el('div', { class: 'card' }, words, pic), el('div', { class: 'ways' }, sheet ? btn('slab big', () => void send(), 'Share') : null, btn(sheet ? 'slab white' : 'slab big', post, 'Post on', xMark()), btn('slab line', () => { sfx('hover'); filming(); }, 'Make a clip'), el('div', { class: 'links' }, btn('txt', () => { words.textContent = shareText(s, ++wording); }, 'Other words'), btn('txt', () => void copyLink(), 'Copy link'), box ? null : btn('txt', () => void saveImage(), 'Save picture'), btn('txt', () => leave(), 'Back')), tip)));
+    c.made.then((b) => { pic.src = c.url ??= URL.createObjectURL(b); }, () => say('The picture did not develop. A screenshot of the bill works too.'));
+    if (sheet) void c.made.then(() => say('Share hands picture, words and link to the app you pick. If it loses the words, paste them: they are on your clipboard.'), () => undefined); else void copyPicture(c.made).then((ok) => { if (card === c) say(ok ? 'The picture is on your clipboard. Paste it into the post.' : box ? 'Hold the picture to save it, then add it to the post.' : 'Save the picture and add it to the post. It does better that way.'); });
+    clipIn.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true });
+  };
   const clipPick = () => {
     const opt = (f: 'wide' | 'tall', size: string, t: string) => { const b = btn(f, () => { format = f; clipPick(); }, el('i', summary?.still ? { style: `background-image:url(${summary.still})` } : {}, size), t); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(format === f)); return b; };
+    if (boxed() && !sendable('video/mp4')) { clipIn.replaceChildren(el('h2', {}, 'No cameras in here'), el('p', {}, 'The app you came from does not let files out. Open this crash in your browser and film it there.'), el('div', { class: 'clip-acts' }, btn('slab', () => void copyLink(), 'Copy the link'), btn('slab line', () => leave(), 'Back'))); return; } // nothing can be downloaded there
     clipIn.replaceChildren(el('h2', {}, 'Make a clip'), el('p', {}, 'We fly your crash again and film it properly, with sound.'), el('div', { class: 'formats', role: 'radiogroup', 'aria-label': 'Clip format' }, opt('wide', '16:9', 'Wide'), opt('tall', '9:16', 'Tall')), el('div', { class: 'clip-acts' }, btn('slab', () => void render(), 'Film it'), btn('slab line', () => leave(), 'Back')));
   };
   const render = async () => {
@@ -179,8 +210,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     const notes = (b as Blob & { notes?: readonly string[] }).notes ?? [], quiet = notes.includes('silent') ? 'This browser left the sound out. ' : '';
     URL.revokeObjectURL(videoUrl); videoUrl = URL.createObjectURL(b); const ext = b.type.includes('webm') ? 'webm' : 'mp4', f = new File([b], `${fileStem(s)}.${ext}`, { type: b.type || 'video/mp4' }), native = canShareFiles(f) && matchMedia('(pointer: coarse)').matches;
     const v = el('video', { src: videoUrl, controls: true, loop: true, muted: true, autoplay: true, playsinline: true, 'aria-label': 'Your clip' }); v.muted = true; const save = () => { download(b, f.name); };
-    clipIn.replaceChildren(el('h2', {}, tally(s.total)), v, el('div', { class: 'clip-acts' }, native ? btn('slab', async () => { if (!await shareFile(f, s)) save(); }, 'Share') : btn('slab', save, 'Download'), btn('slab white', () => { if (!native) save(); postToX(s); }, 'Post on', xMark()), native ? btn('slab line', save, 'Download') : null, btn('slab line', () => leave(), 'Back')),
-      el('p', { class: 'fine' }, quiet + (notes.includes('webm') ? 'This browser can only film WebM, which X does not take. Current Chrome, Edge or Safari will give you an MP4.' : native ? 'Share sends the video straight to the app you pick.' : 'X cannot take the video from a link. The file downloads, X opens: drag the file into the post.')));
+    clipIn.replaceChildren(el('h2', {}, tally(s.total)), v, el('div', { class: 'clip-acts' }, native ? btn('slab', async () => { keepWords(s); if (!await shareFile(f, s, shareText(s, wording))) save(); }, 'Share') : btn('slab', save, 'Download'), btn('slab white', () => { if (!native) save(); postToX(s, shareText(s, wording)); }, 'Post on', xMark()), native && !boxed() ? btn('slab line', save, 'Download') : null, btn('slab line', () => leave(), 'Back')),
+      el('p', { class: 'fine' }, quiet + (notes.includes('webm') ? 'This browser can only film WebM, which X does not take. Current Chrome, Edge or Safari will give you an MP4.' : native ? 'Share sends the video straight to the app you pick. Words and link are on your clipboard, in case it loses them.' : 'X cannot take the video from a link. The file downloads, X opens: drag the file into the post.')));
   };
 
   // ── Run & replay ──
@@ -250,13 +281,14 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       if (data && 'challenge' in data && !(data.challenge && flown.has(data.challenge.code))) challenge = data.challenge ?? null; // nobody is dared to beat a run they have just flown
       if (id === 'board' && (current === 'menu' || current === 'invoice')) back = current; if (id !== current && pending && id !== 'menu') pending = null;
       if (id === 'invoice' && !summary) id = 'menu'; if (id !== 'replay') rewatching = null;
-      if (id === 'invoice' && fresh) { back = 'invoice'; done.clear(); buildInvoice(summary!); } else if (id === 'invoice') invoice.classList.remove('printing');
+      if (id === 'invoice' && fresh) { back = 'invoice'; done.clear(); wording = 0; buildInvoice(summary!); } else if (id === 'invoice') invoice.classList.remove('printing');
       if (id === 'menu') { back = 'menu'; if (!pending) home.going(false); home.dare(challenge, challenge ? (outdated(challenge.code) ? 'outdated' : 'fine') : location.hash.startsWith('#r=') ? 'torn' : 'fine'); home.sync(); home.refresh(); } if (id === 'board') void loadBoard(current === 'invoice' && summary ? (isDoom(summary.total) ? 'doom' : placeInfo(summary.place) ? summary.place : 'top') : 'top');
-      if (id === 'clip') { format = innerHeight > innerWidth ? 'tall' : 'wide'; if (done.has(clipKey()) && summary) clipDone(summary, done.get(clipKey())!); else clipPick(); } else if (current === 'clip') clipIn.replaceChildren();
+      if (id === 'clip') { format = innerHeight > innerWidth ? 'tall' : 'wide'; if (!posting) filming(); } else if (current === 'clip') clipIn.replaceChildren();
       const a = document.activeElement; if (a instanceof HTMLElement && (ui.contains(a) || home.el.contains(a)) && id !== current) a.blur(); // a hidden button must not eat the next SPACE
       for (const [k, s] of S) { const on = k === id; if (k === 'menu') s.classList.toggle('away', !on); else s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
       if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
       if (id === 'invoice') invoice.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true }); // Retry is what Enter does
+      if (id === 'clip' && posting) postPanel();
     },
     setLoading() { if (phase === 'fresh') { phase = 'loading'; home.sync(); } },
     setReady() { const p = pending; phase = 'ready'; pending = null; home.sync(); p?.(); },

@@ -270,7 +270,7 @@ export class Game implements GameHost, ReplayHost {
   }
   private draw(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
     ctx.clearRect(0, 0, w, h); this.smudged = true;
-    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, ready: !clip && this.waiting, voyage: this.ctx.voyage, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset, push: clip || this.s?.feed ? undefined : this.director.push });
+    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, where: clip ? this.clip?.film.scout.layout.def.n : 0, replay: !clip && !!this.s?.feed, ready: !clip && this.waiting, voyage: this.ctx.voyage, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset, push: clip || this.s?.feed ? undefined : this.director.push });
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour, voyage: this.ctx.voyage }, now);

@@ -70,8 +70,8 @@ export function ago(unix: number, now = Date.now() / 1000): string {
 }
 
 export const NAME_MAX = 16;
-/** Drops anything a replay tag may not contain. */
-export const tidyName = (s: string): string => s.replace(/[^A-Za-z0-9_ .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX);
+/** Drops anything a replay tag may not contain. Letters lose their accents first: Zoë is Zoe, not Zo. */
+export const tidyName = (s: string): string => s.normalize('NFKD').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/[^A-Za-z0-9_ .-]/g, '').replace(/\s+/g, ' ').slice(0, NAME_MAX);
 
 export { isRude };
 /** Names from the network: same rules, but never blank. */
