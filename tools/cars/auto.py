@@ -159,6 +159,9 @@ def far_car(b, zA, zC, cowl, ytop, rtop, rlow, zf, zr, R, k, c):
         F += [[(C[j][0], yl - d, C[j][1]), (C[j + 1][0], yl - d * .8, C[j + 1][1]), (C[j + 1][0], yl + d * 1.2, C[j + 1][1]), (C[j][0], yl + d, C[j][1])] for j in (0, 1)]
         for f, m, p in zip(F, (PAINT, PAINT, GLOSS, *((HEAD if e < 0 else BRAKE,) * 2)), (P_BODY, P_BODY, P_BODY, *((P_LFR if e < 0 else P_LRR,) * 2))): f = quads([f], m, p, 20); N_.append(f if (f.N[..., 2].mean() > 0) == (e > 0) else f.flip())
     xo = b.W / 2 - .02; N_ += [lathe([(R, xo - .20), (R, xo), (R * .62, xo + .004)], 12, TYRE, 'x').at(0, R, z) for z in (zf, zr)] + [disc(R * .62, 10, RIM if c.get('rimm') is None else c['rimm'], h=xo + .004).at(0, R, z) for z in (zf, zr)]; return join(N_)
+def far_box(w, y0, y1, z0, z1, m, part=P_LOAD):
+    """Right half of a plain box, for the far level: side, roof, back, front."""
+    return quads([[(w, y0, z1), (w, y0, z0), (w, y1, z0), (w, y1, z1)], [(0, y1, z1), (w, y1, z1), (w, y1, z0), (0, y1, z0)], [(0, y0, z1), (w, y0, z1), (w, y1, z1), (0, y1, z1)], [(w, y0, z0), (0, y0, z0), (0, y1, z0), (w, y1, z0)]], m, part, 20)
 def on_side(b, pts, w, m, part, lift=.0006, sign=1):
     """A closed painted line on the flank: pts in (z, y)."""
     P = A(pts); n = unit(np.roll(P, -1, 0) - np.roll(P, 1, 0)); n = np.stack([n[:, 1], -n[:, 0]], 1); R = [P + n * w / 2, P - n * w / 2]; q = sheet([np.stack([b.xat(r[:, 0], r[:, 1]) + lift, r[:, 1], r[:, 0]], 1) for r in R], m, part, 60, (False, True)); q = q if q.N[..., 0].mean() > 0 else q.flip(); return q if sign > 0 else q.mirror()

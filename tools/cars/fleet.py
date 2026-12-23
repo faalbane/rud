@@ -135,14 +135,14 @@ def sign(k, x, y, z, w, h, d, cell, m=SIGN):
     k.whole.append(rbox((w + .03, .02, d + .03), .008, PLASTIC, P_ROOF, (x, y + .01, z))); k.whole.append(rbox((w, h, d), .02, m, P_ROOF, (x, y + .02 + h / 2, z)))
     for s in (1, -1): q = plate(outline([(-w / 2 + .015, -h / 2 + .012), (w / 2 - .015, -h / 2 + .012), (w / 2 - .015, h / 2 - .012), (-w / 2 + .015, h / 2 - .012)]), 'z', 0, .0006, PLATE, P_ROOF, uv=(cell[0], cell[3], cell[2], cell[1]), back=False); k.whole.append((q if s > 0 else q.rot('y', 180)).at(x, y + .02 + h / 2, z + s * (d / 2 + .0008)))
 def taxi():
-    c = dict(SEDAN, rim='steel', rimm=GREYP); c['extra_cuts'] = lambda b, s, k, e: decal(s, -.86, 1.02, .60, .72, CELL['taxi']); k = scaled(build(c, 'taxi'), 1.88 / 1.86, 1.485 / 1.45, 4.9 / 4.8); sign(k, 0, 1.478, .18, .62, .125, .22, CELL['sign']); k.info.update(L=4.9, W=1.88, H=1.62); return k
+    c = dict(SEDAN, rim='steel', rimm=GREYP); c['extra_cuts'] = lambda b, s, k, e: decal(s, -.86, 1.02, .60, .72, CELL['taxi']); k = scaled(build(c, 'taxi'), 1.88 / 1.86, 1.485 / 1.45, 4.9 / 4.8); sign(k, 0, 1.478, .18, .62, .125, .22, CELL['sign']); k.far = join([k.far, far_box(.31, 1.49, 1.615, .07, .29, CREAM, P_ROOF)]); k.info.update(L=4.9, W=1.88, H=1.62); return k
 def beacon(k, y, z, w=1.12):
     k.whole.append(rbox((w, .035, .27), .012, GLOSS, P_ROOF, (0, y + .02, z)))
     for i, m in enumerate((BEACONR, BEACONR, BEACONW, BEACONB, BEACONB)): k.whole.append(rbox((w / 5 - .012, .075, .25), .025, m, P_ROOF, ((i - 2) * w / 5, y + .073, z)))
 def police():
     c = dict(SEDAN, rim='steel', rimm=RIMDARK)
     def cuts(b, s, k, e): r = np.isin(s.p, (P_DOORR, P_RDOORR)) & (s.m == PAINT); s.m[r] = WHITE; s.region(lambda x, y, z: y - 1.33, lambda q, n: (n[:, 1] > .3) & (s.m == PAINT) & (q[:, 1] > 1.2), m=PAINT); decal(s, -.80, 1.0, .52, .84, CELL['police'])
-    c['extra_cuts'] = cuts; k = scaled(build(c, 'police'), 1.92 / 1.86, 1.47 / 1.45, 5.0 / 4.8); beacon(k, 1.462, .16); zf = -2.5
+    c['extra_cuts'] = cuts; k = scaled(build(c, 'police'), 1.92 / 1.86, 1.47 / 1.45, 5.0 / 4.8); beacon(k, 1.462, .16); k.far = join([k.far, far_box(.55, 1.485, 1.575, .035, .285, BEACONB, P_ROOF)]); zf = -2.5
     k.half.append(tube([(.33, .34, zf - .02), (.33, .50, zf - .10), (.31, .74, zf - .07)], .026, 7, GLOSS, P_FBUMP)); k.whole += [tube([(-.33, y, zf - .09), (.33, y, zf - .09)], .02, 7, GLOSS, P_FBUMP) for y in (.46, .60, .72)]; k.info.update(L=5.0, W=1.92, H=1.60); return k
 def limo():
     c = shift(SEDAN, 3.8); c['len'] = 8.6; c['wid'] = 1.92; c['tall'] = 1.5; e = 1.9; c = with_d(c, zb=.10 - e, posts=(-.62, .62, 1.86), rdoor0=1.90, dark=(1, 2, 3, 4), d0=-.88 - e, trim=CHROME, hip=(.37, .55, .12 - e), rearseat=(.98 + e, .56), finz=1.0 + e, grid=.03); c['grid'] = .030; c['rim'] = 'multi'; k = build(c, 'limo'); k.whole += [bench(.62, LEATHER).rot('y', 90).at(-.55, .56, z) for z in (.1, 1.4)]; k.whole.append(rbox((.4, .3, 2.2), .03, GLOSS, P_IN, (.55, .40, .3))); return scaled(k, 1.92 / 1.86, 1.5 / 1.45, 1.0)

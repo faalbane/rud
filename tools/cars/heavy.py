@@ -35,9 +35,6 @@ def far_hull(b, c, dz):
     for r in c.get('recess', ()):
         if r.get('lens'): P = A([p[:2] for p in r['pts']]); x, y = P.mean(0); w, hh = np.ptp(P, axis=0) * .42; g = quads([[(x + i * w, y + j * hh, float(b.zat(x + i * w, y + j * hh, -1)) - .03) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]], HEAD, P_LFR); q.append(g if g.N[..., 2].mean() < 0 else g.flip())
     return join(q).at(0, 0, dz)
-def far_box(w, y0, y1, z0, z1, m, part=P_LOAD):
-    """Right half of a plain box, for the far level: side, roof, back, front."""
-    return quads([[(w, y0, z1), (w, y0, z0), (w, y1, z0), (w, y1, z1)], [(0, y1, z1), (w, y1, z1), (w, y1, z0), (0, y1, z0)], [(0, y0, z1), (w, y0, z1), (w, y1, z1), (0, y1, z1)], [(w, y0, z0), (0, y0, z0), (0, y1, z0), (w, y1, z0)]], m, part, 20)
 def far_wheels(k):
     for w, at in k.wheels:
         r = float(w.P[..., 1].max()); xo = float(w.P[..., 0].max())
