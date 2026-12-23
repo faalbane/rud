@@ -47,7 +47,7 @@ export function watch(s: RudSim, hand: Hand, name = '', trace = false): Report {
   const x0 = s.wreck.ox, z0 = s.wreck.oz, near: number[] = [];
   for (const v of s.layout.vehicles) { const a = v.mode ? laneX(v, s.time) : 0, dx = (v.mode && v.axis === 0 ? a : v.x) - x0, dz = (v.mode && v.axis === 2 ? a : v.z) - z0; if (dx * dx + dz * dz < 1e4) near.push(v.id); }
   const seen = new Set<string>(), booms: number[] = [], at: number[] = [0], log: string[] = []; let o = none(), far = 0, spent = 0, worst = 0, n = 0, bodies = 0;
-  while (s.settledStep < 0 && s.phase !== 'doom' && n++ < 4000) {
+  while (s.settledStep < 0 && s.phase !== 'doom' && n++ < 6000) {
     if (s.step % INPUT_EVERY === 0) o = hand(s); const t = cpu(); s.tick(o); const ms = cpu() - t; spent += ms; if (ms > worst) worst = ms; bodies = Math.max(bodies, s.phys.activeCount);
     const p = s.rocket.pos, d = Math.hypot(p[0] - x0, p[2] - z0), heard: string[] = []; far = Math.max(far, d);
     for (const e of s.drain()) { if (e.t === 'boom') booms.push(+s.crashSeconds.toFixed(1)); const k = news(e, s, seen); if (k) { heard.push(k); if (s.crashSeconds > at[at.length - 1] + 0.12) at.push(s.crashSeconds); } }
@@ -68,18 +68,19 @@ export function dives(place: number): (Dive & { name: string })[] {
   return out;
 }
 const cash = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(2) + ' B' : (v / 1e6).toFixed(0) + ' M').padStart(8), num = (v: number, w: number, d = 0) => v.toFixed(d).padStart(w);
-const line = (r: Report, booms: string, tail: string) => [r.name.padEnd(22), cash(r.total), ' ' + r.medal, num(r.seconds, 5, 1), num(r.gap, 4, 1), num(r.news, 4, 1), num(r.rest, 5), num(r.far, 4), num(r.near, 4), num(r.share * 100, 4) + '%', num(r.vehicles, 4), num(r.buildings, 3), num(r.down, 3), booms.padEnd(15), num(r.tick, 5, 2), num(r.worst, 5, 1), num(r.bodies, 4), tail].join(' ');
+export const TITLES = `    total md   sec  gap news  rest  far near wreck  veh bld dwn booms              ms   max  act`;
+export const line = (r: Report, before: string, tail: string) => [r.name.slice(0, 22).padEnd(22) + before, cash(r.total), ' ' + +(+r.medal).toFixed(1), num(r.seconds, 5, 1), num(r.gap, 4, 1), num(r.news, 4, 1), num(r.rest, 5), num(r.far, 4), num(r.near, 4), num(r.share * 100, 4) + '%', num(r.vehicles, 4), num(r.buildings, 3), num(r.down, 3), r.booms.join(' ').padEnd(15), num(r.tick, 5, 2), num(r.worst, 5, 1), num(r.bodies, 4), tail].join(' ');
 
 if (process.argv[1]?.includes('measure')) {
   const args = process.argv.slice(2), opt = (n: string) => { const k = args.indexOf(n); return k < 0 ? null : args.splice(k, 2)[1]; }, bot = opt('--bot') ?? 'hunter', trace = args.includes('--trace'), ledger = args.includes('--ledger'), rest = args.filter((a) => !a.startsWith('--')), place = +(rest[0] ?? 1), want = rest[1]?.toLowerCase();
   await initPhysics(); { const s = dive({ place, at: [0, 30, 0] }); for (let k = 0; k < 200; k++) s.tick(none()); s.free(); }
-  console.log(`place ${place}, ${bot}\n${'dive'.padEnd(22)}    total md   sec  gap news  rest  far near wreck  veh bld dwn booms              ms   max  act money (M)`);
+  console.log(`place ${place}, ${bot}\n${'dive'.padEnd(22)}${TITLES} money (M)`);
   const all: Report[] = [];
   for (const d of dives(place)) {
     if (want && !d.name.toLowerCase().includes(want)) continue; let s: RudSim; try { s = dive(d); } catch { console.log(d.name, 'hits nothing'); continue; }
     const r = watch(s, bot === 'idle' ? idle : bot === 'beginner' ? beginner(d.name.length) : hunter, d.name, trace); all.push(r);
-    console.log(line(r, r.booms.join(' '), Object.entries(r.money).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + v).join(', ')));
+    console.log(line(r, '', Object.entries(r.money).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + v).join(', ')));
     if (ledger) for (const i of [...s.ledger.values()].sort((a, b) => b.value - a.value).slice(0, 25)) console.log('    ', cash(i.value), i.label); s.free();
   }
-  if (all.length > 1) { const avg = { ...all[0], name: 'average' }; for (const k of Object.keys(avg) as (keyof Report)[]) if (typeof avg[k] === 'number') (avg as unknown as Record<string, number>)[k] = all.reduce((a, r) => a + (r[k] as number), 0) / all.length; console.log(line(avg, '', '')); }
+  if (all.length > 1) { const avg = { ...all[0], name: 'average', booms: [] as number[] }; for (const k of Object.keys(avg) as (keyof Report)[]) if (typeof avg[k] === 'number') (avg as unknown as Record<string, number>)[k] = all.reduce((a, r) => a + (r[k] as number), 0) / all.length; console.log(line(avg, '', '')); }
 }
