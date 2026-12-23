@@ -37,6 +37,8 @@ interface Upload { sheet: Sheet; made: Made; level: number; skip: number; row: n
 export interface Close { sheet: Sheet; /** Number of the place it shows, 0 = nothing. */ of: number; /** Being fetched for. */ next: number; /** 0..1, fades. */ on: number; goal: number; /** scale and offset of u and v over (longitude, latitude) in radians from the place. */ map: THREE.Vector4; km: number; }
 type Row = { km: number; file: string; box: [number, number, number, number] };
 /** tools/earth/pack.py home: degrees from the point STRAIT stands for. */
+/** A town comes before it. */
+const SHARPER = 4;
 const HOME: Row = { km: 1024, file: 'w/home', box: [-12, -8.5, 12, 8.5] };
 
 export class Maps {
@@ -56,7 +58,7 @@ export class Maps {
   private put(sheet: Sheet, made: Made, done: () => void): void { const skip = Math.round(Math.log2(sheet.w * sheet.h * sheet.channels / made.levels[0].length) / 2); this.up.push({ sheet, made, level: made.levels.length - 1, skip, row: 0, done: () => { sheet.open(skip); done(); } }); }
   /** File(s) into a texture; resolves when the last strip is on the card. */
   private async fill(sheet: Sheet, what: Part[] | Promise<Made>): Promise<void> {
-    const made = await (Array.isArray(what) ? make({ w: sheet.w, h: sheet.h, channels: sheet.channels, parts: what }) : what); if (made.error) { console.warn(`[space3] ${made.error}`); return; }
+    const made = await (Array.isArray(what) ? make({ w: sheet.w, h: sheet.h, channels: sheet.channels, parts: what }, false, SHARPER) : what); if (made.error) { console.warn(`[space3] ${made.error}`); return; }
     await new Promise<void>((done) => this.put(sheet, made, done));
   }
   /** What the first picture needs. Nobody draws yet, so it brings its own clock for the uploads. */

@@ -5,7 +5,8 @@ import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from 
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
 import { buildLayout, placeOf } from './sim/places/index.ts';
 import { landsOn } from './landing.ts';
-import { dive, rehearse } from './sim/dive.ts';
+import { dive } from './sim/dive.ts';
+import { crates } from './sim/physics.ts';
 import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
@@ -97,10 +98,17 @@ export class Game implements GameHost, ReplayHost {
   }
   /** Three megabytes nobody needs before the ground gets close. */
   private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
-  /** A small crash nobody sees: code compiled, display drawn. */
+  /**
+   * A small crash nobody sees, a tick per slice: browsers compile code when it is used, and first use would be the moment of impact. One second of it is enough in all three engines
+   * (tools/lab/rehearse.mjs: no tick over 8 ms in the first real one, and four seconds are no better). What happens in it is what the display is drawn with for the first time.
+   */
   private *rehearsal(place: number): Work {
-    yield* rehearse(place) as Work; const s = dive({ place, at: [0, 30, 0], yaw: 0.6, pitch: -0.65, fuel: 1 }), seen: SimEvent[] = [], eye = new THREE.PerspectiveCamera(60, this.w / this.h, 1, 4000);
-    try { for (let i = 0; i < 12; i++) { yield; s.tick({ sx: 0, sy: 0, burn: false, boom: false }); seen.push(...s.drain()); } eye.position.set(60, 90, 220); eye.lookAt(0, 20, 0); eye.updateMatrixWorld(); yield* this.inked(s, seen, eye, true); } finally { s.free(); }
+    yield* crates() as Work; yield; yield* preparePhysics(place) as Work; yield;
+    const s = dive({ place, at: [0, 30, 0], yaw: 0.6, pitch: -0.65, fuel: 1 }), seen: SimEvent[] = [], eye = new THREE.PerspectiveCamera(60, this.w / this.h, 1, 4000);
+    try {
+      for (let i = 0; i < 60; i++) { yield; s.tick({ sx: i < 30 ? 7 : 0, sy: i > 45 ? 7 : 0, burn: false, boom: i % 50 === 0 && s.boomReady }); if (i === 30) s.boomOf = 1; seen.push(...s.drain()); } s.hash();
+      eye.position.set(60, 90, 220); eye.lookAt(0, 20, 0); eye.updateMatrixWorld(); yield* this.inked(s, seen, eye, true);
+    } finally { s.free(); }
   }
   /**
    * What a 2D canvas draws for the first time (text, outline, shadow, gradient) has the browser build pipelines for it, up to half a second each on a Mac, and the whole picture stands still meanwhile.
