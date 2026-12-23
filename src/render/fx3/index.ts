@@ -9,6 +9,7 @@ import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
 import { makeBlasts } from './blasts.ts';
 import { LOOK, WIND } from './cloud.ts';
+import { smoke as view } from '../director/haze.ts';
 import { ANGLE, BLINDS, BRICK, CHAIR, CLUMP, DESK, FRAME, LUMP, ROD, SCREEN, SHEET, SHELF, SLAB, SPLINTER, TUFT } from './pieces.ts';
 import { E, makeKit, type Emitter, type Flash, type RGB, rnd, SOIL, SOOT, STEAM, STREET, TAU, TIER } from './kit.ts';
 import { BLAST, LAMPS } from './lamps.ts';
@@ -182,6 +183,7 @@ export async function createFx({ renderer, quality, early }: StageCtx & { early?
     for (let i = 0; i < LAMPS; i++) { const f = best[i]; if (f) { P[i].set(f.x, f.y, f.z, f.size); const w = Math.exp(-f.age * 30); C[i].set(f.r + (1 - f.r) * w, f.g + (0.88 - f.g) * w, f.b + (0.7 - f.b) * w).multiplyScalar(f.now); } else C[i].set(0, 0, 0); } const f = best[0]; blast.intensity = f ? f.now : 0; if (f) { blast.pos.set(f.x, f.y, f.z); blast.color.setRGB(f.r, f.g, f.b); }
   };
 
+  view.thickness = (a, b) => S.thickness(a, b); // the cameras look for a free view
   const api: Fx3 = {
     object, distortions: waves, blast, shake: 0, flash: 0, stats: { sprites: 0, layers: 0, debris: 0, fires: 0 },
     *load(l: PlaceLayout): Generator<void, void, void> {

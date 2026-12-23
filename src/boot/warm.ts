@@ -220,7 +220,9 @@ export class Warmer {
 type Put = <K extends string, V>(x: Record<K, V>, k: K, v: V) => void;
 const putter = (undo: (() => void)[]): Put => (x, k, v) => { const was = x[k]; if (was !== v) { x[k] = v; undo.push(() => { x[k] = was; }); } };
 /** At least one of it, wherever it is. */
-function some(m: Drawable, put: Put): void { put(m, 'frustumCulled', false); if (m.count === 0) put(m as { count: number }, 'count', 1); const g = m.geometry as THREE.InstancedBufferGeometry; if (g.isInstancedBufferGeometry && !g.instanceCount) put(g, 'instanceCount', 1); if (!g.drawRange.count) put(g.drawRange, 'count', 3); }
+function some(m: Drawable, put: Put): void { put(m, 'frustumCulled', false); if (m.count === 0) put(m as { count: number }, 'count', 1); const g = m.geometry as THREE.InstancedBufferGeometry; if (g.isInstancedBufferGeometry && !g.instanceCount) put(g, 'instanceCount', 1); if (!g.drawRange.count) put(g.drawRange, 'count', 3);
+  if ((m as unknown as THREE.BatchedMesh).isBatchedMesh) { const B = m as unknown as { _multiDrawStarts: Int32Array; _multiDrawCounts: Int32Array; _multiDrawCount: number }; put(B, '_multiDrawStarts', new Int32Array(1)); put(B, '_multiDrawCounts', new Int32Array([3])); put(B, '_multiDrawCount', 1); } // the list of cars is empty until somebody looks
+}
 export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.Mesh).isMesh || (x as unknown as THREE.Points).isPoints || (x as unknown as THREE.Line).isLine);
 const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };

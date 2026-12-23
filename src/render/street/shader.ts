@@ -157,7 +157,7 @@ void main() {
     float lit = dot(N, uSunDir); vec3 al; t = card(); a = vU.w;
     if (vM.w > 4.0) { vec4 w = leafAt(vV.xy, vV.xy, 3.0); vec3 c = mix(t.rgb * t.a, w.rgb * w.a, vV.z); t.a = mix(t.a, w.a, vV.z); t.rgb = c / max(t.a, 1e-3); } // a picture: two neighbouring sides, blended
     else a *= smoothstep(0.22, 0.34, abs(dot(normalize(cross(dFdx(vW), dFdy(vW))), V))); // a card seen from the side is only a bundle of lines: leave it out
-    a *= edge(t.a); al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.40 + 0.60 * vU.z;
+    a *= edge(t.a); al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.70 + 1.05 * vU.z;
     if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.95, 1.0, 0.45); } else s.albedo = al * vec3(0.60, 0.68, 0.90); s.normal = normalize(s.normal + vec3(0.0, 0.3, 0.0)); } // light comes through a leaf warmer and greener than it goes back, and the sky from both sides
     else if (KIND(${K.bloom})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.85, 0.66, 0.68); s.rough = 0.9; } }
     else if (KIND(${K.fly})) { if (!gl_FrontFacing) s.normal = -N; }

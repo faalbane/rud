@@ -28,7 +28,7 @@ void main() {
   vec3 dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vU), uy = dFdy(vU); float det = ux.x * uy.y - ux.y * uy.x; if (abs(det) > 1e-12 && up > 0.0) n = normalize(n - normalize((dx * uy.y - dy * ux.y) / det) * lean.x - normalize((dy * ux.x - dx * uy.x) / det) * lean.y);
   float metal = 1.0 - face, white = max(sign, ring), nv = clamp(dot(n, v), 0.0, 1.0); vec3 paint = mix(vC.rgb, vec3(0.92), white) * (1.0 - 0.35 * face * smoothstep(0.62, 0.86, vR) * (1.0 - white)), r = reflect(-v, n); r.y = abs(r.y); vec3 sky = rudSky(normalize(r)), h = normalize(v + uSunDir);
   vec3 light = uSunColor * max(dot(n, uSunDir), 0.0) + sh(n), c = paint * light * 0.3183 * face + paint * (0.10 + 0.34 * white) * face; // a little light of its own: it has to read against the sun as well
-  c += sky * mix(vec3(0.04 + 0.5 * pow(1.0 - nv, 5.0)), vec3(0.78, 0.76, 0.72), metal) + uSunColor * (pow(max(dot(n, h), 0.0), 220.0) * mix(2.5, 8.0, metal));
+  c += sky * mix(vec3(0.04 + 0.5 * pow(1.0 - nv, 5.0)), vec3(0.78, 0.76, 0.72), metal) + uSunColor * (pow(max(dot(n, h), 0.0), 220.0) * mix(0.06, 8.0, metal));
   gl_FragColor = vec4(rudFog(c, vW, cameraPosition, 1.0), 1.0);
 }`;
 
