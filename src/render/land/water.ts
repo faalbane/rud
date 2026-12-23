@@ -22,18 +22,19 @@ ${FILTER_GLSL}${LAND_FIELD_GLSL}
 void main() {
   vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), out_ = smoothstep(uRim.x, uRim.y, max(abs(p.x), abs(p.y)));
   // slopes of the waves: swell, chop, ripples, each on its own way; the parts below a pixel are gone from the pictures and come back as roughness
-  vec2 g1 = mat2(0.819, 0.574, -0.574, 0.819) * p, g3 = mat2(0.35, -0.937, 0.937, 0.35) * p; float big = texture2D(tNoise, g3 / 900.0 + t * 0.0004).r * 0.7 + texture2D(tNoise, p / 330.0 - t * 0.0011).g * 0.5; // gusts
+  vec2 g1 = mat2(0.819, 0.574, -0.574, 0.819) * p, g3 = mat2(0.35, -0.937, 0.937, 0.35) * p; vec4 G = texture2D(tNoise, g3 / vec2(1500.0, 420.0) + t * 0.0004), g = texture2D(tNoise, p / 330.0 - t * 0.0011); float big = G.r * 0.7 + g.g * 0.5, slick = smoothstep(0.54, 0.70, G.g * 0.75 + g.r * 0.3) * (1.0 - 0.6 * vOpen); // gusts, and the smooth streaks between them
   vec4 A = texture2D(tWave, g1 / 171.0 + vec2(-0.031, -0.018) * t * 0.6), B = texture2D(tWave, p / 47.0 + vec2(-0.055, -0.041) * t), C = texture2D(tWave, g3 / 13.7 + vec2(0.071, -0.105) * t), D = texture2D(tWave, g1 / 3.9 + vec2(-0.20, -0.13) * t);
-  vec4 amp = vec4(0.10, 0.17, 0.20, 0.15) * mix(vec4(0.35, 0.50, 0.75, 0.9), vec4(1.0), vOpen) * (0.55 + 0.75 * big), see = clamp(1.35 - f / vec4(22.0, 6.5, 2.0, 0.55), 0.0, 1.0); amp *= 1.0 - 0.45 * out_;
+  vec4 amp = vec4(0.13, 0.20, 0.21, 0.16) * mix(vec4(0.45, 0.60, 0.80, 0.9), vec4(1.0), vOpen) * (0.50 + 0.85 * big) * (1.0 - vec4(0.15, 0.45, 0.70, 0.80) * slick), see = clamp(1.35 - f / vec4(22.0, 6.5, 2.0, 0.55), 0.0, 1.0); amp *= 1.0 - 0.45 * out_;
   vec2 a = (A.rg * 2.0 - 1.0) * amp.x, b = (B.rg * 2.0 - 1.0) * amp.y, c = (C.rg * 2.0 - 1.0) * amp.z, e = (D.rg * 2.0 - 1.0) * amp.w; a = vec2(a.x * 0.819 + a.y * 0.574, -a.x * 0.574 + a.y * 0.819); c = vec2(c.x * 0.35 - c.y * 0.937, c.x * 0.937 + c.y * 0.35) * vec2(1.0, 1.0); vec2 s = a + b + c + e;
   float lost = dot(amp * amp * 0.17, 1.0 - see * see) + 0.0006, foam = 0.0;
   // rings of whatever fell in: a packet of waves running outwards, its crests faster than the packet
   for (int i = 0; i < uRings; i++) { vec4 r = uRing[i]; float age = t - r.z; if (age > 11.0 || age < 0.0) continue; vec2 v = p - r.xy; float q = length(v), front = 1.5 + age * (5.0 + 2.0 * r.w), w = 1.6 + age * 1.5, k = exp(-pow((q - front) / w, 2.0)) * r.w * exp(-age * 0.36), ph = (q - front * 1.7) * 6.2831 / (1.4 + 0.42 * age); if (k < 0.004) continue; s += v / max(q, 0.1) * cos(ph) * k * 0.62 * clamp(1.5 - f / (0.5 + 0.15 * age), 0.0, 1.0); lost += k * k * 0.02; foam = max(foam, smoothstep(0.35, 0.9, k + 0.4 * (C.a - 0.5)) + r.w * smoothstep(front * 0.9 + 1.0, 0.0, q) * exp(-age * 0.9) * 1.3); }
   vec3 N = normalize(vec3(-s.x, 1.0, -s.y)); float rough = clamp(sqrt(sqrt(lost) * 0.9), 0.10, 0.42), nv = max(dot(N, V), 0.02); vec3 R = reflect(-V, N); R.y = abs(R.y) + sqrt(lost) * 0.42; R = normalize(R); // facets that lean towards us show more of the higher sky
-  float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) / (1.0 + 5.0 * sqrt(lost)), sun_ = rudShadow(vW, vec3(0.0, 1.0, 0.0)); vec2 open = rudOpen(vW, vec3(0.0, 1.0, 0.0)); vec3 up = rudSH(vec3(0.0, 1.0, 0.0)) * mix(open.r, 1.0, 0.25), sun = uSunColor * sun_ * max(uSunDir.y, 0.0);
+  float sg = sqrt(lost), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sg)) / (1.0 + 22.7 * pow(sg, 1.5)), sun_ = rudShadow(vW, vec3(0.0, 1.0, 0.0)); vec2 open = rudOpen(vW, vec3(0.0, 1.0, 0.0)); vec3 up = rudSH(vec3(0.0, 1.0, 0.0)) * mix(open.r, 1.0, 0.25), sun = uSunColor * sun_ * max(uSunDir.y, 0.0);
   // what comes up from below: the colour of deep water, the ground where it is shallow
-  float deep = town > 0.5 ? 3.0 : max(off, 0.0) * 0.20 + 0.05; vec3 through = exp(-vec3(0.62, 0.20, 0.17) * deep * (1.0 + 1.0 / max(V.y, 0.3))), bed = mix(vec3(0.33, 0.27, 0.18), vec3(0.10, 0.10, 0.07), town); vec3 body = mix(uDeep * (0.85 + 0.5 * big), vec3(0.010, 0.030, 0.040), out_);
-  vec3 col = (mix(body, bed, through * (1.0 - town * 0.7)) + vec3(0.004, 0.018, 0.014) * smoothstep(0.5, 0.95, B.b * 0.6 + A.b * 0.4) * vOpen) * (up + sun) * 0.3183;
+  float deep = max(off, 0.0) * 0.20 + 0.05 + town * 4.0; vec3 through = exp(-uMurk * deep * (1.0 + 1.0 / max(V.y, 0.3))), bed = mix(vec3(0.24, 0.20, 0.14), vec3(0.10, 0.10, 0.07), town), body = uDeep * (0.80 + 0.45 * big) * mix(vec3(1.0), vec3(1.55, 1.40, 1.08), smoothstep(110.0, 5.0, off) * (0.6 + 0.8 * g.g)); // stirred up mud along the shore
+  float face = clamp(dot(s, V.xz) / max(V.y, 0.35), -0.6, 0.9) * (1.0 - out_); body = mix(body * (1.0 + 1.1 * face), vec3(0.010, 0.030, 0.040), out_ * 0.8); // a wave that leans towards us shows its inside, one that leans away the sky
+  vec3 col = (mix(body, bed, through) + vec3(0.004, 0.018, 0.014) * smoothstep(0.5, 0.95, B.b * 0.6 + A.b * 0.4) * vOpen) * (up + sun) * 0.3183;
   vec3 refl = rudReflect(vW, R, rough);
   // the quay stands upside down in the water
   if (town > 0.05 && off < 40.0 && off > -1.0) { vec2 g = vec2(shoreOf(landAt(p + vec2(3.0, 0.0))) - shoreOf(landAt(p - vec2(3.0, 0.0))), shoreOf(landAt(p + vec2(0.0, 3.0))) - shoreOf(landAt(p - vec2(0.0, 3.0)))) / 6.0; float to = dot(R.xz, g), h = max(off, 0.05) * R.y / max(to, 1e-3), k = town * smoothstep(0.05, 0.2, to) * smoothstep(3.5, 3.0, h) * smoothstep(40.0, 20.0, off); vec2 n = -normalize(g + 1e-5); refl = mix(refl, uQuay * 0.3183 * mix(0.45, 1.0, smoothstep(0.2, 1.2, h)) * (uSunColor * max(dot(vec3(n.x, 0.0, n.y), uSunDir), 0.0) + rudSH(vec3(n.x, 0.0, n.y))), k); }
@@ -45,6 +46,11 @@ void main() {
   gl_FragColor = vec4(rudFog(col, vW, cameraPosition, 1.0), mix(1.0, 0.35 + foam * 0.65, smoothstep(700.0, 260.0, dist)));
 }`;
 
+/** Colour of deep water (linear albedo), and how fast each colour is lost in it, per metre. */
+const BODY: Record<string, readonly number[]> = {
+  sea: [0.011, 0.036, 0.050, 0.62, 0.20, 0.17], losangeles: [0.016, 0.042, 0.054, 0.70, 0.26, 0.22], newyork: [0.026, 0.044, 0.050, 1.5, 0.95, 1.0], tokyo: [0.022, 0.042, 0.048, 1.4, 0.85, 0.95], paris: [0.040, 0.050, 0.034, 1.7, 1.2, 1.6], cern: [0.020, 0.044, 0.050, 0.9, 0.40, 0.40],
+};
+
 export class Water {
   readonly mesh: THREE.Mesh; private readonly rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)); private next = 0;
   private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() } };
@@ -55,8 +61,10 @@ export class Water {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
   }
-  /** Colour of the water of a place (linear albedo) and how fast the bottom vanishes in it. */
-  place(id: string, half: number, style: number): void { const d = this.u.uDeep.value, m = this.u.uMurk.value.set(0.62, 0.20, 0.17); if (id === 'paris' || id === 'cern') { d.set(0.034, 0.044, 0.024); m.set(1.7, 1.2, 1.7); } else if (id === 'newyork') { d.set(0.022, 0.033, 0.029); m.set(1.5, 0.95, 1.1); } else if (id === 'tokyo') { d.set(0.018, 0.034, 0.030); m.set(1.4, 0.85, 1.0); } else d.set(0.012, 0.036, 0.046); this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset(); }
+  place(id: string, half: number, style: number): void {
+    const [r, g, b, x, y, z] = BODY[id] ?? BODY.sea; this.u.uDeep.value.set(r, g, b); this.u.uMurk.value.set(x, y, z);
+    this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset();
+  }
   update(eye: THREE.Vector3): void { this.u.uEye.value.set(eye.x, eye.z); }
   /** Something fell in. k 0..1.6. */
   splash(x: number, z: number, time: number, k: number): void { this.rings[this.next++ % RINGS].set(x, z, time, Math.min(k, 1.6)); this.u.uRings.value = Math.min(RINGS, this.next); }

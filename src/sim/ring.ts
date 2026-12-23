@@ -37,7 +37,7 @@ export class Ring {
       if (!b.wet) { b.wet = true; b.burning = false; sim.emit({ t: 'splash', pos: [p[0], WATER_Y, p[2]], strength: 3 }); }
       this.speed *= 0.985; if (p[1] < WATER_Y - R) { this.down = b.asleep = b.hidden = true; v[0] = v[1] = v[2] = 0; } return;
     }
-    this.plough(); sim.phys.bowl(p[0] - this.hx * 6, 4, p[2] - this.hz * 6, p[0] + this.hx * 12, 4, p[2] + this.hz * 12, v[0], 0, v[2], 7);
+    this.plough(); sim.phys.bowl(p[0] - this.hx * 6, 4, p[2] - this.hz * 6, p[0] + this.hx * 12, 4, p[2] + this.hz * 12, v[0], 0, v[2], 7, false);
     if (this.lean > 1.45) this.flop();
   }
   /** Everything the rim runs into goes. */

@@ -73,11 +73,11 @@ export class Flight {
   }
   private limits(): void {
     const { rocket: r, layout: { bounds: b } } = this.sim, p = r.pos, D = DIVE; if (this.speed < D.STALL) this.pitch -= (1 - this.speed / D.STALL) * 90 * DEG * SIM_DT;
-    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2;
+    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE;
     this.stray = out && (r.vel[0] * x + r.vel[2] * z) / l < 0.6 * this.speed * dcos(this.pitch) ? this.stray + SIM_DT : Math.max(0, this.stray - 2 * SIM_DT);
     if (this.stray > D.STRAY) { const most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); if (p[1] > 200) this.pitch += clamp(-datan2(p[1] - 200, l) - this.pitch, -most, most); } // home is where the invoice is
     this.dry = r.fuel > 0 ? 0 : this.dry + SIM_DT; // without an engine it can hold its nose up for a while, then no more
-    const n = clamp(this.pitch, -GLOBE.NOSE * DEG, (this.dry ? clamp(D.DRY_NOSE - D.DRY_SINK * this.dry, D.DRY_LEAST, GLOBE.NOSE) : GLOBE.NOSE) * DEG); if (n !== this.pitch) { this.pitch += (n - this.pitch) * LIMIT; this.helm.climb = 0; }
+    const high = Math.min(GLOBE.NOSE, Math.max(D.DRY_LEAST, GLOBE.NOSE - (p[1] - D.ROOF) / 5), this.dry ? Math.max(D.DRY_LEAST, D.DRY_NOSE - D.DRY_SINK * this.dry) : GLOBE.NOSE), n = clamp(this.pitch, -GLOBE.NOSE * DEG, high * DEG); if (n !== this.pitch) { this.pitch += (n - this.pitch) * LIMIT; this.helm.climb = 0; }
   }
 
   // ───────────── flying low ─────────────
