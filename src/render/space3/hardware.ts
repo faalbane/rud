@@ -7,7 +7,9 @@ import type { BodyState, SatelliteDef, SimEvent, SimView, SpaceLayout, Vec3 } fr
 import { AIR_GLSL, LIGHT } from '../light/index.ts';
 import type { FrameCtx } from '../module.ts';
 import type { Eye } from './eye.ts';
-import { Kit, ringShip, single } from './kit.ts';
+import { work } from '../../boot/crew.ts';
+import { once } from '../../boot/once.ts';
+import { models, type Shape } from './kit.ts';
 
 const VERT = /* glsl */ `attribute vec4 color, aSurf, aPiece; uniform vec4 uHit, uFrom, uPart; varying vec3 vO, vNo, vN, vW; varying vec4 vC, vS; varying vec2 vHot; // uPart: pieces from here to there, 1 = they stay where they are, metres per second squared
 vec3 h31(float p) { vec3 q = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -63,9 +65,14 @@ const BITE = { RIM: 36, SLOW: 20, FAST: 34, MORE: 15, MOST: 80, NEAR: 150, MOON:
 interface Thing { def: SatelliteDef; key: string; mesh: THREE.Mesh; axis: THREE.Vector3; spin: number; size: number; start: THREE.Quaternion; ball: Vec3 }
 interface Burst { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; born: number; v: THREE.Vector3 }
 
+function geometry(s: Shape): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nor, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(s.col, 4, true)); g.setAttribute('aSurf', new THREE.BufferAttribute(s.surf, 4, true));
+  if (s.cut) g.setAttribute('aPiece', new THREE.BufferAttribute(s.cut, 4)); g.setIndex(new THREE.BufferAttribute(s.idx, 1)); const [x, y, z, r] = s.ball; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r); return once(g);
+}
+
 export class Hardware {
   readonly object = new THREE.Group(); readonly things: Thing[] = [];
-  private jobs: (() => void)[] = []; private whole = new Map<string, THREE.BufferGeometry>(); private mat: THREE.ShaderMaterial; private pool: Burst[] = []; private next = 0; private time = 0;
+  private whole = new Map<string, THREE.BufferGeometry>(); private mat: THREE.ShaderMaterial; private pool: Burst[] = []; private next = 0; private time = 0;
   private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private v = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1); private near: THREE.BufferGeometry | null = null;
   /** What the ring ship has lost: everything nearer than r to `from`, since when. */ private rest: THREE.ShaderMaterial; private bite = { r: 0, from: new THREE.Vector3(), born: 0, down: false };
   readonly shared = { ...LIGHT, uEarth: { value: new THREE.Vector3(0.3, 0.4, 0.55) }, uPlace: { value: new THREE.Vector3(0.55, 0, 0) }, tBillow: { value: null as THREE.Texture | null } };
@@ -78,19 +85,16 @@ export class Hardware {
     }
     for (let i = 0; i < POOL; i++) { const mat = i ? make() : this.mat.clone(); mat.uniforms = { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() }, uPart: { value: new THREE.Vector4(-1, 1e9, 0, 0) } }; const mesh = new THREE.Mesh(none, mat); mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.object.add(mesh); this.pool.push({ mesh, mat, born: -1, v: new THREE.Vector3() }); }
   }
-  /** Fetches the models; update() unpacks one per frame. */
+  /** Fetches the models. A worker unpacks them; where there are none, the page does. */
   load(url: string): Promise<void> {
-    return (this.ready = Kit.open(url).then((kit) => new Promise<void>((done) => {
-      const give = (key: string, g: THREE.BufferGeometry): void => { this.whole.set(key, g); for (const t of this.things) if (t.key === key) t.mesh.geometry = g; };
-      for (const key of new Set(this.things.map((t) => t.key))) if (key !== 'ringship') this.jobs.push(() => give(key, single(kit.model(key === 'station' ? 's_truss' : key === 'hotel' ? 's_station' : `s_${key}`))));
-      this.jobs.push(...ringShip(kit, 1, (g) => give('ringship', g)), ...(this.fine ? ringShip(kit, 0, (g) => { this.near = g; }) : []), done);
-    })));
+    const give = (s: Shape): void => { const g = geometry(s); if (s.near) { this.near = g; return; } this.whole.set(s.key, g); for (const t of this.things) if (t.key === s.key) t.mesh.geometry = g; };
+    const order = { url: new URL(url, location.href).href, keys: [...new Set(this.things.map((t) => t.key))], fine: this.fine }; return (this.ready = work('kit', order, give).catch((e: unknown) => { console.warn('[space] worker', e); return models(order, give); }));
   }
   ready: Promise<void> | null = null;
 
   /** Everything where it is right now. daylight = sun on the ground below, 0..1. */
   update(f: FrameCtx, eye: Eye, daylight: number): void {
-    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, moon = sim.world === 'moon' && !((f.voyage ?? -1) >= 0), U = this.shared; U.uPlace.value.set(moon ? 0.02 : Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); if (moon) U.uEarth.value.set(0.30, 0.29, 0.27); else U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
+    const { sim } = f, on = !!sim.globe, moon = sim.world === 'moon' && !((f.voyage ?? -1) >= 0), U = this.shared; U.uPlace.value.set(moon ? 0.02 : Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); if (moon) U.uEarth.value.set(0.30, 0.29, 0.27); else U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
     for (const t of this.things) {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
       const loose = ring && !on ? torn(sim) : null, nose = !!ring && sim.docked && !sim.rocket.wrecked; // `docked` stays true for the rest of the run, also when the ring has long gone its own way

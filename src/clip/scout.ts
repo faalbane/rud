@@ -108,9 +108,15 @@ export class Scout {
     this.raw.sort((a, b) => b.weight - a.weight); const must = (m: Moment) => m.kind === 'impact' || m.kind === 'moon' || m.kind === 'core' || m.kind === 'launch'; for (const m of this.raw) if (must(m) || !this.moments.some((q) => q.world === m.world && (Math.abs(q.step - m.step) < 26 || (Math.abs(q.step - m.step) < 60 && Math.hypot(q.pos[0] - m.pos[0], q.pos[2] - m.pos[2]) < 45)))) this.moments.push(m);
   }
 
-  /** Between two steps: where the `len` steps begin in which most gets broken. */
+  /** Metres the rocket or the wreck covers between two steps. */
+  travel(from: number, to: number): number { let d = 0; const P = this.pos; for (let i = Math.max(1, from); i < Math.min(to, this.n); i++) { const k = i * 3; d += Math.min(12, Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2], P[k + 2] - P[k - 1])); } return d; }
+  /** The spot in the street where most money is lost between two steps, null if nothing much is. */
+  dearest(from: number, to: number): { step: number; pos: Vec3 } | null {
+    const B = this.bills.filter((b) => b.step >= from + 14 && b.step < to - 14 && b.y < 30).sort((a, b) => b.add - a.add).slice(0, 40); let best = 3e6, at = -1; B.forEach((b, i) => { let v = 0; for (const q of B) if (Math.hypot(q.x - b.x, q.z - b.z) < 26) v += q.add; if (v > best) { best = v; at = i; } }); return at < 0 ? null : { step: B[at].step, pos: [B[at].x, 2.6, B[at].z] };
+  }
+  /** Between two steps: where the `len` steps begin in which most gets broken, and the wreck is on its way. */
   busiest(from: number, to: number, len: number): number {
-    if (to - from <= len) return from; let at = from, best = -1; for (let a = from; a <= to - len; a += 6) { let v = 0; for (const b of this.bills) if (b.step >= a && b.step < a + len) v += Math.log10(1 + b.add / 2e4); if (v > best + 0.5) { best = v; at = a; } } return at;
+    if (to - from <= len) return from; let at = from, best = -1; for (let a = from; a <= to - len; a += 6) { let v = 0; for (const b of this.bills) if (b.step >= a && b.step < a + len) v += Math.log10(1 + b.add / 2e4); v += Math.min(60, this.travel(a, a + len)) * 0.15; if (v > best + 0.5) { best = v; at = a; } } return at;
   }
   /** Rocket or wreck at a fractional step. */
   ship(s: number, out: Vec3): Vec3 { const a = Math.max(0, Math.min(this.n - 2, s)), i = Math.floor(a), t = a - i, k = i * 3, P = this.pos; for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * (i + 1 === this.arrive ? 0 : t); return out; }

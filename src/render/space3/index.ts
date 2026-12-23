@@ -29,7 +29,7 @@ export class Space implements PlaceModule {
   /** Pages that only move when they are told to (?freeze: tests, photographs): maps go to the card at once, or a second of fall goes by before the ground is sharp. */ eager = /[?&]freeze\b/.test(location.search);
   private m = new THREE.Matrix4(); private old = 0; /** Its direction, and what is right and up on its disc; ball space. */ private moon = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   constructor(private c: StageCtx) {
-    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, this.disc); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout);
+    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, this.disc); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout, this.eager);
     this.object.add(this.earth.mesh, this.earth.over, this.stars.mesh, this.hardware.object, this.glow.mesh, this.air.mesh); const [m, x, y] = this.moon; m.fromArray(this.layout.moon).normalize(); x.crossVectors(new THREE.Vector3(0, 1, 0), m).normalize(); y.crossVectors(m, x);
   }
   /** What the first picture can do without. */
