@@ -57,7 +57,7 @@ export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999
 
 /**
  * One read of the shadow map. Windows only: Direct3D's compiler flattens every branch around a read that needs derivatives, and is slow enough without that;
- * the map has a single level, so the read without them returns the same. Everywhere else the plain one, which is the fastest there.
+ * the map has a single level, so the read without them returns the same. Everywhere else the plain one, with which all measurements on real machines were made.
  */
 const LIT = typeof navigator === 'object' && /Windows/.test(navigator.userAgent) ? 'textureGrad(tShadow, q, vec2(0.0), vec2(0.0))' : 'texture(tShadow, q)';
 /** Sun, shadow, sky light and reflections one by one. Everything but the finished surface: env.ts hands this to materials that shade themselves. */
