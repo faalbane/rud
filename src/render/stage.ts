@@ -35,7 +35,7 @@ export interface StageModule extends PlaceModule {
 }
 /** Handed to every module. early(): the materials hang on meshes, the files are still on their way: the driver may begin. */
 export interface EarlyCtx extends StageCtx { early(o: THREE.Object3D): void }
-interface Part { slot: Slot; rank: number; /** Has to be filled with a place, and is only seen there. */ local: boolean; city: boolean; m: StageModule | null; made: Promise<void> | null; /** Every program has been drawn. */ built: boolean; /** Place it is filled with, -1 = none, or half of one. */ place: number; /** Place it could not be filled with. */ lame: number; filling: Promise<void> | null }
+interface Part { slot: Slot; rank: number; /** Has to be filled with a place, and is only seen there. */ local: boolean; city: boolean; m: StageModule | null; made: Promise<void> | null; /** Its files did not come. */ lost: boolean; /** Every program has been drawn. */ built: boolean; /** Place it is filled with, -1 = none, or half of one. */ place: number; /** Place it could not be filled with. */ lame: number; filling: Promise<void> | null }
 
 const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/index.ts', './sky/index.ts', './land/index.ts', './build/index.ts', './cars/index.ts', './street/index.ts']) as Record<string, () => Promise<Record<string, PlaceModuleFactory>>>;
 /** File, factory, its turn (ranks up to 9 belong to the place somebody is falling towards), whether it is filled with a place, and whether it is only seen there. */
@@ -55,11 +55,13 @@ export class Stage {
   private moon: MoonModule | null = null; private doom: DoomModule | null = null; private more: Promise<void> | null = null; private moonDay: boolean | null = null;
   /** The Moon will not come (offline, say): never wait for it. */
   stranded = false;
+  /** 1 = dark. */
+  curtain = 0;
 
   /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
   constructor(canvas: HTMLCanvasElement, tier: QualityTier, private off = false, private only: readonly string[] | null = null) {
     const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off); this.work.left = () => this.warm.pending; E.eager = E.build.impatient = off;
-    this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], local: SLOTS[slot][3], city: SLOTS[slot][4], m: null, made: null, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
+    this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], local: SLOTS[slot][3], city: SLOTS[slot][4], m: null, made: null, lost: false, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
@@ -69,14 +71,15 @@ export class Stage {
   /** Everything else. Resolves when the last lamp stands. */
   async rest(): Promise<void> {
     const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
-    for (const r of await Promise.allSettled(all.map((s) => this.make(s)))) if (r.status === 'rejected') console.warn('[stage]', r.reason);
+    await Promise.allSettled(all.map((s) => this.make(s)));
   }
+  /** Files that do not come (a dead line) leave a hole in the picture and are asked for again with the next place. */
   private make(slot: Slot): Promise<void> {
-    const p = this.parts[slot], [file, name] = SLOTS[slot]; return (p.made ??= (async () => {
+    const p = this.parts[slot], [file, name] = SLOTS[slot]; p.lost = false; return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
       const m: StageModule = await (await again(FILES[file]))[name](c);
       p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); await this.fill(p);
-    })());
+    })().catch((e: unknown) => { if (!p.m) { p.made = null; p.lost = true; } console.warn(`[stage] ${slot}`, e); throw e; }));
   }
   /** A module that cannot take a place (lame) is left out of the picture there; trying it again and again would only stop the page. */
   private fill(p: Part): Promise<void> {
@@ -103,9 +106,9 @@ export class Stage {
   }
 
   /** This place is next. While somebody is looking at another one, nothing happens to it: call this from the globe, or behind a cut. */
-  prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.local && p.m) void this.fill(p); }
-  get ready(): number { return Object.values(this.parts).every((p) => (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
-  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.all(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
+  prepare(n: number): void { if (n === this.want) return; this.want = n; this.parts.space.m?.want?.(n); for (const p of Object.values(this.parts)) if (p.lost) this.make(p.slot).catch(() => {}); else if (p.local && p.m) void this.fill(p); }
+  get ready(): number { return Object.values(this.parts).every((p) => p.lost || (p.local && p.lame === this.want) || (p.built && (!p.local || p.place === this.want)) || (this.only && !p.made)) ? this.want : -1; }
+  async finish(n: number): Promise<void> { this.prepare(n); while (this.ready !== n) { await Promise.allSettled(Object.values(this.parts).map((p) => p.made?.then(() => p.filling))); await new Promise((ok) => setTimeout(ok, 10)); } }
 
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
   /** The Moon and the end of the world: hardly any run gets to see them, so they come last. */
@@ -127,7 +130,7 @@ export class Stage {
     this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
     if (end) this.lastDays(D!, f); else if (sim.world === 'moon' || sim.tli > 0) P.fade = Math.max(P.fade, this.moon ? this.moon.transfer(f) : sim.world === 'moon' ? 1 : 0);
     for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
-    E.hold = this.work.busy; E.render(f);
+    P.fade = Math.max(P.fade, this.curtain); E.hold = this.work.busy; E.render(f);
   }
   /** One world at a time: the globe, a city, the Moon, or what is left of the planet. The others cost nothing, not even an update. */
   update(f: FrameCtx, events: readonly SimEvent[]): void {
@@ -171,9 +174,9 @@ export class Stage {
 
   /** Everything as it was before anybody crashed into it. */
   reset(): void { for (const p of Object.values(this.parts)) p.m?.reset?.(); this.moon?.reset?.(); this.doom?.reset?.(); this.engine.chain.reset(); this.engine.shadowDirty = true; }
-  /** Another number of samples: for the driver every program is new again. */
+  /** With another number of samples every program is new to the driver again. */
   setTier(t: QualityTier): void {
-    const E = this.engine, was = E.quality.tier; E.setTier(t); if (E.quality.tier === was) return; this.warm.forget(); void this.lenses();
+    const E = this.engine, was = E.quality.tier, samples = E.twins.hdr.samples; E.setTier(t); if (E.quality.tier === was) return; if (E.twins.hdr.samples !== samples) this.warm.forget(); void this.lenses();
     for (const p of Object.values(this.parts)) if (p.m && p.built) void this.work.add(`${p.slot}: again`, p.rank, this.warm.ready(p.m.object, p.slot));
   }
 }
