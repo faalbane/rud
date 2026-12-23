@@ -231,7 +231,7 @@ export class Game implements GameHost, ReplayHost {
     }
     for (const e of this.events) if (e.t === 'arrive') { this.prepare(e.place); if (s.mine && e.place < 240) prefs.visit(e.place); performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
-    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, 5); if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
+    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, Math.min(10, 300 * dt)); /* a phone that draws 30 pictures a second has half as many to do it in */ if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
     else if (st === 'invoice' && s.encore && over && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
     else if (st === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
   }
