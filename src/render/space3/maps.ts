@@ -3,6 +3,7 @@
  * the player does ever waits for a picture. A better version of a map is written over the coarser one in the same texture; close-ups of a place fade in.
  */
 import * as THREE from 'three';
+import { free } from '../../boot/once.ts';
 import { turn } from '../../boot/warm.ts';
 import type { Quality } from '../../types.ts';
 import type { Made, Part } from './compose.ts';
@@ -93,7 +94,7 @@ export class Maps {
     while (this.up.length && left > 0) {
       const u = this.up[0], { sheet: s, made } = u, at = u.level + u.skip, w = Math.max(1, s.w >> at), h = Math.max(1, s.h >> at), line = w * s.channels, rows = Math.min(h - u.row, Math.max(1, Math.floor(left / line))); if (rows * line > left && left < budget) break;
       s.bind(); s.put(at, u.row, w, rows, made.levels[u.level].subarray(u.row * line, (u.row + rows) * line)); left -= rows * line; u.row += rows;
-      if (u.row >= h) { u.row = 0; if (--u.level < 0) { this.up.shift(); u.done(); } }
+      if (u.row >= h) { u.row = 0; free(made.levels[u.level]); if (--u.level < 0) { this.up.shift(); u.done(); } }
     }
   }
   /** The three close-ups of this place are in the picture (or there are none). */

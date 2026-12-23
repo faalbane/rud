@@ -16,8 +16,10 @@ export interface Moment {
   size: number;
   /** How much it deserves screen time. */
   weight: number;
-  /** satellite, cluster, body or piece id. */
+  /** satellite, cluster, body or piece id; of a wave: the vehicle in front. */
   id: number;
+  /** Which way the thing it is about was going, if that is not the ship. */
+  dir?: Vec3;
 }
 /** A piece of building on its way down. path = centre every PATH steps. */
 export interface Fall { id: number; s: number; cells: number; from: number; to: number; hit: number; half: number; path: number[] }
@@ -41,7 +43,7 @@ export class Scout {
   readonly ring: number[] = []; ringFrom = -1;
   /** Where smoke and dust will come from: x, y, z, radius, step. */
   readonly dirt: number[] = [];
-  private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; private sim: RecordingSim | null; private last = 0;
+  private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
 
   constructor(from: Start | PlaceLayout, private frames: readonly InputFrame[]) { const sim = (this.sim = createSim(from)); this.layout = sim.layout; this.last = frames.length * INPUT_EVERY + 1200; }
 
@@ -62,13 +64,13 @@ export class Scout {
     if (sim.phase === 'settled' || this.n >= Math.min(LONGEST, this.last)) { this.done = true; this.wrapUp(); this.dispose(); }
   }
   private note(e: SimEvent, sim: RecordingSim): void {
-    const step = this.n, world = worldOf(sim), add = (kind: MomentKind, p: Vec3, size: number, weight: number, id = -1) => this.raw.push({ kind, step, pos: [p[0], p[1], p[2]], world, size, weight, id });
+    const step = this.n, world = worldOf(sim), add = (kind: MomentKind, p: Vec3, size: number, weight: number, id = -1, dir?: Vec3) => this.raw.push({ kind, step, pos: [p[0], p[1], p[2]], world, size, weight, id, dir: dir && [dir[0], 0, dir[2]] });
     switch (e.t) {
       case 'phase': this.phases.push({ step, phase: e.phase }); if (e.phase === 'lunar') this.lunar = step; break;
       case 'arrive': this.arrive = step; this.layout = sim.layout; break;
       case 'satellite': { const s = sim.space.satellites[e.id]; add('satellite', e.pos, s.r, 1.5 + Math.log10(1 + e.value / 1e7) * 2.2, e.id); break; }
       case 'dock': if (e.state === 'contact') add('dock', e.pos, 45, 9); break;
-      case 'wave': { const l = this.n + Math.round(e.eta * sim.timeScale / SIM_DT), R = sim.rocket.pos; this.raw.push({ kind: 'wave', step: l, pos: [R[0], Math.max(2, R[1]), R[2]], world, size: 22, weight: 3 + Math.min(2.5, e.n * 0.15), id: e.lead }); break; } // the moment they get there, not the one they turn the corner
+      case 'wave': this.leads.set(e.lead, e.n); break; // worth seeing once the one in front gets it, wherever that is
       case 'impact': add(world === 'moon' ? 'moon' : 'impact', e.pos, 24, 30); this.dirt.push(...e.pos, 34, step); break;
       case 'visitor': add('visitor', e.pos, 26, 16, e.id); break; // nobody will believe it without footage
       case 'boom': add('boom', e.pos, 34, 5); this.dirt.push(...e.pos, 34, step); break;
@@ -77,13 +79,18 @@ export class Scout {
         this.falls.set(e.id, { id: e.id, s: e.s, cells: e.cells, from: step, to: step + 200, hit: -1, half: Math.max(8, (hi - lo + S.sy) / 2), path: [...e.pos] }); break; }
       case 'clusterHit': { const f = this.falls.get(e.id); if (f && e.crushed > 0) { if (f.hit < 0) f.hit = step; this.dirt.push(...e.pos, Math.min(40, 12 + e.crushed * 1.5), step); } break; }
       case 'clusterEnd': { const f = this.falls.get(e.id); if (f) { f.to = step; if (f.cells > 20) this.dirt.push(e.pos[0], 12, e.pos[2], Math.min(60, 20 + f.cells * 0.16), step); } break; }
-      case 'vehicle': { this.cars.push({ step, x: e.pos[0], z: e.pos[2] }); const b = sim.bodies.find((q) => q.id === e.body); if (b && b.squash < 0.75 && b.pos[1] < 20) add('crush', e.pos, 5, 1.2 + 2.4 * (1 - b.squash), e.body); break; }
-      case 'contact': if (e.ram && e.strength > 0.55 && e.pos[1] < 14 && this.impact >= 0 && step > this.impact + 20) add('ram', e.pos, 6, 2.2 + 2.6 * Math.min(1.2, e.strength)); break;
+      case 'vehicle': { this.cars.push({ step, x: e.pos[0], z: e.pos[2] }); const n = this.leads.get(e.id); if (n) { this.leads.delete(e.id); add('wave', e.pos, 22, 3 + Math.min(2.5, n * 0.15), e.id, e.vel); } const b = sim.bodies.find((q) => q.id === e.body); if (b && b.squash < 0.75 && b.pos[1] < 20) add('crush', e.pos, 5, 1.2 + 2.4 * (1 - b.squash), e.body); break; }
+      case 'contact': if (e.ram && e.strength > 0.55 && e.pos[1] < 14 && this.impact >= 0 && step > this.impact + 20) { const [v, dir] = this.liveliest(sim, e.pos, 14); if (v > 7) add('ram', e.pos, 6, (2.2 + 2.6 * Math.min(1.2, e.strength)) * Math.min(1.25, 0.4 + v / 25), -1, dir); } break; // two lorries leaning on each other weigh a lot and are no picture
       case 'orbitalHit': add('orbital', e.pos, 22, 3.5 + Math.min(4, Math.log10(1 + e.energy / 1e8)), e.id); break;
       case 'silo': if (e.state === 'launch') add('launch', e.pos, 30, 24); break;
       case 'slam': if (e.strength > 0.45) add('slam', e.pos, 16, 1 + e.strength * 1.6); break;
       case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2] }); break;
     }
+  }
+
+  /** The fastest thing near a point: how fast, and which way. */
+  private liveliest(sim: RecordingSim, p: Vec3, r: number): [number, Vec3] {
+    let v = 0; const d: Vec3 = [0, 0, 0]; for (const b of sim.bodies) if ((b.kind === 'vehicle' || b.kind === 'rocket') && !b.hidden && Math.abs(b.pos[0] - p[0]) < r && Math.abs(b.pos[2] - p[2]) < r) { const k = Math.hypot(b.vel[0], b.vel[1], b.vel[2]); if (k > v) { v = k; d[0] = b.vel[0]; d[2] = b.vel[2]; } } return [v, d];
   }
 
   /** Merge echoes of the same thing and price what is left. */

@@ -1,6 +1,7 @@
 /** The pictures the ground is made of: a worker unpacks them (unpack.ts), the page passes them on to the card, one layer at a time. Made by tools/land/bake.py. */
 import * as THREE from 'three';
 import { work } from '../../boot/crew.ts';
+import { free, oncePicture } from '../../boot/once.ts';
 import type { Quality } from '../../types.ts';
 import LAYERS from './layers.json';
 import { TILE, unpack, type Order, type Piece } from './unpack.ts';
@@ -29,7 +30,7 @@ function pieces(o: Order): () => Promise<Piece> {
   return async () => { while (!ready.length) await new Promise<void>((ok) => { wake = ok; }); return ready.shift()!; };
 }
 /** A picture that repeats, with smaller levels. */
-function sheet(data: Uint8Array, size: number, format: THREE.PixelFormat, anisotropy: number, wrap: THREE.Wrapping = THREE.RepeatWrapping): THREE.DataTexture { const t = new THREE.DataTexture(data, size, size, format); t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true; return t; }
+function sheet(data: Uint8Array, size: number, format: THREE.PixelFormat, anisotropy: number, wrap: THREE.Wrapping = THREE.RepeatWrapping): THREE.DataTexture { const t = oncePicture(new THREE.DataTexture(data, size, size, format)); t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true; return t; }
 
 export async function loadMaps(r: THREE.WebGLRenderer, q: Quality): Promise<GroundMaps> {
   const small = q.tier === 'low', W = small ? TILE / 2 : TILE, L = LAYERS.length, uLay: THREE.Vector4[] = [], uLo: THREE.Vector3[] = [], uHi: THREE.Vector3[] = [], uAvg = LAYERS.map(() => new THREE.Vector2());
@@ -41,7 +42,7 @@ export async function loadMaps(r: THREE.WebGLRenderer, q: Quality): Promise<Grou
     const p = await next(); if (p.error) throw new Error(`land: ${p.error}`); if (!left.delete(p.at)) continue;
     if (p.at < L) {
       uAvg[p.at].set(p.tone, p.height); state.bindTexture(A, mat); for (const k of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) state.pixelStorei(k, false); for (const k of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) state.pixelStorei(k, 0);
-      state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(A, 0, 0, 0, p.at, W, W, 1, gl.RGBA, gl.UNSIGNED_BYTE, p.data); if (!--missing) gl.generateMipmap(A); state.unbindTexture();
+      state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(A, 0, 0, 0, p.at, W, W, 1, gl.RGBA, gl.UNSIGNED_BYTE, p.data); if (!--missing) gl.generateMipmap(A); state.unbindTexture(); free(p.data);
     } else { const t = p.at === L ? sheet(p.data, TILE, THREE.RGBAFormat, small ? 1 : 4) : p.at === L + 1 ? sheet(p.data, TILE, THREE.RedFormat, 4, THREE.ClampToEdgeWrapping) : sheet(p.data, WAVES, THREE.RGBAFormat, 8); r.initTexture(t); out[p.at - L] = t; }
     await turn(8); // a megabyte per frame is enough
   }
