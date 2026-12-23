@@ -6,7 +6,7 @@ import numpy as np
 from numba import njit
 from PIL import Image
 import surf; T0 = time.time(); LAYER = surf.layers()
-import leaves, trees, props, odd
+import leaves, trees, props, odd, yard
 from ao import bake_ao
 from geo import *
 from raster import srgb, bleed
@@ -96,7 +96,7 @@ def main():
         if m.name.endswith('0@0') and name in SPECIES: i = SPECIES.index(name); pic, ext = trees.impostor(m, A, barks); A[(i // 2) * 256:(i // 2 + 1) * 256, 1024 + (i % 2) * 512:1536 + (i % 2) * 512] = pic; imp[name] = [round(x, 3) for x in ext]
         add(m, name)
     print('impostors %.1fs' % (time.time() - T0), flush=True)
-    for f in props.PROPS + props.EXTRAS + odd.ALL:
+    for f in props.PROPS + props.EXTRAS + odd.ALL + yard.ALL:
         for m in props.both(f): m.fly = f.__name__ in AIR; add(m)
     print('models %.1fs' % (time.time() - T0), flush=True)
     for name, mode, q in odd.clouds():

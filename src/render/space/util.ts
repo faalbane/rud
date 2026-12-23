@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { ENV_UNIFORMS } from '../env.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
+import { oncePicture } from '../../boot/once.ts';
+import { load } from '../../boot/webp/load.ts';
 import type { ModelLibrary } from '../models/index.ts';
 import type { SatelliteDef, SimView, World } from '../../types.ts';
 import { ENTRY } from '../../config.ts';
@@ -11,17 +13,11 @@ const pending: Promise<unknown>[] = [];
 export const spaceReady = (): Promise<void> => Promise.allSettled(pending).then(() => undefined);
 
 const maps = new Map<string, THREE.Texture>();
-/** Bitmap texture holding data, not colour: no premultiply, no colour management. */
-export function loadMap(url: string, o: { r8?: boolean; wrap?: boolean; aniso?: number } = {}): THREE.Texture {
-  const hit = maps.get(url); if (hit) return hit;
-  const t = new THREE.Texture(); t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.generateMipmaps = true;
-  if (o.r8 !== false) t.format = THREE.RedFormat;
-  t.wrapS = t.wrapT = o.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = o.aniso ?? 1; maps.set(url, t);
-  const get = () => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.blob(); });
-  pending.push(get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get))
-    .then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
-    .then((img) => { t.image = img; t.needsUpdate = true; }));
+/** A picture that holds data, not colour: one channel, or all four with r8: false. The page keeps none of it. half: for phones. Asked for again, it is the same texture. */
+export function loadMap(url: string, o: { r8?: boolean; wrap?: boolean; aniso?: number; half?: boolean } = {}): THREE.Texture {
+  const key = o.half ? `${url} half` : url, hit = maps.get(key); if (hit) return hit; const grey = o.r8 !== false, t = oncePicture(new THREE.DataTexture(null, 1, 1, grey ? THREE.RedFormat : THREE.RGBAFormat));
+  t.generateMipmaps = true; t.wrapS = t.wrapT = o.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = o.aniso ?? 1; maps.set(key, t);
+  const get = () => load(url, { grey, half: o.half, how: { priority: 'low' } }); pending.push(get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get)).then((p) => { t.image = { data: p.data, width: p.width, height: p.height }; t.needsUpdate = true; }));
   return t;
 }
 

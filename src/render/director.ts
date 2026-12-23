@@ -8,6 +8,7 @@ import type { TourState } from '../contracts.ts';
 import type { CameraMode, SimEvent, SimView } from '../types.ts';
 import type { Film } from '../clip/film.ts';
 import { Chase, homePose, heightOf } from './director/chase.ts';
+import { LunarCrash } from './director/lunar.ts';
 import { Crash, type Scene } from './director/crash.ts';
 import { Haze, hero } from './director/haze.ts';
 import { clamp, copyRig, damp, ease, lerp, lookTo, newRig, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
@@ -24,6 +25,9 @@ export type { Probe } from './director/probe.ts';
 /** Seconds from the home screen to the seat behind the ship. */
 const LAUNCH = 0.9;
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Whoever asked the device for less motion gets a fifth of the shaking. */
+const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
 
 export class Director {
   mode: CameraMode = 'menu';
@@ -87,6 +91,7 @@ export class Director {
     else if (this.away) { const t = f.voyage!; if (this.mode !== 'chase') this.mode = 'chase'; if (!this.travelling) { this.travelling = true; this.addTrauma(0.7); } if (!this.fresh || t < 0.02) this.cut = true; this.fresh = true; copyRig(r, this.chase.voyage(s, sim, t, this.tall)); this.focus.copy(s.p); this.rush = 0; }
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }
     else if (!crashing) this.fly(f, r);
+    else if (sim.world === 'moon') this.onMoon(f, r);
     else this.follows(f, r);
     this.blow.t += dt; for (const e of events) if (e.t === 'impact') this.strike(e.pos, 1); else if (e.t === 'boom') this.strike(e.pos, 0.85); else if (e.t === 'explosion' && e.radius > 26) this.strike(e.pos, clamp(e.radius / 90, 0.2, 0.7) * (this.blow.t > 0.5 ? 1 : 0));
     this.hold(dt, r); this.heed(sim, dt, r); copyRig(this.last, r); this.shoot(f, r);
@@ -143,7 +148,7 @@ export class Director {
   }
   private fly(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, s = this.s; if (this.mode !== 'chase') this.mode = 'chase'; this.travelling = false; this.docking = this.docking && (this.melt(3.2, true), false);
-    if (this.fresh) { this.fresh = false; this.cut = this.leaving < 0; this.chase.snap(s, sim); }
+    if (this.fresh) { this.fresh = false; this.cut = this.leaving < 0; this.chase.snap(s, sim); } const G = sim.globe; if (G?.falling) this.trauma = Math.max(this.trauma, 0.2 + 0.32 * (1 - smooth(G.height, 500, 1_900))); // nothing holds it any more
     copyRig(r, this.chase.update(s, sim, dt, this.probe, this.view, this.tall)); this.rush = this.chase.rush; if (this.soft.t < 0) this.melt(this.soft.w);
     if (this.leaving >= 0) { // a sweep around the ship, not a line through it
       this.leaving += dt / LAUNCH; const u = ease(this.leaving), H = homePose(this.camera.aspect, this.menuT, this.home); this.q.setFromAxisAngle(UP, s.yaw); H.p.applyQuaternion(this.q); H.q.premultiply(this.q); const a = this.a.copy(H.p), b = this.b.copy(r.p).sub(s.p), la = a.length(), lb = b.length(); a.divideScalar(la); b.divideScalar(lb);
@@ -162,7 +167,12 @@ export class Director {
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
+    if (sim.world === 'moon') { this.lunarCrash.begin(sim, this.probe, pos, [vel[0], vel[1], vel[2]], this.camera.aspect); return; } this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
+  }
+  private lunarCrash = new LunarCrash();
+  private onMoon(f: FrameCtx, r: Rig): void {
+    const { sim, realDt: dt } = f, C = this.lunarCrash, B = this.big; if (!this.hit) { this.hit = true; this.fresh = false; C.begin(sim, this.probe, sim.rocket.pos, sim.rocket.vel, this.camera.aspect); } if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic';
+    if (B.until > this.clock && B.size > 300 && C.since > 1.3) { C.leave(B.at); B.until = -1; } copyRig(r, C.update(sim, this.probe, this.s, dt, sim.aim, this.camera.aspect)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = 0.6; this.rush = damp(this.rush, 0, 10, dt);
   }
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
@@ -203,9 +213,9 @@ export class Director {
   private noise(seed: number, hz: number): number { const t = this.clock * hz; return (Math.sin(t + seed * 12.9) + Math.sin(t * 1.71 + seed * 4.1) * 0.7 + Math.sin(t * 2.93 + seed * 7.7) * 0.45) / 2.15; }
   /** From the pose to the camera: the hand that holds it, the format, the lens. */
   private shoot(f: FrameCtx, r: Rig): void {
-    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), k = menu ? 0 : clamp(x * x, 0, 1) * this.lens.shake, tele = Math.min(1, r.fov / 50);
+    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), hand = this.lens.shake * CALM, k = menu ? 0 : clamp(x * x, 0, 1) * hand, tele = Math.min(1, r.fov / 50);
     c.position.set(r.p.x + this.noise(1, 21) * k * 0.3, r.p.y + this.noise(2, 23) * k * 0.3, r.p.z + this.noise(3, 20) * k * 0.3); if (!space && !menu) c.position.y = Math.max(c.position.y, this.probe.ground(c.position.x, c.position.z) + 1.1);
-    const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * this.lens.shake * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
+    const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * hand * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
     const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026 + 0.05 * B.side * j)));
     const upright = c.aspect < 1 && !menu && !this.film; const low = this.probe !== OPEN && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45, near = space ? 1 : low ? 0.3 : 1.5, far = space || sim.phase === 'entry' ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);
     if (upright && this.mode !== 'chase') c.rotateX(-rad(fov) * 0.12 * smooth(1.05 - c.aspect, 0, 0.4)); // on a phone the lower half belongs to thumbs and the damage counter

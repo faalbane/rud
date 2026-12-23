@@ -18,7 +18,7 @@ const FRESH = 120_000, NONE: HeadFile = { v: GAME.SIM_VERSION, updated: 0, top: 
 const LATE = 600, EVERY = 60_000, SETTLED = 3500;
 /** One such question costs about 7 kB, ten gigabytes a month are free, and there are perhaps thirty visitors for every run that is filed. On a day with more runs than this only some of the visitors ask, the others see what the referee has. */
 const CROWD = 800;
-export interface BoardOptions { files?: readonly string[]; db?: string; /** The real one. */ deep?(changed: () => void, away: () => boolean): Promise<DeepBoard>; /** Is somebody looking at the board, or the opening screen? */ open?(): boolean; /** For tests: 0 to 1, whether this visitor asks on a busy day; when he may begin to, ms. */ luck?: number; settled?: number }
+export interface BoardOptions { files?: readonly string[]; db?: string; /** The real one. */ deep?(changed: () => void, away: () => boolean): Promise<DeepBoard>; /** Is somebody looking at the board, or the opening screen? */ open?(): boolean; /** For tests: 0 to 1, whether this visitor asks on a busy day; when he may begin to, ms; how long the board waits for its code. */ luck?: number; settled?: number; wait?: number }
 
 export function createBoard(o: BoardOptions = {}): FullBoard {
   let head: Promise<HeadFile | null> | null = null, at = 0, real: Promise<DeepBoard> | null = null; const db = o.db ?? GAME.DB_URL, luck = o.luck ?? Math.random();
@@ -26,6 +26,8 @@ export function createBoard(o: BoardOptions = {}): FullBoard {
   const short = (): Promise<HeadFile | null> => { if (!head || Date.now() - at > FRESH) { const old = head; at = Date.now(); head = read('head', o.files ?? ADDRESSES).then((f) => f ?? NONE, async () => { at = Date.now() - FRESH + 15_000; return (await old) ?? null; }); } return head; };
   const changed = () => { globalThis.window?.dispatchEvent(new Event('rud:board')); }, away = () => o.open?.() === false;
   const deep = (): Promise<DeepBoard> => (real ??= (o.deep ?? (async (c, a) => (await sure('net/leaderboard.ts', () => import('../net/leaderboard.ts'))).createLeaderboard({ changed: c, away: a })))(changed, away).catch((e: unknown) => { real = null; throw e; }));
+  /** Nobody looks at grey bars because of a line that carries nothing: after a while it has to go without him. When he does come, the board is drawn again. */
+  const soon = async (): Promise<DeepBoard> => { let late = false; const him = deep(); him.then(() => { if (late) changed(); }, () => {}); return Promise.race([him, new Promise<never>((_, no) => setTimeout(() => { late = true; no(new Error('no line')); }, globalThis.navigator?.onLine === false ? 400 : o.wait ?? 9000))]); };
   /** What the database has said last, by class: rows as they stand there that the referee has not seen, and those of them that have been flown here. */
   const heard = { top: { at: 0, n: 0, rows: {} as Record<string, unknown>, good: [] as BoardEntry[] }, doom: { at: 0, n: 0, rows: {} as Record<string, unknown>, good: [] as BoardEntry[] } };
   /** Has somebody filed a run that would belong up here? Nobody waits for the answer, which is nearly always no: `changed` tells the screen when there is one more row to show. */
@@ -46,18 +48,21 @@ export function createBoard(o: BoardOptions = {}): FullBoard {
   if (globalThis.window && own.all().some((x) => !wasSent(x))) setTimeout(() => { void deep().catch(() => {}); }, o.settled ?? 9000); // filed on a day without a network: he sends it as soon as he is there
   /** The real one could not be had (no network, and it was never needed before): what this browser has filed is still there. */
   const alone = (ok: (e: BoardEntry) => boolean) => (e: unknown): BoardEntry[] => { const mine = own.rows().filter(ok); if (!mine.length) throw e; return mine; };
+  /** The whole list has not come through, but the short one had: five rows are better than the claim that there are none. */
+  const least = (doom: boolean) => async (l: BoardEntry[]): Promise<BoardEntry[]> => { const few = l.length < 5 ? await first(doom, 5).catch(() => l) : l; return few.length > l.length ? few : l; };
   return {
-    top: async (n = 100) => (n <= 5 ? first(false, n) : deep().then((b) => b.top(n), alone((e) => !isDoom(e.score)))),
-    doom: async (n = 100) => (n <= 5 ? first(true, n) : deep().then((b) => b.doom(n), alone((e) => isDoom(e.score)))),
-    at: (place, n = 25) => deep().then((b) => b.at(place, n), alone((e) => !isDoom(e.score) && landed(e) === place)),
-    recent: (n = 50) => deep().then((b) => b.recent(n), alone(() => true)),
+    top: async (n = 100) => (n <= 5 ? first(false, n) : soon().then((b) => b.top(n)).then(least(false), alone((e) => !isDoom(e.score)))),
+    doom: async (n = 100) => (n <= 5 ? first(true, n) : soon().then((b) => b.doom(n)).then(least(true), alone((e) => isDoom(e.score)))),
+    at: (place, n = 25) => soon().then((b) => b.at(place, n), alone((e) => !isDoom(e.score) && landed(e) === place)),
+    recent: (n = 50) => soon().then((b) => b.recent(n), alone(() => true)),
     code: async (id) => own.all().find((e) => e.id === id)?.code ?? (await deep()).code(id),
     async rank(score, place = 0) {
+      void deep().catch(() => {}); // an invoice is up: whoever files it now should not have to wait for the clerk
       const f = await short(); if (!f) return 0; const doom = isDoom(score), list = place ? doom ? [] : f.ranks.places[place] ?? [] : f.ranks[doom ? 'doom' : 'top'], known = new Set(list);
       const more = [...new Map([...heard[doom ? 'doom' : 'top'].good, ...own.rows()].map((e) => [e.id, e])).values()], n = 1 + list.filter((s) => s > score).length + more.filter((e) => e.score > score && !known.has(e.score) && isDoom(e.score) === doom && (!place || landed(e) === place)).length; return place && n > 25 ? 0 : n;
     },
     async submit(r, code) {
-      const b = await deep().catch(() => null); if (b) return b.submit(r, code);
+      const b = await soon().catch(() => null); if (b) return b.submit(r, code);
       own.keep({ id: `local-${Date.now()}`, name: cleanName(r.name), score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, where: r.place }); return { ok: false, accepted: 0, tried: 1, id: '' }; // sent when there is a network again
     },
   };

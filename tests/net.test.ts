@@ -115,7 +115,8 @@ test('the opening screen and the invoice make do with the short list, and never 
   const list = files({ top, doom: [row(9, doomScore(1200))], ranks: { top: [...top.map((e) => e.score), 4e9, 3e9], doom: [doomScore(1200)], places: { 2: [9e9, 3e9], 4: Array.from({ length: 25 }, (_, i) => 1e9 - i) } } }), deep = async () => { throw new Error('not today'); }, b = createBoard({ files: list, deep, db: '' });
   assert.deepEqual((await b.top(5)).map((e) => e.name), ['P0', 'P1', 'P2', 'P3', 'P4']); assert.equal((await b.doom(3)).length, 1); assert.equal(await b.rank(3.5e9), 7); assert.equal(await b.rank(3.5e9, 2), 2); assert.equal(await b.rank(5, 3), 1, 'nobody has been there'); assert.equal(await b.rank(5, 4), 0, 'too far down to say'); assert.equal(await b.rank(doomScore(1000)), 1);
   const r = run(33, 8.5e9), code = encodeReplay(r); assert.equal((await b.submit(r, code)).ok, false); assert.deepEqual((await b.top(5)).map((e) => [e.name, e.mine]).slice(0, 3), [['P0', false], ['ACE', true], ['P1', false]]); assert.equal(await b.rank(8.4e9), 3); assert.deepEqual((await b.recent()).map((e) => e.code), [code], 'no whole board, but one\'s own runs'); assert.equal((await b.at(1)).length, 1); await assert.rejects(b.at(3));
-  mem.clear(); const none = createBoard({ files: nobody, deep, db: '' }); await assert.rejects(none.top(5)); assert.equal(await none.rank(5), 0, 'nobody knows'); assert.deepEqual(await createBoard({ files: files({ v: 2 }), deep, db: '' }).top(5), [], 'last season does not count'); good.db.clear();
+  mem.clear(); const half = createBoard({ files: list, deep: async (c) => full({ files: nobody, changed: c }), db: '' }); assert.deepEqual((await half.top()).map((e) => e.name), ['P0', 'P1', 'P2', 'P3', 'P4'], 'the whole list does not come through, the short one had'); assert.equal((await half.doom()).length, 1);
+  const none = createBoard({ files: nobody, deep, db: '' }); await assert.rejects(none.top(5)); assert.equal(await none.rank(5), 0, 'nobody knows'); assert.deepEqual(await createBoard({ files: files({ v: 2 }), deep, db: '' }).top(5), [], 'last season does not count'); good.db.clear();
 });
 
 /** Somebody at the stick: a few dozen moves at moments of their own. */
@@ -156,6 +157,13 @@ test('fakes that were found out make room, copies and hidden players never show'
 test('two people at the same moment, and both see both', async () => {
   mem.clear(); good.db.clear(); const a = run(61, 5e9, 'ANNA'), b = run(62, 6e9, 'BERT'); for (const r of [a, b]) truth[encodeReplay(r)] = r.score; await Promise.all([a, b].map((r, i) => firebaseFeed(good.url).add({ name: r.name, score: r.score, code: encodeReplay(r), player: someone(i) })));
   assert.deepEqual((await settledTop(full())).map((e) => e.name), ['BERT', 'ANNA']); good.db.clear();
+});
+
+test('nonsense in a list costs nobody the rest of it, and without a line the board shows what is on the device', async () => {
+  mem.clear(); good.db.clear(); const row = (n: number, more: object = {}) => ({ id: n.toString(16).padStart(32, '0'), name: 'P' + n, score: n * 1e9, at: n, code: 'c' + n, verified: true, where: 2, pub: 'p' + n, ...more }), odd = [row(9), null, 7, 'x', { id: 5 }, row(8, { score: 'many' }), row(7, { name: { evil: 1 }, code: 5 }), row(6, { at: null }), row(5)];
+  const list = files({ top: odd, doom: [null], recent: odd, places: { 2: odd, 3: 5 }, ranks: { top: [9e9, 'x', null, 5e9], doom: 7, places: null }, ask: { top: 'a' }, bad: [5], hide: 7, day: 'x', out: { a: 1 } }), lb = full({ files: list }), b = createBoard({ files: list, db: good.url, deep: async () => lb, settled: 0 });
+  assert.deepEqual((await lb.top()).map((e) => e.name), ['P9', 'ANONYMOUS', 'P5']); assert.equal((await lb.at(2)).length, 3); assert.deepEqual((await b.top(5)).map((e) => e.score), [9e9, 7e9, 5e9]); assert.equal(await b.rank(6e9), 2); assert.equal((await lb.recent()).length, 3);
+  const r = run(36, 4000), code = encodeReplay(r), never = createBoard({ files: nobody, db: '', deep: () => new Promise(() => {}), wait: 60 }); assert.equal((await never.submit(r, code)).ok, false); assert.deepEqual((await never.top()).map((e) => e.score), [4000]); await assert.rejects(never.at(3), /no line/); mem.clear();
 });
 
 test('pages of junk hide nothing', async () => {

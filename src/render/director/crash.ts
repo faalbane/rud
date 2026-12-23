@@ -13,6 +13,7 @@ import type { Haze } from './haze.ts';
 import { clamp, damp, headTo, lerp, newRig, rad, type Rig, smooth, Spring, Spring3, type Subject, wrap } from './math.ts';
 import { PlaceProbe, type Probe, walled } from './probe.ts';
 import type { Street } from './street.ts';
+import { overRubble } from '../rubble.ts';
 
 /** Furthest the camera strays from straight behind. At 62 degrees "away" is still clearly more away than sideways. */
 export const CONE = rad(62);
@@ -80,7 +81,8 @@ export class Crash {
     const slow = this.since < 2.4 ? 0 : clamp((0.62 - s.rate) / 0.3, 0, 1); this.hush = damp(this.hush, slow, slow > this.hush ? 9 : 5, dt); this.kick = damp(this.kick, 0, 1.7, dt); this.dead = R.live ? 0 : this.dead + dt;
     this.sway.to(this.a.set(push && R.live ? push.x : 0, push && R.live ? push.y : 0, 0), 6, dt); this.follow(sim, s, dt); const fast = V.length();
     // Framing: so many car lengths that the wreck takes a good quarter of the width.
-    this.fov.to(58 - 7 * this.hush + 11 * this.kick, this.kick > 0.6 || this.since < 0.6 ? 10 : 4, dt); { const w = this.wreckSize(sim); this.size = damp(this.size, w, w < this.size ? (this.since < 2 ? 2.6 : 1.1) : 2.2, dt); } this.radius = Math.min(this.size > 40 ? 110 : FAR, this.length(aspect, 58 - 7 * this.hush) + Math.min(4, fast * 0.03) + 5 * this.kick);
+    { const base = 58 - 7 * this.hush + 11 * this.kick, D = this.was.distanceTo(T), need = (2 * Math.atan(this.size / ((aspect < 1 ? 0.56 : 0.42) * D * clamp(aspect, 0.8, 1.78))) * 180) / Math.PI, long = this.since > 0.1 && this.size < 40 && this.gap < 4 ? clamp(need, 32, base) : base; this.fov.to(long, this.kick > 0.6 ? 10 : this.since < 0.1 ? 10 : 4, dt); } // it went through a house and the lens cannot follow for a moment: then the lens goes long, so that one never loses sight of oneself
+    { const w = this.wreckSize(sim); this.size = damp(this.size, w, w < this.size ? (this.since < 2 ? 2.6 : 1.1) : 2.2, dt); } this.radius = Math.min(this.size > 40 ? 110 : FAR, this.length(aspect, 58 - 7 * this.hush) + Math.min(4, fast * 0.03) + 5 * this.kick);
     this.think(S, dt);
     // The hub follows the wreck without lag at steady speed; when it is stopped dead, the camera swings a little too far, as something with weight would. Thrown into the sky, the wreck climbs out of the middle and the lens looks up at it.
     const up = T.y > this.hub.p.y + 2 && R.live; this.a.copy(V); if (up) this.a.y *= 0.5; if (this.since < HOLD && this.gap > 4 && !this.cut) { this.hub.v.multiplyScalar(Math.exp(-9 * dt)); this.hub.p.addScaledVector(this.hub.v, dt); this.aim.to(this.hub.p, 5, dt); } /* it is inside the house: keep the hole in the picture, it will come out again */ else { const go = this.posed ? smooth(this.since, 0.14, 0.95) : 1; /* the place was chosen for a free view of the hole: stand there while the wreck goes in, then go after it */ this.hub.to(go < 1 ? this.d.copy(this.spot).lerp(T, go) : T, 7.5, dt, this.a.multiplyScalar(go), up ? 3 : 6); const eye = this.posed ? smooth(this.since, 0, 0.7) : 1; if (eye < 1) this.aim.to(this.d.copy(this.spot).lerp(T, eye), 6, dt); else this.aim.to(T, 12, dt, V); }
@@ -90,7 +92,7 @@ export class Crash {
   }
 
   /** Metres at which the wreck fills its share of the width. */
-  private length(aspect: number, fov: number): number { const share = 0.36; return clamp(this.size / (share * 2 * Math.tan(rad(fov / 2)) * clamp(aspect, 0.8, 1.78)), NEAR + 3, this.size > 40 ? 105 : FAR); }
+  private length(aspect: number, fov: number): number { const share = aspect < 1 ? 0.5 : 0.36; /* a phone held upright shows half as much street to the left and right: closer, or everything is small and half of the time a corner is in the way */ return clamp(this.size / (share * 2 * Math.tan(rad(fov / 2)) * clamp(aspect, 0.8, 1.78)), NEAR + 3, this.size > 40 ? 105 : FAR); }
   /**
    * Metres of wreck across the picture. The whole ship at first, then the piece that is steered, its nose, by the width it shows from here: seen from behind it is three metres across and the camera comes closer.
    * And eighty metres of ring rolling down the avenue beat anything the ship could be doing.
@@ -146,19 +148,19 @@ export class Crash {
   private rate(S: Scene, az: number, el: number, like: number): number {
     const { sim, probe, street, haze } = S, T = this.T, V = this.V, fast = V.length(), first = this.since < 2.1, high = T.y - probe.ground(T.x, T.z), a = this.heading + az, ca = Math.cos(el), dx = Math.sin(a) * ca, dy = Math.sin(el), dz = Math.cos(a) * ca, P = this.a, want = this.radius; if (el < 0 && high < 9) return 9;
     // Side-on while everything hangs in the air, behind the wreck when it runs, three-quarter when it slows down.
-    const azP = first ? rad(54) : lerp(rad(33), rad(9), smooth(fast, 14, 60)), elP = first ? 0.15 : high > 22 && sim.rocket.vel[1] > 4 ? -0.05 : lerp(0.15, 0.2, smooth(fast, 10, 60)); let cost = like + Math.abs(Math.abs(az) - azP) * 1.05 + Math.abs(el - elP) * 1.3 + (az !== 0 && Math.sign(az) !== this.side && !first ? 0.35 : 0) + (Math.abs(wrap(az - this.az.x)) + Math.abs(el - this.el.x)) * (this.since < 0.05 ? 0 : 0.22); if (cost > this.best) return 9;
+    const azP = first ? rad(54) : lerp(rad(33), rad(9), smooth(fast, 14, 60)), elP = first ? 0.15 : high > 22 && sim.rocket.vel[1] > 4 ? -0.05 : lerp(0.15, 0.2, smooth(fast, 10, 60)) + (S.aspect < 1 ? 0.09 : 0); /* upright there is room above and below: from a little higher the streets lie there like a map */ let cost = like + Math.abs(Math.abs(az) - azP) * 1.05 + Math.abs(el - elP) * 1.3 + (az !== 0 && Math.sign(az) !== this.side && !first ? 0.35 : 0) + (Math.abs(wrap(az - this.az.x)) + Math.abs(el - this.el.x)) * (this.since < 0.05 ? 0 : 0.22); if (cost > this.best) return 9;
     const lx = T.x + V.x * 0.16, ly = T.y + clamp(V.y * 0.16, -6, 3), lz = T.z + V.z * 0.16; let got = 0;
     for (const k of [1, 0.74, 0.52]) {
       const d = Math.max(NEAR * 0.8, this.size * 0.8, want * k); P.set(lx + dx * d, ly + dy * d, lz + dz * d); P.y = Math.max(P.y, probe.ground(P.x, P.z) + FLOOR); const c = cost + (1 - k) * 1.5; if (c > this.best) return 9;
       if (probe.roof(sim, P.x, P.y, P.z, 1.5) > -Infinity || street.top(P.x, P.y, P.z, 0.8) > -Infinity) continue;
-      const gap = (1 - probe.ray(sim, P.x, P.y, P.z, lx, ly + 0.4, lz)) * d; if (gap > 16) continue; cost = c + (gap > 3.5 ? 0.3 + gap * 0.11 : 0); got = d; break;
+      const gap = (1 - probe.ray(sim, P.x, P.y, P.z, lx, ly + 0.4, lz)) * d; if (gap > 16) continue; cost = c + (gap > 3.5 ? 0.3 + gap * 0.11 : 0) + (overRubble(P.x, P.y, P.z, lx, ly + 0.4, lz) < 1 ? 0.7 : 0) + (P.y > 7 && probe.roof(sim, P.x, P.y - 2.5, P.z, 1.5) > -Infinity ? 0.6 : 0); /* skimming a roof one sees a roof */ got = d; break;
     }
     if (!got) return 9; this.got = got; if (cost > this.best) return 9; const L = this.b.set(lx, ly, lz);
-    cost += Math.min(1.6, haze.along(P, L)) * (first ? 0.25 : 0.85) + street.between(P, L) * 0.8; if (cost > this.best) return 9; cost += street.corner(P, L, Math.tan(rad(29)) * S.aspect) * 0.35;
+    cost += Math.min(1.6, haze.along(P, L)) * (first ? 0.25 : 0.85) + street.between(P, L) * (S.aspect < 1 ? 1.4 : 0.9); if (cost > this.best) return 9; cost += street.corner(P, L, Math.tan(rad(29)) * S.aspect) * 0.35;
     // Depth behind the wreck: a street or the sky, not a wall three metres away.
     const bx = -Math.sin(a), bz = -Math.cos(a), by = Math.max(ly, 3); cost += (1 - probe.ray(sim, lx + bx * 4, by + 2, lz + bz * 4, lx + bx * 95, by + 9, lz + bz * 95)) * (first ? 0.9 : 0.45); if (cost > this.best) return 9;
     const q = this.hot; if (q) { const A = Math.atan2(T.x - P.x, T.z - P.z), B = Math.atan2(q.at.x - P.x, q.at.z - P.z); cost += (smooth(Math.abs(wrap(A - B)), rad(16), rad(62)) - 0.5) * 0.9 * Math.min(1, this.hotW); }
-    if (cost > this.best) return 9; cost += Math.max(0, walled(sim, probe, P, L, 58, S.aspect, 13) - 0.07) * 1.7; if (cost > this.best) return 9;
+    if (cost > this.best) return 9; cost += Math.max(0, walled(sim, probe, P, L, 58, S.aspect, 13) - 0.07) * (S.aspect < 1 ? 2.4 : 1.7); if (cost > this.best) return 9;
     return cost + this.danger(sim, probe, P);
   }
   /** Is something large coming down on this spot? */

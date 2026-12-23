@@ -4,6 +4,7 @@
  * picture and copies it while the next frames are drawn, and we collect it when it is ready.
  */
 import type { WebGLRenderer } from 'three';
+import { free } from '../boot/once.ts';
 
 /** A part of the canvas in its own pixels, from the top left corner. */
 export interface Crop { x: number; y: number; w: number; h: number }
@@ -26,6 +27,11 @@ export class Snap {
     blit(null, half ?? to, c.x, H - c.y - c.h, c.x + c.w, H - c.y, !two); if (half) blit(half.fb, to, 0, 0, half.w, half.h, true); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to.fb);
   }
   private rest(): void { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  private page: ImageData | null = null;
+  /** What is read goes into the same bytes every time: a clip reads eight megabytes per frame, and Safari would let hundreds of those lie around. So whoever is given a picture uses it at once and does not keep it. */
+  private sheet(w: number, h: number): ImageData { const P = this.page; if (P && P.width === w && P.height === h) return P; free(P?.data); return (this.page = new ImageData(w, h)); }
+  /** After a clip: nothing of its size is needed again. */
+  tidy(): void { const { gl } = this; this.drop(); free(this.page?.data); this.page = null; for (const p of this.pads.splice(0)) if (p) { gl.deleteFramebuffer(p.fb); gl.deleteRenderbuffer(p.rb); } }
 
   /** Take a copy of the picture drawn in this very task; `done` gets it a few frames later (see poll). A second one before that replaces the first. */
   take(c: Crop, w: number, h: number, done: (i: ImageData) => void): void {
@@ -36,12 +42,12 @@ export class Snap {
   /** Once per frame: is a copy ready? */
   poll(): void {
     const { gl, due: D } = this; if (!D) return; const s = gl.clientWaitSync(D.sync, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return; gl.deleteSync(D.sync); this.due = null; if (s === gl.WAIT_FAILED) return;
-    const px = new Uint8ClampedArray(D.w * D.h * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); D.done(new ImageData(px, D.w, D.h));
+    const p = this.sheet(D.w, D.h); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, p.data); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); D.done(p);
   }
   /** Whoever asked for a copy does not want it any more. */
   drop(): void { if (this.due) this.gl.deleteSync(this.due.sync); this.due = null; }
   /** The whole picture at once, however long the card takes. For films. */
   now(w: number, h: number): ImageData {
-    const { gl } = this, V = this.r.domElement, px = new Uint8ClampedArray(w * h * 4); this.shrink({ x: 0, y: 0, w: V.width, h: V.height }, w, h); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); this.rest(); return new ImageData(px, w, h);
+    const { gl } = this, V = this.r.domElement, p = this.sheet(w, h); this.shrink({ x: 0, y: 0, w: V.width, h: V.height }, w, h); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, p.data); this.rest(); return p;
   }
 }

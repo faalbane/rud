@@ -61,6 +61,8 @@ export function scrim(c: Ctx, x: number, y: number, r: number, a: number, sy = 1
 /** Four corners of a square, half size b, corner length q. */
 export function corners(c: Ctx, x: number, y: number, b: number, q: number): void { for (const sx of [-1, 1]) for (const sy of [-1, 1]) { c.moveTo(x + sx * b, y + sy * (b - q)); c.lineTo(x + sx * b, y + sy * b); c.lineTo(x + sx * (b - q), y + sy * b); } }
 /** Stroke the current path twice: a soft dark casing, then the colour. Keeps hairlines readable over fire and over cloud. */
+/** An arrowhead that points along dir: 0 to the right, a quarter turn down. */
+export function pointer(c: Ctx, x: number, y: number, r: number, dir: number, color: string): void { c.save(); c.translate(x, y); c.rotate(dir); c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.7, r * 0.92); c.lineTo(-r * 0.25, 0); c.lineTo(-r * 0.7, -r * 0.92); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.6)'; c.stroke(); c.fillStyle = color; c.fill(); c.restore(); }
 export function cased(c: Ctx, color: string, width: number, casing = 'rgba(4,8,18,.5)'): void { c.strokeStyle = casing; c.lineWidth = width + 2; c.stroke(); c.strokeStyle = color; c.lineWidth = width; c.stroke(); }
 /** Breaks a line so that it fits. Two lines part where a sentence ends, or else in the middle: a joke must not leave its last word behind. */
 export function wrap(c: Ctx, s: string, max: number): string[] {

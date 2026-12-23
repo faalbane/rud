@@ -2,6 +2,7 @@
 import type { StructureDef, Vec3 } from '../../types.ts';
 import { MERGED, MODE } from './glsl.ts';
 import { HERO_SIGN, SHOPS } from './signs.ts';
+import { CROWN } from './store.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { colour, type Extra, FACES, gridOf, has, local, pack, type Pen, planeOf, SIDES } from './town.ts';
 
@@ -28,7 +29,7 @@ function rim(p: Pen): void {
     const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, y = top * s.sy, yaw = FACES[f].q, whole = top === s.ny || n > 1, step = look.rows && f > 1 ? 1 : n, du = f === 4 ? 1 : -1;
     for (let k = 0; k < n; k += step) { // a row of houses has as many edges as houses, none quite as high as the next
       const ix = f === 0 ? s.nx - 1 : f === 1 ? 0 : f === 4 ? u0 + k : s.nx - 1 - u0 - k, tint = look.rows ? colour(houseHue(look.wall, ix, seed)) : hue, c = cell + (step === 1 ? k * du : 0), mid = (u0 + k + step / 2) * w - half, tall = look.rows ? 1 + 0.7 * d2(dice(ix, seed, 12)) : 1, [x, z] = onFace(s, f, plane, mid, 0);
-      if (look.edge !== 'none') p.part('parapet_' + look.edge, c, x, y, z, step * w + 0.02, tall, 1, { yaw, tint, flags: MERGED }); if (!look.cornice || !whole) continue; p.part(look.cornice, c, x, y, z, step * w + (step === n ? 1.1 : 0), 1, 1, { yaw, tint, flags: MERGED });
+      if (look.edge !== 'none') p.part('parapet_' + look.edge, c, x, y, z, step * w + 0.02, tall, 1, { yaw, tint, flags: MERGED }); if (!look.cornice || !whole) continue; p.part(look.cornice, c, x, y, z, step * w + (step === n ? 1.1 : 0), 1, 1, { yaw, tint, flags: MERGED, group: CROWN });
       if (look.cornice !== 'cornice_deco' && s.look !== 'mansard') for (let i = 0; i < step; i++) { const [dx, dz] = onFace(s, f, plane, (u0 + k + i + 0.5) * w - half, 0); p.part(look.cornice === 'cornice_wood' ? 'brackets' : 'dentils', c, dx, y, dz, w / 7.6, 1, 1, { yaw, tint, flags: MERGED, group: 2 }); }
     }
   });

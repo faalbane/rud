@@ -1,5 +1,6 @@
 /** Renderer, scene, the order of a frame, render targets, dynamic resolution. Knows nothing about game rules. What the light does is in light/, what the lens does in post.ts. */
 import * as THREE from 'three';
+import { askable } from '../boot/driver.ts';
 import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
@@ -37,6 +38,8 @@ export class Engine {
   hold = false;
   /** Finish light volume and reflections within the frame that needs them, however long it takes. For test pages and stills. */
   eager = typeof location !== 'undefined' && location.pathname.startsWith('/dev/');
+  /** The driver compiles on the side and says when it is done. False in Firefox: there it does one thing after the other. */
+  readonly askable: boolean;
   onLost: (() => void) | null = null; onRestored: (() => void) | null = null;
 
   private modules: RenderModule[] = []; private lamps: { light: THREE.Light; of: THREE.Object3D }[] = [];
@@ -48,7 +51,7 @@ export class Engine {
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-    const r = this.renderer; r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
+    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
     // Metal and Direct3D take a flat value from the first corner of a triangle, WebGL from the last. Left alone, the browser makes up for it at every single draw call: with a new
     // index buffer each time on Apple's cards (Safari ran out of memory over it), with a geometry shader behind every program on Windows. Ours are the same at all three corners.
     const flat = r.getContext().getExtension('WEBGL_provoking_vertex') as { FIRST_VERTEX_CONVENTION_WEBGL: number; provokingVertexWEBGL(k: number): void } | null; flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
@@ -130,7 +133,7 @@ export class Engine {
     for (const o of this.scene.children) { const n = o.name, keep = o.visible; if (hidden && SOLID.has(n)) o.visible = true; if (o.visible) this.walk(o, SOLID.has(n), (o.userData.mirror as boolean | undefined) ?? MIRRORED.has(n)); o.visible = keep; }
   }
   private walk(o: THREE.Object3D, solid: boolean, mirrored: boolean): void {
-    const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
+    if (o.userData.mirror === false) mirrored = false; const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
     for (const c of o.children) if (c.visible) this.walk(c, solid, mirrored);
   }
 

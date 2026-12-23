@@ -6,22 +6,23 @@ import { compose, type Job, type Made } from '../render/space3/compose.ts';
 import { know, pixels, type Pixels, type Way } from './webp/read.ts';
 
 /** What is asked for, and what comes back, once or in pieces. */
-export interface Trades { picture: [{ file: ArrayBuffer; way: Way & { flip?: boolean } }, Pixels]; map: [Job, Made]; houses: [Sheet, Uint8Array]; ground: [Order, Piece] }
+export interface Trades { picture: [{ file: ArrayBuffer; way: Way & { flip?: boolean } }, Pixels]; map: [Job, Made]; houses: [Sheet, Uint8Array]; ground: [Order, Piece]; png: [ImageBitmap, Blob] }
 export type Ask = { [K in keyof Trades]: { id: number; trade: K; order: Trades[K][0]; code: WebAssembly.Module | null } }[keyof Trades];
 /** A piece, or the end of the job. */
-export type Answer = { id: number; out: unknown } | { id: number; error?: string };
+export type Answer = { id: number; out: unknown } | { id: number; ms: number; error?: string };
 
-const port = self as unknown as Worker; let heavy: Promise<unknown> = Promise.resolve();
+const port = self as unknown as Worker;
 async function go(a: Ask): Promise<void> {
   const send = (out: Trades[keyof Trades][1], ...give: ArrayBufferLike[]): void => port.postMessage({ id: a.id, out }, give as ArrayBuffer[]);
   switch (a.trade) {
     case 'picture': { const p = await pixels(a.order.file, a.order.way); send(p, p.data.buffer); break; }
     case 'map': { const m = await compose(a.order); send(m, ...m.levels.map((l) => l.buffer)); break; }
     case 'houses': { const d = await pack(a.order); send(d, d.buffer); break; }
-    case 'ground': await unpack(a.order, (p) => send(p, p.data.buffer));
+    case 'ground': await unpack(a.order, (p) => send(p, p.data.buffer)); break;
+    case 'png': { const p = a.order, c = new OffscreenCanvas(p.width, p.height); c.getContext('bitmaprenderer')!.transferFromImageBitmap(p); send(await c.convertToBlob({ type: 'image/png' })); }
   }
 }
 self.onmessage = (e: MessageEvent<Ask>) => {
-  const a = e.data, run = (): Promise<void> => go(a).then(() => port.postMessage({ id: a.id }), (x) => port.postMessage({ id: a.id, error: String((x as Error)?.message ?? x) })); know(a.code);
-  if (a.trade === 'picture') void run(); else heavy = heavy.then(run); // large jobs one after the other, a single picture in between
+  const a = e.data, run = (): Promise<void> => { const t = performance.now(), end = (error?: string): void => port.postMessage({ id: a.id, ms: performance.now() - t, error }); return go(a).then(() => end(), (x) => end(String((x as Error)?.message ?? x))); }; know(a.code);
+  void run(); // crew.ts sees to it that there is only one large job at a time
 };

@@ -25,7 +25,7 @@ class Ducker {
 
 const CEILING = 0.88;
 /** Undoes the limiter's built-in make-up (0.6 of its reduction at full scale) and sets how loud the whole game is. */
-const MAKEUP = 0.6;
+const MAKEUP = 0.66;
 /** Everything that sounds at once, loops and music included. */
 const VOICES = 46;
 /** Transparent up to -4 dB, then bends towards the ceiling and never crosses it. Input domain is +-2. */
@@ -53,6 +53,8 @@ export class Mixer {
   /** The same three distances for whatever may push everything else aside. */
   readonly big: Record<Range, AudioNode>;
   readonly beds: GainNode; readonly music: GainNode;
+  /** Engine and wind. They live in the basement, so on a telephone they are brought upstairs. */
+  readonly ride: AudioNode;
   readonly worldCut: Knob; readonly worldGain: Knob; readonly musicCut: Knob; readonly detail: Knob; readonly blast: Knob; readonly bedding: Knob;
   /** Echo off the buildings: 1 in the street, 0 where there are none. */
   readonly wet: Knob;
@@ -60,20 +62,21 @@ export class Mixer {
   looping = 0;
   private downDetail: Ducker; private downBeds: Ducker; private downMusic: Ducker;
 
-  constructor(readonly ctx: BaseAudioContext) {
+  /** small: comes out of a telephone. What its loudspeaker cannot play only pushes the limiter, so there is less of that and more of what it can. */
+  constructor(readonly ctx: BaseAudioContext, small = false) {
     const gain = (v: number, to?: AudioNode) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     const eq = (type: BiquadFilterType, f: number, db: number, to: AudioNode) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = db; b.Q.value = 0.6; b.connect(to); return b; };
     const low = (f: number, to: AudioNode) => { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = 0.4; b.connect(to); return b; };
     // The basement belongs to the hit and to explosions: a hundred small things that all have a bottom are a drone, and nobody hears any of them.
     // Master: one limiter that lets the first milliseconds of a blow through, and a soft ceiling that catches them. Nothing here makes quiet things loud: the hit is loud because the rest is not.
-    const limit = ctx.createDynamicsCompressor(), shaper = ctx.createWaveShaper(), master = gain(1, limit); limit.threshold.value = -7; limit.knee.value = 6; limit.ratio.value = 6; limit.attack.value = 0.008; limit.release.value = 0.11; shaper.curve = ceiling();
+    const limit = ctx.createDynamicsCompressor(), shaper = ctx.createWaveShaper(), master = gain(small ? 1.25 : 1, small ? eq('lowshelf', 180, -4.5, eq('peaking', 2300, 3.5, limit)) : limit); limit.threshold.value = -1; limit.knee.value = 1; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.08; shaper.curve = ceiling();
     this.out = gain(1); limit.connect(gain(0.5 * MAKEUP)).connect(shaper).connect(this.out);
     const worldGain = gain(1, master), world = low(20000, worldGain); this.worldGain = new Knob(worldGain.gain, 0.05); this.worldCut = new Knob(world.frequency, 0.035);
     const duckDetail = gain(1, world), duckBeds = gain(1, world), duckMusic = gain(1, master), detail = gain(1, eq('highpass', 130, 0, eq('highshelf', 2600, 5, duckDetail))), blast = gain(1, eq('highpass', 38, 0, eq('highshelf', 2600, 3, world))), bedding = gain(1, duckBeds); this.downDetail = new Ducker(duckDetail.gain); this.downBeds = new Ducker(duckBeds.gain); this.downMusic = new Ducker(duckMusic.gain); this.detail = new Knob(detail.gain, 0.15); this.blast = new Knob(blast.gain, 0.15); this.bedding = new Knob(bedding.gain, 0.2);
     const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; this.echo(verb); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
     const tight = eq('highpass', 220, 0, verb), sends = [gain(0.2, tight), gain(0.36, tight), gain(0.5, tight)], ranges = (to: AudioNode): Record<Range, AudioNode> => { const near = gain(1, to), mid = low(8500, to), far = low(2300, to); near.connect(sends[0]); mid.connect(sends[1]); far.connect(sends[2]); return { near, mid, far }; };
     this.big = ranges(blast); this.bus = { ...ranges(detail), hero: gain(1, master), ui: gain(1, master) };
-    this.beds = gain(1, bedding); const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
+    this.beds = gain(1, bedding); this.ride = small ? eq('highshelf', 450, 7, this.beds) : this.beds; const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
   }
   /** A film needs its echo from the first sample. Live there is none in orbit, where all of this begins: it is worked out bit by bit, long before the first street. */
   private echo(verb: ConvolverNode): void {
@@ -88,14 +91,14 @@ export class Mixer {
 }
 
 export interface PlayOpts { gain?: number; rate?: number; pan?: number; bus?: Bus; delay?: number; prio?: number; offset?: number; attack?: number; /** Follows slow motion. */ world?: boolean; /** Belongs to the storey above the details: not pushed down by its own kind. */ big?: boolean }
-export interface Voice { src: AudioBufferSourceNode; amp: GainNode; end: number; prio: number; rate: number; world: boolean; tag: string }
+export interface Voice { src: AudioBufferSourceNode; amp: GainNode; at: number; gain: number; end: number; prio: number; rate: number; world: boolean; tag: string; /** Has stepped back already. */ back: boolean }
 
 /** One-shots. Polyphony is bounded by clock arithmetic rather than 'ended' events, which never fire before an offline render. */
 export class Voices {
   private list: Voice[] = []; private rate = 1;
   constructor(private mix: Mixer, private max = 32) {}
   get count(): number { return this.list.length; }
-  playing(tag: string): number { let n = 0; for (const v of this.list) if (v.tag === tag) n++; return n; }
+  playing(tag: string): number { let n = 0; for (let i = 0; i < this.list.length; i++) if (this.list[i].tag === tag) n++; return n; }
 
   play(s: Sample, now: number, o: PlayOpts = {}, tag = ''): Voice | null {
     const { gain = 1, rate = 1, pan = 0, bus = 'near', delay = 0, prio = 1, offset = 0, attack = 0, world = bus !== 'ui' && bus !== 'hero', big = false } = o; if (gain < 0.004 || !s.buffer) return null;
@@ -105,11 +108,13 @@ export class Voices {
     if (attack) { amp.gain.setValueAtTime(0, at); amp.gain.linearRampToValueAtTime(g, at + attack); } else amp.gain.value = g;
     if (Math.abs(pan) > 0.03) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); tail = amp.connect(p); }
     tail.connect(big && bus !== 'hero' && bus !== 'ui' ? this.mix.big[bus] : this.mix.bus[bus]); src.start(at, s.start + offset, dur);
-    const v = { src, amp, end: at + dur / r, prio, rate, world, tag }; this.list.push(v); return v;
+    const v = { src, amp, at, gain: g, end: at + dur / r, prio, rate, world, tag, back: false }; this.list.push(v); return v;
   }
   kill(v: Voice, now: number, tau = 0.012): void { const i = this.list.indexOf(v); if (i < 0) return; this.list.splice(i, 1); v.amp.gain.cancelScheduledValues(now); v.amp.gain.setTargetAtTime(0, now, tau); v.src.stop(now + tau * 8); }
+  /** Somebody else is speaking now: what these had left to say goes on far behind. The blow that makes it necessary also covers it up. */
+  back(now: number, tags: ReadonlySet<string>, older = 0.09): void { for (let i = 0; i < this.list.length; i++) { const v = this.list[i]; if (!v.back && now - v.at > older && tags.has(v.tag)) { v.back = true; v.amp.gain.setTargetAtTime(v.gain * 0.16, now, 0.035); } } }
   update(now: number, slow: number): void {
-    let k = 0; for (const v of this.list) if (v.end > now) this.list[k++] = v; this.list.length = k;
+    const L = this.list; let k = 0; for (let i = 0; i < L.length; i++) if (L[i].end > now) L[k++] = L[i]; if (k < L.length) L.length = k;
     if (Math.abs(slow - this.rate) > 0.012) { this.rate = slow; for (const v of this.list) if (v.world) { v.src.playbackRate.setTargetAtTime(v.rate * slow, now, 0.03); if (slow < 1) v.end = Math.max(v.end, now + (v.end - now) / slow); } }
   }
   /** Kill everything below a priority. */

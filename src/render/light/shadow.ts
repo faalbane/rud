@@ -83,7 +83,7 @@ export class Shadows {
       this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? 3 : 1)))) return;
       this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
       // Up-sun as far as the tallest tower can throw a shadow, both ways as far as level ground runs through the box: the lower the sun, the further.
-      const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
+      const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.userData.texel = texel; cam.updateProjectionMatrix();
       cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
     });
@@ -123,6 +123,8 @@ export class Shadows {
     const s = mat as THREE.MeshStandardMaterial, holes = s.alphaTest > 0 && (s.map || s.alphaMap), bends = (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences?.length; if (!holes && !bends) return this.plain;
     let d = this.cut.get(mat); if (!d) { d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (holes) { d.map = s.map; d.alphaMap = s.alphaMap; d.alphaTest = s.alphaTest; } this.cut.set(mat, d); } return d;
   }
+  /** Hands the programs these meshes need here to the driver. */
+  ask(what: readonly THREE.Mesh[]): void { for (const m of what) for (const d of this.depths(m)) this.build.ask(m, d, this.none); }
   /** Everything about the shadows of these meshes that would hold up a frame, done ahead of time. */
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));

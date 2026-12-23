@@ -1,0 +1,88 @@
+[
+ {
+  "page": "/?q=high&freeze",
+  "w": 1200,
+  "h": 675,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "ny-dive",
+    "eval": "await __rud.all(2); __rud.dropIn(2, 'downtown'); __rud.until('approach'); __rud.skip(1); const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + 26, r[1] + 9, r[2] + 32], [...r], 45)",
+    "say": true
+   },
+   {
+    "name": "ny-side",
+    "eval": "const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + -38, r[1] + 4, r[2] + 6], [...r], 45)"
+   },
+   {
+    "name": "ny-far",
+    "eval": "const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + -90, r[1] + 40, r[2] + 60], [...r], 40)"
+   },
+   {
+    "name": "ny-hit",
+    "eval": "__rud.until('crash'); __rud.skip(1.5); const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 18, r[1] + 9, r[2] + 16], [...r], 45)",
+    "say": true
+   },
+   {
+    "name": "ny-nose",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 0)[0].pos; return __rud.shot([r[0] + 14, r[1] + 7, r[2] + -14], [...r], 45)"
+   },
+   {
+    "name": "ny-end",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 2)[0].pos; return __rud.shot([r[0] + -16, r[1] + 8, r[2] + 14], [...r], 45)"
+   },
+   {
+    "name": "ny-over",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 60, r[1] + 45, r[2] + 50], [...r], 45)"
+   },
+   {
+    "name": "ny-later",
+    "eval": "__rud.skip(5); const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 22, r[1] + 12, r[2] + -20], [...r], 45)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 900,
+  "h": 506,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "la-dive",
+    "eval": "await __rud.all(1); __rud.dropIn(1, 'downtown'); __rud.until('approach'); __rud.skip(1); const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + 26, r[1] + 9, r[2] + 32], [...r], 45)",
+    "say": true
+   },
+   {
+    "name": "la-side",
+    "eval": "const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + -38, r[1] + 4, r[2] + 6], [...r], 45)"
+   },
+   {
+    "name": "la-far",
+    "eval": "const r = __rud.game.s.sim.rocket.pos; return __rud.shot([r[0] + -90, r[1] + 40, r[2] + 60], [...r], 40)"
+   },
+   {
+    "name": "la-hit",
+    "eval": "__rud.until('crash'); __rud.skip(1.5); const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 18, r[1] + 9, r[2] + 16], [...r], 45)",
+    "say": true
+   },
+   {
+    "name": "la-nose",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 0)[0].pos; return __rud.shot([r[0] + 14, r[1] + 7, r[2] + -14], [...r], 45)"
+   },
+   {
+    "name": "la-end",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 2)[0].pos; return __rud.shot([r[0] + -16, r[1] + 8, r[2] + 14], [...r], 45)"
+   },
+   {
+    "name": "la-over",
+    "eval": "const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 60, r[1] + 45, r[2] + 50], [...r], 45)"
+   },
+   {
+    "name": "la-later",
+    "eval": "__rud.skip(5); const r = __rud.game.s.sim.bodies.filter((b) => b.kind === 'rocket' && b.ref === 1)[0].pos; return __rud.shot([r[0] + 22, r[1] + 12, r[2] + -20], [...r], 45)",
+    "say": true
+   }
+  ]
+ }
+]

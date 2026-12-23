@@ -1,6 +1,6 @@
 /**
  * The town beyond the block map: every square that land leads streets around, and the loose quarters on slopes and shores, filled with houses out of the place's own recipes. Five to nine rectangles
- * each, in the same facade pictures as everything else. Nothing here breaks, so it is one buffer and one draw call. Bigger things nearer to the middle, bungalows further out.
+ * each, in the same facade pictures as everything else. Nothing here breaks, so it is one buffer, sorted by the hour of the clock it stands at (sectors.ts), and one draw call or two. Bigger things nearer to the middle, bungalows further out.
  */
 import { landHalf, shoreAt } from '../../sim/places/land.ts';
 import { type BlockKind, type BlockRecipe, COVER, type PlaceLayout, type StructureDef, type Vec3 } from '../../types.ts';
@@ -8,6 +8,7 @@ import { groundY, outerBlocks, Plots, settled } from '../land/height.ts';
 import type { Assets } from './assets.ts';
 import { KIND, WALL_MODE } from './glsl.ts';
 import { ALWAYS } from './live.ts';
+import type { Sectors } from './sectors.ts';
 import type { Store } from './store.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { type Block, blockOf } from './town.ts';
@@ -17,10 +18,10 @@ const ROOFS: Record<'shingle' | 'claytile' | 'seam', readonly Vec3[]> = { shingl
 type Shape = 'rows' | 'court' | 'small' | 'big' | 'houses' | 'sheds';
 /** One row of the table of looks: a style in one colour. */
 interface Sort { row: number; shape: Shape; roof: 'flat' | 'gable' | 'hip' | 'mansard'; cell: number; storey: number; low: number; high: number; plain: number; }
-interface Out { far: Store; a: Assets; rows: Float32Array; sw: number; row(b: Block, i: number): void; }
+interface Out { far: Store; hours: Sectors; a: Assets; rows: Float32Array; sw: number; row(b: Block, i: number): void; }
 
 export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
-  const mid = l.grid, X0 = mid.x0 + (mid.cols * mid.pitch) / 2, Z0 = mid.z0 + (mid.rows * mid.pitch) / 2, away2 = (q: { x: number; z: number }): number => (q.x - X0) ** 2 + (q.z - Z0) ** 2, squares = [...outerBlocks(l)].sort((a, b) => away2(a) - away2(b)), sorts = new Map<BlockKind, Sort[]>(); if (!squares.length) return; let next = FIRST; const base = l.structures[0], roofAt = (r: number, c: Vec3): void => { o.rows.set(c, (r * o.sw + 8) * 4); };
+  const mid = l.grid, X0 = mid.x0 + (mid.cols * mid.pitch) / 2, Z0 = mid.z0 + (mid.rows * mid.pitch) / 2, away2 = (q: { x: number; z: number }): number => (q.x - X0) ** 2 + (q.z - Z0) ** 2, squares = [...outerBlocks(l)].sort((a, b) => away2(a) - away2(b)), sorts = new Map<BlockKind, Sort[]>(); let hour = 0; o.hours.begin(X0, Z0); if (!squares.length) return; let next = FIRST; const base = l.structures[0], roofAt = (r: number, c: Vec3): void => { o.rows.set(c, (r * o.sw + 8) * 4); };
   const sort = (style: StructureDef['style'], look: StructureDef['look'], tint: Vec3, low: number, high: number, times: number, into: Sort[]): void => {
     if (next > LAST) return; const row = next++, home = style === 'house' || look === 'mission', cell = home ? 5 : 7.5, storey = home ? 3.1 : style === 'warehouse' ? 6 : 3.72, k = dice(row, l.seed, 3), b = blockOf({ ...base, id: row, name: '', look, style, tint, seed: k & 0xffff, nx: 2, ny: 3, nz: 2, sx: cell, sy: storey, sz: cell, mask: undefined }); o.row(b, row); const e = row * o.sw * 4; o.rows[e + 20] = o.rows[e + 21] = o.rows[e + 22] = 0;
     const clay = look === 'mission' || b.look.plan === 'stucco', roof: Sort['roof'] = look === 'mansard' ? 'mansard' : home ? (clay || d0(k) < 0.4 ? 'hip' : 'gable') : 'flat', cover = roof === 'mansard' ? 'seam' : clay ? 'claytile' : 'shingle'; if (roof !== 'flat') roofAt(row, ROOFS[cover][(k >>> 7) % ROOFS[cover].length]); if (roof === 'mansard') o.rows[e + 30] = TILE + MAT.seam; else if (roof !== 'flat') o.rows[e + 30] = TILE + MAT[cover];
@@ -34,12 +35,12 @@ export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
     if (!any) { if (k === 'suburb') for (const t of HOME) sort('house', undefined, t, 1, 2, 1, s); else if (k === 'lot') { sort('retail', undefined, GREY[0], 1, 1, 1, s); sort('warehouse', undefined, GREY[1], 1, 1, 1, s); } else { for (const t of GREY) sort('concrete', undefined, t, 2, 6, 1, s); for (const t of RED) sort('brick', undefined, t, 2, 5, 1, s); } }
     return s;
   };
-  const { far } = o, put = (t: Sort, kind: number, f: number, only: number, x: number, y: number, z: number, w: number, h: number, nu: number, nv: number, qx: number, qy: number, qz: number, qw: number, seed: number, inset = -1): void => far.add(0, 0, (ALWAYS | ((inset < 0 ? 0 : 2 | (Math.round(inset * 1024) << 2)) << 17)) >>> 0, (only | (f << 8) | ((WALL_MODE + kind) << 16)) >>> 0, (t.row | (seed << 16)) >>> 0, ((nu << 16) | (nv << 24)) >>> 0, x, y, z, w, h, 1, qx, qy, qz, qw);
+  const { far } = o, put = (t: Sort, kind: number, f: number, only: number, x: number, y: number, z: number, w: number, h: number, nu: number, nv: number, qx: number, qy: number, qz: number, qw: number, seed: number, inset = -1): void => far.add(hour, 0, (ALWAYS | ((inset < 0 ? 0 : 2 | (Math.round(inset * 1024) << 2)) << 17)) >>> 0, (only | (f << 8) | ((WALL_MODE + kind) << 16)) >>> 0, (t.row | (seed << 16)) >>> 0, ((nu << 16) | (nv << 24)) >>> 0, x, y, z, w, h, 1, qx, qy, qz, qw);
   /** Sloping rectangle or trapezium over the eave of one side: a = where it faces, d = eave from the middle, w = its length, run and rise of the slope, inset = how much shorter it is at the top, on each side. */
   const slope = (t: Sort, x: number, y: number, z: number, a: number, d: number, w: number, run: number, rise: number, inset: number, seed: number): void => { const S = Math.sin(a), C = Math.cos(a), b = (Math.atan2(rise, run) - Math.PI / 2) / 2, sb = Math.sin(b), cb = Math.cos(b), s2 = Math.sin(a / 2), c2 = Math.cos(a / 2), len = Math.hypot(run, rise); put(t, KIND.roof, 2, 255, x + S * d - (C * w) / 2, y, z + C * d + (S * w) / 2, w, len, Math.max(1, Math.round(w / t.cell)), Math.max(1, Math.round(len / t.cell)), c2 * sb, s2 * cb, -s2 * sb, c2 * cb, seed, inset); };
   const house = (t: Sort, x: number, z: number, yaw: number, W: number, D: number, floors: number, seed: number, dy = 0): void => {
     if (far.n + 12 > far.fixed) return; // a place with more houses than fit goes without the last ones: nearest first, so those at the horizon
-    const S = Math.sin(yaw), C = Math.cos(yaw), at = (u: number, v: number): number => groundY(l, x + u * C + v * S, z - u * S + v * C), lo = Math.min(at(-W / 2, -D / 2), at(W / 2, -D / 2), at(-W / 2, D / 2), at(W / 2, D / 2)) - 0.25, y = dy || lo, nu = Math.max(1, Math.round(W / t.cell)), nd = Math.max(1, Math.round(D / t.cell)), h = floors * t.storey + (dy ? 0 : 0.35), top = y + h;
+    const S = Math.sin(yaw), C = Math.cos(yaw), at = (u: number, v: number): number => groundY(l, x + u * C + v * S, z - u * S + v * C), lo = Math.min(at(-W / 2, -D / 2), at(W / 2, -D / 2), at(-W / 2, D / 2), at(W / 2, D / 2)) - 0.25, y = dy || lo, nu = Math.max(1, Math.round(W / t.cell)), nd = Math.max(1, Math.round(D / t.cell)), h = floors * t.storey + (dy ? 0 : 0.35), top = y + h; hour = o.hours.of(x, z, Math.hypot(W, D) / 2 + 1, y, top + 6);
     for (let i = 0; i < 4; i++) { const a = yaw + (i * Math.PI) / 2, s = Math.sin(a), c = Math.cos(a), w = i & 1 ? D : W, d = (i & 1 ? W : D) / 2; put(t, KIND.facade, [4, 0, 5, 1][i], dy ? t.plain : 255, x + s * d - (c * w) / 2, y, z + c * d + (s * w) / 2, w, h, i & 1 ? nd : nu, floors, 0, Math.sin(a / 2), 0, Math.cos(a / 2), seed); }
     const flat = (yy: number, w: number, d: number): void => { const c2 = Math.cos(yaw / 2) * H, s2 = Math.sin(yaw / 2) * H; put(t, KIND.roof, 2, 255, x - (w / 2) * C + (d / 2) * S, yy, z + (w / 2) * S + (d / 2) * C, w, d, Math.max(1, Math.round(w / t.cell)), Math.max(1, Math.round(d / t.cell)), -c2, s2, s2, c2, seed); }, P = Math.PI / 2;
     if (t.roof === 'flat') return flat(top, W, D); if (t.roof === 'mansard') { const run = 1.7; slope(t, x, top, z, yaw, D / 2, W, run, 3.6, run / W, seed); slope(t, x, top, z, yaw + P * 2, D / 2, W, run, 3.6, run / W, seed); slope(t, x, top, z, yaw + P, W / 2, D, run, 3.6, run / D, seed); slope(t, x, top, z, yaw - P, W / 2, D, run, 3.6, run / D, seed); return flat(top + 3.6, W - run * 2, D - run * 2); }

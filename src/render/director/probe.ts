@@ -4,6 +4,7 @@ import type { LunarLayout, PlaceLayout, SimView, StructureDef, Vec3 } from '../.
 import { cellCenter } from '../../sim/city.ts';
 import { lunarHeight } from '../../sim/moon.ts';
 import { coverAt, heightAt, shoreAt } from '../../sim/places/land.ts';
+import { overRubble, rubbleAt } from '../rubble.ts';
 import { clamp, lerp } from './math.ts';
 
 /** `roof` = height of whatever stands within m metres of a point (-Infinity: nothing), `ray` = share of a segment that is clear, `ground` = height of the ground or the water. */
@@ -24,6 +25,9 @@ export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.V
 }
 
 /** The Moon: craters, rocks and exhibits. */
+/** x, z, radius, height of the top: the towers of the far side that are only there to be looked at. The simulation does not know them, whoever carries a camera must (src/render/moon/aliens.ts writes them). */
+export const TOWERS: number[] = [];
+
 export class LunarProbe implements Probe {
   constructor(private L: LunarLayout) {}
   ground(x: number, z: number): number { return lunarHeight(this.L, x, z); }
@@ -31,6 +35,7 @@ export class LunarProbe implements Probe {
     const L = this.L, g = lunarHeight(L, x, z); let top = y < g + m ? g : -Infinity;
     for (const t of L.targets) if (!sim.lunarHit[t.id] && y < t.y + t.h + m && Math.hypot(x - t.x, z - t.z) < t.r + m) top = Math.max(top, t.y + t.h);
     for (const k of L.rocks) { const h = k.h * (k.type === 'spire' ? 1 : 0.8); if (y < g + h + m && Math.hypot(x - k.x, z - k.z) < k.r + m) top = Math.max(top, g + h); }
+    if (Math.abs(x) > 230 || z < -L.length + 200) for (let i = 0; i < TOWERS.length; i += 4) if (y < TOWERS[i + 3] + m) { const dx = x - TOWERS[i], dz = z - TOWERS[i + 1], q = TOWERS[i + 2] + m; if (dx * dx + dz * dz < q * q) top = Math.max(top, TOWERS[i + 3]); }
     return top;
   }
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
@@ -39,6 +44,8 @@ export class LunarProbe implements Probe {
   }
 }
 
+/** Metres that the edge of a roof, its machines and its water tank stand above the top storey: the simulation does not know them, who looks across a roof does. */
+const EAVES = 1.3;
 /** Mean height of the scenery houses beyond the block map; nothing collides with them, but a lens inside one sees a wall from behind. */
 const SPRAWL = 13;
 
@@ -55,7 +62,7 @@ export class PlaceProbe implements Probe {
     this.x0 = G.x0 - 12; this.x1 = G.x0 + G.cols * G.pitch + 12; this.z0 = G.z0 - 12; this.z1 = G.z0 + G.rows * G.pitch + 12;
   }
   private inside(x: number, z: number): boolean { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1; }
-  ground(x: number, z: number): number { return this.inside(x, z) ? 0 : shoreAt(this.layout.land, x, z) < -4 ? -3 : heightAt(this.layout.land, x, z); }
+  ground(x: number, z: number): number { return this.inside(x, z) ? rubbleAt(x, z) : shoreAt(this.layout.land, x, z) < -4 ? -3 : heightAt(this.layout.land, x, z); }
   /** Height of the houses that only exist for the eye: outside the block map, wherever the map says town, but not on the streets, which run on along the same lines. */
   sprawl(x: number, z: number): number {
     if (this.inside(x, z)) return 0; const L = this.layout, G = L.grid, u = Math.abs((x - G.x0) / G.pitch - Math.round((x - G.x0) / G.pitch)) * G.pitch, v = Math.abs((z - G.z0) / G.pitch - Math.round((z - G.z0) / G.pitch)) * G.pitch;
@@ -98,14 +105,14 @@ export class PlaceProbe implements Probe {
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): number {
     let best = 1; const len = Math.hypot(bx - ax, by - ay, bz - az) || 1, S = this.layout.structures, B = this.hull, wx = bx - ax, wz = bz - az, l2 = wx * wx + wz * wz || 1, lo = Math.min(ay, by), hi = Math.max(ay, by);
     for (let i = 0, k = 0; i < S.length; i++, k += 5) {
-      if (lo > B[k + 4] || hi < B[k + 3]) continue; const ex = B[k] - ax, ez = B[k + 1] - az, q = B[k + 2]; let u = (ex * wx + ez * wz) / l2; u = u < 0 ? 0 : u > best ? best : u; const fx = ex - wx * u, fz = ez - wz * u; if (fx * fx + fz * fz > q * q) continue;
-      const d = S[i]; if (d.id === skip) continue; const c = this.c[i], s = this.s[i], px = -ex * c + ez * s, pz = -ex * s - ez * c, vx = wx * c - wz * s, vz = wx * s + wz * c, py = ay - d.y, vy = by - ay, hx = (d.nx * d.sx) / 2, hz = (d.nz * d.sz) / 2, H = d.ny * d.sy; let t0 = 0, t1 = best;
+      if (lo > B[k + 4] + EAVES || hi < B[k + 3]) continue; const ex = B[k] - ax, ez = B[k + 1] - az, q = B[k + 2]; let u = (ex * wx + ez * wz) / l2; u = u < 0 ? 0 : u > best ? best : u; const fx = ex - wx * u, fz = ez - wz * u; if (fx * fx + fz * fz > q * q) continue;
+      const d = S[i]; if (d.id === skip) continue; const c = this.c[i], s = this.s[i], px = -ex * c + ez * s, pz = -ex * s - ez * c, vx = wx * c - wz * s, vz = wx * s + wz * c, py = ay - d.y, vy = by - ay, hx = (d.nx * d.sx) / 2, hz = (d.nz * d.sz) / 2, top = d.ny * d.sy, H = top + EAVES; let t0 = 0, t1 = best;
       if (Math.abs(vx) < 1e-9) { if (px < -hx || px > hx) continue; } else { const a = (-hx - px) / vx, b = (hx - px) / vx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
       if (Math.abs(vz) < 1e-9) { if (pz < -hz || pz > hz) continue; } else { const a = (-hz - pz) / vz, b = (hz - pz) / vz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
       if (Math.abs(vy) < 1e-9) { if (py < 0 || py > H) continue; } else { const a = -py / vy, b = (H - py) / vy; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
-      const dt = (Math.min(d.sx, d.sy, d.sz) * 0.45) / len; for (let t = t0 + dt * 0.1; t < t1; t += dt) if (this.holds(sim, d, px + vx * t, py + vy * t, pz + vz * t, 0)) { best = t; break; }
+      const dt = (Math.min(d.sx, d.sy, d.sz) * 0.45) / len; for (let t = t0 + dt * 0.1; t < t1; t += dt) { const y = py + vy * t; if (this.holds(sim, d, px + vx * t, y < top ? y : y - EAVES, pz + vz * t, 0)) { best = t; break; } }
     }
-    for (const c of sim.clusters) if (!c.done && c.cells.length > 3) best = Math.min(best, this.hitsFalling(sim, c, ax, ay, az, bx, by, bz));
+    for (const c of sim.clusters) if (!c.done && c.cells.length > 3) best = Math.min(best, this.hitsFalling(sim, c, ax, ay, az, bx, by, bz)); best = Math.min(best, overRubble(ax, ay, az, bx, by, bz));
     if (!this.inside(ax, az) || !this.inside(bx, bz)) for (let t = 0, dt = 6 / len; t < best; t += dt) { const x = ax + wx * t, z = az + wz * t, y = ay + (by - ay) * t; if (y < 60 && (y < this.ground(x, z) - 0.5 || y < this.sprawl(x, z)) && t * len > 3 && (1 - t) * len > 16) { best = t; break; } }
     return best;
   }

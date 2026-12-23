@@ -9,13 +9,13 @@ import { compose, type Job, type Made, type Part } from './compose.ts';
 const DIR = `${import.meta.env.BASE_URL}assets/space3/`; type Order = Omit<Job, 'id'>;
 /** Files asked for so far, for the test page. */ export const asked = new Set<string>();
 let last = 0, open = 0;
-/** ahead: index.html has asked for these files, so the page picks them up and hands them over. All others are fetched by the worker. */
-export async function make(order: Order, ahead = false): Promise<Made> {
+/** ahead: index.html has asked for these files, so the page picks them up and hands them over. All others are fetched by the worker. turn: see TURN in crew.ts. */
+export async function make(order: Order, ahead = false, turn?: number): Promise<Made> {
   for (const p of order.parts) asked.add(p.url); const job: Job = { ...order, id: ++last, parts: order.parts.map((p) => ({ ...p, url: new URL(DIR + p.url, location.href).href })) }; open++;
   try {
     let files: ArrayBuffer[] = [], j = job, made: Made | null = null; const urls = ahead ? [...new Set(job.parts.map((p) => p.url))] : [];
     if (ahead) try { files = await Promise.all(urls.map((u) => bytes(u))); j = { ...job, files: urls.map((u, i) => [u, files[i]] as const) }; } catch { files = []; /* the worker asks again */ }
-    await work('map', j, (m) => { made = m; }, files).catch(async () => { made = await compose(job); }); return made!;
+    await work('map', j, (m) => { made = m; }, files, turn).catch(async () => { made = await compose(job); }); return made!;
   } catch (x) { return { id: job.id, levels: [], error: String(x) }; } finally { open--; }
 }
 /** Maps still being made. */ export const pending = (): number => open;

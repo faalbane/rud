@@ -15,12 +15,21 @@ export function makeBlasts(kit: Kit) {
   /** Direction the last piece of satellite came in from. */
   const incoming: [number, number, number] = [0, -1, 0];
 
+  const gas = (x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): ReturnType<typeof fireball> => { const p = fireball(x, y, z, vx, vy, vz, size, life, 1.05); if (p) { p.drag = 0.25; p.f1 = 0.55; p.fadeOut = 0.3; p.soft = 0.4; } return p; };
   /** Nothing rolls up in a vacuum: a flash, a thin ball of gas that is gone at once, and splinters that fly straight for ever. */
   const vacuum = (x: number, y: number, z: number, s: number, vx: number, vy: number, vz: number): void => {
     lastSat = st.time; glow(LOOK.flare, x, y, z, 62 * s, 100 * s, 0.18, 24, 23, 24); glow(LOOK.glow, x, y, z, 24 * s, 110 * s, 0.55, 2.6, 2.0, 2.4); light(x, y, z, 60000 * s * s, 1.0, 1, 0.8, 0.62); jolt(x, y, z, 0.55, 160, 0.4); wave(x, y, z, 190, 0.6, 0.6);
-    for (let i = st.low ? 2 : 4; i > 0; i--) { const p = fireball(x + rnd(-3, 3), y + rnd(-3, 3), z + rnd(-3, 3), vx * 0.5 + rnd(-24, 24) * s, vy * 0.5 + rnd(-24, 24) * s, vz * 0.5 + rnd(-24, 24) * s, rnd(9, 16) * s, rnd(0.8, 1.3), 1.05); if (p) { p.drag = 0.25; p.f1 = 0.55; p.fadeOut = 0.3; p.soft = 0.4; } }
+    for (let i = st.low ? 2 : 4; i > 0; i--) gas(x + rnd(-3, 3), y + rnd(-3, 3), z + rnd(-3, 3), vx * 0.5 + rnd(-24, 24) * s, vy * 0.5 + rnd(-24, 24) * s, vz * 0.5 + rnd(-24, 24) * s, rnd(9, 16) * s, rnd(0.8, 1.3));
     const g = (n: number, v: number, w: number, c: RGB, l: number): void => spray(GLINT, n, x, y, z, vx * 0.004, vy * 0.004, vz * 0.004, 0.9, v * 0.2, v, l * 0.5, l, w, 0.05, 0, 0.05, c, c);
     g(200 * s, 130, 0.3, [18, 15, 10], 3.5); g(110 * s, 70, 0.42, [13, 15, 18], 4.5); spray(SPARK, 140 * s, x, y, z, 0, 0, 0, 1, 40, 230, 0.5, 1.6, 0.22, 0.09, 0, 0.1, HOT, DULL);
+  };
+  /** A satellite met at orbital speed. What it was flies on with the ship, only a little slower: the cloud hangs before the nose for a moment and then comes past the lens, piece by piece. The flash stays smaller than the picture. */
+  const smash = (x: number, y: number, z: number, vx: number, vy: number, vz: number, s: number): void => {
+    lastSat = st.time; const ride = (p: { vx: number; vy: number; vz: number; drag: number } | null): void => { if (p) { p.vx += vx; p.vy += vy; p.vz += vz; p.drag = 0; } };
+    ride(glow(LOOK.flare, x, y, z, 17 * s, 30 * s, 0.24, 13, 12, 11)); ride(glow(LOOK.glow, x, y, z, 9 * s, 42 * s, 0.55, 1.8, 1.25, 0.95)); light(x, y, z, 26000 * s * s, 0.8, 1, 0.8, 0.62); jolt(x, y, z, 0.55, 160, 0.15); wave(x, y, z, 190, 0.6, 0.6);
+    for (let i = st.low ? 2 : 4; i > 0; i--) ride(gas(x + rnd(-3, 3), y + rnd(-3, 3), z + rnd(-3, 3), rnd(-22, 22) * s, rnd(-22, 22) * s, rnd(-22, 22) * s, rnd(5, 9) * s, rnd(0.6, 1.0)));
+    const g = (kind: number, n: number, v0: number, v1: number, w: number, c: RGB, e: RGB, l: number, trail: number): void => { for (let i = Math.round(n * s * st.q); i > 0; i--) { const u = rnd(-1, 1), t = rnd(0, TAU), q = Math.sqrt(1 - u * u), m = Math.random(), v = v0 + (v1 - v0) * m * m, h = Math.random(), k = 0.1 + 2 * h * h * h; K.add(kind, x, y, z, vx + Math.cos(t) * q * v, vy + u * v, vz + Math.sin(t) * q * v, rnd(l * 0.5, l), w * (0.5 + h), trail, 0, 0, c[0] * k, c[1] * k, c[2] * k, e[0] * k, e[1] * k, e[2] * k, 0); } };
+    g(GLINT, 190, 10, 90, 0.26, [18, 15, 10], [18, 15, 10], 2.4, 0.004); g(GLINT, 110, 6, 50, 0.36, [13, 15, 18], [13, 15, 18], 3.0, 0.004); g(SPARK, 150, 30, 190, 0.2, HOT, DULL, 1.1, 0.006);
   };
   const star = (x: number, y: number, z: number, hue: number, s: number): void => {
     const i = Math.floor((((hue % 1) + 1) % 1) * HUES.length), A = HUES[i], B = HUES[(i + 3) % HUES.length], kind = (Math.random() * 5) | 0, sh = (n: number, k: number, v0: number, v1: number, l: number, w: number, tr: number, gr: number, dr: number, c: RGB, e: RGB, delay = 0): void => spray(k, n, x, y, z, 0, 0, 0, 1, v0 * s, v1 * s, l * 0.85, l, w, tr, gr, dr, c, e, delay);
@@ -121,7 +130,7 @@ export function makeBlasts(kit: Kit) {
   };
   /** Anything hit in orbit or in the air. */
   const knock = (e: Extract<SimEvent, { t: 'satellite' | 'airborne' }>, r: number): void => {
-    const [x, y, z] = e.pos, [vx, vy, vz] = e.vel; if (!st.air) { if (st.time - lastSat > 0.12) vacuum(x, y, z, Math.min(1.7, 0.6 + r / 26), vx * 0.05, vy * 0.05, vz * 0.05); return; }
+    const [x, y, z] = e.pos, [vx, vy, vz] = e.vel; if (!st.air) { if (st.time - lastSat > 0.12) smash(x, y, z, vx * 0.93, vy * 0.93, vz * 0.93, Math.min(1.7, Math.max(0.5, 0.5 + 0.28 * Math.log10(Math.max(1, e.value / 1e5))))); return; }
     const s = r / 24; if (s > 0.8) detonate(x, y, z, 0.55, vx * 0.15, vy * 0.1, vz * 0.15, { ring: 0, trail: 1.4, front: 0.6 }); else { sparks(70, x, y, z, 0, 0, 0, 1, 50, 1.3); fireball(x, y, z, vx * 0.2, 0, vz * 0.2, 7, 1.8, 1); light(x, y, z, 16000, 0.7); } rubble(14 * s + 4, x, y, z, vx * 0.3, vy * 0.3, vz * 0.3, 12, 0.3, 1.4, [SHEET, ANGLE], [0.5, 0.5, 0.52]);
   };
   return { explode, knock, star, splash, windows, incoming, reset(): void { lastSat = zapped = -9; crowd = 0; } };

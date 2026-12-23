@@ -20,6 +20,8 @@ import { makeStars } from './stars.ts';
 import { earthAt, moonAt, Trip } from '../voyage.ts';
 
 const DIR = `${import.meta.env.BASE_URL}assets/space3/`;
+/** Turns a second by which the weather moves on: a thousand times too fast, and only just visible while the ship stands still. */
+const DRIFT = 0.12 / 360;
 
 
 export class Space implements PlaceModule {
@@ -46,9 +48,9 @@ export class Space implements PlaceModule {
 
   update(f: FrameCtx): void {
     const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
-    if (trip) this.travel(f, t); else { this.since = Infinity; eye.update(f); this.light.update(f, eye); } maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    u.uDrift.value = (u.uDrift.value + DRIFT * Math.min(f.realDt, 0.1)) % 1; if (trip) this.travel(f, t); else { this.since = Infinity; eye.update(f); this.light.update(f, eye); } maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
-    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
+    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; { const N = this.light, l = N.lamp; u.uNight.value.set(l[0], l[1], l[2], globe ? (trip ? 0.35 : N.dark) : 0); } if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();
     u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; const show = globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
     const H = LIGHT.uSH.value as THREE.Vector3[]; u.uSkyUp.value.copy(H[0]).add(H[1]).sub(H[6]).sub(H[8]).max(ZERO);
@@ -72,7 +74,7 @@ export class Space implements PlaceModule {
   sharp: THREE.Texture | null = null; private trip = new Trip(); private since = Infinity; private from: Vec3 = [0, 1, 0]; private x = new THREE.Vector3(); private y = new THREE.Vector3();
   private travel(f: FrameCtx, t: number): void {
     const { eye, trip } = this, u = this.earth.u; if (t < this.since) this.from = [...eye.up]; this.since = t; const d = trip.set(f.sim.rocket.quat, t); eye.leave(d.f, d.w, d.r, this.from, 0.30 * t, earthAt(t)); this.light.hold(d.sun, eye); this.glow.mesh.visible = false;
-    const B = eye.toBall; this.luna(this.v.copy(d.f).applyMatrix3(B), this.x.copy(d.r).applyMatrix3(B).negate(), this.y.copy(d.w).applyMatrix3(B), moonAt(t)); if (this.sharp?.image) { u.tMoon.value = this.sharp; u.uDisc.value.set(0.5, 362); }
+    const B = eye.toBall; this.luna(this.v.copy(d.f).applyMatrix3(B), this.x.copy(d.r).applyMatrix3(B).negate(), this.y.copy(d.w).applyMatrix3(B), moonAt(t)); if (this.sharp?.version) { u.tMoon.value = this.sharp; u.uDisc.value.set(0.5, (this.sharp.image as { height: number }).height / Math.SQRT2 / 2); }
   }
   /** Direction of the Moon, left and up on its disc, and its distance in its radii. */
   private luna(m: THREE.Vector3, x: THREE.Vector3 | null, y: THREE.Vector3 | null, far: number): void { const u = this.earth.u; u.uMoon.value.set(m.x, m.y, m.z, far); if (x) u.uMoonX.value.copy(x); if (y) u.uMoonY.value.copy(y); if (far > 60 && u.tMoon.value !== this.disc) { u.tMoon.value = this.disc; u.uDisc.value.set(...DISC); } }
@@ -91,4 +93,4 @@ export class Space implements PlaceModule {
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
 export { headStartMaps } from './head.ts';
-export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); (c as { early?(o: THREE.Object3D): void }).early?.(s.object); await s.maps.first(); s.rest(); return s; } // the driver builds while the maps are being made
+export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); c.early?.(s.object); await s.maps.first(); s.rest(); return s; } // the driver builds while the maps are being made
