@@ -33,7 +33,7 @@ export function* wild(kind: Kind): Generator<void, LandField, void> {
 const BARE: Record<string, Recipe> = {}, open = (c: string) => Array.from({ length: 8 }, () => c.repeat(8));
 /** Course 250: anybody can come from anywhere, so the two signs in the sky are a suggestion. */
 const at = (n: number, id: 'sea' | 'plain' | 'desert' | 'ice', name: string, hint: string, light: Place['def']['light'], more: Partial<Place['def']>, rest: Omit<Place, 'def' | 'x0' | 'z0'>): Place => ({
-  def: { id, n, name, hint, lat: 0, lon: 0, turn: 0, squeeze: 8, seed: n * 101, light, blocks: open(id === 'sea' ? '~' : '.'), legend: BARE, kits: [], roads: [], prices: 0.12, traffic: { density: 0.9, left: false, mix: {} }, medals: [2e6, 8e6, 20e6], ...more }, x0: -384, z0: -384, ...rest });
+  def: { id, n, name, hint, lat: 0, lon: 0, turn: 0, squeeze: 8, seed: n * 101, light, blocks: open(id === 'sea' ? '~' : '.'), legend: BARE, kits: [], roads: [], prices: 0.12, traffic: { density: 0.9, left: false, mix: {} }, medals: [90e6, 160e6, 400e6], ...more }, x0: -384, z0: -384, ...rest });
 
 const SEA = at(240, 'sea', 'SOMEWHERE AT SEA', 'Technically a landing.', 'bay', {}, {
   flow: { 0: [], 2: [] }, queues: [], signs: { course: 250, cash: [[40, 40, 30], [150, 34, -70]], x2: [-60, 9, 30], x4: [0, 7, 2], heartbreaker: [0, 7, 22], crashbreaker: [120, 30, -80] },
