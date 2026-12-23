@@ -28,8 +28,13 @@ const dress = (image: unknown, colour: boolean, aniso: number): THREE.Texture =>
 export async function loadPicture(name: string, colour: boolean, aniso: number): Promise<THREE.Texture> { return dress(await bitmap(name), colour, aniso); }
 /** The large version, fetched when nothing else is waiting and sent to the card in strips, so that no frame has to stop for it. */
 export async function sharpen(renderer: THREE.WebGLRenderer, name: string, colour: boolean, aniso: number): Promise<THREE.Texture> {
-  const b = await bitmap(name, { priority: 'low' }), { width: W, height: H } = b, t = dress({ width: W, height: H }, colour, aniso), at = new THREE.Vector2(); t.source.dataReady = false; await turn(); renderer.initTexture(t);
-  for (let y = 0; y < H; y += 128) { const h = Math.min(128, H - y), part = await createImageBitmap(b, 0, y, W, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); await turn(); t.generateMipmaps = y + h >= H; renderer.copyTextureToTexture(new THREE.Texture(part), t, null, at.set(0, y)); part.close(); }
+  const b = await bitmap(name, { priority: 'low' }), { width: W, height: H } = b, t = dress({ width: W, height: H }, colour, aniso), gl = renderer.getContext() as WebGL2RenderingContext, S = renderer.state, T = gl.TEXTURE_2D; t.source.dataReady = false; await turn(); renderer.initTexture(t);
+  const id = (renderer.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture; // three's own copy asks the card a question for every strip, and the answer waits in line behind everything else
+  for (let y = 0; y < H; y += 128) {
+    const h = Math.min(128, H - y), part = await createImageBitmap(b, 0, y, W, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); await new Promise((ok) => setTimeout(ok, 16));
+    S.bindTexture(T, id); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); S.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); S.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.texSubImage2D(T, 0, 0, y, W, h, gl.RGBA, gl.UNSIGNED_BYTE, part); if (y + h >= H) gl.generateMipmap(T); S.unbindTexture(); part.close();
+  }
   b.close(); return t;
 }
 
@@ -41,8 +46,8 @@ void main() {
   { vec3 dx = dFdx(vW), dy = dFdy(vW), a = cross(dy, n), b = cross(n, dx), T = a * dFdx(vU.x) + b * dFdy(vU.x), B = a * dFdx(vU.y) + b * dFdy(vU.y); float l = max(dot(T, T), dot(B, B)); if (t > 0.5 && l > 0.0) n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f) * 0.5)) + (T * f.x + B * f.y) * (0.72 * inversesqrt(l))); }
   Surf s = rudSurf(mix(vC.rgb * vC.rgb, skin, t), n); s.rough = mix(vS.x, mask.r, t); s.metal = mix(vS.y, mask.g, t); s.ao = vC.a * mix(1.0, mask.b, t);
   float lead = smoothstep(-6.0, -11.8, z), burnt = uChar * clamp(lead * 1.1 + 0.55 * smoothstep(0.0, -6.0, z) * (0.4 + mask.r), 0.0, 1.0); s.albedo *= mix(vec3(1.0), vec3(0.20, 0.17, 0.15), burnt * 0.8); s.rough = mix(s.rough, 0.8, burnt * 0.6);
-  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * vS.w * vS.w * (0.5 + skin.g + 0.5 * mask.r); // the nose in the air stream; torn edges, or the inside of the bells
-  s.emit = vec3(1.0, 0.19, 0.03) * (hot * hot * 5.0 + torn * 4.5) + vec3(1.0, 0.62, 0.28) * (pow(hot, 5.0) * 12.0 + pow(min(torn, 1.6), 4.0) * 5.0);
+  float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * vS.w * vS.w * vS.w * (0.5 + skin.g + 0.5 * mask.r); // the nose in the air stream; torn edges, or the inside of the bells
+  s.emit = vec3(1.0, 0.19, 0.03) * (hot * hot * 5.0 + torn * 3.0) + vec3(1.0, 0.62, 0.28) * (pow(hot, 5.0) * 12.0 + pow(min(torn, 1.6), 4.0) * 1.8);
   gl_FragColor = vec4(rudShade(s, vW) + s.albedo * vec3(0.32, 0.21, 0.13) * uFlame * smoothstep(7.0, 10.5, z) * 9.0, 1.0); }`;
 
 export interface HullState { uFold: { value: number }; uFin: { value: THREE.Vector4 }; uGimbal: { value: THREE.Vector2 }; uHeat: { value: number }; uChar: { value: number }; uFlame: { value: number }; tSkin: { value: THREE.Texture }; tForm: { value: THREE.Texture }; tMask: { value: THREE.Texture } }

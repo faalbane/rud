@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { WATER_Y } from '../../config.ts';
 import { rudMaterial } from '../light/index.ts';
-import { FILTER_GLSL, LAND_FIELD_GLSL, NOT_YET_GLSL } from './surface.ts';
+import { GROUND, GROUND_GLSL } from './earth.ts';
+import { FILTER_GLSL, LAND_FIELD_GLSL, NOT_YET_GLSL, RIM_GLSL } from './surface.ts';
 
 const RINGS = 10, SPOKES = 128, HOOPS = 76;
 const VERTEX = /* glsl */ `
@@ -18,10 +19,10 @@ void main() {
 }`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec4 uRim; uniform vec3 uQuay, uMurk;
-${NOT_YET_GLSL}${FILTER_GLSL}${LAND_FIELD_GLSL}
+${NOT_YET_GLSL}${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
 void main() {
   vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), out_ = smoothstep(uRim.x, uRim.y, max(abs(p.x), abs(p.y)));
-  if (notYet(p)) discard;
+  if (notYet(p * (1.0 + 0.0011 * max(off, 0.0) * (1.0 - town)))) discard; // the open sea comes last: until then the one in the picture does better
   // slopes of the waves: swell, chop, ripples, each on its own way; the parts below a pixel are gone from the pictures and come back as roughness
   mat2 m1 = mat2(0.819, 0.574, -0.574, 0.819), m3 = mat2(0.35, -0.937, 0.937, 0.35); vec2 g1 = m1 * p, g3 = m3 * p; vec4 G = texture2D(tNoise, g3 / vec2(1500.0, 420.0) + t * 0.0004), g = texture2D(tNoise, p / 330.0 - t * 0.0011); float big = G.r * 0.7 + g.g * 0.5, slick = smoothstep(0.54, 0.70, G.g * 0.75 + g.r * 0.3) * (1.0 - 0.6 * vOpen); // gusts, and the smooth streaks between them
   vec4 A = texture2D(tWave, g1 / 171.0 + vec2(-0.031, -0.018) * t * 0.6), B = texture2D(tWave, p / 47.0 + vec2(-0.055, -0.041) * t), C = vec4(0.5), D = C, see = clamp(1.35 - f / vec4(22.0, 6.5, 2.0, 0.55), 0.0, 1.0); if (see.z > 0.0) C = textureGrad(tWave, g3 / 13.7 + vec2(0.071, -0.105) * t, m3 * dx / 13.7, m3 * dy / 13.7); if (see.w > 0.0) D = textureGrad(tWave, g1 / 3.9 + vec2(-0.20, -0.13) * t, m1 * dx / 3.9, m1 * dy / 3.9);
@@ -40,14 +41,16 @@ void main() {
   // the quay stands upside down in the water
   if (town > 0.05 && off < 40.0 && off > -1.0) { vec2 g = vec2(shoreOf(landAt(p + vec2(3.0, 0.0))) - shoreOf(landAt(p - vec2(3.0, 0.0))), shoreOf(landAt(p + vec2(0.0, 3.0))) - shoreOf(landAt(p - vec2(0.0, 3.0)))) / 6.0; float to = dot(R.xz, g), h = max(off, 0.05) * R.y / max(to, 1e-3), k = town * smoothstep(0.05, 0.2, to) * smoothstep(3.5, 3.0, h) * smoothstep(40.0, 20.0, off); vec2 n = -normalize(g + 1e-5); refl = mix(refl, uQuay * 0.3183 * mix(0.45, 1.0, smoothstep(0.2, 1.2, h)) * (uSunColor * max(dot(vec3(n.x, 0.0, n.y), uSunDir), 0.0) + rudSH(vec3(n.x, 0.0, n.y))), k); }
   col = mix(col, refl, F); vec3 H = normalize(V + uSunDir); float nl = max(dot(N, uSunDir), 0.0); col += uSunColor * sun_ * nl * min(rudGgx(rough, max(dot(N, H), 0.0), nl, nv), 90.0) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
-  if (out_ > 0.0) { // at the rim the very sum the sea beyond it is made of (space3/earth.ts), or the path of the sun would break there
+  float ashore = 0.0; if (out_ > 0.0) { // at the rim the very sum the sea beyond it is made of (space3/earth.ts), or the path of the sun would break there
     vec3 r = reflect(-V, vec3(0.0, 1.0, 0.0)), h = normalize(uSunDir + V); float c = max(V.y, 0.0), n = max(h.y, 1e-3), w = min(exp((1.0 - 1.0 / (n * n)) / 0.031) / (0.0974 * 4.0 * max(c, 0.10) * n * n * n * n), 40.0);
-    col = mix(col, vec3(0.010, 0.030, 0.040) * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - c, 5.0) * 0.6) + uSunColor * w * (0.02 + 0.98 * pow(1.0 - max(dot(h, V), 0.0), 5.0)), out_); }
+    col = mix(col, vec3(0.010, 0.030, 0.040) * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - c, 5.0) * 0.6) + uSunColor * w * (0.02 + 0.98 * pow(1.0 - max(dot(h, V), 0.0), 5.0)), out_);
+    rudGroundPx = f; vec4 g = rudGroundAt(p); ashore = smoothstep(-f, f, min(g.a, beyond(p, 255.0))); col = mix(col, g.rgb * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183, ashore); }
+
   // foam: it laps at walls, runs up beaches in lines, breaks off crests in a wind
   float lace = B.a * 0.45 + C.a * 0.55, surf = 0.0; { float w = off + (big - 0.6) * 9.0, x = w * 0.42 + t * 0.55; surf = uLand.w * (1.0 - town) * smoothstep(13.0, 1.0, w) * smoothstep(0.35, 0.95, sin(x) * 0.6 + 0.55 * lace + 0.15) * (0.35 + 0.65 * vOpen + 0.3 * smoothstep(3.0, 0.0, w)); surf = max(surf, (1.0 - town) * smoothstep(1.6, 0.2, off + 0.7 * sin(t * 0.7 + big * 20.0)) * mix(0.22, 0.8, uLand.w)); surf = max(surf, town * smoothstep(0.9 + 0.5 * lace, 0.15, off) * 0.55); }
-  float caps = vOpen * smoothstep(0.80, 1.0, B.a * 0.5 + A.b * 0.35 + 0.35 * big - 0.05); foam = clamp((max(max(foam, surf), caps * 0.8)) * smoothstep(0.30, 0.62, lace + 0.25 * surf + 0.3 * foam) , 0.0, 1.0) * (1.0 - out_);
+  float caps = vOpen * smoothstep(0.80, 1.0, B.a * 0.5 + A.b * 0.35 + 0.35 * big - 0.05); foam = clamp((max(max(foam, surf), caps * 0.8)) * smoothstep(0.30, 0.62, lace + 0.25 * surf + 0.3 * foam) , 0.0, 1.0) * (1.0 - out_) * (1.0 - ashore);
   col = mix(col, vec3(0.72, 0.75, 0.76) * 0.3183 * (up + uSunColor * sun_ * nl), foam * 0.92);
-  gl_FragColor = vec4(rudFog(col, vW, cameraPosition, 1.0), mix(1.0, 0.35 + foam * 0.65, smoothstep(700.0, 260.0, dist)));
+  gl_FragColor = vec4(rudFog(col, vW, cameraPosition, 1.0), mix(1.0, 0.35 + foam * 0.65, smoothstep(700.0, 260.0, dist) * (1.0 - ashore)));
 }`;
 
 /** Colour of deep water (linear albedo), and how fast each colour is lost in it, per metre. */
@@ -63,7 +66,7 @@ export class Water {
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
     for (let i = 0; i < SPOKES; i++) { idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
+    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
   }
   place(id: string, half: number, style: number): void {
     const [r, g, b, x, y, z] = BODY[id] ?? BODY.sea; this.u.uDeep.value.set(r, g, b); this.u.uMurk.value.set(x, y, z);

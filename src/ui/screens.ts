@@ -12,7 +12,7 @@
 import { outdated } from '../boot/link.ts';
 import { poster } from '../boot/poster.ts';
 import { GAME } from '../config.ts';
-import './styles.css';
+import look from './styles.css?inline';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
@@ -26,6 +26,9 @@ import { pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
 import { invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
+
+/** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
+document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
 
 type Challenge = { name: string; score: number; code: string };
 type Sfx = 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print';

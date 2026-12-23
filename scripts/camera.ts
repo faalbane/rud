@@ -2,10 +2,12 @@
  * The camera as numbers: flies whole runs at 60 pictures a second, with the real director and no picture, and measures what a viewer would complain about.
  *   npx tsx scripts/camera.ts [filter] [--trace] [--tall] [--n 24]
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
- * share of the time it is hidden behind something and the same for the first 1.2 seconds, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
+ * share of the time it is hidden behind something and the same for the first 1.5 seconds, share of the picture that is a wall nearer than 25 m in the first 1.5 s and nearer than 70 m in the first 0.7 s, share of the time in which more
+ * than a third is a wall nearer than 12 m, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
  * step (metres in one picture, by itself or beyond what the wreck did, whichever is less), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
  *   --places 3,6 [--each 5]: other places than New York and Los Angeles, and how many targets in each. --studio: the seven flights of the photo studio, __rud.dropIn(1..7).
  *   --special: the ring ship, the Moon, visitors, the sea (scripts/playtest.ts) instead of the landmarks of New York and Los Angeles.
+ *   --trace: the path in words, every flick and every step. --fine 16.4: every single picture of 0.6 s from there, with and without the shaking.
  *   --fps 30: as on a slow machine, and as the photo studio does it (two steps of the simulation between two pictures).
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
  *   --tour: runs every crash, then the round of the damage after it.
@@ -21,6 +23,8 @@ import { Director } from '../src/render/director.ts';
 import { PlaceProbe, walled } from '../src/render/director/probe.ts';
 import { Street } from '../src/render/director/street.ts';
 import { type Grove, planted } from '../src/render/director/trees.ts';
+import { PRESETS } from '../src/render/light/presets.ts';
+import { LIGHT, sunVector } from '../src/render/light/state.ts';
 import type { FrameCtx } from '../src/render/module.ts';
 import { plan as plant } from '../src/render/street/plan.ts';
 import { createSim, initPhysics, makeReplay, type RecordingSim, replayInput } from '../src/sim/sim.ts';
@@ -70,10 +74,10 @@ export function plans(): Plan[] {
   } return out;
 }
 
-/** The trees of a place where streetside will plant them, from the sizes of its models. */
+/** The trees of a place where streetside will plant them, from the sizes of its models, and its sun: the cameras choose their side by it. */
 const groves = new Map<PlaceLayout, Grove>(); let boxes: Map<string, { name: string; box: number[] }[]> | null = null;
 function grow(l: PlaceLayout): PlaceLayout {
-  if (!l.structures.length) return l; // the Moon has no gardeners
+  sunVector(PRESETS[l.def.light], LIGHT.uSunDir.value); if (!l.structures.length) return l; // the Moon has no gardeners
   if (!boxes) { boxes = new Map(); const b = gunzipSync(readFileSync(new URL('../public/assets/street/street.bin', import.meta.url))), J = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))) as { extras: { models: { n: string; b: number[] }[] } }; for (const m of J.extras.models) if (!boxes.has(m.n)) boxes.set(m.n, [{ name: m.n, box: m.b }]); }
   let g = groves.get(l); if (!g) { const w = plant(l, { shapes: boxes } as never); for (;;) { const r = w.next(); if (r.done) { const F = r.value.field; g = { data: F.data.slice(0, F.n * 16), flag: F.flag, shape: F.shape, n: F.n }; break; } } groves.set(l, g); } planted.of = l; planted.field = g; return l;
 }
@@ -93,7 +97,7 @@ export function film(plan: Plan, trace: boolean): Row {
         for (const z of [-half, half]) for (const x of [-r, r]) for (const y of [-r, r]) { v.set(x, y, z).applyQuaternion(q).add(w).project(cam); if (v.z < 1) { lo = Math.min(lo, v.x); hi = Math.max(hi, v.x); } } const s = Math.max(0, (Math.min(hi, 1) - Math.max(lo, -1)) / 2); share.push(s); if (s < 0.12) small++; v.copy(w).project(cam); if (v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) off++;
         if ((1 - probe.ray(sim, p.x, p.y, p.z, w.x, w.y + 1, w.z)) * d > 5) { hid++; if (t - since < 1.5 && (1 - probe.ray(sim, p.x, p.y, p.z, hole.x, hole.y, hole.z)) * p.distanceTo(hole) > 5) blind++; } stick.push(Math.abs(wrap(Math.atan2(p.x - w.x, p.z - w.z) - (sim.aim ?? D.steer)))); above.push(p.y - w.y); }
       if (probe.roof(sim, p.x, p.y, p.z, 0.25) > -Infinity) { wall++; if (trace) console.log(`   ## wall +${(t - since).toFixed(2)}s eye=(${p.toArray().map((x) => x.toFixed(1))})`); } if (n % 3 === 0) { street.survey(sim.layout, sim, p.x, p.z, 14); if (street.top(p.x, p.y, p.z, 0) > -Infinity) car += 3; } high.push(p.y - probe.ground(p.x, p.z));
-      const T = Math.max(1e-3, t - lastCut); if (D.cut) { cuts++; if (cuts > 1) gap = Math.min(gap, T); lastCut = t; why.push(`${(t - since).toFixed(1)}:${(D as unknown as { crash: { why: string } }).crash.why}`); } else { const j = Math.min(p.distanceTo(was), v.copy(p).sub(was).sub(dir.copy(w).sub(wreckWas)).length()); if (trace && j > 3) console.log(`   !! step ${j.toFixed(1)} at +${(t - since).toFixed(2)}s`); jump = Math.max(jump, j); turn.push((2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(wq)))) * D2) / dt); if (trace && turn[turn.length - 1] > 500) console.log(`   >> turn ${turn[turn.length - 1].toFixed(0)} deg/s at +${(t - since).toFixed(2)}s d=${d.toFixed(1)} v=${R.speed.toFixed(0)}`); }
+      const T = Math.max(1e-3, t - lastCut); if (D.cut) { cuts++; if (cuts > 1) gap = Math.min(gap, T); lastCut = t; why.push(`${(t - since).toFixed(1)}:${(D as unknown as { crash: { why: string } }).crash.why}`); } else { const j = Math.min(p.distanceTo(was), v.copy(p).sub(was).sub(dir.copy(w).sub(wreckWas)).length()); if (trace && j > 3) console.log(`   !! step ${j.toFixed(1)} at +${(t - since).toFixed(2)}s`); jump = Math.max(jump, j); turn.push((2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(wq)))) * D2) / dt); if (has('--fine') && t - since >= num('--fine', 0) && t - since < num('--fine', 0) + 0.6) { const e = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ'), q = D as unknown as { trauma: number; rig: { q: THREE.Quaternion }; crash: { aim: { p: THREE.Vector3 }; hub: { p: THREE.Vector3 } } }, r = new THREE.Euler().setFromQuaternion(q.rig.q, 'YXZ'), z = (x: number) => (x * D2).toFixed(1).padStart(7); console.log(`   = +${(t - since).toFixed(3)} step ${sim.step} wreck (${sim.rocket.pos.map((x) => x.toFixed(2)).join(', ')}) seen (${w.toArray().map((x) => x.toFixed(2)).join(', ')}) eye (${p.toArray().map((x) => x.toFixed(2)).join(', ')}) aim (${q.crash.aim.p.toArray().map((x) => x.toFixed(2)).join(', ')}) looks ${z(e.y)}${z(e.x)}${z(e.z)} without shake ${z(r.y)}${z(r.x)}${z(r.z)} trauma ${q.trauma.toFixed(2)}`); } if (trace && turn[turn.length - 1] > 280) console.log(`   >> turn ${turn[turn.length - 1].toFixed(0)} deg/s at +${(t - since).toFixed(2)}s d=${d.toFixed(1)} v=${R.speed.toFixed(0)}`); }
       if (trace && (n % 12 === 1 || D.cut)) console.log(`   +${(t - since).toFixed(1)}s ts=${sim.timeScale.toFixed(2)} wreck=(${w.toArray().map((x) => x.toFixed(0))}) v=${R.speed.toFixed(0)} eye=(${p.toArray().map((x) => x.toFixed(1))}) d=${d.toFixed(1)} share=${((share[share.length - 1] ?? 0) * 100).toFixed(0)}% fov=${cam.fov.toFixed(0)} az=${(wrap(Math.atan2(p.x - w.x, p.z - w.z) - D.steer) * D2).toFixed(0)}${D.cut ? ' CUT ' + (D as unknown as { crash: { why: string } }).crash.why : ''}`);
     }
     was.copy(p); wq.copy(cam.quaternion); wreckWas.copy(w); if (!R.live && sim.sinceImpact > 0 && ++still > 60 * 14) break;

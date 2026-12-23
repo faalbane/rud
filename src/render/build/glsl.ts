@@ -5,6 +5,7 @@
  * tCell has one texel per breakable cell: xy = 0 standing, 255 gone, other numbers ride that falling piece (tXf); z = broken glass, w = soot.
  * tStruct has a row per building (colours, plan, grid), then the plans (which facade module where) and the facts about each module.
  */
+import { GROW_GLSL } from '../land/grow.ts';
 import { LIGHT_GLSL } from '../light/index.ts';
 
 export const PLAN_ROW = 420, BAY_ROW = 460, WALL_MODE = 128;
@@ -25,7 +26,7 @@ vec3 houseHue(vec3 h) { return mix(vec3(0.72), vec3(1.42, 1.30, 1.16), h.x) * mi
 `;
 
 /** One vertex shader for all of it; WALL, KIT and neither (shadow: both kinds of instance through one program). */
-export const VERTEX = /* glsl */ `${SHARED}
+export const VERTEX = /* glsl */ `${SHARED}${GROW_GLSL}
 in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;
 /** Half width of a ship, 1 = full: X -0.5 bow .. 0.5 stern, h 0 keel .. 1 deck. form 0 ship, 1 bow at both ends, 2 barge, 3 blunt. */
 float beam(float X, float h, int form) { float k = form == 2 ? 0.0 : clamp(((form == 1 ? abs(X) : -X) - 0.24) / 0.26, 0.0, 1.0); return (1.0 - k * k * (form == 3 ? 0.5 : 1.0 - 0.30 * h)) * (0.86 + 0.14 * h); }
@@ -46,6 +47,7 @@ void main() {
   vec4 state = cellAt(cell); slot = int(state.x) + 256 * int(state.y); if (slot == 255) GONE
   vec4 q = normalize(vec4(unpackSnorm2x16(iC.z), unpackSnorm2x16(iC.w))); vec3 o = uintBitsToFloat(iB.xyz), s = uintBitsToFloat(uvec3(iB.w, iC.x, iC.y)), p, n, t, w;
 #ifndef KIT
+  if (sr >= 300 && !rudThere(o.xz)) GONE // the outer town grows out of the picture of the Earth, together with its ground
   if (mode >= ${WALL_MODE}) {
     vec2 c = vec2(v == 1 || v == 2, v > 1); if ((flags & 2) != 0 && v > 1) c.x += (v == 2 ? -1.0 : 1.0) * float(flags >> 2) / 1024.0; p = vec3(c * s.xy, 0.0); n = vec3(0.0, 0.0, 1.0); t = vec3(1.0, 0.0, 0.0);
   #ifdef WALL
@@ -79,7 +81,7 @@ void main() {
     int tint = (code >> 5) & 63; vec4 own = vec4(iA.w & 255u, (iA.w >> 8) & 255u, (iA.w >> 16) & 255u, iA.w >> 24) / 255.0; own.rgb *= own.rgb; vCol = tint < 3 ? vec4(ROW(sr, tint).rgb, 0.0) : tint < 5 ? own : uPal[tint]; vCol.rgb *= float((code >> 11) & 127) / 64.0; if (tint == 0 && ROW(sr, 6).w > 0.5) vCol.rgb *= houseHue(dice(ivec3((cell - int(ROW(sr, 8).w)) % int(ROW(sr, 5).x), int(ROW(sr, 5).w), 11))); vTrim = ROW(sr, 1).rgb; vAo = b.w;
     vI = ivec4(code & 31, mode, extra, int(state.w)); if ((code & 31) >= 24 && (code & 0x40000) != 0) { vUv = b.xy; if (mode == ${MODE.part}) { int k = int(iA.z >> 16); vUv = (vec2(k & 15, (k >> 4) & 15) + vUv) / vec2((k >> 8) & 15, k >> 12); } }
   #else
-    if ((code & 31) == 30) GONE // railings are too thin for the shadow map
+    if ((code & 31) == 30 || (code & 31) == 12) GONE // railings are too thin for the shadow map; under a mound of rubble the ground would turn black between the crumbs
     t = n;
   #endif
 #endif
@@ -108,9 +110,10 @@ float stains(vec3 w) { float a = texture(tMat, vec3((w.x + w.z) * 0.021, w.y * 0
 export const WALL_FRAGMENT = /* glsl */ `${RELIEF}
 in vec3 vW, vN, vT; in vec2 vUv; flat in ivec4 vI, vR; flat in ivec2 vH; flat in vec4 vC0, vC1, vC2, vC3, vK; flat in vec3 vS;
 uniform sampler2DArray tRoom;
-/** What is behind an opening: the picture of a room, read where the line of sight meets floor, ceiling or wall. p = place in the opening (0..1), d = direction in room units (z inwards), k = room. */
+/** What is behind an opening: the picture of a room, read where the line of sight meets floor, ceiling or wall. p = place in the opening (0..1), d = direction in room units (z inwards), k = room; deep: how far in that was. */
+float deep;
 vec3 room(vec2 p, vec3 d, int k, vec3 day, float lamp, float lod, bool flip) {
-  vec3 i = 1.0 / (d + vec3(1e-4, 1e-4, 0.0)); vec2 e = (abs(i.xy) - (p * 2.0 - 1.0) * i.xy) * 0.5; float t = min(min(e.x, e.y), i.z); vec2 u = 0.5 + (p + d.xy * t - 0.5) / (1.0 + min(d.z * t, 1.0)); if (flip) u.x = 1.0 - u.x;
+  vec3 i = 1.0 / (d + vec3(1e-4, 1e-4, 0.0)); vec2 e = (abs(i.xy) - (p * 2.0 - 1.0) * i.xy) * 0.5; float t = min(min(e.x, e.y), i.z); deep = min(d.z * t, 1.0); vec2 u = 0.5 + (p + d.xy * t - 0.5) / (1.0 + deep); if (flip) u.x = 1.0 - u.x;
   vec3 a = textureLod(tRoom, vec3(u, float(k)), lod).rgb, b = textureLod(tRoom, vec3(u, float(k + 16)), lod).rgb; return a * a * 1.8 * day + b * b * 0.62 * lamp;
 }
 void main() {
@@ -134,7 +137,10 @@ void main() {
         in_ = mix(in_, cloth * (sky * 0.75 + uSunColor * 0.3183099 * max(dot(N, uSunDir), 0.0) * 0.45 * rudSelf) + cloth * lamp * 0.22, on);
       }
       float far = smoothstep(0.25, 0.9, lod); vec3 g = vC3.rgb;
-      if (broken) { float j = texture(tMat, vec3(m * vec2(1.3, 1.9) + r.xy, 16.0)).z, rim = min(min(m.x, 1.0 - m.x) * size.x, min(m.y, 1.0 - m.y) * size.y); pane *= step(rim + (j - 0.5) * 1.6, 0.42) * (1.0 - far); in_ *= 0.55; }
+      if (broken) { // shards stay in the frame: triangles of twelve directions round a point near the middle, each as long as its own dice
+        vec2 c = m - 0.5 - 0.35 * (r.xy - 0.5); float w = atan(c.y * size.y, c.x * size.x) * 1.9099 + r.x * 6.0, t = fract(w), k = fract(sin(floor(w) * 12.99 + r.y * 78.2) * 43758.5), tip = 0.2 + 0.6 * fract(k * 7.3), rim = min(min(m.x, 1.0 - m.x) * size.x, min(m.y, 1.0 - m.y) * size.y);
+        pane *= step(rim, (0.05 + 0.9 * k * k) * min(t / tip, (1.0 - t) / (1.0 - tip))) * (1.0 - far); in_ *= 0.55;
+      }
       vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
       s.normal = normalize(mix(s.normal, N, far * 0.6 * pane));
     }
@@ -154,7 +160,8 @@ void main() {
       float y = mod(m.y, high), part = vS.x * (0.36 + 0.28 * r.x), slab = max(step(y, 0.34 + e * 0.5), step(high - 0.16 - e * 0.35, y)), walls = max(step(abs(m.x - part), 0.10 + e * 0.12), max(step(m.x, 0.22 + e * 0.5), step(vS.x - 0.22 - e * 0.5, m.x))), solid = max(slab, walls);
       vec3 brick = mix(vC0.rgb, uPal[25].rgb, 0.4) * texture(tMat, vec3(m / 2.5, 2.0)).z * 2.0, skin = mix(vec3(0.62, 0.60, 0.55), vec3(0.35, 0.42, 0.40), r.y); s.albedo = mix(brick, rubble, max(slab, step(abs(e), 0.06))); s.albedo = mix(s.albedo, skin, (1.0 - slab) * smoothstep(0.075, 0.095, abs(m.x - part)) * step(m.x, vS.x - 0.3) * step(0.3, m.x)); s.albedo *= 1.0 - 0.8 * soot; s.ao = 0.8;
       if (solid < 0.5) { bool left = m.x < part; vec2 a = left ? vec2(0.0, part) : vec2(part, vS.x), p = vec2((m.x - a.x) / (a.y - a.x), clamp((y - 0.3) / (high - 0.45), 0.0, 1.0)); int rm = int(ROW(${BAY_ROW} + int(ROW(int(vC1.w), 16).x), 0).z); if (rm < 2) rm = r.z < 0.6 ? 0 : 1; else if (rm > 4 && rm < 9) rm = 5 + int(r.z * 3.99); if (!left) rm = rm > 4 && rm < 9 ? 5 + (rm + 1) % 4 : rm < 5 ? 3 : rm;
-        vec3 sky = rudAmbient(vW, N) * 0.3183099; s.emit = room(p, into / vec3(a.y - a.x, high, 6.0), rm, sky * (0.7 + 0.7 * fract(r.x * 7.31)) * (1.0 - 0.7 * soot), 0.0, log2(max(length(fwidth(vUv)) * 90.0, 1.0)), r.y > 0.5) * (0.55 + 0.45 * texture(tMat, vec3(m * 0.8, 0.0)).z * 2.0) * mix(1.0, t.z * 2.0, 0.25) * (0.72 + 0.28 * smoothstep(0.0, 0.25, min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)))); s.albedo = vec3(0.004); s.normal = N; s.rough = 1.0; }
+        vec3 sky = rudAmbient(vW, N) * 0.3183099; s.emit = room(p, into / vec3(a.y - a.x, high, 6.0), rm, sky * (0.7 + 0.7 * fract(r.x * 7.31)) * (1.0 - 0.7 * soot), 0.0, log2(max(length(fwidth(vUv)) * 90.0, 1.0)), r.y > 0.5) * (0.55 + 0.45 * texture(tMat, vec3(m * 0.8, 0.0)).z * 2.0) * mix(1.0, t.z * 2.0, 0.25) * (0.72 + 0.28 * smoothstep(0.0, 0.25, min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y))));
+        s.emit *= mix(1.1, 0.42, deep * deep) * mix(vec3(1.0, 0.91, 0.76), vec3(0.76, 0.87, 0.94), fract(r.x * 3.7 + r.z)); s.albedo = vec3(0.004); s.normal = N; s.rough = 1.0; } // dark further in, and not every wall is white
     }
   }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
@@ -166,7 +173,7 @@ void main() {
   vec3 N = normalize(vN), T = normalize(vT - N * dot(vT, N)), B = cross(N, T), col = vCol.rgb; int m = vI.x; Surf s = rudSurf(col, N); s.ao = vAo; float near = distance(cameraPosition, vW), soot = float(vI.w) / 255.0;
 #ifdef CUT
   if (!gl_FrontFacing) { N = -N; s.normal = N; }
-  if (m == 12 && vBay.w > 0.60 + 0.34 * texture(tMat, vec3(vUv, 12.0)).z + 1.1 * (texture(tMat, vec3(vUv * 0.61, 16.0)).z - 0.5)) discard; // the rim of a heap runs out in crumbs
+  if (m == 12 && vBay.w > 0.80 + 0.22 * texture(tMat, vec3(vUv, 12.0)).z + 0.5 * (texture(tMat, vec3(vUv * 0.61, 16.0)).z - 0.5)) discard; // the rim of a heap runs out in crumbs
   if (m == 30) { vec2 w = fwidth(vUv) * 2.5, g = abs(fract(vUv * 2.5 / vec2(0.115, 4.0)) - 0.5); float bar = clamp((0.13 - g.x) / max(w.x / 0.115, 1e-4) + 0.5, 0.0, 1.0); if (mix(bar, 0.0, smoothstep(0.14, 0.55, w.x / 0.115)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
 #endif
   if (m < 24) {

@@ -42,7 +42,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#071a33;color:#fff;ove
 #view,#hud{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hud{pointer-events:none}
 /* The first scene of the flight as a still, painted before any script: src/boot/poster.ts takes it away once the real one stands behind it. Baked by src/boot/bake.mjs. */
-#poster{position:absolute;inset:0;overflow:hidden;background:#0b2a4e url(data:image/webp;base64,UklGRrAAAABXRUJQVlA4IKQAAADQBACdASoYAA8APrVInkmnJCKhMAgA4BaJQBbdDjE/0Cwf5hfTgeEiEndwWHxxgAD++cGnsx8/OSvE22PmoAHpoUM76clljW9stuxJ7YH+7t7RFWgrafyyWG50VwnzMM7HjT/O1vkMjWLzDuDo1Syg/Ftm2+DbgLw4y8bTGRnelqxDcM5Se3eaqPKvhXhlVnSPFGLn/6VWKzPAAUTimVwS0jgAAA==) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
+#poster{position:absolute;inset:0;overflow:hidden;background:#0b2a4e url(data:image/webp;base64,UklGRqgAAABXRUJQVlA4IJwAAAAwBACdASoYAA8APrVInkmnJCKhMAgA4BaJQBfnMXmbv8k/vKBSGIP3dpgA/vnBp7OSPyBjvbEP3CIq5oNLGwGPwfNcpfPRMNoVJ0uZ9S421DzLOTQ/E7lSwqN0jhv7+vynXrSIAqPb0JOeoJcioq/pimfu7jSQlkNEDYubhGcUNfRApxn82V8AwFvXmWf2d2vCDYbXRBWUfdnzwgA=) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
 #poster.off{opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,1.2s}
 #poster img{display:block;width:100%;height:100%;object-fit:cover}
 #poster.go img{transform:scale(1.09);transition:transform 5s cubic-bezier(.5,0,.8,.7)} /* LAUNCH was quicker than the game: the camera has started without it */

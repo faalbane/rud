@@ -21,7 +21,7 @@ export class Town {
   readonly st: Stores; readonly reliefs: Store; readonly tCell: THREE.DataTexture; readonly tStruct: THREE.DataTexture; readonly tXf: THREE.DataTexture; readonly view: View; live!: Live; relief!: Relief; readonly blocks: Block[] = [];
   private readonly rows = new Float32Array(SW * SH * 4); private readonly cells = new Uint8Array(CELL_W * CELL_H * 4); private readonly xf = new Float32Array(4 * XF * 4); private pen!: Pen; private a!: Assets;
   constructor(small: boolean) {
-    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 30000, 200, 16000), k32: new Store(32, 8000, 240, small ? 4000 : 7000), c8: new Store(8, 2000, 4, 1500), c32: new Store(32, 3500, 24, 2200), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400);
+    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 32000, 200, 16000), k32: new Store(32, 8000, 240, small ? 4000 : 7000), c8: new Store(8, 2000, 4, 1500), c32: new Store(32, 3500, 24, 2200), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400);
     this.tCell = data(this.cells, CELL_W, CELL_H, 'build cells'); this.tStruct = data(this.rows, SW, SH, 'build rows'); this.tXf = data(this.xf, 4, XF, 'build pieces'); this.view = new View(this.st);
   }
   /** The parts have arrived. */
@@ -43,7 +43,7 @@ export class Town {
       if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all); if (late()) { yield; t = performance.now(); }
     }
     hero(names); yield; yield* outer(l, { far: st.far, a: this.a, rows, sw: SW, row: (b, i) => this.row(b, i) }); yield; for (const s of Object.values(st) as Store[]) yield* s.settle(); live.load(l); yield; this.relief.load(blocks); this.tStruct.needsUpdate = true; view.dirty = true;
-    if (Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
+    if (import.meta.env?.DEV && Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
   }
   state(): string { return Object.entries(this.st).map(([k, s]: [string, Store]) => `${k} ${s.n}/${s.fixed}${s.lost ? ` lost ${s.lost}` : ''}`).join(', '); }
 }
