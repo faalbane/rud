@@ -36,7 +36,7 @@ float across(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 float room(vec3 at) {
   vec2 e = at.xz - uEye.xz, a = uSeen.xz - uSpan - uEye.xz, b = uSeen.xz + uSpan - uEye.xz, c = b - a; float t = across(a, b), d = min(length(e - a * clamp(dot(e, a) / max(dot(a, a), 1.0), 0.0, 0.94)), length(e - b * clamp(dot(e, b) / max(dot(b, b), 1.0), 0.0, 0.94)));
   if (across(a, e) * t > 0.0 && across(e, b) * t > 0.0 && across(e - a, c) * across(-a, c) > 0.0) d = 0.0;
-  return 1.0 - uSeen.y * (1.0 - smoothstep(3.5, 4.0, d)) * smoothstep(18.5, 17.5, uEye.y - at.y); // there or gone: a tree that stays half gone for as long as the shot lasts is a pale blue ghost before the sky
+  return 1.0 - uSeen.y * (1.0 - smoothstep(3.2, 4.4, d)) * smoothstep(19.0, 17.0, uEye.y - at.y);
 }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
@@ -100,15 +100,15 @@ void main() {
 #ifndef DEPTH
     float seen = dmg > 0.5 ? 1.0 : room(T0.xyz);
 #ifdef SOLID
-    if (seen < 0.35) { away(); return; } // a trunk goes with its crown
+    if (seen < 0.05) { away(); return; } // a trunk goes with the last of its crown
+#else
+    if (seen < 1.0 && w.w >= seen * seen) { away(); return; } // a crown opens by whole twigs, one after the other: half of every pixel would be a pale ghost, and stripes where the picture is enlarged
 #endif
 #endif
     float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), m = 0.5 * (uLod.x + uLod.y); // one version is whole before the other begins to go: half of each would be a tree one can look through
     vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - smoothstep(m, uLod.y, d) : smoothstep(uLod.x, m, d)) * (1.0 - smoothstep(0.5 * (uLod.z + uLod.w), uLod.w, d));
 #ifdef DEPTH
     vU.w = 1.0; // the shadow takes one version of a tree, whole
-#else
-    vU.w *= seen;
 #endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
