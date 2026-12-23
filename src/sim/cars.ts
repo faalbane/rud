@@ -75,7 +75,7 @@ function local(q: readonly number[], x: number, y: number, z: number, o: number[
  * It has just changed its speed by (dx, dy, dz) in no time: something hit it, and the way it began to turn says where. Leaves a dent there and takes off whatever was in the way. soft: how much of the blow the metal had to swallow.
  */
 export function blow(b: Body, dx: number, dy: number, dz: number, dv: number, soft: number, rng: Rng): void {
-  const s = b.spec; if (!s || dv < 2) return; const hx = s.w / 2, hy = s.h / 2, hz = s.l / 2; local(b.quat, dx / dv, dy / dv, dz / dv, N); local(b.quat, b.wx - b.ox, b.wy - b.oy, b.wz - b.oz, W);
+  const s = b.spec, l = Math.sqrt(dx * dx + dy * dy + dz * dz); if (!s || dv < 2 || l < 1e-6) return; const hx = s.w / 2, hy = s.h / 2, hz = s.l / 2; local(b.quat, dx / l, dy / l, dz / l, N); local(b.quat, b.wx - b.ox, b.wy - b.oy, b.wz - b.oz, W);
   // angular impulse per tonne, then the arm it needs
   const tx = W[0] * (s.h * s.h + s.l * s.l) / 12, ty = W[1] * (s.w * s.w + s.l * s.l) / 12, tz = W[2] * (s.w * s.w + s.h * s.h) / 12; P[0] = clamp((N[1] * tz - N[2] * ty) / dv, -hx, hx); P[1] = clamp((N[2] * tx - N[0] * tz) / dv, -hy, hy); P[2] = clamp((N[0] * ty - N[1] * tx) / dv, -hz, hz);
   let far = 1e9; const H = [hx, hy, hz]; for (let k = 0; k < 3; k++) if (Math.abs(N[k]) > 0.02) far = Math.min(far, ((N[k] < 0 ? H[k] : -H[k]) - P[k]) / -N[k]); for (let k = 0; k < 3; k++) P[k] = clamp(P[k] - N[k] * far, -H[k], H[k]);
