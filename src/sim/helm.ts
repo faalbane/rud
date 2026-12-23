@@ -1,4 +1,4 @@
-/** The steering law, the same on the globe, in the dive and over the Moon: the ship goes where the nose points, and the faster it goes, the wider it turns. Let go of the engine to turn tighter. */
+/** The steering law, the same on the globe and in the dive: the ship goes where the nose points, and the faster it goes, the wider it turns. Let go of the engine to turn tighter. */
 import { SIM_DT, STEER } from '../config.ts';
 import { dexp } from './dmath.ts';
 
