@@ -4,7 +4,7 @@ import { Builder, COMMUTER, type Place, type Recipe, setback } from './builder.t
 import { dcos, dsin, PI } from '../dmath.ts';
 import { decks } from './decks.ts';
 import { KITS } from './kits.ts';
-import { furnish, lanes, queue, streetsOf } from './streets.ts';
+import { furnish, gridlock, lanes, queue, streetsOf } from './streets.ts';
 
 type Pick_ = readonly [StructStyle, StructLook | undefined];
 const YARD: readonly (readonly [VehicleType, number])[] = [['boxtruck', 5], ['semi', 2], ['van', 4], ['garbage', 1], ['mixer', 1], ['pickup', 2]];
@@ -56,7 +56,7 @@ function quay(b: Builder, col: number, row: number): void {
 export function* generate(p: Place, land: LandField): Generator<void, PlaceLayout, void> {
   const b = new Builder(p, land), d = p.def, g = b.grid; let work = 0;
   p.dress(b); yield;
-  for (const k of d.kits) { KITS[k.kit](b, k); yield; }
+  for (const k of d.kits) { KITS[k.kit]!(b, k); yield; }
   for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
     const recipe = d.legend[b.letter(c, r)]; if (!recipe || b.claimed.has(c + g.cols * r)) continue; fill(b, recipe, c, r); if (++work % 14 === 0) yield;
   }
@@ -64,9 +64,11 @@ export function* generate(p: Place, land: LandField): Generator<void, PlaceLayou
   // streets: queues where it hurts, moving traffic on the lines that carry on somewhere
   const hot = b.zones.filter((z) => z.heat >= 0.55), busy = (x: number, z: number) => { let m = 0; for (const h of hot) { const ex = x - h.x, ez = z - h.z, q = 1 - Math.sqrt(ex * ex + ez * ez) / (h.r + 170); if (q > m) m = q; } return Math.min(1, m * 1.6); };
   const queued = new Set<string>(); for (const [axis, i, from, to, full] of p.queues) { queued.add(`${axis}:${i}`); const o = axis === 0 ? g.x0 : g.z0, line = (axis === 0 ? g.z0 : g.x0) + i * 96; for (let k = from; k <= to; k++) if (streetsOf(b).some((s) => s.axis === axis && s.i === i && s.lo <= o + k * 96 + 1 && s.hi >= o + (k + 1) * 96 - 1)) { b.luck(500 + axis * 40 + i, k); queue(b, axis, line, o + k * 96, full); } }
+  const moves = (axis: 0 | 2, i: number) => { const f = p.flow[axis]; return f === 'all' ? !queued.has(`${axis}:${i}`) : f.includes(i); };
+  for (const [a, i, from, to] of p.queues) if (a === 0) for (const [e, j, up, down] of p.queues) if (e === 2 && j >= from && j <= to + 1 && i >= up && i <= down + 1 && !moves(0, i) && !moves(2, j)) { b.luck(600 + i, j); gridlock(b, g.x0 + j * 96, g.z0 + i * 96); }
   yield;
   for (const s of streetsOf(b)) {
-    const f = p.flow[s.axis]; if (f === 'all' ? queued.has(`${s.axis}:${s.i}`) : !f.includes(s.i)) continue; if (s.hi - s.lo < 190) continue;
+    if (!moves(s.axis, s.i)) continue; if (s.hi - s.lo < 190) continue;
     // ends that lead nowhere: down a ramp, out of sight
     const o = s.axis === 0 ? g.x0 : g.z0, end = o + (s.axis === 0 ? g.cols : g.rows) * 96; for (const e of [s.lo, s.hi]) if (e > o - 90 && e < end + 90) b.tunnels.push(e === s.lo ? { axis: s.axis, line: s.line, lo: e - 10, hi: e + 26 } : { axis: s.axis, line: s.line, lo: e - 26, hi: e + 10 });
     b.luck(400 + s.axis * 40 + s.i, Math.round(s.lo)); let near = 0; for (let q = s.lo + 48; q < s.hi; q += 96) near = Math.max(near, busy(s.axis === 0 ? q : s.line, s.axis === 0 ? s.line : q)); lanes(b, s, d.traffic.density * (0.1 + 0.24 * near));

@@ -4,12 +4,14 @@ import type { PlaceLayout, SimView } from '../../types.ts';
 import { VEHICLES } from '../../sim/catalog.ts';
 import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
+import { crowns } from './trees.ts';
 
 /** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
 const W = 9, MOST = 1400;
 export class Street {
   private a = new Float64Array(W * MOST); /** Boxes in the list. */ n = 0;
   private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number, tree = 0): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; A[k + 8] = tree; }
+  private crown = (x: number, z: number, r: number, lo: number, hi: number): void => this.put(x, z, 1, 0, r, r, lo, hi, 1);
   /** Everything within R metres. except = body that is the subject of the picture. */
   survey(L: PlaceLayout, sim: SimView, x: number, z: number, R: number, except = -1): void {
     this.n = 0; const near = (a: number, b: number) => Math.abs(a - x) < R && Math.abs(b - z) < R;
@@ -18,7 +20,7 @@ export class Street {
       const hy = flat ? b.hy + (1 - l) * b.hz : Math.max(b.hy, b.hz); this.put(b.pos[0], b.pos[2], flat ? fz / l : 1, flat ? fx / l : 0, flat ? b.hx : big * 0.7, flat ? b.hz : big * 0.7, b.pos[1] - hy, b.pos[1] + hy);
     }
     for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
-    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm', r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
+    const grown = crowns(L, x, z, R, this.crown); for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
   }
   /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {
@@ -50,10 +52,19 @@ export class Street {
     }
     return Math.min(1.5, sum);
   }
+  /** Share of a picture (from p towards `to`) that trees, lamps and vehicles cover, only what stands nearer to the lens than to the subject. hx, hy = tangents of half the angle of view across and up. */
+  cover(p: THREE.Vector3, to: THREE.Vector3, hx: number, hy: number): number {
+    const A = this.a, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l, up = (to.y - p.y) / l; let sum = 0;
+    for (let i = 0, k = 0; i < this.n; i++, k += W) {
+      const x = A[k] - p.x, z = A[k + 1] - p.z, f = x * dx + z * dz; if (f < 1 || f > 60 || f > l * 0.6) continue; const a = (x * dz - z * dx) / f, r = (A[k + 4] + A[k + 5]) / 2 / f;
+      const w = Math.min(hx, a + r) - Math.max(-hx, a - r), h = Math.min(hy, (A[k + 7] - p.y) / f - up) - Math.max(-hy, (A[k + 6] - p.y) / f - up); if (w > 0 && h > 0) sum += w * h;
+    }
+    return Math.min(1, sum / (4 * hx * hy));
+  }
   /** Things in the first metres, beside the line of sight too: a hedge in the corner of the frame is a black blob, a lamp post in the middle cuts it in two. half = tangent of half the horizontal angle of view. */
   corner(p: THREE.Vector3, to: THREE.Vector3, half: number): number {
     const A = this.a, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l; let sum = 0;
-    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; const a = Math.abs(x * dz - z * dx); if (a < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5 + (a < f * 0.16 + r ? 0.9 : 0); }
+    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (A[k + 8] && p.y < A[k + 6] && f > 0.5 && f < 14 && Math.abs(x * dz - z * dx) < f * 0.16 + 0.4) sum += 0.8 - f * 0.05; /* its trunk */ if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; const a = Math.abs(x * dz - z * dx); if (a < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5 + (a < f * 0.16 + r ? 0.9 : 0); }
     return Math.min(1.5, sum);
   }
 }

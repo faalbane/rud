@@ -10,6 +10,9 @@ import plex600 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-nor
 export const SANS = '"Barlow", "Helvetica Neue", Arial, sans-serif';
 export const COND = '"Barlow Condensed", "Arial Narrow", Impact, sans-serif';
 export const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+/** For canvases that are painted once and then only copied: a context that never sees the graphics card. Every new kind of drawing there (gradient,
+ *  outline, soft shadow, blend) builds a pipeline first, 0.2 to 0.6 s on a Mac, on the thread that also shows the picture. */
+export const PAINT: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 const FACES: [family: string, url: string, weight: string, style: string][] = [
   ['Barlow', barlow300, '300', 'normal'], ['Barlow', barlow500, '500', 'normal'],

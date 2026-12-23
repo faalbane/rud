@@ -12,7 +12,7 @@
 import { outdated } from '../boot/link.ts';
 import { poster } from '../boot/poster.ts';
 import { GAME } from '../config.ts';
-import './styles.css';
+import look from './styles.css?inline';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
@@ -24,8 +24,11 @@ import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
-import { inkGrit, invoiceModel, invoicePaper } from './invoice.ts';
+import { invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
+
+/** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
+document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
 
 type Challenge = { name: string; score: number; code: string };
 type Sfx = 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print';
@@ -202,7 +205,6 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
-  ui.style.setProperty('--grit', `url(${inkGrit().toDataURL()})`);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
   const roam = (dx: number, dy: number) => {

@@ -73,11 +73,11 @@ export class Flight {
   }
   private limits(): void {
     const { rocket: r, layout: { bounds: b } } = this.sim, p = r.pos, D = DIVE; if (this.speed < D.STALL) this.pitch -= (1 - this.speed / D.STALL) * 90 * DEG * SIM_DT;
-    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE || p[1] > GLOBE.TOP * 2;
+    const x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], l = Math.sqrt(x * x + z * z) + 1e-9, out = p[0] < b.x0 - D.OUTSIDE || p[0] > b.x1 + D.OUTSIDE || p[2] < b.z0 - D.OUTSIDE || p[2] > b.z1 + D.OUTSIDE;
     this.stray = out && (r.vel[0] * x + r.vel[2] * z) / l < 0.6 * this.speed * dcos(this.pitch) ? this.stray + SIM_DT : Math.max(0, this.stray - 2 * SIM_DT);
     if (this.stray > D.STRAY) { const most = D.TURN_BACK * DEG * Math.min(1, this.stray - D.STRAY) * SIM_DT; this.yaw += clamp(wrap(datan2(-x, -z) - this.yaw), -most, most); if (p[1] > 200) this.pitch += clamp(-datan2(p[1] - 200, l) - this.pitch, -most, most); } // home is where the invoice is
     this.dry = r.fuel > 0 ? 0 : this.dry + SIM_DT; // without an engine it can hold its nose up for a while, then no more
-    const n = clamp(this.pitch, -GLOBE.NOSE * DEG, (this.dry ? clamp(D.DRY_NOSE - D.DRY_SINK * this.dry, D.DRY_LEAST, GLOBE.NOSE) : GLOBE.NOSE) * DEG); if (n !== this.pitch) { this.pitch += (n - this.pitch) * LIMIT; this.helm.climb = 0; }
+    const high = Math.min(GLOBE.NOSE, Math.max(D.DRY_LEAST, GLOBE.NOSE - (p[1] - D.ROOF) / 5), this.dry ? Math.max(D.DRY_LEAST, D.DRY_NOSE - D.DRY_SINK * this.dry) : GLOBE.NOSE), n = clamp(this.pitch, -GLOBE.NOSE * DEG, high * DEG); if (n !== this.pitch) { this.pitch += (n - this.pitch) * LIMIT; this.helm.climb = 0; }
   }
 
   // ───────────── flying low ─────────────
@@ -100,11 +100,12 @@ export class Flight {
   private level(y: number): void { const h = this.helm; h.helpY += ((h.idleY > 0.1 ? y : 0) - h.helpY) * HOLD * 2; }
   /** True while there is a street under the nose that runs its way. */
   private street = false;
-  /** Low, shallow and roughly along a street, hands off (or already steering there): the ship finds the middle of it and keeps to it. Whoever comes steeply is aiming at something and is left alone, unless he has pulled up. */
+  /** Low, shallow and roughly along a street, hands off (or already steering there): the ship finds the middle of it and keeps to it. Whoever comes steeply, or across, is aiming at something and is left alone, unless he has pulled up. */
   private lane(): void {
-    const { rocket: { pos: p }, layout: L, land } = this.sim, h = this.helm; this.street = false; let x = 0; const wish = this.armed ? 1 : smooth(40 * DEG, 29 * DEG, -this.pitch);
+    const { rocket: { pos: p }, layout: L, land } = this.sim, h = this.helm; this.street = false; let x = 0;
+    const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), down = -this.pitch, wish = this.armed ? 1 : Math.max(smooth(31 * DEG, 20 * DEG, down), smooth(40 * DEG, 29 * DEG, down) * smooth(22 * DEG, 12 * DEG, Math.abs(off)));
     if (p[1] < LANE_FROM && wish > 0 && land.streets(p[0], p[2])) {
-      const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), axis = q % 2 ? 0 : 2, way = ((q % 4) + 4) % 4 < 2 ? -1 : 1, side = axis ? p[0] : p[2], along = axis ? p[2] : p[0], next = along + way * this.speed * 0.5; let e = 1e9; // e: metres to the right of the middle
+      const axis = q % 2 ? 0 : 2, way = ((q % 4) + 4) % 4 < 2 ? -1 : 1, side = axis ? p[0] : p[2], along = axis ? p[2] : p[0], next = along + way * this.speed * 0.5; let e = 1e9; // e: metres to the right of the middle
       if (Math.abs(off) < 24 * DEG) { const S = streetsOf(L); for (let k = 0; k < S.length; k++) { const s = S[k], d = side - s.line; if (s.axis === axis && Math.abs(d) < Math.abs(e) && Math.abs(d) < 48 && next > s.lo && next < s.hi) e = d; } }
       if (e < 1e8) {
         if ((axis === 2) === (way > 0)) e = -e; // right is +x going north, +z going east, and the other way round

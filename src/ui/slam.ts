@@ -2,9 +2,10 @@
  * Italic type for everything that moves or lies on the picture. Two families: the damage voice (gold, white, red: gradient and heavy outline, for
  * amounts and exclamations) and the signwriter's hand (sign, cash, alarm, cool: flat colour and a thin dark edge, for names, prices and commands,
  * legible over cloud, sea and fire without anything behind it). Glyphs are rasterised once per style and size bucket and blitted, so a screen full of
- * rolling numbers costs a few hundred drawImage calls and no path strokes.
+ * rolling numbers costs a few hundred drawImage calls and no path strokes. The processor paints them (PAINT), so gradient, outline and
+ * soft shadow never cost the graphics card a pipeline in the middle of the first explosion.
  */
-import { COND } from './fonts.ts';
+import { COND, PAINT } from './fonts.ts';
 
 export type SlamStyle = 'gold' | 'white' | 'bronze' | 'red' | 'sign' | 'cash' | 'alarm' | 'cool' | 'ink';
 const FLAT: Partial<Record<SlamStyle, boolean>> = { sign: true, cash: true, alarm: true, cool: true, ink: true };
@@ -29,7 +30,7 @@ const font = (weight: number, px: number) => `italic ${weight} ${px}px ${COND}`;
 function adv(ch: string, weight: number): number {
   const k = weight + ch; let a = advances.get(k);
   if (a === undefined) {
-    ruler ??= document.createElement('canvas').getContext('2d')!;
+    ruler ??= document.createElement('canvas').getContext('2d', PAINT)!;
     ruler.font = font(weight, 200); a = ruler.measureText(ch).width / 200; advances.set(k, a);
   }
   return a;
@@ -51,7 +52,7 @@ function glyph(ch: string, style: SlamStyle, weight: number, px: number): Glyph 
   const k = style + weight + '|' + px + ch; let g = glyphs.get(k);
   if (g) return g;
   const w = Math.ceil((adv(ch, weight) + PAD * 2) * px), h = Math.ceil(H * px), x = PAD * px, y = TOP * px;
-  const make = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = c.getContext('2d')!; t.font = font(weight, px); t.lineJoin = 'round'; return t; };
+  const make = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = c.getContext('2d', PAINT)!; t.font = font(weight, px); t.lineJoin = 'round'; return t; };
   const e = make(), f = make();
   const flat = FLAT[style];
   if (style !== 'ink') { e.shadowColor = flat ? 'rgba(3,11,28,.5)' : 'rgba(0,0,0,.55)'; e.shadowBlur = px * (flat ? 0.12 : 0.09); e.shadowOffsetY = px * (flat ? 0.03 : 0.045); e.strokeStyle = EDGE[style]; e.lineWidth = flat ? Math.max(2.2, px * 0.085) : px * (weight === 900 ? (px > 100 ? 0.105 : 0.135) : 0.12); e.strokeText(ch, x, y); }
@@ -81,7 +82,12 @@ export function slam(ctx: CanvasRenderingContext2D, dpr: number, text: string, x
   ctx.globalAlpha = prev;
   return width;
 }
-/** Rasterise what a run will need, so the first explosion does not also pay for typography. */
+const ahead: [string, number][] = [];
+/** The amounts a run will need, most urgent size first, so that the first explosion does not also pay for typography. */
 export function warmSlam(dpr: number, sizes: number[]): void {
-  for (const s of sizes) { const px = RASTER.find((r) => r >= s * dpr * 0.96) ?? 240; for (const ch of '0123456789$,+×') glyph(ch, 'gold', 900, px); }
+  ahead.length = 0; for (const s of sizes) { const px = RASTER.find((r) => r >= s * dpr * 0.96) ?? 240; for (const ch of '0123456789$,+×') ahead.push([ch, px]); }
+}
+/** Some of them, once per frame: all at once they take the processor 90 ms. A canvas puts its painting off until somebody looks, so look. */
+export function warmSome(ms = 2): void {
+  for (const t = performance.now(); ahead.length && performance.now() - t < ms; ) { const [ch, px] = ahead.shift()!, g = glyph(ch, 'gold', 900, px); for (const c of [g.edge, g.fill]) c.getContext('2d')!.getImageData(0, 0, 1, 1); }
 }

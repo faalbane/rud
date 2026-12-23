@@ -6,7 +6,8 @@ import type { GlobeView, SpaceLayout, Vec3 } from '../types.ts';
 import { cross3, dot3, unit3 } from '../sim/globe.ts';
 import { ATLAS } from './atlas.ts';
 import { coast } from './coast.ts';
-import { GOLD, ICE, RED, TAU, clamp, type Ctx, type Stage } from './ink.ts';
+import { PAINT } from './fonts.ts';
+import { GOLD, ICE, RED, TAU, clamp, type Ctx } from './ink.ts';
 import { prefs } from './prefs.ts';
 
 const RAD = Math.PI / 180, ball = (lat: number, lon: number): Vec3 => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)];
@@ -15,6 +16,11 @@ export const SPOTS: readonly { n: number; at: Vec3 }[] = ATLAS.map((a) => ({ n: 
 /** The track: a point per degree flown, this many at most. */
 const TRACK = 160;
 const METAL = ['', '#d08a4e', '#cfd8e3', GOLD] as const;
+/** The sea, painted once. */
+let water: HTMLCanvasElement | null = null;
+function sea(): HTMLCanvasElement {
+  if (water) return water; const s = 384, r = s / 2; water = document.createElement('canvas'); water.width = water.height = s; const c = water.getContext('2d', PAINT)!, g = c.createRadialGradient(r * 0.65, r * 0.6, r * 0.1, r, r, r); g.addColorStop(0, 'rgba(44,92,148,.92)'); g.addColorStop(1, 'rgba(9,30,64,.92)'); c.fillStyle = g; c.beginPath(); c.arc(r, r, r, 0, TAU); c.fill(); return water;
+}
 
 export class WorldMap {
   /** Smoothed axes of the picture in ball space: right, up (= ahead), out (= the ship's zenith). */
@@ -29,13 +35,13 @@ export class WorldMap {
   }
 
   /** (x, y) is the middle, r the radius in CSS pixels, a the opacity. */
-  draw(c: Ctx, st: Stage, g: GlobeView, space: SpaceLayout | undefined, ring: Vec3 | null, x: number, y: number, r: number, a: number): void {
+  draw(c: Ctx, g: GlobeView, space: SpaceLayout | undefined, ring: Vec3 | null, x: number, y: number, r: number, a: number): void {
     if (a <= 0.01) return; const { X, Y, Z } = this, big = r > 60; c.save(); c.globalAlpha *= a; c.translate(x, y); c.lineJoin = 'round';
     // Sea, with the light from above left as on every printed globe, and an edge that holds against cloud and against black sky.
-    c.beginPath(); c.arc(0, 0, r + 1.5, 0, TAU); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); const sea = c.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r); sea.addColorStop(0, 'rgba(44,92,148,.92)'); sea.addColorStop(1, 'rgba(9,30,64,.92)'); c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = sea; c.fill();
+    c.beginPath(); c.arc(0, 0, r + 1.5, 0, TAU); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); c.drawImage(sea(), -r, -r, r * 2, r * 2);
     this.land(c, r, -1, 'rgba(160,196,232,.16)'); this.land(c, r, 1, 'rgba(238,242,236,.94)');
     // What is still possible.
-    const deg = clamp(this.range, 0, 179.5), rr = r * Math.sin(deg * RAD); if (deg > 1) { c.beginPath(); c.arc(0, 0, Math.max(3, rr), 0, TAU); c.setLineDash(deg > 90 ? [2, 4] : []); c.lineWidth = big ? 4 : 3.2; c.strokeStyle = 'rgba(3,11,28,.5)'; c.stroke(); c.lineWidth = big ? 2 : 1.6; c.strokeStyle = g.falling ? RED : deg < 40 ? '#ff8a5c' : '#7fe0ff'; c.stroke(); c.setLineDash([]); }
+    const deg = clamp(this.range, 0, 179.5), rr = r * Math.sin(deg * RAD); if (deg > 1) { c.beginPath(); c.arc(0, 0, Math.max(3, rr), 0, TAU); c.lineWidth = big ? 4 : 3.2; c.strokeStyle = 'rgba(3,11,28,.5)'; c.stroke(); c.lineWidth = big ? 2 : 1.6; c.strokeStyle = g.falling ? RED : deg < 40 ? '#ff8a5c' : '#7fe0ff'; c.stroke(); }
     this.path(c, r);
     const P = (v: Vec3) => { this.px = dot3(v, X) * r; this.py = -dot3(v, Y) * r; return dot3(v, Z); };
     if (g.lock) { const s = SPOTS.find((q) => q.n === g.lock!.place); if (s && P(s.at) > 0) { c.beginPath(); c.moveTo(0, 0); c.lineTo(this.px, this.py); c.strokeStyle = GOLD; c.lineWidth = 1.6; c.stroke(); } }

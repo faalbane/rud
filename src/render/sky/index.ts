@@ -1,23 +1,25 @@
 /**
  * Sky of a place: sun, high thin clouds, stars for the evening, and a broken layer of cumulus between 1,250 and 1,850 m that one can look up to, look
  * along and fall through. The cumulus is a tile of distances (bake/sky.py), so a ray jumps through clear air and only works where there is a cloud; fine
- * billows eat into its skin, and how much sun reaches every part of it is worked out once per light. It is the first of the effects: half size, and
- * where a house stands in front of it, it costs nothing.
- * One program, three parts: the dome behind everything, the cumulus, sunlight in the tile. Nothing is drawn before the first update().
+ * billows eat into its skin, and how much sun reaches every part of it is worked out once per place, here and not on the card: 10 ms while loading
+ * instead of a program that holds up the picture when it is first used. It is the first of the effects: half size, and where a house stands in front of
+ * it, it costs nothing. Two programs, the dome behind everything and the cumulus, because they draw into two formats.
  */
 import * as THREE from 'three';
 import type { PlaceLayout, SimEvent } from '../../types.ts';
 import { AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
-import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
+import type { FrameCtx, PlaceModule } from '../module.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 import url from './sky.webp?url';
 
 const TILE = 6144, BASE = 1250, TALL = 600, FLOORS = 16;
-const VERT = /* glsl */ `in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vD; out vec2 vP;
-void main() { vP = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); vD = transpose(mat3(viewMatrix)) * vec3(position.x / projectionMatrix[0][0], position.y / projectionMatrix[1][1], -1.0); }`;
+const VERT = /* glsl */ `in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vD;
+void main() { gl_Position = vec4(position.xy, 1.0, 1.0); vD = transpose(mat3(viewMatrix)) * vec3(position.x / projectionMatrix[0][0], position.y / projectionMatrix[1][1], -1.0); }`;
 const FRAG = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D;
 #define texture2D texture
-in vec3 vD; in vec2 vP; out highp vec4 oC; uniform float uPart, uFloor; uniform sampler2D tHigh; uniform sampler3D tFine, tLit; uniform vec3 cameraPosition, uGround, uSH[9]; uniform vec4 uPlanet; ${AIR_GLSL}${CLOUD_GLSL}${CODE_GLSL}${DEPTH_GLSL}
+in vec3 vD; out highp vec4 oC; uniform sampler2D tHigh; uniform sampler3D tFine, tLit; uniform vec3 cameraPosition, uGround, uSH[9]; uniform vec4 uPlanet; ${AIR_GLSL}${CLOUD_GLSL}
+#if PART == 0
+${CODE_GLSL}
 float h31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 vec3 dome(vec3 d) {
   vec3 c = rudSky(d); float s = dot(d, uSunDir), up = max(d.y, 0.0);
@@ -29,11 +31,9 @@ vec3 dome(vec3 d) {
   if (uPlanet.w > 0.5) { vec4 k = rudCloudFlat(cameraPosition.xz, d); c = c * (1.0 - k.a) + k.rgb; }
   return c;
 }
-/** One floor of the tile: how much cloud lies between here and the sun. */
-float sunward() {
-  vec3 p = vec3((vP.x * 0.5 + 0.5 - uCloudA.z) / uCloudA.x, uCloudB.x + uFloor / uCloudB.y, (vP.y * 0.5 + 0.5 - uCloudA.w) / uCloudA.x); float s = 22.0, sum = 0.0, t = 12.0;
-  for (int i = 0; i < 12; i++) { vec3 q = p + uSunDir * t; if (q.y > uCloudB.x + 1.0 / uCloudB.y) break; sum += smoothstep(-6.0, 34.0, rudCloudIn(q) - 14.0) * s * step(uCloudB.x, q.y); t += s; s *= 1.28; } return sum;
-}
+void main() { oC = vec4(rudEncode(dome(normalize(vD))), 1.0); }
+#else
+${DEPTH_GLSL}
 /** Through the layer, as far as nothing stands in the way (z metres). Premultiplied. */
 vec4 cumulus(vec3 o, vec3 d, float z) {
   float top = uCloudB.x + 1.0 / uCloudB.y, a = (uCloudB.x - o.y) / d.y, b = (top - o.y) / d.y, t0 = max(min(a, b), 0.0), t1 = min(max(a, b), 15000.0); if (o.y > uCloudB.x && o.y < top) { t0 = 0.0; if (abs(d.y) < 1e-3) t1 = 15000.0; }
@@ -51,32 +51,41 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
       float k = 1.0 - exp(-den * 0.055 * least), sh = textureLod(tLit, vec3(p.xz * uCloudA.x + uCloudA.zw, h), 0.0).r * 0.030 + den * 0.5; vec3 e = exp(-sh * vec3(1.0, 0.32, 0.085));
       vec3 c = sun * (dot(e, ph) * 5.0) + up * mix(0.34, 1.0, h) * 0.30 + low * (1.0 - h) * 0.55; L += T * k * c; far += T * k * t; w += T * k; T *= 1.0 - k; }
     t += least; }
-  if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.8), 1.0) * al * smoothstep(14500.0, 9000.0, far);
+  if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.35), 1.0) * al * smoothstep(14500.0, 9000.0, far);
 }
-void main() {
-  if (uPart > 1.5) { oC = vec4(sunward(), 0.0, 0.0, 1.0); return; }
-  float len = length(vD); vec3 d = vD / len; if (uPart > 0.5) oC = cumulus(cameraPosition, d, rudSceneZ() * len); else oC = vec4(rudEncode(dome(d)), 1.0);
-}`;
+void main() { float len = length(vD); oC = cumulus(cameraPosition, vD / len, rudSceneZ() * len); }
+#endif`;
 
-export async function createSky({ renderer: r }: StageCtx): Promise<PlaceModule> {
-  const volume = (n: number, f: number, data: Uint8Array): THREE.Data3DTexture => { const t = new THREE.Data3DTexture(data, n, n, f); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-  const px = await pixels(), cut = (n: number, f: number, x0: number, y0: number): Uint8Array => { const o = new Uint8Array(n * n * f); for (let k = 0; k < f; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o[(k * n + j) * n + i] = px[((y0 + Math.floor(k / 8) * n + j) * 1024 + x0 + (k % 8) * n + i) * 4]; return o; };
-  const shape = cut(128, 32, 0, 0), tile = volume(128, 32, shape), fine = volume(32, 32, cut(32, 32, 512, 512)); fine.wrapR = THREE.RepeatWrapping;
-  const high = (() => { const o = new Uint8Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) o[j * 512 + i] = px[((512 + j) * 1024 + i) * 4]; const t = new THREE.DataTexture(o, 512, 512, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; })();
-  const lit = new THREE.WebGL3DRenderTarget(128, 128, FLOORS, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }); lit.texture.wrapS = lit.texture.wrapT = THREE.RepeatWrapping;
-  const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), view = new THREE.Camera(), u = <T>(value: T) => ({ value }), uFloor = u(0), uGround = u(new THREE.Vector3());
-  // Raw: three builds a ShaderMaterial again for every number of lights, and there are none while the tile is lit.
+/** Metres of cloud between every part of the tile and the sun, handed down from floor to floor along the sun's way, starting at the top. */
+function* sunlit(shape: Uint8Array, sun: THREE.Vector3, grow: number, out: Uint16Array): Generator<void, void, void> {
+  const N = 128, rise = TALL / FLOORS / Math.max(sun.y, 0.06), steps = Math.ceil(rise / 60), s = rise / steps, dx = sun.x * s / TILE * N, dz = sun.z * s / TILE * N, ax = Math.floor(dx), az = Math.floor(dz), fx = dx - ax, fz = dz - az, mx = Math.round(dx / 2), mz = Math.round(dz / 2);
+  const own = Float32Array.from({ length: 256 }, (_, v) => THREE.MathUtils.smoothstep((v / 255 - 0.5) * 320 + grow, 8, 48) * s); let above = new Float32Array(N * N), here = new Float32Array(N * N);
+  for (let k = FLOORS; k-- > 0;) {
+    for (let j = steps; j-- > 0;) {
+      const y = Math.min(30.999, Math.max(0, (k + 0.5 + (j + 0.5) / steps) / FLOORS * 32 - 0.5)), f = y % 1, floor = Math.floor(y) * N * N;
+      for (let q = 0; q < N; q++) {
+        const a = ((q + az) & 127) * N, b = ((q + az + 1) & 127) * N, m = floor + ((q + mz) & 127) * N;
+        for (let p = 0; p < N; p++) { const l = (p + ax) & 127, r = (p + ax + 1) & 127, c = m + ((p + mx) & 127); here[q * N + p] = (above[a + l] * (1 - fx) + above[a + r] * fx) * (1 - fz) + (above[b + l] * (1 - fx) + above[b + r] * fx) * fz + own[shape[c]] * (1 - f) + own[shape[c + N * N]] * f; }
+      }
+      [above, here] = [here, above];
+    }
+    for (let i = 0; i < N * N; i++) out[k * N * N + i] = THREE.DataUtils.toHalfFloat(above[i]); yield;
+  }
+}
+
+export async function createSky(): Promise<PlaceModule> {
+  const volume = (n: number, f: number, data: Uint8Array | Uint16Array): THREE.Data3DTexture => { const t = new THREE.Data3DTexture(data, n, n, f); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
+  const { shape, small, cirrus } = await pictures(), tile = volume(128, 32, shape), fine = volume(32, 32, small); fine.wrapR = THREE.RepeatWrapping;
+  const high = new THREE.DataTexture(cirrus, 512, 512, THREE.RedFormat); high.wrapS = high.wrapT = THREE.RepeatWrapping; high.minFilter = THREE.LinearMipmapLinearFilter; high.magFilter = THREE.LinearFilter; high.generateMipmaps = true; high.needsUpdate = true;
+  const shade = new Uint16Array(128 * 128 * FLOORS), lit = volume(128, FLOORS, shade); lit.type = THREE.HalfFloatType;
+  const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3());
   const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
-    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh: u(high), tFine: u(fine), tLit: u<THREE.Texture | null>(n === 2 ? null : lit.texture), uGround, uFloor, uPart: u(n) }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
+    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: n ? 'sky clouds' : 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh: u(high), tFine: u(fine), tLit: u(lit), uGround }, defines: { PART: n }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
     m.layers.set(layer); m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
   };
-  // The dome comes after everything solid, only where nothing is, and before the windows of cars. The third is in the scene only so that it is built with the others; bake() uses it.
-  const dome = part(0, 0, -1000), veil = part(1, LAYER_FX, -1000), light3 = part(2, LAYER_FX, 0); dome.material.userData.encoded = true; fxBlending(veil.material); light3.visible = false; view.layers.set(LAYER_FX);
-  const object = new THREE.Group(); object.name = 'sky'; object.add(dome, veil, light3); LIGHT.tCloud.value = tile;
-  const B = LIGHT.uCloudB.value, A = LIGHT.uCloudA.value; let dirty = true;
-  /** 16 pictures of 128 x 128: less than one line of the real one. */
-  const bake = (): void => { const was = r.getRenderTarget(); light3.visible = true; for (let i = 0; i < FLOORS; i++) { uFloor.value = (i + 0.5) / FLOORS; light3.material.uniformsNeedUpdate = true; r.setRenderTarget(lit, i); r.render(light3, view); } r.setRenderTarget(was); light3.visible = false; };
-  onLight.push(() => { dirty = true; });
+  // The dome comes after everything solid, only where nothing is, and before the windows of cars.
+  const dome = part(0, 0, -1000), veil = part(1, LAYER_FX, -1000); dome.material.userData.encoded = true; fxBlending(veil.material);
+  const object = new THREE.Group(); object.name = 'sky'; object.add(dome, veil); LIGHT.tCloud.value = tile; const B = LIGHT.uCloudB.value, A = LIGHT.uCloudA.value;
 
   /** Lays the tile so that the sun stands free over the town, and so does the way there from where the ship is. */
   const arrange = (l: PlaceLayout, x0: number, y0: number, z0: number): void => {
@@ -94,13 +103,27 @@ export async function createSky({ renderer: r }: StageCtx): Promise<PlaceModule>
 
   return {
     object,
-    *load(l: PlaceLayout) { setTown(l.bounds); B.set(BASE, 1 / TALL, (PRESETS[l.def.light].clouds - 0.4) * 150, 1); yield; arrange(l, 0, BASE + 250, 1300); dirty = true; },
+    *load(l: PlaceLayout) { setTown(l.bounds); B.set(BASE, 1 / TALL, (PRESETS[l.def.light].clouds - 0.4) * 150, 1); yield; arrange(l, 0, BASE + 250, 1300); yield* sunlit(shape, sunVector(PRESETS[l.def.light]), B.z, shade); lit.needsUpdate = true; },
     onEvents(events: readonly SimEvent[], f: FrameCtx) { if (events.some((e) => e.t === 'arrive')) { const p = f.sim.rocket.pos; arrange(f.sim.layout, p[0], p[1], p[2]); for (const g of onLight) g(light.now); } },
     update(f: FrameCtx) {
-      const on = f.sim.world === 'city'; object.visible = on; if (!on) return; if (dirty) { dirty = false; bake(); }
+      const on = f.sim.world === 'city'; object.visible = on; if (!on) return;
       veil.visible = B.w > 0.5; uGround.value.fromArray(light.now.ground);
     },
   };
 }
 
-async function pixels(): Promise<Uint8ClampedArray> { const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), c = new OffscreenCanvas(1024, 1024), g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); b.close(); return g.getImageData(0, 0, 1024, 1024).data; }
+/** All three from one picture: 32 floors of cumulus in four rows of eight, below them the cirrus and 32 small floors of fine noise. Taken apart in sixteen strips with a breath after each, because somebody is flying meanwhile. */
+async function pictures(): Promise<{ shape: Uint8Array<ArrayBuffer>; small: Uint8Array<ArrayBuffer>; cirrus: Uint8Array<ArrayBuffer> }> {
+  const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), g = new OffscreenCanvas(1024, 64).getContext('2d', { willReadFrequently: true })!, shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512); let strip: Uint32Array | null = null;
+  for (let r = 0; r < 1024; r++) {
+    if (r % 64 === 0) { await new Promise((go) => { setTimeout(go); }); g.drawImage(b, 0, -r); strip = new Uint32Array(g.getImageData(0, 0, 1024, 64).data.buffer); }
+    cut(r, strip!, (r % 64) * 1024, shape, small, cirrus);
+  }
+  b.close(); return { shape, small, cirrus };
+}
+/** Row r of the picture; what is stored is the lowest byte of a pixel, red. */
+function cut(r: number, p: Uint32Array, at: number, shape: Uint8Array, small: Uint8Array, cirrus: Uint8Array): void {
+  if (r < 512) { for (let k = 0; k < 8; k++, at += 128) { const to = (((r >> 7) * 8 + k) * 128 + (r & 127)) * 128; for (let i = 0; i < 128; i++) shape[to + i] = p[at + i]; } return; }
+  const q = r - 512; for (let i = 0; i < 512; i++) cirrus[q * 512 + i] = p[at + i]; if (q > 127) return; at += 512;
+  for (let k = 0; k < 8; k++, at += 32) { const to = (((q >> 5) * 8 + k) * 32 + (q & 31)) * 32; for (let i = 0; i < 32; i++) small[to + i] = p[at + i]; }
+}

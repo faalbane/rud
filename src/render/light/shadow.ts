@@ -22,6 +22,14 @@ type Caster = THREE.Mesh & { count?: number; boundingSphere?: THREE.Sphere | nul
 interface Props { get(o: object): { __webglTexture?: WebGLTexture } }
 
 const GHOST: PropertyDescriptorMap = { children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, material: { value: new THREE.MeshBasicMaterial({ visible: false }) }, boundingSphere: { value: new THREE.Sphere(), writable: true }, onBeforeRender: { value: () => {} } };
+/** A stand-in for a first draw: in sight, and one of its kind, even while the list of what there is to draw is still empty; or the card would meet the program later, in front of the player. The mesh itself is not touched. */
+function some(m: Caster): Caster {
+  const is = (value: unknown): PropertyDescriptor => ({ value, writable: true }), own: PropertyDescriptorMap = { frustumCulled: is(false), material: is([m.material].flat()[0]) }, g = m.geometry as THREE.InstancedBufferGeometry;
+  if (g.isInstancedBufferGeometry && Number.isFinite(g.instanceCount)) own.geometry = is(Object.create(g, { instanceCount: is(1) }));
+  if (m.count !== undefined) own.count = is(1);
+  if ((m as unknown as THREE.BatchedMesh).isBatchedMesh) Object.assign(own, { _multiDrawStarts: is(new Int32Array(1)), _multiDrawCounts: is(new Int32Array([3])), _multiDrawCount: is(1) });
+  return Object.create(m, own) as Caster;
+}
 
 /** Half sizes (m) a map may have; discrete, so that the edges of shadows do not crawl while the camera breathes. */
 const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
@@ -72,8 +80,8 @@ export class Shadows {
       const r = pick(b.r, this.half[i]), texel = (2 * r) / this.size, step = texel * Math.max(1, Math.round((r * 0.08) / texel)), x = Math.round(b.at.dot(X) / step) * step, y = Math.round(b.at.dot(Y) / step) * step, z = b.at.dot(Z), a = this.at[i], out = Math.max(Math.abs(x - a.x), Math.abs(y - a.y), Math.abs(z - a.z) * 0.25) > r * 0.1;
       this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? 3 : 1)))) return;
       this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
-      // Up-sun as far as the tallest tower can throw a shadow, down-sun as far as the ground can fall away.
-      const top = z + r * 1.5 + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - r * 1.5 - 60, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
+      // Up-sun as far as the tallest tower can throw a shadow, both ways as far as level ground runs through the box: the lower the sun, the further.
+      const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
       cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
     });
@@ -116,7 +124,7 @@ export class Shadows {
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));
     for (const [m, d] of all) { this.build.ask(m, d, this.none); yield; } while (!all.every(([m, d]) => this.build.ready(m, d, this.none))) yield pause(8);
-    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [Object.create(m, { frustumCulled: { value: false }, material: { value: Array.isArray(m.material) ? m.material[0] : m.material } }) as Caster]), [m]); }
+    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); }
   }
   private tiny: WebGLFramebuffer | null = null;
   dispose(): void { this.configure(0); this.none.dispose(); this.plain.dispose(); }

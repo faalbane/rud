@@ -71,7 +71,7 @@ export class TownLight {
     } else if (this.k < n) { const a = this.sheets[this.flip], b = this.sheets[1 - this.flip]; this.draw(1, 2 ** this.k / this.size, b, a.texture); this.flip = 1 - this.flip; this.k++; if (this.k === n) this.finish(); }
     else { // the volume, floor by floor
       const i = this.at - n - 1; if (i < LAYERS) { U.uY.value = town.top * ((i + 0.5) / LAYERS) ** 2; this.draw(3, 0, this.volume, this.sheets[2].texture, i); }
-      if (i >= LAYERS - 1) { LIGHT.tVolume.value = this.volume.texture as THREE.Data3DTexture; this.at = this.again ? 0 : -1; this.again = false; return true; }
+      if (i >= LAYERS - 1) { LIGHT.tVolume.value = this.volume.texture as THREE.Data3DTexture; this.at = this.again ? 0 : -1; this.again = false; if (this.at < 0) for (const t of this.sheets.slice(0, 2)) t.dispose(); return true; } // scratch paper, 17 MB of it: three takes a new sheet when the next tower falls
     }
     this.at++; return true;
   }

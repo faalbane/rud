@@ -1,5 +1,5 @@
 """Builds everything streetside needs: python tools/street/build.py [out dir], then node tools/street/pack.mjs. About a minute, nothing but numpy, numba, scipy and Pillow.
-Writes surfaces.webp (10 layers of 512 under each other), leaves.webp (leaf clusters and impostors) and the raw streams pack.mjs squeezes into street.glb.
+Writes surfaces.webp (10 layers of 512 under each other), leaves.webp (leaf clusters and impostors) and the raw streams pack.mjs squeezes into street.bin.
 A cluster is 64 triangles with their own vertices, so that one instanced draw can show any mixture of models (see src/render/street/shader.ts)."""
 import json, os, sys, time
 import numpy as np
@@ -59,7 +59,7 @@ def _group(T, C, nv, size):
 def clusters(s, ao, step):
     """Soup -> clusters of 64 triangles, each with points of its own."""
     global nsol
-    n = len(s['P']); U = s['U'].copy(); lay = np.array([p[5] for p in PAL])[s['m']]; code = s['code']; tile = (code == 0) & (lay < 8); U[tile] = U[tile][..., ::-1]; first = nsol; uv = np.where((code == 0)[:, None, None], U, 0)
+    n = len(s['P']); U = s['U'].copy(); lay = np.array([p[5] for p in PAL])[s['m']]; code = s['code']; tile = (code == 0) & (lay < 8); turned = tile & ~np.isin(lay, [LAYERS.index(q) for q in ('wood', 'barkA', 'barkB')]); U[turned] = U[turned][..., ::-1]; U[tile & (lay == LAYERS.index('barkB'))] *= .5; first = nsol; uv = np.where((code == 0)[:, None, None], U, 0)
     a = np.concatenate([q16(s['P'], 1000 / step).view(np.uint16).reshape(-1, 3), (np.minimum(31, q4(ao) * 2).astype(np.uint16) | q5(s['e']).astype(np.uint16) << 8).reshape(-1, 1)], 1); b = np.concatenate([octa(s['N']).reshape(-1, 2), np.repeat(np.where(tile, 4, code), 3)[:, None].astype(np.uint8), q5(s['w']).reshape(-1, 1)], 1); u16 = np.where(tile[:, None, None], q16(uv, 512), q16(uv, 2048)).view(np.uint16).reshape(-1, 2)
     row = np.concatenate([a, b.astype(np.uint16), u16], 1); _, idx, inv = np.unique(row, axis=0, return_index=True, return_inverse=True); T = inv.reshape(-1, 3).astype(np.int64); order = _group(T, s['P'].mean(1), len(idx), 64); T = T[order]; mt = s['m'][order]
     for c in range(0, n, 64):
@@ -80,7 +80,7 @@ def add(m, species=None, tall=None):
         if m.cards is not None and species is not None:
             ao = m.cards['sky'](P.reshape(-1, 3)).reshape(-1, 3); g = np.clip(P[..., 1] / .5, 0, 1); ao = ao * (.45 + .55 * g)
         else: ao = bake_ao(P, N, float(np.clip(size.max() * .30, .25, 3.0)), ground=not fly, rays=40); ao = np.asarray(ao, float).reshape(-1, 3)
-        step = e['p'] = 1 if size.max() < .9 else 2 if size.max() < 2.6 else 4 if size.max() < 9 else 8 if size.max() < 20 else 16; sol = lay[s['m']] != LEAF; pick = lambda k: {x: v[k] for x, v in s.items()}; pts.append(P.reshape(-1, 3))
+        step = e['p'] = 1 if size.max() < .9 else 2 if size.max() < 2.6 else 4 if size.max() < 9 else 8 if size.max() < 20 else 16; sol = lay[s['m']] != LEAF; paper = (lay[s['m']] >= 8) & sol; s['P'] = s['P'] + s['N'] * (paper[:, None, None] * step * .0007); pick = lambda k: {x: v[k] for x, v in s.items()}; pts.append(P.reshape(-1, 3))
         if sol.any(): e['s'] = clusters(pick(sol), ao[sol], step)
         if (~sol).any(): e['f'] = clusters(pick(~sol), ao[~sol], step)                                 # leaf program, own vertices
         e['t'] = int(len(P))

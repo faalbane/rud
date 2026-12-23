@@ -9,13 +9,13 @@ const METAL = ['', '#e39a5c', '#dfe7f0', GOLD] as const;
 
 export class Tally {
   /** The amount as it rolls. */
-  shown = 0; private lastSum = 0; private bump = 0; private flash = 0; private mult = 1; private multAt = -9; private medal = 0; private medalAt = -9; private digit = 0; private digitAt = -9; private count = 0; private countAt = -9; private fill = 0; private readyAt = -9; private boomAt = -9;
-  reset(): void { this.shown = this.lastSum = this.bump = this.flash = this.medal = this.digit = this.count = this.fill = 0; this.mult = 1; this.multAt = this.medalAt = this.digitAt = this.countAt = this.readyAt = this.boomAt = -9; }
-  on(e: SimEvent, now: number): void { if (e.t === 'boomReady') this.readyAt = now; else if (e.t === 'boom') { this.boomAt = now; this.flash = 1; } else if (e.t === 'impact') this.flash = 1; }
+  shown = 0; private lastSum = 0; private bump = 0; private flash = 0; private mult = 1; private multAt = -9; /** The medal on display. Won with the hit itself it waits until one can look, like its fanfare (audio/engine.ts). */ private medal = 0; private medalAt = -9; private hitAt = -9; private digit = 0; private digitAt = -9; private count = 0; private countAt = -9; private fill = 0; private readyAt = -9; private boomAt = -9;
+  reset(): void { this.shown = this.lastSum = this.bump = this.flash = this.medal = this.digit = this.count = this.fill = 0; this.mult = 1; this.multAt = this.medalAt = this.hitAt = this.digitAt = this.countAt = this.readyAt = this.boomAt = -9; }
+  on(e: SimEvent, now: number): void { if (e.t === 'boomReady') this.readyAt = now; else if (e.t === 'boom') { this.boomAt = now; this.flash = 1; } else if (e.t === 'impact') { this.flash = 1; this.hitAt = now; } }
   watch(sim: SimView, dt: number, now: number): void {
     const sum = sim.total || sim.damage; if (sum > this.lastSum) { this.bump = Math.min(1, this.bump + clamp((sum - this.lastSum) / 3e7, 0.1, 1)); this.lastSum = sum; } if (sim.multiplier !== this.mult) { this.mult = sim.multiplier; this.multAt = now; }
     this.shown += (sum - this.shown) * Math.min(1, dt * 7.5); if (Math.abs(sum - this.shown) < Math.max(1, sum * 4e-4)) this.shown = sum; this.bump *= Math.exp(-dt * 9); this.flash *= Math.exp(-dt * 7);
-    if (sim.medal > this.medal) { this.medal = sim.medal; this.medalAt = now; } if (sim.boomIn !== this.count) { this.count = sim.boomIn; this.countAt = now; } const full = sim.boomIn < 0 ? 0 : sim.boomOf ? 1 - sim.boomIn / sim.boomOf : 1; this.fill += (full - this.fill) * Math.min(1, dt * (full < this.fill ? 4 : 11));
+    if (sim.medal > this.medal && now >= Math.max(this.hitAt + 1.1, this.medalAt + 0.9)) { this.medal = sim.medal; this.medalAt = now; } if (sim.boomIn !== this.count) { this.count = sim.boomIn; this.countAt = now; } const full = sim.boomIn < 0 ? 0 : sim.boomOf ? 1 - sim.boomIn / sim.boomOf : 1; this.fill += (full - this.fill) * Math.min(1, dt * (full < this.fill ? 4 : 11));
   }
 
   /** The goals as three notches on a line that fills. (x, y) = left end. */

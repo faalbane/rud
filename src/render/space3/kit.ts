@@ -1,49 +1,50 @@
-/** The models of what flies up here (public/assets/models/space.glb, orbit.glb; Blender, own work), and the same models in pieces. */
+/** The models of what flies up here as tools/earth/hardware.mjs packs them (own work, Blender): each once, already cut into the pieces it breaks into, so that the game only unpacks them. */
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-export type Kit = Map<string, THREE.BufferGeometry>;
-interface View { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string; filter?: string }
-/** Reads what tools/models/pack.mjs writes: one primitive per mesh, shared meshopt views, one scale per node. */
-export async function loadKit(name: string, into: Kit, want: (key: string) => boolean): Promise<void> {
-  await MeshoptDecoder.ready; const res = await fetch(`${import.meta.env.BASE_URL}assets/models/${name}.glb`, { priority: 'low' } as RequestInit); if (!res.ok) throw new Error(`${name}.glb: HTTP ${res.status}`);
-  const buf = await res.arrayBuffer(), n = new DataView(buf).getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))), bin = 28 + n;
-  const views = g.bufferViews.map((v: { extensions: { EXT_meshopt_compression: View } }) => { const e = v.extensions.EXT_meshopt_compression, t = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(t, e.count, e.byteStride, new Uint8Array(buf, bin + e.byteOffset, e.byteLength), e.mode, e.filter); return t; }) as Uint8Array[];
-  for (const node of g.nodes) {
-    if (!want(node.name)) continue; const prim = g.meshes[node.mesh].primitives[0], A = prim.attributes, acc = (i: number): { bufferView: number; byteOffset?: number; count: number } => g.accessors[i], count = acc(A.POSITION).count, s: number = node.scale[0] / 32767, t: number[] = node.translation;
-    const part = (i: number, bytes: number): ArrayBuffer => { const a = acc(i), o = a.byteOffset ?? 0; return views[a.bufferView].slice(o, o + count * bytes).buffer; }, P = new Int16Array(part(A.POSITION, 8)), pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), N = new Int16Array(part(A.NORMAL, 8));
-    for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { pos[i * 3 + k] = P[i * 4 + k] * s + t[k]; nor[i * 3 + k] = N[i * 4 + k] / 32767; }
-    const ia = acc(prim.indices), o = ia.byteOffset ?? 0; into.set(node.name, solid(pos, nor, new Uint8Array(part(A.COLOR_0, 4)), new Uint8Array(part(A._SURF, 4)), new Uint16Array(views[ia.bufferView].slice(o, o + ia.count * 2).buffer)));
+type Span = readonly [number, number];
+interface Entry { v: number; i: number; s: number; t: [number, number, number]; P: Span; N: Span; C: Span; S: Span; I: Span; cut?: Span }
+/** P = place / 32767 of the box and number of the piece, N = normal, C = colour + corner shade, S = surface, cut = per piece its middle, its size in decimetres + a random number. */
+export interface Model { v: number; s: number; t: [number, number, number]; P: Int16Array; N: Int16Array; C: Uint8Array; S: Uint8Array; I: Uint16Array; cut: Float32Array | null }
+
+export class Kit {
+  private constructor(private index: Record<string, Entry>, private data: Uint8Array) {}
+  static async open(url: string): Promise<Kit> {
+    const res = await fetch(url, { priority: 'low' } as RequestInit); if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`); const b = new Uint8Array(await res.arrayBuffer()), n = new DataView(b.buffer).getUint32(0, true); await MeshoptDecoder.ready;
+    return new Kit(JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), b.subarray(4 + n));
+  }
+  /** Unpacks one model: well under a millisecond. */
+  model(name: string): Model {
+    const e = this.index[name], raw = (s: Span): Uint8Array => this.data.subarray(s[0], s[0] + s[1]), open = (s: Span, count: number, size: number, mode: string, filter?: string): ArrayBuffer => { const t = new Uint8Array(count * size); MeshoptDecoder.decodeGltfBuffer(t, count, size, raw(s), mode, filter); return t.buffer; };
+    return { v: e.v, s: e.s, t: e.t, P: new Int16Array(open(e.P, e.v, 8, 'ATTRIBUTES')), N: new Int16Array(open(e.N, e.v, 8, 'ATTRIBUTES', 'OCTAHEDRAL')), C: new Uint8Array(open(e.C, e.v, 4, 'ATTRIBUTES')), S: new Uint8Array(open(e.S, e.v, 4, 'ATTRIBUTES')), I: new Uint16Array(open(e.I, e.i, 2, 'TRIANGLES')), cut: e.cut ? new Float32Array(raw(e.cut).slice().buffer) : null };
   }
 }
-function solid(pos: Float32Array, nor: Float32Array, col: Uint8Array, surf: Uint8Array, idx: Uint16Array | Uint32Array): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 4, true)); g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4, true)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); return g;
-}
-/** Several parts, each where it belongs, as one. */
-export function weld(parts: readonly [THREE.BufferGeometry, THREE.Matrix4][]): THREE.BufferGeometry {
-  let nv = 0, ni = 0; for (const [g] of parts) { nv += g.attributes.position.count; ni += g.index!.count; } const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Uint8Array(nv * 4), surf = new Uint8Array(nv * 4), idx = new Uint32Array(ni), v = new THREE.Vector3(); let a = 0, b = 0;
-  for (const [g, m] of parts) {
-    const P = g.attributes.position, N = g.attributes.normal, I = g.index!.array, r = new THREE.Matrix3().getNormalMatrix(m); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, (a + i) * 3); v.fromBufferAttribute(N, i).applyMatrix3(r).normalize().toArray(nor, (a + i) * 3); }
-    col.set(g.attributes.color.array as Uint8Array, a * 4); surf.set(g.attributes.aSurf.array as Uint8Array, a * 4); for (let i = 0; i < I.length; i++) idx[b + i] = I[i] + a; a += P.count; b += I.length;
-  } return solid(pos, nor, col, surf, idx);
-}
-const RIM = ['hab', 'cargo', 'drive'] as const;
-/** The Endurable: twelve modules in a ring, a hub (its docking port looks along +Z), four spokes. */
-export function ringShip(kit: Kit, lod: 0 | 1): THREE.BufferGeometry {
-  const M = THREE.Matrix4, part = (k: string): THREE.BufferGeometry => kit.get(`k_${k}@${lod}`)!, list: [THREE.BufferGeometry, THREE.Matrix4][] = [[part('hub'), new M()]]; for (let i = 0; i < 12; i++) list.push([part(RIM[i % 3]), new M().makeRotationZ(i * Math.PI / 6 - Math.PI / 2).multiply(new M().makeTranslation(0, 36, 0))]); for (let k = 0; k < 4; k++) list.push([part('spoke'), new M().makeRotationZ(k * Math.PI / 2).multiply(new M().makeTranslation(18.7, 0, 0))]); return weld(list);
-}
-/** The same triangles, taken apart where the model was put together (big parts in chunks of `cell` metres): aPiece = middle of the piece, its size in decimetres + a random number. */
-export function dismantle(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
-  const P = g.attributes.position.array as Float32Array, I = g.index!.array, nv = P.length / 3, nt = I.length / 3, up = new Int32Array(nv), first = new Map<number, number>(), find = (a: number): number => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
-  for (let i = 0; i < nv; i++) { const k = (Math.round(P[i * 3] * 100) + 32768) * 4294967296 + (Math.round(P[i * 3 + 1] * 100) + 32768) * 65536 + Math.round(P[i * 3 + 2] * 100) + 32768, f = first.get(k); if (f === undefined) first.set(k, i); up[i] = f ?? i; }
-  for (let t = 0; t < nt; t++) { const a = find(I[t * 3]); up[find(I[t * 3 + 1])] = a; up[find(I[t * 3 + 2])] = find(a); }
-  const box = new Map<number, number[]>(); for (let i = 0; i < nv; i++) { const r = find(i); let b = box.get(r); if (!b) box.set(r, b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]); for (let k = 0; k < 3; k++) { const x = P[i * 3 + k]; if (x < b[k]) b[k] = x; if (x > b[k + 3]) b[k + 3] = x; } }
-  const names = new Map<number, number>(), of = new Uint32Array(nt), sum: number[][] = []; // piece: count, middle, box
-  for (let t = 0; t < nt; t++) {
-    const r = find(I[t * 3]), b = box.get(r)!, big = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) > cell * 1.7, c = [0, 1, 2].map((k) => (P[I[t * 3] * 3 + k] + P[I[t * 3 + 1] * 3 + k] + P[I[t * 3 + 2] * 3 + k]) / 3), key = big ? r * 262144 + (Math.floor(c[0] / cell) + 32) * 4096 + (Math.floor(c[1] / cell) + 32) * 64 + Math.floor(c[2] / cell) + 32 : -1 - r;
-    let n = names.get(key); if (n === undefined) { n = sum.length; names.set(key, n); sum.push([0, 0, 0, 0, 1e9, 1e9, 1e9, -1e9, -1e9, -1e9]); } of[t] = n; const s = sum[n]; s[0]++; for (let k = 0; k < 3; k++) { s[1 + k] += c[k]; if (c[k] < s[4 + k]) s[4 + k] = c[k]; if (c[k] > s[7 + k]) s[7 + k] = c[k]; }
+
+/** Models put together into one geometry, each turned around Z by `turn` after it has been moved by x, y, z. Can be fed over several frames. */
+export class Weld {
+  private pos: Float32Array; private nor: Int16Array; private col: Uint8Array; private surf: Uint8Array; private piece: Float32Array | null; private idx: Uint16Array | Uint32Array; private a = 0; private b = 0; private n = 0;
+  constructor(v: number, i: number, cut: boolean) { this.pos = new Float32Array(v * 3); this.nor = new Int16Array(v * 4); this.col = new Uint8Array(v * 4); this.surf = new Uint8Array(v * 4); this.piece = cut ? new Float32Array(v * 4) : null; this.idx = v > 65535 ? new Uint32Array(i) : new Uint16Array(i); }
+  add(m: Model, turn = 0, x = 0, y = 0, z = 0): this {
+    const { pos, nor, idx, piece, a, b } = this, { P, N, I, s, cut } = m, c = Math.cos(turn), i_ = Math.sin(turn), tx = m.t[0] + x, ty = m.t[1] + y, tz = m.t[2] + z;
+    for (let i = 0; i < m.v; i++) {
+      const j = i * 4, o = (a + i) * 3, q = (a + i) * 4, px = P[j] * s + tx, py = P[j + 1] * s + ty; pos[o] = c * px - i_ * py; pos[o + 1] = i_ * px + c * py; pos[o + 2] = P[j + 2] * s + tz; nor[q] = c * N[j] - i_ * N[j + 1]; nor[q + 1] = i_ * N[j] + c * N[j + 1]; nor[q + 2] = N[j + 2];
+      if (piece && cut) { const k = P[j + 3] * 4, cx = cut[k] + x, cy = cut[k + 1] + y; piece[q] = c * cx - i_ * cy; piece[q + 1] = i_ * cx + c * cy; piece[q + 2] = cut[k + 2] + z; const w = Math.floor(cut[k + 3]); piece[q + 3] = w + 0.01 + 0.98 * ((cut[k + 3] - w + this.n * 0.381966) % 1); }
+    }
+    this.col.set(m.C, a * 4); this.surf.set(m.S, a * 4); for (let i = 0; i < I.length; i++) idx[b + i] = I[i] + a; this.a += m.v; this.b += I.length; this.n++; return this;
   }
-  const own = new Map<number, number>(), src: number[] = [], who: number[] = [], out = new Uint32Array(nt * 3); for (let i = 0; i < nt * 3; i++) { const a = I[i], n = of[(i / 3) | 0], k = a * sum.length + n; let j = own.get(k); if (j === undefined) { j = src.length; own.set(k, j); src.push(a); who.push(n); } out[i] = j; }
-  const take = <T extends Float32Array | Uint8Array>(name: string, size: number): T => { const A = g.attributes[name].array as T, B = new (A.constructor as new (n: number) => T)(src.length * size); for (let i = 0; i < src.length; i++) for (let k = 0; k < size; k++) B[i * size + k] = A[src[i] * size + k]; return B; };
-  const o = solid(take('position', 3), take('normal', 3), take('color', 4), take('aSurf', 4), out), W = new Float32Array(src.length * 4); who.forEach((n, i) => { const s = sum[n]; W.set([s[1] / s[0], s[2] / s[0], s[3] / s[0], Math.floor(Math.hypot(s[7] - s[4], s[8] - s[5], s[9] - s[6]) * 10) + ((n * 0.618034) % 1) * 0.98 + 0.01], i * 4); }); o.setAttribute('aPiece', new THREE.BufferAttribute(W, 4)); return o;
+  done(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry(), put = (name: string, A: Float32Array | Int16Array | Uint8Array, size: number): void => { g.setAttribute(name, new THREE.BufferAttribute(A, size, !(A instanceof Float32Array))); }; put('position', this.pos, 3); put('normal', this.nor, 4); put('color', this.col, 4); put('aSurf', this.surf, 4); if (this.piece) put('aPiece', this.piece, 4); g.setIndex(new THREE.BufferAttribute(this.idx, 1)); g.computeBoundingSphere(); return g;
+  }
+}
+export const single = (m: Model): THREE.BufferGeometry => new Weld(m.v, m.I.length, !!m.cut).add(m).done();
+
+const RIM = ['k_hab', 'k_cargo', 'k_drive'] as const;
+/** The Endurable: twelve modules in a ring, a hub (its docking port looks along +Z), four spokes; from close by also what is written on it. One step per kind of part, `out` gets it at the last. */
+export function ringShip(kit: Kit, lod: 0 | 1, out: (g: THREE.BufferGeometry) => void): (() => void)[] {
+  let w: Weld; const m = new Map<string, Model>(), get = (k: string): Model => { let x = m.get(k); if (!x) m.set(k, x = kit.model(k)); return x; }, at = (i: number): number => i * Math.PI / 6 - Math.PI / 2;
+  const open = (): void => { let v = 0, i = 0; const n = (k: string, times: number): void => { const x = get(k); v += x.v * times; i += x.I.length * times; }; for (const k of RIM) n(`${k}@${lod}`, 4); n(`k_hub@${lod}`, 1); n(`k_spoke@${lod}`, 4); if (!lod) { n('t_name', 4); for (let k = 0; k < 8; k++) n(`t_${k}`, 1); } w = new Weld(v, i, !!lod); };
+  return [open, ...RIM.map((k, r) => () => { for (let i = r; i < 12; i += 3) w.add(get(`${k}@${lod}`), at(i), 0, 36, 0); }), () => {
+    w.add(get(`k_hub@${lod}`)); for (let k = 0; k < 4; k++) w.add(get(`k_spoke@${lod}`), k * Math.PI / 2, 18.7, 0, 0);
+    if (!lod) for (let i = 0; i < 4; i++) { w.add(get('t_name'), at(i * 3 + 2), 0, 38.1, 1.73); for (const k of [0, 1]) w.add(get(`t_${i * 2 + k}`), at(i * 3), k ? 4.6 : -4.6, 38.26, 4.30); } out(w.done());
+  }];
 }

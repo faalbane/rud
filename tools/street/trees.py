@@ -145,7 +145,7 @@ def conifer(v):
                 h = max(l * sz * .62, .20); up = d + sd * out + np.array([0, .10, 0]); f = np.array([d[0] * .30, 1., d[2] * .30]) + rnd.normal(size=3) * .26; C.append(base + d * l * q + sd * out * l * .22); U.append(up); F.append(f); S_.append(h)
     C, F, U, S_ = np.array(C), np.array(F), np.array(U), np.array(S_); F /= np.linalg.norm(F, axis=1, keepdims=True); U /= np.linalg.norm(U, axis=1, keepdims=True); names = list(CELL); c = foliage(C, F, U, S_ * .92, S_, [names.index(('firA', 'firB')[i]) for i in rnd.integers(0, 2, len(C))], rnd, .8, .6, .5); c['N'] = c['N'] * .75 + F * .35; c['N'] /= np.linalg.norm(c['N'], axis=1, keepdims=True); res = []; P, par, rr = np.array(P), np.array(par), np.array(rr)
     for l in (0, 1):
-        set_lod(l); m = Model(f'conifer{v}@{l}'); wood(m, P, par, rr, BARK['pine'], *((.004, .03, lambda b: 9 if b > .09 else 4) if not l else (.05, .1, lambda b: 5)), H); m.cards = c if not l else thin_out(c, .20, 2.0, rnd); res.append(m)
+        set_lod(l); m = Model(f'conifer{v}@{l}'); wood(m, P, par, rr, BARK['pine'], *((.004, .03, lambda b: 9 if b > .09 else 4) if not l else (.05, .1, lambda b: 5)), H); m.cards = c if not l else thin_out(c, .32, 1.62, rnd); res.append(m)
     set_lod(0); return res
 
 def palm_trunk(m, path, rad, n): m.add(tube(path, rad, n, BARK['palm'], cap=False, tile=1.).sway(lambda V: np.clip(V[:, 1] / path[-1][1], 0, 1) ** 2 * .55))

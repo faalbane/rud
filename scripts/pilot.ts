@@ -3,7 +3,7 @@
  * Closer he presses for as long as he thinks it takes, wrong by up to a quarter and 40 ms either way, and waits to see what it did.
  */
 import { INPUT_EVERY } from '../src/config.ts';
-import { angleOf, ballOf, bearingOf } from '../src/sim/globe.ts';
+import { angleOf, ballOf, bearingOf, toLevel } from '../src/sim/globe.ts';
 import { Rng } from '../src/sim/rng.ts';
 import type { InputFrame, SimView, Vec3 } from '../src/types.ts';
 
@@ -26,24 +26,26 @@ class Hand {
   }
 }
 /** What he sees, a quarter of a second old. */
-export interface Seen { x: number; y: number; z: number; yaw: number; pitch: number; speed: number; dyaw: number; dpitch: number; up: Vec3 | null; ahead: Vec3 | null; /** The place the display names, and how many degrees away it says that is. */ lock: number; far: number }
+export interface Seen { step: number; x: number; y: number; z: number; yaw: number; pitch: number; speed: number; dyaw: number; dpitch: number; up: Vec3 | null; ahead: Vec3 | null; /** The place the display names, and how many degrees away it says that is. */ lock: number; far: number }
 /** Heading and height angle he would like, rad; null = that hand rests. */
 export interface Wish { yaw: number | null; pitch: number | null; burn?: boolean; /** Pull for all it is worth. */ pull?: boolean }
 type Flown = Pick<SimView, 'rocket' | 'step' | 'phase' | 'globe'> & { tick(i: InputFrame): void };
 
 export class Pilot {
   /** What he is doing with the keys right now. */ input: InputFrame = { sx: 0, sy: 0, burn: false, boom: false };
-  private past: Seen[] = []; private x: Hand; private y: Hand; private last = { yaw: 0, pitch: 0 }; private world = true;
+  private past: Seen[] = []; private x: Hand; private y: Hand; private last = { yaw: 0, pitch: 0 }; private world = true; private asked = -1;
   constructor(readonly sim: Flown, seed = 1, slack = 0.8, private late = Math.round(LATE * 60)) { const r = new Rng(seed); this.x = new Hand(r, slack); this.y = new Hand(r, slack); }
-  tick(want: (o: Seen) => Wish): void {
+  tick(want: (o: Seen) => Wish): void { this.sim.tick(this.hand(want)); }
+  /** The keys for this step, for somebody else who ticks and asks every step or whenever a new input is due. */
+  hand(want: (o: Seen) => Wish): InputFrame {
     const s = this.sim, r = s.rocket, g = s.globe; if (this.world !== !!g) { this.world = !!g; this.past.length = 0; this.last = { yaw: r.yaw, pitch: r.pitch }; }
-    this.past.push({ x: r.pos[0], y: r.pos[1], z: r.pos[2], yaw: r.yaw, pitch: r.pitch, speed: r.speed, dyaw: wrap(r.yaw - this.last.yaw) * 60, dpitch: (r.pitch - this.last.pitch) * 60, up: g && [g.up[0], g.up[1], g.up[2]], ahead: g && [g.ahead[0], g.ahead[1], g.ahead[2]], lock: g?.lock?.place ?? 0, far: g?.lock?.angle ?? 0 });
-    this.last = { yaw: r.yaw, pitch: r.pitch }; if (this.past.length > this.late) this.past.shift();
+    const n = 60 / Math.max(1, s.step - this.asked); this.asked = s.step; this.past.push({ step: s.step, x: r.pos[0], y: r.pos[1], z: r.pos[2], yaw: r.yaw, pitch: r.pitch, speed: r.speed, dyaw: wrap(r.yaw - this.last.yaw) * n, dpitch: (r.pitch - this.last.pitch) * n, up: g && [g.up[0], g.up[1], g.up[2]], ahead: g && [g.ahead[0], g.ahead[1], g.ahead[2]], lock: g?.lock?.place ?? 0, far: g?.lock?.angle ?? 0 });
+    this.last = { yaw: r.yaw, pitch: r.pitch }; while (this.past.length > 1 && this.past[1].step <= s.step - this.late + 1) this.past.shift();
     if (s.step % INPUT_EVERY === 0) {
       const o = this.past[0], w = want(o), c = Math.cos(o.pitch) * D, i = this.input = { sx: this.x.step(w.yaw === null ? null : -wrap(w.yaw - o.yaw) * c, -o.dyaw * c), sy: w.pull ? 7 : this.y.step(w.pitch === null ? null : (w.pitch - o.pitch) * D, o.dpitch * D), burn: !!w.burn, boom: false };
       if (i.sx && i.sy) { i.sx = Math.max(-6, Math.min(6, i.sx)); i.sy = Math.max(-6, Math.min(6, i.sy)); }
     }
-    s.tick(this.input);
+    return this.input;
   }
 }
 /** Nose on a point; in the last 0.8 s he only hopes. */
@@ -54,6 +56,10 @@ export function to(n: number, lat: number, lon: number, burn = true): (o: Seen) 
     if (!o.up || !o.ahead) return { yaw: null, pitch: null }; const b = bearingOf(o.up, o.ahead, c), a = angleOf(o.up, c) * D, wrong = o.lock !== n, over = wrong && o.lock > 0 && o.far < a - 9 && Math.abs(b) < 0.1;
     return { yaw: wrong && !over || (a > 25 && Math.abs(b) > 0.05) ? o.yaw - b * (Math.abs(b) < 0.3 ? 1.25 : 1) : null, pitch: null, pull: over && o.pitch < 0.12, burn: burn && Math.abs(b) < 0.4 };
   };
+}
+/** To the ring ship, nose on its middle until the port is close. In the docking itself: a tap against the roll, a tap towards 8 m/s. */
+export function ringShip(s: SimView, burnTo = 1_500): (o: Seen) => Wish {
+  return (o) => { const g = s.globe; if (!g?.ring) return { yaw: null, pitch: null }; const q = toLevel(g, s.rocket.pos, g.ring.at), dx = q[0] - o.x, dy = q[1] - o.y, dz = q[2] - o.z, l = Math.hypot(dx, dy, dz); return l < 120 ? { yaw: null, pitch: null } : { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), burn: l > burnTo }; };
 }
 /** Down a street at the height of the traffic lights: first over its beginning, then along it, then pull. */
 export interface Street { axis: 0 | 2; line: number; from: number; to: number }

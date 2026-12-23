@@ -20,6 +20,15 @@ function pierce(a: StructureDef, b: StructureDef): boolean {
       if (bx >= 0 && by >= 0 && bz >= 0 && bx < b.nx && by < b.ny && bz < b.nz && (!b.mask || b.mask[bx + b.nx * (bz + b.nz * by)])) return true; } }
   return false;
 }
+/** What a ship hits with nobody at the stick: the first thing in a tube of 5 m round the line that ends in (0, 0, 0), 38 degrees steep. */
+export function handsOff(L: PlaceLayout): StructureDef | null {
+  const f = L.pickups[0], h = Math.hypot(f.x, f.z), ux = f.x / h, uz = f.z / h;
+  for (let d = 1200; d >= 0; d -= 2) for (const [side, up] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) {
+    const x = ux * d - uz * side, z = uz * d + ux * side, y = d * 0.781 + up; if (y < 0) continue;
+    for (const s of L.structures) { const c = Math.cos(s.yaw), n = Math.sin(s.yaw), ex = x - s.x, ez = z - s.z, ix = Math.floor((ex * c - ez * n) / s.sx + s.nx / 2), iz = Math.floor((ex * n + ez * c) / s.sz + s.nz / 2), iy = Math.floor((y - s.y) / s.sy); if (ix >= 0 && iz >= 0 && iy >= 0 && ix < s.nx && iz < s.nz && iy < s.ny && (!s.mask || s.mask[ix + s.nx * (iz + s.nz * iy)])) return s; }
+  }
+  return null;
+}
 /** Share of the straight dives (up to 40 degrees off the course, 14 to 62 degrees steep) that touch a sign before they touch anything else. */
 export function reach(L: PlaceLayout, p: { x: number; y: number; z: number }, course: number, wide = 40): number {
   const tall = L.structures.filter((s) => Math.abs(s.x - p.x) < 900 && Math.abs(s.z - p.z) < 900 && s.y + s.ny * s.sy > p.y); let free = 0, all = 0;
@@ -29,6 +38,15 @@ export function reach(L: PlaceLayout, p: { x: number; y: number; z: number }, co
     if (!hit) free++;
   }
   return free / all;
+}
+/** What goes on by itself once it has begun: everything that explodes, joined where one blast reaches the next or a fuse leads there. The longest first. */
+export function chains(L: PlaceLayout): { at: string; links: number }[] {
+  const all = [...L.structures.filter((s) => s.explosive).map((s) => ({ id: s.id, x: s.x, z: s.z, w: Math.max(s.nx * s.sx, s.nz * s.sz) / 2, r: s.explosive!.radius, to: s.explosive!.lights ?? [] })),
+    ...L.vehicles.filter((v) => v.mode !== 1 && VEHICLES[v.type].explosive).map((v) => ({ id: -1, x: v.x, z: v.z, w: 3, r: VEHICLES[v.type].explosive!.radius, to: [] as { id: number }[] }))];
+  const root = all.map((_, i) => i), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  for (const [i, a] of all.entries()) for (const [j, b] of all.entries()) if (i !== j && (Math.hypot(a.x - b.x, a.z - b.z) < 0.8 * a.r + b.w || (b.id >= 0 && a.to.some((q) => q.id === b.id)))) root[find(i)] = find(j);
+  const groups = new Map<number, typeof all>(); for (const [i, a] of all.entries()) { const k = find(i); groups.set(k, [...(groups.get(k) ?? []), a]); }
+  return [...groups.values()].sort((a, b) => b.length - a.length).map((g) => { let best = L.zones[0], near = Infinity; for (const z of L.zones) for (const a of g) { const d = Math.hypot(a.x - z.x, a.z - z.z); if (d < near) { near = d; best = z; } } return { at: best.name, links: g.length }; });
 }
 export function audit(L: PlaceLayout): string[] {
   const out: string[] = [], S = L.structures, at = (x: number, z: number) => `(${Math.round(x)}, ${Math.round(z)})`, name = (s: StructureDef) => `${s.name} ${at(s.x, s.z)}`;
@@ -53,6 +71,7 @@ export function audit(L: PlaceLayout): string[] {
   for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) if (Math.abs(still[i].x - still[j].x) < 18 && Math.abs(still[i].z - still[j].z) < 18 && Math.abs(still[i].y - still[j].y) < 1 && meet(still[i], still[j], 0.05)) { touching++; where ||= at(still[i].x, still[i].z); }
   if (touching) out.push(`${touching} standing cars inside each other, first at ${where}`);
   for (const p of L.pickups) if (p.stage === 'crash' && S.some((s) => Math.abs(p.x - s.x) < (s.nx * s.sx) / 2 + 5 && Math.abs(p.z - s.z) < (s.nz * s.sz) / 2 + 5 && p.y - 5 < s.y + s.ny * s.sy && p.y + 5 > s.y && s.yaw === 0 && !s.mask)) out.push(`sign ${p.type} inside something ${at(p.x, p.z)}`);
+  if (L.def.n < 240) { const s = handsOff(L), T = L.zones[0]; if (!s || Math.hypot(s.x - T.x, s.z - T.z) > 60) out.push(`with nobody at the stick the ship hits ${s?.name ?? 'the ground'}, not ${T.name}`); }
   if (L.def.n < 240) { const x4 = L.pickups.find((p) => p.type === 'x4')!, f = L.pickups[0], open = reach(L, x4, (Math.atan2(-f.x, f.z) * 180) / Math.PI); if (open > 0.03) out.push(`x4 is open to ${(open * 100).toFixed(0)} % of the straight dives`); }
   for (const z of L.zones) if (z.heat >= 0.6) { const near = Math.max(100, z.r + 40), n = L.vehicles.filter((v) => (v.x - z.x) * (v.x - z.x) + (v.z - z.z) * (v.z - z.z) < near * near).length; if (n < 30) out.push(`only ${n} vehicles within ${near} m of ${z.name}`); }
   return out;

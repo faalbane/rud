@@ -1,9 +1,9 @@
 /**
  * What a crash is like, in numbers: how long nothing new happens, what the money comes from, whether the wreck stays where the action is, how much of the traffic gets it, what a tick costs.
- * npx tsx scripts/measure.ts [place] [name filter] [--bot idle|hunter|beginner] [--ledger] [--trace]
+ * npx tsx scripts/measure.ts [place] [name filter] [--bot idle|hunter|beginner|collector] [--ledger] [--trace]
  */
 import { INPUT_EVERY } from '../src/config.ts';
-import type { InputFrame, SimEvent } from '../src/types.ts';
+import type { InputFrame, PickupDef, SimEvent } from '../src/types.ts';
 import { laneX } from '../src/sim/city.ts';
 import { dive, type Dive } from '../src/sim/dive.ts';
 import { layoutOf } from '../src/sim/places/index.ts';
@@ -28,6 +28,12 @@ export const hunter: Hand = (s) => {
   if (w.since < 0) w.since = s.crashSeconds; let near = 1e9;
   for (const S of s.layout.structures) { const dx = S.x - p[0], dz = S.z - p[2], d = Math.hypot(dx, dz); if (d > 170 || d < 8) continue; const v = s.destruct.count[S.id] * S.cellValue / (50 + d); if (v > best) { best = v; bx = dx / d; bz = dz / d; near = d - s.st.info[S.id].R; } }
   if (best) { o.sx = full(-hz * bx + hx * bz); o.sy = full(hx * bx + hz * bz); } o.boom = s.boomReady && (near < 16 || s.crashSeconds > w.since + 1.2) && s.sinceImpact % 6 < 3; return o;
+};
+/** Knows where the multipliers hang: goes there first, round the one nobody wants, and hunts on from there. */
+export const collector: Hand = (s) => {
+  const p = s.rocket.pos, { hx, hz } = s.wreck; let q: PickupDef | null = null, best = 1e9;
+  for (const k of s.layout.pickups) { if (k.stage !== 'crash' || s.pickupTaken[k.id] || k.type === 'heartbreaker' || k.type === 'cash') continue; const d = Math.hypot(k.x - p[0], k.z - p[2]) * (k.type === 'x4' ? 0.6 : 1); if (d < best && d < 230 && (k.type !== 'x2' || s.multiplier < 2)) { best = d; q = k; } }
+  if (!q) return hunter(s); const o = none(), v = s.rocket.vel, x = q.x - p[0] - v[0] * 0.25, z = q.z - p[2] - v[2] * 0.25, d = Math.hypot(x, z) + 1e-6; o.sx = full((-hz * x + hx * z) / d); o.sy = full((hx * x + hz * z) / d); o.boom = s.boomReady && s.sinceImpact % 6 < 3; return o;
 };
 const waiting = new WeakMap<RudSim, { since: number; at: number; x: number; z: number }>();
 /** Presses something, holds it for a second or two, lets go, presses something else. */
@@ -92,7 +98,7 @@ if (process.argv[1]?.includes('measure')) {
   const all: Report[] = [];
   for (const d of dives(place)) {
     if (want && !d.name.toLowerCase().includes(want)) continue; let s: RudSim; try { s = dive(d); } catch { console.log(d.name, 'hits nothing'); continue; }
-    const r = watch(s, bot === 'idle' ? idle : bot === 'beginner' ? beginner(d.name.length) : hunter, d.name, trace); all.push(r);
+    const r = watch(s, bot === 'idle' ? idle : bot === 'beginner' ? beginner(d.name.length) : bot === 'collector' ? collector : hunter, d.name, trace); all.push(r);
     console.log(line(r, '', Object.entries(r.money).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + v).join(', ')));
     if (counts) console.log('   10 15 20 25 30 40 at', r.count.join(' '), 's; wrecked by', Object.entries(r.fates).filter(([, v]) => v).map(([k, v]) => `${k} ${v} %`).join(', '));
     if (ledger) for (const i of [...s.ledger.values()].sort((a, b) => b.value - a.value).slice(0, 25)) console.log('    ', cash(i.value), i.label); s.free();
