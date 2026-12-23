@@ -167,7 +167,7 @@ export class Flight {
       const t = k / n * SIM_DT, x = b[0] + v[0] * t + nx * HALF, y = b[1] + v[1] * t + ny * HALF, z = b[2] + v[2] * t + nz * HALF, c = y < top + 2 ? sim.destruct.cellAt(x, y, z, 1.8) : -1; if (c >= 0) { sim.wreck.impact('building', x, y, z, c); return; }
       if (land.wet(x, z)) {
         if (y >= WATER_Y + 1) continue; // shallow and fast: it skips like a very expensive stone
-        if (this.skips < 3 && ny > -0.3 && this.speed > 200) { this.skips++; this.hop = true; this.pitch = dasin(Math.abs(ny) * 0.55 + 0.03); this.helm.climb = 0; this.speed *= 0.93; r.pos[1] = Math.max(r.pos[1], b[1] + 0.5); this.pose(); sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 1.4 }); return; }
+        if (this.skips < 3 && ny > (this.pull > 0 ? SKIP_PULLED : SKIP) && this.speed > 200) { this.skips++; this.hop = true; this.pitch = dasin(Math.min(0.2, Math.abs(ny) * 0.55 + 0.03)); this.helm.climb = 0; this.speed *= 0.93 - 0.4 * Math.max(0, SKIP - ny); r.pos[1] = Math.max(r.pos[1], b[1] + 0.5); this.pose(); sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 1.4 }); return; }
         sim.wreck.impact('water', x, y, z, -1); return;
       }
       if (y < 1 + Math.max(0, land.height(x, z))) { sim.wreck.impact(land.out(x, z) ? 'hill' : 'ground', x, y, z, -1); return; }
@@ -190,6 +190,8 @@ export class Flight {
 }
 /** Below this height the ship looks for a street to follow, and turns this many degrees per second at most to get there. */
 const LANE_FROM = 330, LANE_RATE = 22;
+/** The steepest dive (its sine) the water throws back: 17 degrees, or 31 for somebody who has pulled the stick all the way back and is only a little late, as under a bridge. */
+const SKIP = -0.3, SKIP_PULLED = -0.52;
 /** What pulls the ship down again after it has skipped, m/s2. */
 const HOP = 38;
 /** Metres between two bangs of a sonic boom. */

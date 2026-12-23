@@ -362,6 +362,7 @@ test('over the Moon: the nose leans as far as the stick, the corridor holds, and
 test('flat and fast over water it skips, three times at most', () => {
   const s = over(2, -900, 60, 750, Math.PI, -8 * DEG, 420); let splash = 0; while (s.sinceImpact < 0 && s.time < 40) { s.tick(IDLE); for (const e of s.drain()) if (e.t === 'splash') splash++; } assert.ok(splash >= 3 && splash <= 4, `${splash} splashes`); assert.ok(s.time < 16); s.free();
   const d = over(2, -900, 200, 750, Math.PI, -40 * DEG, 420); let wet = ''; while (!wet && d.time < 20) { d.tick(IDLE); for (const e of d.drain()) if (e.t === 'impact') wet = e.surface; } assert.equal(wet, 'water', 'steeply it does not'); d.free();
+  const late = (pull: boolean): string => { const p = over(2, -900, 40, 750, Math.PI, -30 * DEG, 420); let what = ''; while (!what && p.time < 20) { p.tick({ ...IDLE, sy: pull ? 7 : 0 }); for (const e of p.drain()) if (e.t === 'impact') what ||= e.surface; else if (e.t === 'splash') what ||= 'skips'; } p.free(); return what; }; assert.equal(late(true), 'skips', 'pulled up a little late'); assert.equal(late(false), 'water', 'not pulled up at all');
 });
 test('whatever flies about down there can be hit', () => {
   let tried = 0; for (const { n } of PLACES) { const L = layoutOf(n); for (const v of L.visitors.slice(0, 3)) {

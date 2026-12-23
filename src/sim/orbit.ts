@@ -193,9 +193,9 @@ export class Orbit implements GlobeView {
     if (!to) { this.lock = null; return; }
     const c = this.spot(to)!, l = this.own, a = angleOf(this.up, c) / DEG; l.place = to; l.angle = a; l.bearing = bearingOf(this.up, this.ahead, c); l.eta = a * DEG * (R + this.height) / Math.max(200, this.speed * dcos(this.pitch)); l.reach = a < this.range + GLOBE.CAPTURE * 0.75; this.lock = l;
   }
-  /** Where the ship is about to come down: what it was heading for (from a little further out, if the nose is right on it), else the nearest place within reach that is not behind it, else 0. */
+  /** Where the ship is about to come down: what it was heading for (from a little further out, if the nose is right on it, or if it went down for that place by itself: then the display has been saying so for seconds), else the nearest place within reach, never one that is behind it, else 0. */
   get landing(): number {
-    const l = this.lock; if (l && (l.angle <= GLOBE.CAPTURE || (l.angle < GLOBE.CAPTURE + 3.5 && this.sees(this.spot(l.place)!, false, R) < 7 * DEG)) && this.sees(this.spot(l.place)!, false, R) < BEHIND) return l.place; let best: number = GLOBE.CAPTURE * DEG, to = 0;
+    const l = this.lock, C = GLOBE.CAPTURE, off = l ? this.sees(this.spot(l.place)!, false, R) : BEHIND; if (l && off < BEHIND && (l.angle <= C || (l.angle < C + 3.5 && off < 7 * DEG) || (l.place === this.nodding && l.angle < C + 5.5))) return l.place; let best: number = C * DEG, to = 0;
     for (const p of this.places) { const a = angleOf(this.up, this.spot(p.n)!); if (a <= best && this.sees(this.spot(p.n)!, false, R) < BEHIND) { best = a; to = p.n; } } return to;
   }
   /** How far it goes if the engine burns until the tank is dry and nobody touches anything afterwards, degrees. */
