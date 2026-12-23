@@ -12,7 +12,7 @@ import { DROP, EMBER, GLINT, SPARK, Streaks, WAKE } from './streaks.ts';
 /** layers = how often the whole picture may be covered by smoke. */
 export const TIER: Record<QualityTier, { sprites: number; streaks: number; debris: number; layers: number; fires: number; q: number }> = {
   low: { sprites: 220, streaks: 1200, debris: 1200, layers: 5, fires: 5, q: 0.4 }, medium: { sprites: 380, streaks: 3000, debris: 3000, layers: 8, fires: 8, q: 0.75 },
-  high: { sprites: 520, streaks: 5000, debris: 5200, layers: 11, fires: 11, q: 1 }, ultra: { sprites: 700, streaks: 7000, debris: 7500, layers: 14, fires: 14, q: 1.3 },
+  high: { sprites: 520, streaks: 5000, debris: 5000, layers: 11, fires: 11, q: 1 }, ultra: { sprites: 700, streaks: 7000, debris: 7500, layers: 14, fires: 14, q: 1.3 },
 };
 export const rnd = (a: number, b: number): number => a + Math.random() * (b - a), TAU = Math.PI * 2;
 export type RGB = readonly [number, number, number];
