@@ -20,3 +20,17 @@ export async function backUp(ms: number): Promise<boolean> {
     if (performance.now() > end) return false; await new Promise((ok) => setTimeout(ok, 500));
   }
 }
+/**
+ * Can this driver be asked whether a program is finished? Firefox cannot: one process does all its graphics, in the order in which it was told to, and a question waits until it gets there, for seconds behind a large program.
+ * A fence behind every program answers the same question, so the extension for it is made up here, and nobody else has to know. False: whoever hands over programs should hand over one at a time.
+ */
+export function askable(gl: WebGL2RenderingContext): boolean {
+  const name = 'KHR_parallel_shader_compile', DONE = 0x91b1; if (gl.getExtension(name)) return true;
+  const open = new WeakMap<WebGLProgram, WebGLSync>(), { linkProgram: link, getProgramParameter: ask, getExtension: ext } = gl;
+  gl.linkProgram = (p) => { link.call(gl, p); const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (f) open.set(p, f); };
+  gl.getProgramParameter = (p: WebGLProgram, what: number): unknown => {
+    if (what !== DONE) return ask.call(gl, p, what); const f = open.get(p); if (!f) return true;
+    if (gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && !gl.isContextLost()) return false; gl.deleteSync(f); open.delete(p); return true;
+  };
+  gl.getExtension = ((n: string) => (n === name ? { COMPLETION_STATUS_KHR: DONE } : (ext as (n: string) => unknown).call(gl, n))) as typeof gl.getExtension; return false;
+}
