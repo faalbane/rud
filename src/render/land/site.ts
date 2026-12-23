@@ -4,7 +4,7 @@ import type { PlaceLayout } from '../../types.ts';
 import { KINDS, Plots } from './height.ts';
 import { oncePicture, pass } from '../../boot/once.ts';
 
-const FEAT = 1088, CELL = 1.5, WALL = FEAT * 2, NEAR = 6;
+const FEAT = 1088, CELL = 1.5, NEAR = 6;
 /** Kinds of features: a square of earth around a tree, a parking bay, a driveway, the footing of a post, a round bed in a lawn. */
 export const FEATURE = { none: 0, tree: 1, bay: 2, drive: 3, post: 4, bed: 5 } as const;
 
@@ -14,8 +14,9 @@ export class Site {
   /** Corner x, z. */ readonly uSite = { value: new THREE.Vector4() };
   /** Fifteen megabytes that are only needed while a place is written: they come with load() and go when the card has them. */
   private feat = new Uint8Array(0); private best = this.feat;
-  constructor() {
-    this.tWall = oncePicture(new THREE.DataTexture(null, WALL, WALL, THREE.RGFormat)); this.tWall.magFilter = this.tWall.minFilter = THREE.LinearFilter; this.tWall.unpackAlignment = 1;
+  /** Texels of the first map along one side: 0.75 m each, on phones 1.5 m. */ private readonly fine: number;
+  constructor(small = false) {
+    const N = this.fine = small ? FEAT : FEAT * 2; this.tWall = oncePicture(new THREE.DataTexture(null, N, N, THREE.RGFormat)); this.tWall.magFilter = this.tWall.minFilter = THREE.LinearFilter; this.tWall.unpackAlignment = 1;
     this.tFeat = oncePicture(new THREE.DataTexture(null, FEAT, FEAT)); this.tFeat.magFilter = this.tFeat.minFilter = THREE.NearestFilter;
   }
   private put(kind: number, x: number, z: number, yaw: number, hx: number, hz: number): void {
@@ -27,13 +28,13 @@ export class Site {
     }
   }
   *load(l: PlaceLayout): Generator<void> {
-    const g = l.grid, wall = new Uint8Array(WALL * WALL * 2), feat = this.feat = new Uint8Array(FEAT * FEAT * 4), best = this.best = new Uint8Array(FEAT * FEAT), S = FEAT * CELL, x0 = Math.round((g.x0 + (g.cols * g.pitch) / 2 - S / 2) / 1.5) * 1.5, z0 = Math.round((g.z0 + (g.rows * g.pitch) / 2 - S / 2) / 1.5) * 1.5; this.uSite.value.set(x0, z0, 1 / S, CELL);
+    const g = l.grid, N = this.fine, wall = new Uint8Array(N * N * 2), feat = this.feat = new Uint8Array(FEAT * FEAT * 4), best = this.best = new Uint8Array(FEAT * FEAT), S = FEAT * CELL, x0 = Math.round((g.x0 + (g.cols * g.pitch) / 2 - S / 2) / 1.5) * 1.5, z0 = Math.round((g.z0 + (g.rows * g.pitch) / 2 - S / 2) / 1.5) * 1.5; this.uSite.value.set(x0, z0, 1 / S, CELL);
     for (let i = 0; i < wall.length; i += 2) { wall[i] = 255; wall[i + 1] = 0; } yield; best.fill(255); yield;
-    const w = CELL / 2; let n = 0;
+    const w = (FEAT * CELL) / N; let n = 0;
     for (const s of l.structures) {
       if (s.y > 2 || s.style === 'deck' || s.style === 'ship' || s.style === 'canopy') continue;
       const c = Math.cos(s.yaw), q = Math.sin(s.yaw), hx = (s.nx * s.sx) / 2, hz = (s.nz * s.sz) / 2, rx = Math.abs(c) * hx + Math.abs(q) * hz + NEAR, rz = Math.abs(q) * hx + Math.abs(c) * hz + NEAR, X = s.x - x0, Z = s.z - z0;
-      for (let j = Math.max(0, Math.floor((Z - rz) / w)); j <= Math.min(WALL - 1, Math.floor((Z + rz) / w)); j++) { const k = j * WALL; for (let i = Math.max(0, Math.floor((X - rx) / w)); i <= Math.min(WALL - 1, Math.floor((X + rx) / w)); i++) { const dx = (i + 0.5) * w - X, dz = (j + 0.5) * w - Z, u = Math.abs(dx * c - dz * q) - hx, v = Math.abs(dx * q + dz * c) - hz, d = u > 0 && v > 0 ? Math.sqrt(u * u + v * v) : Math.max(u, v), b = d <= 0 ? 0 : (d * 255) / NEAR; if (b < wall[(k + i) * 2]) wall[(k + i) * 2] = b; } n += rx; }
+      for (let j = Math.max(0, Math.floor((Z - rz) / w)); j <= Math.min(N - 1, Math.floor((Z + rz) / w)); j++) { const k = j * N; for (let i = Math.max(0, Math.floor((X - rx) / w)); i <= Math.min(N - 1, Math.floor((X + rx) / w)); i++) { const dx = (i + 0.5) * w - X, dz = (j + 0.5) * w - Z, u = Math.abs(dx * c - dz * q) - hx, v = Math.abs(dx * q + dz * c) - hz, d = u > 0 && v > 0 ? Math.sqrt(u * u + v * v) : Math.max(u, v), b = d <= 0 ? 0 : (d * 255) / NEAR; if (b < wall[(k + i) * 2]) wall[(k + i) * 2] = b; } n += rx; }
       if (n > 24000) { n = 0; yield; }
     }
     yield;
@@ -50,7 +51,7 @@ export class Site {
     yield; n = 0;
     for (const p of l.props) { // the head of a lamp hangs 2 m from its foot, 8.4 m up; the light ends about twice that far away
       if (p.type !== 'lamp' || p.y > 1) continue; const k = p.scale ?? 1, h = 8.4 * k, X = p.x + Math.cos(p.yaw) * 2 * k - x0, Z = p.z - Math.sin(p.yaw) * 2 * k - z0, r = 21;
-      for (let j = Math.max(0, Math.floor((Z - r) / w)); j <= Math.min(WALL - 1, Math.floor((Z + r) / w)); j++) for (let i = Math.max(0, Math.floor((X - r) / w)); i <= Math.min(WALL - 1, Math.floor((X + r) / w)); i++) { const dx = (i + 0.5) * w - X, dz = (j + 0.5) * w - Z, d = (dx * dx + dz * dz) / (h * h), e = 1 - (dx * dx + dz * dz) / (r * r); if (e <= 0) continue; const o = (j * WALL + i) * 2 + 1; wall[o] = Math.min(255, wall[o] + (190 * e * e) / ((1 + d) * Math.sqrt(1 + d))); }
+      for (let j = Math.max(0, Math.floor((Z - r) / w)); j <= Math.min(N - 1, Math.floor((Z + r) / w)); j++) for (let i = Math.max(0, Math.floor((X - r) / w)); i <= Math.min(N - 1, Math.floor((X + r) / w)); i++) { const dx = (i + 0.5) * w - X, dz = (j + 0.5) * w - Z, d = (dx * dx + dz * dz) / (h * h), e = 1 - (dx * dx + dz * dz) / (r * r); if (e <= 0) continue; const o = (j * N + i) * 2 + 1; wall[o] = Math.min(255, wall[o] + (190 * e * e) / ((1 + d) * Math.sqrt(1 + d))); }
       if (++n % 24 === 0) yield;
     }
     this.feat = this.best = new Uint8Array(0); yield; pass(this.tWall, wall); yield; pass(this.tFeat, feat);

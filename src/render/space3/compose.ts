@@ -1,6 +1,6 @@
 /**
  * From files to finished texture levels, away from the main thread: several grey or coloured pictures become the channels of one RGBA texture (each
- * compressed on its own, so that a coastline never leaks into a cloud), mipmaps included. Runs in maps.worker.ts, or on the page where there are no workers.
+ * compressed on its own, so that a coastline never leaks into a cloud), mipmaps included. Runs in a worker (boot/crew.ts), or on the page where there are none.
  */
 import { bytes, fitted, know } from '../../boot/webp/read.ts';
 

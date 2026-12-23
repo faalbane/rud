@@ -1,9 +1,8 @@
-/** Decodes grey pictures and packs four of them into the four channels of a texture array. Off the main thread: it is a tenth of a second per array. */
+/** Four grey pictures become the four channels of a texture array, a coloured one its layers. Runs in a worker (boot/crew.ts): it is a tenth of a second per array. */
 import { bytes, fitted } from '../../boot/webp/read.ts';
 import type { Sheet } from './assets.ts';
 
-const post = self as unknown as { postMessage(m: unknown, t?: Transferable[]): void; onmessage: ((e: MessageEvent<Sheet[]>) => void) | null };
-async function pack(s: Sheet): Promise<Uint8Array> {
+export async function pack(s: Sheet): Promise<Uint8Array> {
   const colour = s.files[0].colour, w = s.w / s.scale, h = s.h / s.scale, size = w * h * 4, out = new Uint8Array(size * (colour ? s.layers * s.files.length : s.layers));
   const files = s.files.map((f) => bytes(f.url)); files.forEach((f) => f.catch(() => {})); // all on their way at once, but one after the other unpacked
   for (let fi = 0; fi < files.length; fi++) {
@@ -16,4 +15,3 @@ async function pack(s: Sheet): Promise<Uint8Array> {
   }
   return out;
 }
-post.onmessage = async (e) => { for (const s of e.data) try { const data = await pack(s); post.postMessage({ name: s.name, data }, [data.buffer]); } catch (x) { post.postMessage({ name: s.name, error: `${s.name}: ${(x as Error).message}` }); } };

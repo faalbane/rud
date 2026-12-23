@@ -22,8 +22,9 @@ export interface Store {
 const W = 1024, URL_ = `${import.meta.env.BASE_URL}assets/street/`;
 async function get(name: string): Promise<Response> { const r = await fetch(URL_ + name); if (!r.ok) throw new Error(`street/${name}: HTTP ${r.status}`); return r; }
 
-export async function loadStore(renderer: THREE.WebGLRenderer): Promise<Store> {
-  const [glb, surf, leaf] = await Promise.all([get('street.bin').then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), load(`${URL_}surfaces.webp`), load(`${URL_}leaves.webp`), MeshoptDecoder.ready]);
+/** small: pictures of half the size, for a phone. */
+export async function loadStore(renderer: THREE.WebGLRenderer, small = false): Promise<Store> {
+  const [glb, surf, leaf] = await Promise.all([get('street.bin').then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), load(`${URL_}surfaces.webp`, { half: small }), load(`${URL_}leaves.webp`, { half: small }), MeshoptDecoder.ready]);
   const dv = new DataView(glb), jl = dv.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jl))) as { extras: Meta; bufferViews: { name: string; extensions: { EXT_meshopt_compression: { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string } } }[] }, S: Record<string, Uint8Array> = {};
   for (const v of json.bufferViews) { const e = v.extensions.EXT_meshopt_compression, out = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(out, e.count, e.byteStride, new Uint8Array(glb, 28 + jl + e.byteOffset, e.byteLength), e.mode, 'NONE'); S[v.name] = out; }
   const M = json.extras, i16 = (k: string) => new Int16Array(S[k].buffer), u16 = (k: string) => new Uint16Array(S[k].buffer), va = i16('va'), vaU = u16('va'), vb = S.vb, vc = i16('vc'), ix = new Uint32Array(S.ix.buffer), pm = S.pm, ca = i16('ca'), caU = u16('ca'), cb = new Int8Array(S.cb.buffer), cc = S.cc, qa = u16('qa'), qb = S.qb, qc = u16('qc');
@@ -52,7 +53,7 @@ export async function loadStore(renderer: THREE.WebGLRenderer): Promise<Store> {
   // ── textures
   const data = (d: Uint32Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Float32Array<ArrayBuffer>, w: number, f: THREE.PixelFormat, t: THREE.TextureDataType, internal: THREE.PixelFormatGPU): THREE.DataTexture => { const x = new THREE.DataTexture(d, w, d.byteLength / (w * (t === THREE.UnsignedByteType ? 4 : 16)), f, t); x.internalFormat = internal; x.needsUpdate = true; return oncePicture(x); };
   const pal = new Float32Array(256 * 2 * 4); M.pal.forEach((p, i) => { pal.set([p[0], p[1], p[2], p[3]], i * 8); pal.set([p[4], p[5], p[6], p[7]], i * 8 + 4); });
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), px = surf.data, tSurf = new THREE.DataArrayTexture(px, 512, 512, surf.height / 512);
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), px = surf.data, tSurf = new THREE.DataArrayTexture(px, surf.width, surf.width, surf.height / surf.width);
   tSurf.format = THREE.RGBAFormat; tSurf.colorSpace = THREE.SRGBColorSpace; tSurf.wrapS = tSurf.wrapT = THREE.RepeatWrapping; tSurf.minFilter = THREE.LinearMipmapLinearFilter; tSurf.magFilter = THREE.LinearFilter; tSurf.generateMipmaps = true; tSurf.anisotropy = aniso; tSurf.needsUpdate = true; oncePicture(tSurf); const tLeaf = sheet(leaf, true);
   return { shapes, base, species: M.species, imp: M.imp.map((v) => new THREE.Vector4(v[0], v[1], v[2], 0)), tVert: data(V, W, THREE.RGBAIntegerFormat, THREE.UnsignedIntType, 'RGBA32UI'), tTri: data(T, W, THREE.RGBAIntegerFormat, THREE.UnsignedByteType, 'RGBA8UI'), tPal: data(pal, 2, THREE.RGBAFormat, THREE.FloatType, 'RGBA32F'), tSurf, tLeaf, bytes: V.byteLength + T.byteLength + pal.byteLength + px.byteLength * 1.333 + 2048 * 1024 * 4 * 1.333 };
 }

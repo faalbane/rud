@@ -1,6 +1,6 @@
 /**
  * From the pictures in public/assets/land (made by tools/land/bake.py) to the bytes the card gets: heights become slopes, four grey clouds one picture, and the
- * waves are worked out. Runs in unpack.worker.ts, so that no frame has to do it, or on the page where there are no workers.
+ * waves are worked out. Runs in a worker (boot/crew.ts), so that no frame has to do it, or on the page where there are none.
  */
 import { bytes, pixels, type Pixels } from '../../boot/webp/read.ts';
 import { waves } from './waves.ts';
