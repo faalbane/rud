@@ -61,6 +61,7 @@ export class Streaks {
   }
   /** width in metres, trail in seconds of flight; colours are radiance at birth and near death (for drops: albedo). */
   add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, trail: number, gravity: number, drag: number, r: number, g: number, b: number, r2: number, g2: number, b2: number, delay = 0): void {
+    trail = Math.min(trail, 6 / (1 + Math.hypot(vx, vy, vz))); // no line longer than six metres, or a hundred of them become a drawing of an explosion
     let i = this.scan; while (i < this.high && this.ends[i] > this.clock) i++; if (i >= this.cap) i = (Math.random() * this.cap) | 0; else this.scan = i + 1; // the first dead one: the living stay together at the front and only they are drawn
     const a = this.buf.array as Float32Array, o = i * STRIDE; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = this.clock + delay; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = life; a[o + 8] = r; a[o + 9] = g; a[o + 10] = b; a[o + 11] = width;
     a[o + 12] = r2; a[o + 13] = g2; a[o + 14] = b2; a[o + 15] = gravity; a[o + 16] = Math.max(0.02, drag); a[o + 17] = trail; a[o + 18] = kind; a[o + 19] = Math.random(); this.ends[i] = this.clock + delay + life; if (i >= this.high) this.high = i + 1; if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;

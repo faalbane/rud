@@ -49,7 +49,7 @@ void main() {
   vSun = vec4(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam), X.y);
   float s = a0.w * 0.4; vec3 col = a4.x * mix(vec3(1.0, 0.40, 0.10), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
   for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.32 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
-  dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col, toCam.y);
+  dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
   vCol.a *= smoothstep(0.16, 0.62, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -74,8 +74,9 @@ void main() {
     vec4 d1 = texture2D(tN, n0 - mv * (t * vLook.z)), d2 = texture2D(tN, n0 * 2.6 + 0.37); float h = d1.r * 0.62 + d2.r * 0.38; vec2 slope = (d1.gb - 0.5) * 1.3 + (d2.gb - 0.5) * 0.7, p = P + slope * (0.012 + 0.012 * vLook.y);
     vec2 u0 = look2(p - mv * t, vR0.xy, vC0), u1 = look2(p + mv * (1.0 - t), vMisc.zw, vC1);
     vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t); if (vHaze.w < 0.5) A.a *= 1.0 - smoothstep(0.25, 0.95, abs(yy) + (h - 0.5) * 0.9); float wisp = mix(h, d1.a, vLook.y), er = vAnim.z, D = A.a + (wisp - 0.52) * (0.20 + 0.30 * er + 0.12 * vLook.y) * smoothstep(0.02, 0.12, A.a) * (1.0 - A.a);
-    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); float thick = smoothstep(0.08, 0.95, A.a), e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * (0.34 + 1.25 * h) * mix(0.10, 1.25, thick) + vTop.w * thick * (0.30 + 1.35 * h) * (1.0 - smoothstep(0.0, 1.0, length((P - vC0.xy) / vC0.zw))), melt = 0.24 * smoothstep(0.3, 1.0, e); // where it glows it has no edge: one flame runs into the next; the thin rim is soot, not light
-    a = smoothstep(0.07 + er * 0.62, 0.24 + er * 0.70 + vLook.y * 0.42 + melt, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (vLook.x > 3.5) a *= smoothstep(1.0, 0.82, abs(P.x - vC0.x) / vC0.z); if (a * vCol.a < 0.004) discard;
+    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); float thick = smoothstep(0.08, 0.95, A.a), cell = 0.12 + 1.65 * smoothstep(0.20, 0.84, h), e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * cell * mix(0.10, 1.25, thick) + vTop.w * thick * cell * (1.0 - smoothstep(0.0, 1.0, length((P - vC0.xy) / vC0.zw))), melt = 0.24 * smoothstep(0.3, 1.0, e), burning = min(1.0, vAnim.y * 1.6 + vTop.w), cut = burning * (1.0 - vCol.a) * 0.85, whole = mix(vCol.a, smoothstep(0.0, 0.25, vCol.a), burning); e = 1.3 * (1.0 - exp(-e / 1.3)); // fire that has to make room breaks up into tongues: a thin pane of it over a blue sky would be pink
+    // where it glows it has no edge: one flame runs into the next; the thin rim is soot, not light
+    a = smoothstep(0.07 + er * 0.62 + cut, 0.24 + er * 0.70 + vLook.y * 0.42 + melt + cut, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (vLook.x > 3.5) a *= smoothstep(1.0, 0.82, abs(P.x - vC0.x) / vC0.z); if (a * whole < 0.004) discard;
     vec3 pos = vec3(A.r, A.b, B.g), neg = vec3(A.g, B.r, B.b); pos *= pos; neg *= neg;
     // The tile of billows leans the surface a little: that is what keeps a cloud hard-edged and full of folds when it fills the screen.
     vec3 lean = vec3(-slope * 0.85 + vec2(0.0, yy * 0.8), 0.0); float side = dot(pos + neg, vec3(1.0 / 6.0)), through = max(-vSun.z, 0.0), cav = 0.62 + 0.62 * h;
@@ -83,7 +84,7 @@ void main() {
     vec3 lit = uSunColor * (vMisc.y * max(sun, 0.0) * 1.25);
     lit += (vTop.rgb * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
     float fl = dot(vFire.xyz, vFire.xyz); lit += vFireCol.rgb * (six(vFire.xyz, pos, neg) + side * max(0.0, 1.0 - fl));
-    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(clamp(e, 0.0, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
+    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(max(e, 0.0), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= whole; col *= whole; // a thin flame is yellower: red over a blue sky would come out pink
   } else {
     float r = length(P), edge = 1.0 - r; if (r >= 1.0) discard; a = 0.0;
     if (vLook.x < 5.5) col = vCol.rgb * edge * edge * (exp(-r * 6.0) + 0.10 * edge);

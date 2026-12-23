@@ -11,12 +11,12 @@ float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 // uLook = strength, air pressure 0..1, second colour, seed
 vec4 plume(vec3 p, float r) { float d = p.z - 12.0; if (d < 0.0) return vec4(0.0);
   float air = uLook.y, L = 2.7 * uLook.x + 0.5, ph = 6.2832 * d / L, fall = exp(-d / 6.5), rc = 1.15 - 0.24 * (0.5 - 0.5 * cos(ph)) * fall + 0.022 * d, n = noise(vec3(p.xy * 1.5, d * 0.8 - uT * 34.0)), m = noise(vec3(p.xy * 0.7, d * 0.35 - uT * 21.0 + 9.0));
-  float core = exp(-sq(r / (rc * 0.62))) * fall, disc = pow(max(0.0, 0.5 + 0.5 * cos(ph)), 9.0) * exp(-sq(r / (rc * 0.50))) * exp(-d / 9.0) * smoothstep(0.6, 1.8, d), skin = exp(-sq((r - rc * (0.80 + 0.40 * (m - 0.5))) / (0.22 + 0.035 * d))) * exp(-d / 6.5) * (0.25 + 1.5 * n * n + 0.4 * m);
+  float core = exp(-sq(r / (rc * 0.62))) * fall, disc = pow(max(0.0, 0.5 + 0.5 * cos(ph)), 9.0) * exp(-sq(r / (rc * 0.50))) * exp(-d / 5.2) * smoothstep(0.6, 1.8, d), skin = exp(-sq((r - rc * (0.80 + 0.40 * (m - 0.5))) / (0.22 + 0.035 * d))) * exp(-d / 6.5) * (0.25 + 1.5 * n * n + 0.4 * m);
   vec3 a = vec3(1.0, 0.60, 0.30) * core * 2.6 + vec3(0.80, 0.88, 1.0) * disc * 15.0 + mix(vec3(1.0, 0.40, 0.08), vec3(1.0, 0.26, 0.05), smoothstep(2.0, 12.0, d)) * skin * 3.4; // in air: a narrow flame with a bright disc at every shock
-  float rv = 1.1 + 2.2 * sqrt(d) + 0.10 * d, q = r / rv, k = exp(-d * 1.1), v = exp(-q * q * 2.6) / (1.0 + d * d * 0.06), rim = exp(-sq((q - 0.92) / 0.12)) * exp(-d / 12.0); vec3 b = mix(vec3(0.42, 0.56, 1.0), vec3(2.2, 1.54, 0.99), k) * (v * 0.13 * (0.7 + 0.6 * n) + 0.030 * rim); // in space: nothing holds it together, it opens like a flower and is gone
+  float rv = 1.1 + 2.2 * sqrt(d) + 0.10 * d, q = r / rv, k = exp(-d * 1.1), v = exp(-q * q * 2.6) / (1.0 + d * d * 0.06), rim = exp(-sq((q - 0.92) / 0.12)) * exp(-d / 12.0); vec3 b = mix(vec3(0.42, 0.56, 1.0), vec3(2.2, 1.54, 0.99), k) * (v * 0.13 * (0.7 + 0.6 * n) + 0.030 * rim) * (1.0 - smoothstep(uBox.x * 0.6, uBox.x * 0.97, r)); // in space: nothing holds it together, it opens like a flower and is gone
   return vec4(mix(b, a, air), (core * 0.55 + skin * 1.1) * air) * uLook.x; }
 vec4 sheath(vec3 p, float r) { float d = p.z + 13.1; vec2 o = p.xy / max(r, 1e-3); if (d < 0.0) return vec4(0.0);
-  float rs = min(sqrt(d * 1.05), 1.75 + 0.040 * d), w = 0.09 + 0.022 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
+  float rs = min(sqrt(d * 1.05), 1.75 + 0.040 * d), w = 0.15 + 0.022 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
   float l = exp(-sq((r - rs * (0.92 + 0.22 * n)) / w)) * (0.10 + 2.4 * n * n * m) * exp(-d / 9.0) * (1.0 - smoothstep(14.0, 29.0, d)), front = exp(-sq((r - rs) / (w * 0.8))) * exp(-d * 0.62); // tongues that tear off, not a tube of light
   return vec4(mix(vec3(1.0, 0.34, 0.10), vec3(1.0, 0.32, 0.30), smoothstep(4.0, 18.0, d)) * l * 4.2 + vec3(1.0, 0.62, 0.34) * front * 7.0, l * 0.35) * uLook.x; }
 vec4 cone(vec3 p, float r) { float d = p.z + 7.2; if (d < 0.0) return vec4(0.0);
@@ -31,11 +31,11 @@ void main() {
   else glow = glow / (1.0 + max(max(glow.r, glow.g), glow.b) * 0.045); // bright, never a white hole in the picture
   gl_FragColor = vec4(glow, a); }`;
 
-export interface Volume { mesh: THREE.Mesh; look: THREE.Vector4; time: { value: number }; eye: THREE.Vector3 }
+export interface Volume { mesh: THREE.Mesh; /** Radius, from, to. */ box: THREE.Vector3; look: THREE.Vector4; time: { value: number }; eye: THREE.Vector3 }
 const shape = (): THREE.BufferGeometry => { const g = new THREE.CylinderGeometry(1, 1, 1, 20, 1); g.rotateX(Math.PI / 2); g.translate(0, 0, 0.5); return g; };
 let tube: THREE.BufferGeometry | null = null;
 /** kind 0 = exhaust, 1 = glowing shock layer, 2 = vapour. box = radius, from, to along the ship. */
 export function volume(kind: 0 | 1 | 2, box: readonly [number, number, number], low: boolean): Volume {
-  const look = new THREE.Vector4(0, 1, 0, 0), time = { value: 0 }, eye = new THREE.Vector3(), m = new THREE.ShaderMaterial({ name: 'ship air', vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { STEPS: low ? 9 : 14 }, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, uBox: { value: new THREE.Vector3(...box) }, uEye: { value: eye }, uAt: { value: null }, uLook: { value: look }, uKind: { value: kind }, uT: time } }); fxBlending(m);
-  const mesh = new THREE.Mesh((tube ??= shape()), m); m.uniforms.uAt.value = mesh.matrixWorld; mesh.layers.set(LAYER_FX); mesh.frustumCulled = false; mesh.renderOrder = 20 + kind; mesh.visible = false; return { mesh, look, time, eye };
+  const size = new THREE.Vector3(...box), look = new THREE.Vector4(0, 1, 0, 0), time = { value: 0 }, eye = new THREE.Vector3(), m = new THREE.ShaderMaterial({ name: 'ship air', vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { STEPS: low ? 9 : 22 }, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, uBox: { value: size }, uEye: { value: eye }, uAt: { value: null }, uLook: { value: look }, uKind: { value: kind }, uT: time } }); fxBlending(m);
+  const mesh = new THREE.Mesh((tube ??= shape()), m); m.uniforms.uAt.value = mesh.matrixWorld; mesh.layers.set(LAYER_FX); mesh.frustumCulled = false; mesh.renderOrder = 20 + kind; mesh.visible = false; return { mesh, box: size, look, time, eye };
 }

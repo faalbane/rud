@@ -13,7 +13,7 @@ const VERT = /* glsl */ `
 attribute vec4 iP, iC; attribute vec2 iS; uniform float uTime; varying vec3 vW, vN; varying vec2 vU; varying float vR; flat varying vec4 vC;
 void main() {
   vec3 to = cameraPosition - iP.xyz; float d = length(to), q = clamp((uTime - iS.x) * 2.6, 0.0, 1.0), a = 0.42 * sin(uTime * 0.9 + iS.y) + q * q * 9.0, b = 0.12 * sin(uTime * 0.7 + iS.y * 1.7);
-  float size = min(iP.w, 0.105 * d / projectionMatrix[1][1]) * (1.0 + 0.5 * q) * (1.0 - q * q) * smoothstep(iP.w > 20.0 ? 26.0 : 9.0, iP.w > 20.0 ? 62.0 : 19.0, d); // taken: spins away. Too close: makes room for the picture
+  float size = min(iP.w, 0.080 * d / projectionMatrix[1][1]) * (1.0 + 0.5 * q) * (1.0 - q * q) * smoothstep(iP.w > 20.0 ? 26.0 : 9.0, iP.w > 20.0 ? 62.0 : 19.0, d); // taken: spins away. Too close: makes room for the picture
   if (iP.w <= 0.0 || size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 F = to / d, R = normalize(cross(vec3(0.0, 1.0, 0.0) + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * 0.01, F)), U = cross(F, R), f = normalize(F * cos(a) + R * sin(a) + U * b), r = normalize(cross(U, f)), u = cross(f, r);
   mat3 M = mat3(r, u, f); vU = position.xy; vR = length(position.xy); vN = M * normal; vW = iP.xyz + vec3(0.0, sin(uTime * 1.3 + iS.y) * iP.w * 0.05, 0.0) + M * position * size; vC = iC; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
