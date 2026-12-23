@@ -8,6 +8,7 @@ import { GLOBE, SHIP, STACK } from '../../config.ts';
 import type { SimView } from '../../types.ts';
 import { above, along, clamp, damp, headTo, lerp, lookTo, newRig, rad, type Rig, smooth, softMin, Spring, type Subject, wrap } from './math.ts';
 import type { Probe } from './probe.ts';
+import { seat, Trip } from '../voyage.ts';
 
 /** How far the edge of the world lies below the horizontal at this height, radians. The Earth in the picture is as large as sim.scale says. */
 export const dipOf = (sim: SimView, height: number): number => { if (sim.world === 'moon') return rad(1.5); const R = (GLOBE.R * GLOBE.REAL) / Math.max(1, sim.scale); return Math.acos(R / (R + Math.max(0, height))); };
@@ -58,6 +59,14 @@ export class Chase {
     if (this.hold.x > 0.01 && city) { const t = this.a.set(0, 25, 0).sub(r.p), l = t.length() || 1, y = wrap(Math.atan2(-t.x, -t.z) - ly), e = Math.asin(clamp(t.y / l, -1, 1)) - lp, w = this.hold.x * 0.8 * (1 - smooth(Math.hypot(y * Math.cos(lp), e), rad(20), rad(40))); ly += y * w; lp += e * w; }
     headTo(r, ly, lp, this.bank * 0.4); return r;
   }
+
+  private trip = new Trip(); private place = { turn: 0, far: 0, rise: 0, fov: 50 };
+  /** On the way to the Moon: once round the stack, from the Earth in its ring to the Moon in its ring. */
+  voyage(s: Subject, sim: SimView, t: number, tall: number): Rig {
+    const { f, w, r } = this.trip.set(sim.rocket.quat, t), P = this.place, g = this.rig; seat(t, P); const a = rad(P.turn), e = rad(P.rise), d = P.far * Math.pow(tall, 0.75), c = Math.cos(e);
+    const mid = this.dockAt.copy(s.p).addScaledVector(f, lerp(30, 24, P.turn / 170)); g.p.copy(mid).addScaledVector(f, Math.cos(a) * c * d).addScaledVector(r, Math.sin(a) * c * d).addScaledVector(w, Math.sin(e) * d); g.fov = P.fov; this.m.lookAt(g.p, mid, w); g.q.setFromRotationMatrix(this.m); this.dist = d; this.rush = 0; return g;
+  }
+  private m = new THREE.Matrix4();
 
   /**
    * The docking mini-game: from above and behind, looking down so far that the edge of the Earth lies under ship and port (before pure black nobody sees that anything moves). Both are in the picture from the

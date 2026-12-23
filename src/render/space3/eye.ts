@@ -45,6 +45,13 @@ export class Eye extends Axes {
     this.e = Math.max(this.e, 1e-7); this.km = this.e * EARTH / 1000; pack(this); this.home.update(f); this.seen = this; if (!this.home.on) return;
     const A = (this.seen = this.turned), q = this.home.q; this.turn3(this.up, q, A.up); this.turn3(this.x, q, A.x); this.turn3(this.y, q, A.y); this.turn3(this.z, q, A.z); pack(A);
   }
+  /** On the way to the Moon: straight up is where the nose points (f), north lies towards the upright of the trip (w, r: voyage.ts), and the Earth turns below, e of its radii away. */
+  leave(f: THREE.Vector3, w: THREE.Vector3, r: THREE.Vector3, from: Readonly<Vec3>, turned: number, e: number): void {
+    const c = Math.cos(turned), s = Math.sin(turned), U = this.up, lat = Math.hypot(from[0], from[2]) || 1; U[0] = from[0] * c - from[2] * s; U[1] = from[1]; U[2] = from[2] * c + from[0] * s;
+    const nx = (-U[0] * U[1]) / lat, ny = lat, nz = (-U[2] * U[1]) / lat, ex = ny * U[2] - nz * U[1], ey = nz * U[0] - nx * U[2], ez = nx * U[1] - ny * U[0]; // north and east down there
+    for (const [a, i] of [[this.x, 'x'], [this.y, 'y'], [this.z, 'z']] as const) { const R = -r[i], W = w[i], F = f[i]; a[0] = R * ex + W * nx + F * U[0]; a[1] = R * ey + W * ny + F * U[1]; a[2] = R * ez + W * nz + F * U[2]; }
+    this.place = 0; this.k = 0; this.scale = this.scaleCam = GLOBE.REAL; this.step = -1; this.e = e; this.km = (e * EARTH) / 1000; pack(this); this.seen = this;
+  }
   /** Ball space to the ball space of the picture. */
   turn3(v: Vec3, q: THREE.Quaternion, out: Vec3): void { const w = this.v.fromArray(v).applyQuaternion(q); out[0] = w.x; out[1] = w.y; out[2] = w.z; }
   private axis(out: Vec3, q: THREE.Quaternion, x: number, y: number, z: number): void { const v = this.v.set(x, y, z).applyQuaternion(q); out[0] = v.x; out[1] = v.y; out[2] = v.z; }

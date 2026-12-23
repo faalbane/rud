@@ -75,9 +75,11 @@ export class Director {
     this.trauma = Math.max(0, this.trauma - dt * 1.35); this.bangs *= Math.exp(-1.6 * dt); const slow = sim.sinceImpact >= 0 && sim.phase !== 'settled' ? clamp((0.62 - s.rate) / 0.44, 0, 1) : 0; this.hush = damp(this.hush, slow, slow > this.hush ? 11 : 7, dt);
     for (const e of events) this.react(e, f);
     const r = this.rig, crashing = sim.sinceImpact >= 0 || sim.phase === 'crash';
+    this.away = (f.voyage ?? -1) >= 0;
     if (this.mode === 'menu') this.atHome(dt, r);
     else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
     else if (this.film && this.reel(f, r)) this.rush = damp(this.rush, 0, 8, dt);
+    else if (this.away) { const t = f.voyage!; if (this.mode !== 'chase') this.mode = 'chase'; if (!this.travelling) { this.travelling = true; this.addTrauma(0.7); } if (!this.fresh || t < 0.02) this.cut = true; this.fresh = true; copyRig(r, this.chase.voyage(s, sim, t, this.tall)); this.focus.copy(s.p); this.rush = 0; }
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }
     else if (!crashing) this.fly(f, r);
     else this.follows(f, r);
@@ -129,7 +131,7 @@ export class Director {
     if (this.fresh) { this.fresh = false; this.cut = true; } this.menuT += dt; const s = this.s, H = homePose(this.camera.aspect, this.menuT, r); this.q.setFromAxisAngle(UP, s.yaw); H.p.applyQuaternion(this.q).add(s.p); H.q.premultiply(this.q); this.focus.copy(s.p); this.rush = 0;
   }
   private fly(f: FrameCtx, r: Rig): void {
-    const { sim, realDt: dt } = f, s = this.s; if (this.mode !== 'chase') this.mode = 'chase'; this.docking = this.docking && (this.melt(3.2, true), false);
+    const { sim, realDt: dt } = f, s = this.s; if (this.mode !== 'chase') this.mode = 'chase'; this.travelling = false; this.docking = this.docking && (this.melt(3.2, true), false);
     if (this.fresh) { this.fresh = false; this.cut = this.leaving < 0; this.chase.snap(s, sim); }
     copyRig(r, this.chase.update(s, sim, dt, this.probe, this.view, this.tall)); this.rush = this.chase.rush; if (this.soft.t < 0) this.melt(this.soft.w);
     if (this.leaving >= 0) { // a sweep around the ship, not a line through it
@@ -143,6 +145,8 @@ export class Director {
   }
 
   // ── After it ──
+  /** On the way to the Moon: this frame, and before. */
+  private away = false; private travelling = false;
   private stagehands: Scene | null = null;
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
@@ -188,7 +192,7 @@ export class Director {
   private noise(seed: number, hz: number): number { const t = this.clock * hz; return (Math.sin(t + seed * 12.9) + Math.sin(t * 1.71 + seed * 4.1) * 0.7 + Math.sin(t * 2.93 + seed * 7.7) * 0.45) / 2.15; }
   /** From the pose to the camera: the hand that holds it, the format, the lens. */
   private shoot(f: FrameCtx, r: Rig): void {
-    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking', menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), k = menu ? 0 : clamp(x * x, 0, 1) * this.lens.shake, tele = Math.min(1, r.fov / 50);
+    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), k = menu ? 0 : clamp(x * x, 0, 1) * this.lens.shake, tele = Math.min(1, r.fov / 50);
     c.position.set(r.p.x + this.noise(1, 21) * k * 0.3, r.p.y + this.noise(2, 23) * k * 0.3, r.p.z + this.noise(3, 20) * k * 0.3); if (!space && !menu) c.position.y = Math.max(c.position.y, this.probe.ground(c.position.x, c.position.z) + 1.1);
     const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026)));
     const upright = c.aspect < 1 && !menu && !this.film; const low = this.probe !== OPEN && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45, near = space ? 1 : low ? 0.3 : 1.5, far = space || sim.phase === 'entry' ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);

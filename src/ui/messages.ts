@@ -40,7 +40,7 @@ export class Messages {
       case 'orbitalHit': this.say('DELIVERED', 'That one is from earlier.', { style: 'white', rank: 2, k: 0.8 }); break;
       case 'biped': this.say('BLURRY PHOTOGRAPH', 'It has asked not to be named.', { rank: 3, k: 0.8, hold: 2.2 }); break;
       case 'quake': this.tremor(4.6 + e.strength * 3.6, sim.sinceImpact < 0 ? 'Unrelated, officially.' : 'Self-inflicted.'); break;
-      case 'tli': this.say('LEAVING EARTH', 'This is not on the flight plan.', { style: 'white', rank: 5, k: 0.9 }); break;
+      case 'tli': if (f.voyage === undefined) this.say('LEAVING EARTH', 'This is not on the flight plan.', { style: 'white', rank: 5, k: 0.9 }); break;
       case 'tliDenied': if (!this.denied) { this.denied = true; this.say('TEN TANKS NEEDED', 'The Endurable has ten.', { style: 'red', rank: 4, hold: 2.6, k: 0.9 }); } break;
       case 'dock': if (e.state === 'failed') this.say('PORT DENTED', 'They will want that back in one piece.', { style: 'red', rank: 4 }); break;
       case 'lunarHit': this.say('+' + money(e.value), 'That was protected.', { rank: e.value > 5e8 ? 3 : 2, value: e.value, key: 'm' }); break;

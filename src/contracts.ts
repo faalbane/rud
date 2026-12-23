@@ -29,6 +29,8 @@ export interface HudFrame {
   replay?: boolean;
   /** On the start line: time stands still until somebody touches a control, and the display says so. */
   ready?: boolean;
+  /** A flight, not a film: seconds of the way to the Moon (src/render/voyage.ts) while it lasts, otherwise -1. */
+  voyage?: number;
   playerName: string;
   /** Empty unless phase is 'orbit'. */
   pins: readonly PinView[];
@@ -92,6 +94,8 @@ export interface AudioFrame {
   /** Listener. */
   cam: { x: number; y: number; z: number; fx: number; fy: number; fz: number };
   realDt: number; timeScale: number; tour: TourState | null;
+  /** As in HudFrame: 0 at the end of the burn, VOYAGE.LENGTH (src/render/voyage.ts) over the Moon; the simulation stands still meanwhile. */
+  voyage?: number;
 }
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */

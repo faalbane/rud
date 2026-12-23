@@ -24,6 +24,7 @@ import { Signs } from './signs.ts';
 import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
+import { voyage } from './voyage.ts';
 import { WorldMap } from './worldmap.ts';
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', FIGURES = '0123456789', SUM = `$${FIGURES},`;
@@ -79,7 +80,7 @@ export function createHud(): Hud {
       const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
       cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = clamp(globeA + (orbit ? dt * 4 : -dt * 5));
 
-      const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, cut = sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - LUNAR.TRANSFER * 0.8) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
+      const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, far = (f.voyage ?? -1) >= 0, cut = far ? 0 : sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - (f.voyage === undefined ? LUNAR.TRANSFER * 0.8 : 0.3)) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
@@ -98,7 +99,7 @@ export function createHud(): Hud {
         if (hands && !settled) { if (f.touch) { if (!over) thumbs(c, st, f, cockpit, stuck, coach.show()); } if (f.ready) startLine(c, st, f, now); else if (!said.busy || sim.phase === 'orbit') coach.draw(c, st, f, W / 2, H - st.mb - hint); }
         c.restore();
       }
-      if (cut < 1) gauges.cut(c, st, sim.phaseTime / LUNAR.TRANSFER);
+      if (far) voyage(c, st, f.voyage!, f.touch); else if (cut < 1 && f.voyage === undefined) gauges.cut(c, st, sim.phaseTime / LUNAR.TRANSFER);
       if (over && !tour) { const t = now - overAt - 1.3, a = smooth(t / 0.7) * (1 - smooth((t - 3) / 0.8)) * (silentAt < 0 ? 1 : 1 - clamp((now - silentAt) * 5)); if (a > 0) text(c, LAST[sim.doom?.cause ?? last], W / 2, H * (tall ? 0.72 : 0.9), Math.max(18, 3.4 * q), { align: 'center', a }); } // silence, one line, more silence
       if (silentAt >= 0 && ended < 1) { c.save(); c.globalAlpha = 1 - ended; verdict(c, st, tour?.final ?? sim.total, now - silentAt - (tour ? 0.3 : 0)); c.restore(); }
       if (f.clip) { if (endAt < 0 && ((tour && tourDone(f) && now - doneAt > 1.8) || (silentAt >= 0 && now - silentAt > 2.4) || (!tour && sim.phase === 'settled' && sim.phaseTime > 1))) endAt = now; if (ended < 1) brand(c, st, 1 - ended); if (endAt >= 0) endCard(c, st, f, tour?.final ?? sim.total, now - endAt); }
