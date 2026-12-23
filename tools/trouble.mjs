@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inflateSync } from 'node:zlib';
+import { tsImport } from 'tsx/esm/api';
 import { startDatabase } from '../tests/database.ts';
 import { serve } from './serve.mjs';
 
@@ -102,6 +103,19 @@ const CASES = {
       await p.click('#ui .on button:has-text("Make a clip")'); await p.click('#ui .on button:has-text("Film it")'); await sleep(ms); await p.click('#ui .on button:has-text("Cancel")'); await p.click('#ui .on button:has-text("Back")'); await v.until(`cancelled ${what}: the invoice again`, () => window.__rud.state().screen === 'invoice' && !window.__rud.game.clip, 20_000);
       await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await v.do(() => { window.__mine = window.__rud.game.s; }); await sleep(4000); const s = await v.state(); v.ok(['flight', 'crash'].includes(s.state) && await v.do(() => window.__rud.game.s === window.__mine && !window.__rud.game.clip), `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
     } await v.clean(/AbortError|aborted/i);
+  },
+  /** What the screen says it cost is what the referee finds: flown by hand with every picture drawn, in all places, played back in the game and as a film; and the recorded runs cost what they always did. */
+  async honest(v) {
+    const { initPhysics, runReplay } = await tsImport('../src/sim/sim.ts', import.meta.url); await initPhysics(); const p = await v.open('/'), t0 = Date.now(), own = [], other = [];
+    const bill = () => v.do(() => { const s = window.__rud.game.summary; return { code: s.code, total: s.total }; });
+    const judge = (what, b) => { let r; try { r = runReplay(b.code); } catch (e) { r = { score: e.message }; } v.ok(r.ok && r.score === b.total, `${what}: $${b.total} on the screen, $${r.score} for the referee`); own.push(b); };
+    await v.do(() => { window.__rud.game.dropIn(2); }); for (const [k, ms] of [['ArrowRight', 500], ['ArrowDown', 300], ['Space', 1300], ['ArrowLeft', 700], ['ArrowDown', 900], ['ArrowUp', 250], ['ArrowRight', 400]]) { await p.keyboard.down(k); await sleep(ms); await p.keyboard.up(k); }
+    await v.until('somebody flies by hand and hits something', () => window.__rud.state().sinceImpact >= 0 || window.__rud.state().state === 'invoice', 150_000); for (const k of ['ArrowUp', 'Space', 'ArrowLeft', 'Space']) { await p.keyboard.down(k); await sleep(400); await p.keyboard.up(k); }
+    await v.do(() => { window.__rud.until('invoice'); }); judge('by hand, every picture drawn', await bill());
+    for (const [i, dt] of [1 / 30, 1 / 60, 0.1, 1 / 25, 1 / 48, 0.07, 1 / 30].entries()) { await v.do(([n, dt]) => { window.__rud.dropIn(n); window.__rud.until('invoice', dt); }, [i + 1, dt]); judge(`place ${i + 1}, a picture every ${Math.round(dt * 1000)} ms`, await bill()); }
+    const again = (code, live) => v.do(([code, live]) => { const r = window.__rud; r.game.menu(); r.play(code, live); r.until((s) => s.phase === 'settled', 0.1, 4000); return r.game.s.sim.total; }, [code, live]);
+    for (const live of [true, false]) for (const [i, b] of own.entries()) { const t = await again(b.code, live); if (t !== b.total) other.push(`${live ? 'played back' : 'as a film'}: run ${i}, $${t} instead of $${b.total}`); } v.ok(!other.length, `played back and as films they cost the same ${other.join(' | ')}`);
+    other.length = 0; for (const t of RUNS) { const got = await again(t.code, true); if (got !== t.total) other.push(`${t.name}: $${got} instead of $${t.total}`); } v.ok(!other.length, `${RUNS.length} recorded runs cost what they always did ${other.join(' | ')}`); v.ok(true, `${own.length * 3 + RUNS.length} runs in one page, ${Math.round((Date.now() - t0) / 1000)} s`); await v.clean();
   },
   /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
   async ends(v) {
@@ -208,7 +222,7 @@ for (const name of o.browser.split(',')) {
   const launch = () => type.launch({ headless: !o.headed, ...(/^(chrome|msedge)$/.test(name) && { channel: name }), ...(type === pw.chromium && platform() === 'linux' && { args: gl }), ...(name === 'firefox' && { firefoxUserPrefs: { 'webgl.force-enabled': true, 'media.autoplay.default': 1 } }) });
   let first = true; for (const c of wanted) {
     let b; try { b = await launch(); } catch (e) { console.log(`${name}: ${e.message.split('\n')[0]}`); wrong++; break; } if (first) console.log(`== ${name} ${b.version()}, ${platform()} ${arch()}`); first = false; // one for every case: whoever hangs takes nobody with him
-    const t0 = Date.now(), most = c === 'clip' ? 480_000 : 300_000; let over = false; const say = (good, what) => { if (over) return; all++; if (!good) wrong++; console.log(`${good ? '   ok ' : '  BAD '} ${c}: ${what}`); }, v = new Visitor(`${name}-${c}`, b, say); let kill;
+    const t0 = Date.now(), most = c === 'clip' ? 480_000 : c === 'honest' ? 720_000 : 300_000; let over = false; const say = (good, what) => { if (over) return; all++; if (!good) wrong++; console.log(`${good ? '   ok ' : '  BAD '} ${c}: ${what}`); }, v = new Visitor(`${name}-${c}`, b, say); let kill;
     try { await Promise.race([CASES[c](v), new Promise((_, no) => { kill = setTimeout(() => no(new Error(`took more than ${most / 60000} minutes`)), most); })]); } catch (e) { say(false, `stopped: ${e.message.split('\n')[0]} ${(e.stack ?? '').split('\n').find((l) => l.includes('trouble.mjs')) ?? ''}`); if (c === 'clip') console.log(`       the film was at ${await Promise.race([v.do(() => window.__clip).catch(() => '?'), sleep(3000)])}`); await v.pic('stopped', true).catch(() => {}); if (v.errors.length) console.log('      ', v.errors.slice(0, 5).join(' || ')); } finally { over = true; clearTimeout(kill); await v.close(); await Promise.race([b.close().catch(() => {}), sleep(8000)]); }
     console.log(`      ${c}: ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   }
