@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       commit: { description: 'The game to measure: branch, tag or full commit id (empty = the commit this was started on)', default: '' }
-      legs: { description: 'Any of: chrome safari webkit windows css', default: 'chrome safari webkit windows' }
+      legs: { description: 'Any of: chrome safari (or safari15, safari27 alone) webkit windows css', default: 'chrome safari webkit windows' }
       query: { description: 'Extra address parameters, such as q=high (empty = automatic quality, as for a visitor)', default: '' }
       zone: { description: 'Where the autopilot crashes', default: 'refinery' }
       extra: { description: 'More options for the probe, such as --bench or --trace', default: '' }
@@ -119,13 +119,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: safari-xcode27, os: xcode-27, browser: safari, group: safari }
-          - { leg: safari-macos15, os: macos-15, browser: safari, group: safari }
+          - { leg: safari-xcode27, os: xcode-27, browser: safari, group: safari27 }
+          - { leg: safari-macos15, os: macos-15, browser: safari, group: safari15 }
           - { leg: webkit, os: macos-26, browser: webkit, group: webkit }
     name: ${{ matrix.leg }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    env: { WANTED: "${{ contains(inputs.legs, matrix.group) && 'yes' || 'no' }}" }
+    env: { WANTED: "${{ (contains(inputs.legs, matrix.group) || (matrix.browser == 'safari' && contains(format(' {0} ', inputs.legs), ' safari '))) && 'yes' || 'no' }}" }
     steps:
       - *tools
       - *node
@@ -151,6 +151,7 @@ jobs:
         if: always() && matrix.browser == 'safari' && env.WANTED == 'yes'
         run: |
           log show --predicate 'process IN {"Safari", "safaridriver", "kernel", "runningboardd", "ReportCrash", "WindowServer"} OR process BEGINSWITH "com.apple.WebKit"' --last 15m --style compact 2>/dev/null > said.txt || true
+          grep -E 'RemoteLayerBuffers|returned error|failed, name|RemoteGraphicsContextGL|WebGL' said.txt | cut -c1-330 | tail -60 || true
           grep -iE 'gpuProcess|GPUProcessProxy|WebProcessProxy.*(terminat|crash|exit)|unresponsive|jetsam|memorystatus|exceeded|SIGKILL|Insufficient|OutOfMemory|corpse|context.?lost|command buffer' said.txt | cut -c1-300 | tail -70 || true
           for f in "$HOME"/Library/Logs/DiagnosticReports/*WebKit*.ips /Library/Logs/DiagnosticReports/*WebKit*.ips; do [ -f "$f" ] && node probe/tools/ips.mjs "$f"; done || true
       - *keep
