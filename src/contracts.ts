@@ -119,7 +119,7 @@ export interface Leaderboard {
   /** Latest submissions, newest first. */
   recent(limit?: number): Promise<BoardEntry[]>;
   submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;
-  /** 1-based rank the score would have among known entries of its class. */
-  rank(score: number): Promise<number>;
+  /** The rank the score would have in its class, or among the runs that came down at a place (PlaceDef.n). 0 = too far down for the list to say, or nobody answered. */
+  rank(score: number, place?: number): Promise<number>;
 }
 export type { InputFrame, Quality };

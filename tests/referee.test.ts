@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HERE, READY, referee, TOP, type Board, type Memory } from '../scripts/referee.ts';
+import { HEAD, HERE, READY, READY_HERE, RECENT, referee, SHOWN, TOP, type Memory } from '../scripts/referee.ts';
+import { SHORT, type Files } from '../src/net/list.ts';
 import type { Submission } from '../src/net/protocol.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
 import { doomScore } from '../src/sim/score.ts';
+import { gzipSync } from 'node:zlib';
 
 const NOW = 1_800_000_000, truth = new Map<string, { score: number; where: number }>(); let n = 0;
 /** A run at moments of its own; `like` borrows somebody else's. */
@@ -15,15 +17,15 @@ const run = (name: string, score: number, o: { at?: number; pub?: string; real?:
 const none = { players: [], runs: [], names: [] };
 /** Passes over a growing database, `can` flights each. */
 const season = (can = Infinity) => {
-  const db: Submission[] = []; let file: Board | null = null, memory: Memory | null = null, flights = 0;
-  return { db, get file() { return file!; }, get memory() { return memory!; }, get flights() { return flights; },
-    pass(now: number, mod = none) { flights = 0; const since = (file?.updated ?? 0) - 3600, r = referee({ old: file, memory, subs: db.filter((s) => s.at >= since && s.at <= now), readTo: now, mod, fly: (c) => { flights++; const t = truth.get(c); return { ok: true, score: t?.score ?? 0, place: 'Downtown', where: t?.where ?? 0 }; }, over: () => flights >= can }); file = JSON.parse(JSON.stringify(r.file)); memory = JSON.parse(JSON.stringify(r.memory)); return r; } };
+  const db: Submission[] = []; let files: Files | null = null, memory: Memory | null = null, flights = 0;
+  return { db, get file() { return files?.board as Files['board'] & { places: NonNullable<Files['board']['places']> }; }, get head() { return files!.head; }, get tapes() { return files!.tapes; }, get memory() { return memory!; }, get flights() { return flights; },
+    pass(now: number, mod = none) { flights = 0; const since = (memory?.updated ?? 0) - 600, r = referee({ memory, subs: db.filter((s) => s.at >= since && s.at <= now), readTo: now, mod, fly: (c) => { flights++; const t = truth.get(c); return { ok: true, score: t?.score ?? 0, place: 'Downtown', where: t?.where ?? 0 }; }, over: () => flights >= can }); ({ memory, ...files } = JSON.parse(JSON.stringify(r)) as Files & { memory: Memory }); return r; } };
 };
-const names = (f: Pick<Board, 'top'>) => f.top.map((e) => e.name);
+const names = (f: { top: { name: string }[] }) => f.top.map((e) => e.name);
 
 test('honest runs get on, fakes do not, best per player and class', () => {
   const s = season(); s.db.push(run('A', 5e9, { pub: 'a' }), run('A', 7e9, { pub: 'a' }), run('B', 6e9), run('LIAR', 800e9, { real: 5 }), run('A', doomScore(1000), { pub: 'a' })); s.pass(NOW + 1000);
-  assert.deepEqual(names(s.file), ['A', 'B']); assert.equal(s.file.top[0].score, 7e9); assert.equal(s.file.doom.length, 1); assert.equal(s.file.bad!.length, 1); assert.equal(s.file.recent.length, 4);
+  assert.deepEqual(names(s.file), ['A', 'B']); assert.equal(s.file.top[0].score, 7e9); assert.equal(s.file.doom.length, 1); assert.deepEqual(s.file.bad!.map((x) => x.length), [SHORT]); assert.equal(s.file.recent.length, 4);
 });
 
 test('one keen player does not stop the clock, and nothing is flown twice', () => {
@@ -52,15 +54,31 @@ test('hidden stays hidden, and the browsers are told', () => {
 });
 
 test('a full board, a long season, a new version', () => {
-  const s = season(); for (let i = 0; i < TOP + 50; i++) s.db.push(run('P' + i, 1e9 + i * 1e6, { at: NOW + i })); const t0 = performance.now(); s.pass(NOW + 600); s.pass(NOW + 90_000); s.pass(NOW + 90_600); assert.equal(s.file.top.length, TOP); assert.equal(s.file.top[0].score, 1e9 + (TOP + 49) * 1e6); assert.ok(performance.now() - t0 < 8000);
-  assert.ok(s.memory.seen.length < 10, 'forgets what it will not be shown again'); const r = referee({ old: { ...s.file, v: 1 }, memory: { ...s.memory, v: 1 }, subs: [], readTo: 5, mod: none, fly: () => ({ ok: false, score: 0, place: '', where: 0 }), over: () => false }); assert.equal(r.file.top.length, 0); assert.deepEqual(r.file.places, {});
+  const s = season(); for (let i = 0; i < TOP + 50; i++) s.db.push(run('P' + i, 1e9 + i * 1e6, { at: NOW + i })); const t0 = performance.now(); s.pass(NOW + 600); s.pass(NOW + 90_000); s.pass(NOW + 90_600); assert.equal(s.file.top.length, SHOWN); assert.equal(s.head.ranks.top.length, TOP); assert.equal(s.file.top[0].score, 1e9 + (TOP + 49) * 1e6); assert.ok(performance.now() - t0 < 8000);
+  assert.ok(s.memory.seen.length < 10, 'forgets what it will not be shown again'); assert.equal(s.memory.rows.length <= TOP + RECENT + HERE, true);
+  const r = referee({ memory: { ...s.memory, v: 1 }, subs: [], readTo: 5, mod: none, fly: () => ({ ok: false, score: 0, place: '', where: 0 }), over: () => false }); assert.equal(r.board.top.length, 0); assert.deepEqual(r.board.places, {}); assert.deepEqual(r.head.ranks.top, []);
+});
+
+test('what everybody downloads is small, what few people need is somewhere else', () => {
+  const s = season(); for (let i = 0; i < 1200; i++) s.db.push(run('PLAYER ' + i, i % 5 ? 1e9 + i * 1e6 : doomScore(900 + i), { at: NOW + i, place: 1 + (i % 7) })); s.pass(NOW + 2000); s.pass(NOW + 90_000); const kb = (x: unknown) => gzipSync(JSON.stringify(x)).length / 1024;
+  assert.ok(kb(s.head) < 9, `head ${kb(s.head).toFixed(1)} KB`); assert.ok(kb(s.file) < 60, `board ${kb(s.file).toFixed(1)} KB`); assert.equal(s.head.top.length, HEAD); assert.equal(s.head.doom.length, HEAD); assert.deepEqual(s.head.top, s.file.top.slice(0, HEAD)); assert.deepEqual(Object.keys(s.head.ranks.places), ['1', '2', '3', '4', '5', '6', '7']);
+  assert.ok(s.file.top.slice(0, READY).every((e) => e.code !== '')); assert.ok(s.file.top.slice(READY).every((e) => e.code === '')); for (const e of [...s.file.top, ...s.file.doom, ...s.file.recent, ...Object.values(s.file.places).flat()]) { assert.ok(s.tapes.codes[e.id], 'every row can be watched'); if (e.code) assert.equal(e.code, s.tapes.codes[e.id]); }
+  assert.ok(s.memory.rows.every((e) => e.code !== ''), 'the referee forgets no tape');
+});
+test('it knows how busy the day is', () => {
+  const s = season(); let t = NOW; for (let k = 0; k < 40; k++) { for (let i = 0; i < 40; i++) s.db.push(run('B' + k + i, 1e6 + i, { at: t + i })); t += 600; s.pass(t); } assert.ok(Math.abs(s.file.day! / 5760 - 1) < 0.1, `${s.file.day} a day`);
+  for (let k = 0; k < 40; k++) { t += 600; s.pass(t); } assert.ok(s.file.day! < 300, `${s.file.day} after a quiet night`);
+});
+test('ten thousand rows in one night: nothing takes long, the best are on the board after the first pass', () => {
+  const s = season(200); let r = 1; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647; for (let i = 0; i < 10_000; i++) s.db.push(run('N' + (i % 4000), Math.round(1e8 + rnd() * 9e9), { at: NOW + i * 3, pub: 'n' + (i % 4000), place: 1 + (i % 7), real: i % 10 ? undefined : 7 })); const best = Math.max(...s.db.filter((_, i) => i % 10).map((x) => x.score));
+  let t = NOW + 30_000, worst = 0; for (let k = 0; k < 6; k++) { const t0 = performance.now(); s.pass((t += 600)); worst = Math.max(worst, performance.now() - t0); } assert.equal(s.file.top[0].score, best); assert.equal(s.head.ranks.top.length, TOP); assert.ok(worst < 6000, `${worst.toFixed(0)} ms`); assert.ok(Object.values(s.file.places).every((l) => l.length === HERE));
 });
 
 test('every place keeps its best runs, however small they are next to the others', () => {
   const s = season(); for (let i = 0; i < TOP + 5; i++) s.db.push(run('BIG' + i, 9e9 + i, { at: NOW + i, place: 2 })); for (let i = 0; i < HERE + 6; i++) s.db.push(run('SMALL' + i, 1e8 + i, { at: NOW + 300 + i, place: 4 }));
   s.db.push(run('SMALL0', 2e8, { at: NOW + 400, pub: 'someone', place: 4 }), run('LOST', 3e8, { at: NOW + 401, place: 4, where: 243 })); s.pass(NOW + 600); s.pass(NOW + 90_000); s.pass(NOW + 180_000);
   const p = s.file.places; assert.deepEqual(Object.keys(p), ['2', '4', '243']); assert.equal(p[2].length, HERE); assert.equal(p[4].length, HERE); assert.equal(p[4][0].name, 'SMALL0'); assert.equal(p[4][0].score, 2e8); assert.equal(p[243][0].name, 'LOST', 'where it came down, not where it says it did');
-  assert.ok(p[4].slice(0, READY).every((e) => e.code !== '')); assert.ok(p[4].slice(READY).every((e) => e.code === '' && e.id && e.where === 4)); assert.ok(p[4].every((e, i) => !i || e.score <= p[4][i - 1].score)); assert.equal(s.file.top.length, TOP); assert.ok(s.file.top.every((e) => e.code !== ''));
+  assert.ok(p[4].slice(0, READY_HERE).every((e) => e.code !== '')); assert.ok(p[4].slice(READY_HERE).every((e) => e.code === '' && e.id && e.where === 4)); assert.ok(p[4].every((e, i) => !i || e.score <= p[4][i - 1].score)); assert.equal(s.head.ranks.top.length, TOP);
   // the same player may lead in several places, and a better run replaces the old one there and nowhere else
   s.db.push(run('ACE', 5e8, { at: NOW + 190_000, pub: 'ace', place: 4 }), run('ACE', 4e8, { at: NOW + 190_001, pub: 'ace', place: 3 })); s.pass(NOW + 200_000); assert.equal(s.file.places[4][0].name, 'ACE'); assert.equal(s.file.places[3][0].name, 'ACE');
   s.db.push(run('ACE', 6e8, { at: NOW + 200_100, pub: 'ace', place: 3 })); s.pass(NOW + 210_000); assert.equal(s.file.places[3].length, 1); assert.equal(s.file.places[3][0].score, 6e8); assert.equal(s.file.places[4][0].score, 5e8);

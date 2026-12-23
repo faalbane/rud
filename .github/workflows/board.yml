@@ -1,36 +1,51 @@
-# The leaderboard referee: re-simulates new submissions and commits the verified board to the `data` branch.
+# The leaderboard referee: flies new submissions again and commits the judged lists (src/net/list.ts) to the `data` branch, where every visitor gets them for nothing.
+# GitHub keeps a schedule of ten minutes only every few hours. So one visit lasts an hour, with a pass every five minutes, and calls the next one itself as long as claims come in. The clock and every release only start it again.
 name: Leaderboard
 on:
-  schedule: [{ cron: '*/10 * * * *' }]
+  schedule: [{ cron: '7,27,47 * * * *' }]
   workflow_dispatch:
-permissions: { contents: write }
-concurrency: { group: board, cancel-in-progress: false }
+  workflow_run: { workflows: [Deploy], types: [completed] }
+permissions: { contents: write, actions: write }
+# One referee at a time. After a release the old one goes at once: it would judge with the old game.
+concurrency: { group: board, cancel-in-progress: "${{ github.event_name == 'workflow_run' }}" }
 jobs:
   referee:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - name: Judge with the game that is live, not with the one being written
         run: |
           live="$(git log -1 --format=%s origin/gh-pages | sed -n 's/^Deploy \([0-9a-f]\{7,40\}\)$/\1/p')"
-          if [ -n "$live" ]; then git checkout -q "$live"; fi
+          if [ -n "$live" ]; then git checkout -q "$live"; git checkout -q origin/main -- moderation.json; fi
           git log -1 --format='%h %s'
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - name: Fetch the current board
-        run: git clone -q --depth 1 --branch data "https://github.com/${{ github.repository }}.git" board || mkdir board
-      - run: npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json
-      - name: Commit if anything changed
+      - run: npm ci --ignore-scripts
+      - name: Fetch the current lists
+        env: { REPO: "https://github.com/${{ github.repository }}.git" }
         run: |
-          cd board && rm -f rejected.json
-          [ -d .git ] || git init -q -b data
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -A
-          git diff --cached --quiet && exit 0
-          # keep one commit: this branch is a database, not a history
-          git commit -q --amend -m "Leaderboard" --reset-author 2>/dev/null || git commit -qm "Leaderboard"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          # no such branch yet: begin. No answer: do not begin all over again because of that.
+          code=0; git ls-remote --exit-code --heads "$REPO" data >/dev/null || code=$?
+          case $code in 0) git clone -q --depth 1 --branch data "$REPO" board;; 2) git init -q -b data board;; *) exit 1;; esac
+      - name: A pass every five minutes, as long as claims come in
+        env: { TOKEN: "${{ github.token }}", GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}" }
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          quiet() { node -e 'let last = 0; try { last = JSON.parse(require("fs").readFileSync("board/referee.json")).last ?? 0 } catch {} process.exit(Date.now() / 1000 - last > 3600 ? 0 : 1)'; }
+          while :; do
+            env -u TOKEN -u GH_TOKEN npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json
+            cd board; git add -A
+            if ! git diff --cached --quiet; then
+              # keep one commit: this branch is a database, not a history
+              git commit -q --amend -m Leaderboard --reset-author 2>/dev/null || git commit -qm Leaderboard
+              git push -qf "https://x-access-token:$TOKEN@github.com/$REPO.git" data || echo 'not delivered, next time'
+            fi
+            cd ..
+            if quiet; then echo 'nobody has filed anything for an hour'; exit 0; fi
+            if [ "$SECONDS" -gt 3300 ]; then break; fi
+            sleep 300
+          done
+          gh workflow run board.yml -R "$REPO" --ref main

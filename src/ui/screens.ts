@@ -136,7 +136,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   };
 
   // ── Leaderboard ──
-  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0;
+  const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0, shownKind: Board = 'top';
+  /** Fresh runs have come in, or have been flown again. */
+  let stale = false; addEventListener('rud:board', () => { if (current !== 'board') return; if (list.hasAttribute('aria-busy')) stale = true; else void loadBoard(shownKind, true); });
   const KINDS: [Board, string][] = [['top', 'Everywhere'], ...ATLAS.map((p): [Board, string] => [p.n, p.name]), ['doom', 'Total Loss'], ['recent', 'Just in']], tabs = new Map(KINDS.map(([k, name]) => [k, btn('', () => void loadBoard(k), name)]));
   const subs = (k: Board): string => (typeof k === 'number' ? ((p) => (p ? `${p.hint} Gold from ${moneyWords(p.medals[2])}.` : ''))(placeInfo(k)) : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
   screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves.'))));
@@ -144,9 +146,13 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const note = (title: string, body: string, ...kids: Node[]) => list.replaceChildren(el('li', { class: 'board-note' }, el('b', {}, title), body, el('br'), ...kids));
   /** Far down the list of a place the board only knows the amounts: the run itself is fetched when somebody asks for it. */
   const tape = async (e: BoardEntry) => { const code = e.code || (await (host.board as Partial<FullBoard>).code?.(e.id).catch(() => null)); if (code) watch({ code, name: safeName(e.name), score: e.score }); else toast('That tape is missing. Claims says it never existed.'); };
-  const loadBoard = async (kind: Board) => {
-    const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST; for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
-    list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+  /** more: the list is on screen already, and there is something new in it. Whoever is reading it keeps his place. */
+  const loadBoard = async (kind: Board, more = false) => {
+    const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind;
+    if (!more) {
+      for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
+      list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
+    }
     try {
       const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return;
       if (!rows.length) { const fly = btn('slab', () => launch(to), 'Launch'); if (silent) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly); else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly); return; }
@@ -155,8 +161,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
         const where = placeInfo(e.where ?? 0)?.name, spot = isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', ');
         const b = btn('b-row', () => void tape(e), el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${kind === 'recent' ? '' : `${i + 1}. `}${name}, ${tally(e.score)}. Watch the replay`);
         return el('li', { class: e.mine ? 'mine' : undefined }, b);
-      })); if (kind !== 'recent') list.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
-    } catch { if (id === loadId) note('No answer', 'The claims department is not picking up.', btn('slab', () => void loadBoard(kind), 'Redial')); } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
+      })); if (more) list.children[held]?.querySelector('button')?.focus({ preventScroll: true }); else if (kind !== 'recent') list.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
+    } catch { if (id === loadId && !more) note('No answer', 'The claims department is not picking up.', btn('slab', () => void loadBoard(kind), 'Redial')); } finally { if (id === loadId) { list.removeAttribute('aria-busy'); if (stale) { stale = false; void loadBoard(kind, true); } } }
   };
 
   // ── Clip ──

@@ -5,7 +5,7 @@
  */
 import type { GameHost, Leaderboard } from '../contracts.ts';
 import { createScreens, type GameScreens, type ReplayHost } from '../ui/screens.ts';
-import { createQuickBoard } from './board.ts';
+import { createBoard } from './board.ts';
 import { readLink, type Link } from './link.ts';
 import { settings } from './settings.ts';
 import { sound } from './sound.ts';
@@ -23,7 +23,7 @@ export interface Lobby {
 }
 
 export function openLobby(ui: HTMLElement): Lobby {
-  const board = createQuickBoard(); let game: (GameHost & ReplayHost) | null = null;
+  const board = createBoard({ open: () => screens.current === 'board' }); let game: (GameHost & ReplayHost) | null = null;
   const host: GameHost & ReplayHost = {
     board, start: (place) => game?.start(place), dropIn: (place) => game?.dropIn(place), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
     makeClip: (o) => (game ? game.makeClip(o) : Promise.reject(new Error('no game yet'))),

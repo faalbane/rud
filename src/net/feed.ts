@@ -15,7 +15,7 @@ export interface Feed {
   /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
   read(since: number, limit: number, best?: number): Promise<Submission[]>;
   add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
-  /** The code of one run, or null. The board carries only the first few of every place in full. */
+  /** The code of one run, or null. */
   one(id: string): Promise<string | null>;
   /** Every run after `since`, for the referee, and up to when it got (unix seconds). Throws if the database does not answer. */
   all(since: number): Promise<{ runs: Submission[]; readTo: number }>;
@@ -63,6 +63,7 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
       return [...seen.values()].sort((a, b) => a.at - b.at);
     },
     async add({ name, score, code, player }) {
+      if (base === GAME.DB_URL && !globalThis.location) throw new Error('scripts and tests do not write on the real board');
       const id = await runId(code), row = { n: cleanName(name), s: score, t: { '.sv': 'timestamp' }, c: code, p: player };
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
