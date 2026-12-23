@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
 import { KINDS, Plots } from './height.ts';
+import { oncePicture, pass } from '../../boot/once.ts';
 
 const FEAT = 1088, CELL = 1.5, WALL = FEAT * 2, NEAR = 6;
 /** Kinds of features: a square of earth around a tree, a parking bay, a driveway, the footing of a post, a round bed in a lawn. */
@@ -11,10 +12,11 @@ export class Site {
   /** r = metres to the next wall / 6, g = light of the street lamps, 0.75 = right under one. */ readonly tWall: THREE.DataTexture;
   /** Nearest feature: r, g = where its middle is from the middle of the texel, in 1/16 m; b = kind; a = turn, 256 = half a circle. */ readonly tFeat: THREE.DataTexture;
   /** Corner x, z. */ readonly uSite = { value: new THREE.Vector4() };
-  private readonly wall = new Uint8Array(WALL * WALL * 2); private readonly feat = new Uint8Array(FEAT * FEAT * 4); private readonly best = new Uint8Array(FEAT * FEAT);
+  /** Fifteen megabytes that are only needed while a place is written: they come with load() and go when the card has them. */
+  private feat = new Uint8Array(0); private best = this.feat;
   constructor() {
-    this.tWall = new THREE.DataTexture(this.wall, WALL, WALL, THREE.RGFormat); this.tWall.magFilter = this.tWall.minFilter = THREE.LinearFilter; this.tWall.unpackAlignment = 1;
-    this.tFeat = new THREE.DataTexture(this.feat, FEAT, FEAT); this.tFeat.magFilter = this.tFeat.minFilter = THREE.NearestFilter; this.tWall.needsUpdate = this.tFeat.needsUpdate = true;
+    this.tWall = oncePicture(new THREE.DataTexture(null, WALL, WALL, THREE.RGFormat)); this.tWall.magFilter = this.tWall.minFilter = THREE.LinearFilter; this.tWall.unpackAlignment = 1;
+    this.tFeat = oncePicture(new THREE.DataTexture(null, FEAT, FEAT)); this.tFeat.magFilter = this.tFeat.minFilter = THREE.NearestFilter;
   }
   private put(kind: number, x: number, z: number, yaw: number, hx: number, hz: number): void {
     const { feat, best } = this, o = this.uSite.value; x = Math.round((x - o.x) * 16) / 16; z = Math.round((z - o.y) * 16) / 16; const c = Math.cos(yaw), s = Math.sin(yaw), rx = Math.min(7.4, Math.abs(c) * hx + Math.abs(s) * hz + 0.4), rz = Math.min(7.4, Math.abs(s) * hx + Math.abs(c) * hz + 0.4);
@@ -25,8 +27,8 @@ export class Site {
     }
   }
   *load(l: PlaceLayout): Generator<void> {
-    const g = l.grid, { wall, feat, best } = this, S = FEAT * CELL, x0 = Math.round((g.x0 + (g.cols * g.pitch) / 2 - S / 2) / 1.5) * 1.5, z0 = Math.round((g.z0 + (g.rows * g.pitch) / 2 - S / 2) / 1.5) * 1.5; this.uSite.value.set(x0, z0, 1 / S, CELL);
-    for (let i = 0; i < wall.length; i += 2) { wall[i] = 255; wall[i + 1] = 0; } yield; feat.fill(0); best.fill(255); yield;
+    const g = l.grid, wall = new Uint8Array(WALL * WALL * 2), feat = this.feat = new Uint8Array(FEAT * FEAT * 4), best = this.best = new Uint8Array(FEAT * FEAT), S = FEAT * CELL, x0 = Math.round((g.x0 + (g.cols * g.pitch) / 2 - S / 2) / 1.5) * 1.5, z0 = Math.round((g.z0 + (g.rows * g.pitch) / 2 - S / 2) / 1.5) * 1.5; this.uSite.value.set(x0, z0, 1 / S, CELL);
+    for (let i = 0; i < wall.length; i += 2) { wall[i] = 255; wall[i + 1] = 0; } yield; best.fill(255); yield;
     const w = CELL / 2; let n = 0;
     for (const s of l.structures) {
       if (s.y > 2 || s.style === 'deck' || s.style === 'ship' || s.style === 'canopy') continue;
@@ -51,6 +53,6 @@ export class Site {
       for (let j = Math.max(0, Math.floor((Z - r) / w)); j <= Math.min(WALL - 1, Math.floor((Z + r) / w)); j++) for (let i = Math.max(0, Math.floor((X - r) / w)); i <= Math.min(WALL - 1, Math.floor((X + r) / w)); i++) { const dx = (i + 0.5) * w - X, dz = (j + 0.5) * w - Z, d = (dx * dx + dz * dz) / (h * h), e = 1 - (dx * dx + dz * dz) / (r * r); if (e <= 0) continue; const o = (j * WALL + i) * 2 + 1; wall[o] = Math.min(255, wall[o] + (190 * e * e) / ((1 + d) * Math.sqrt(1 + d))); }
       if (++n % 24 === 0) yield;
     }
-    yield; this.tWall.needsUpdate = true; yield; this.tFeat.needsUpdate = true;
+    this.feat = this.best = new Uint8Array(0); yield; pass(this.tWall, wall); yield; pass(this.tFeat, feat);
   }
 }

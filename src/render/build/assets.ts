@@ -16,7 +16,7 @@ const gunzip = async (b: Response): Promise<ArrayBuffer> => new Response(b.body!
 function unpack(sheets: Sheet[]): Promise<Map<string, Uint8Array>> {
   return new Promise((ok, no) => {
     const w = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' }), out = new Map<string, Uint8Array>(); w.onerror = (e) => no(new Error('unpack: ' + e.message)); // never ended: that takes the main thread half a second, idle it costs nothing
-    w.onmessage = (e: MessageEvent<{ name: string; data?: Uint8Array; error?: string }>) => { if (e.data.error) { no(new Error(e.data.error)); return; } out.set(e.data.name, e.data.data!); if (out.size === sheets.length) ok(out); }; w.postMessage(sheets);
+    w.onmessage = (e: MessageEvent<{ name: string; data?: Uint8Array; error?: string }>) => { if (e.data.error) { no(new Error(e.data.error)); return; } out.set(e.data.name, e.data.data!); if (out.size === sheets.length) { w.onmessage = w.onerror = null; ok(out); } }; w.postMessage(sheets);
   });
 }
 interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: WebGLTexture): void; unbindTexture(): void; pixelStorei(k: number, v: number | boolean): void }
@@ -49,7 +49,7 @@ export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<A
       await breath(); S.activeTexture(gl.TEXTURE0); S.bindTexture(T, h); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       for (let j = k; j < Math.min(layers, k + step); j++) gl.texSubImage3D(T, 0, 0, 0, j, W, H, 1, gl.RGBA, gl.UNSIGNED_BYTE, d.subarray(j * size, (j + 1) * size)); if (k + step >= layers) gl.generateMipmap(T); S.unbindTexture();
     }
-    (t.image as { data: Uint8Array | null }).data = null; // the card has it now
+    (t.image as { data: Uint8Array | null }).data = null; data.delete(s.name); // the card has it now
   }
   const sg = await signs(r, breath); bytes += sg.image.width * sg.image.height * sg.image.depth * 5.33; r.initTexture(quads);
   return { quads, faceA: tex.faceA, faceB: tex.faceB, mats: tex.mats, rooms: tex.rooms, signs: sg, models, bays, bay, palette: head.palette, bytes };
