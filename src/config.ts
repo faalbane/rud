@@ -8,6 +8,8 @@ export const GAME = {
   GITHUB_REPO: 'rud',
   COFFEE_URL: 'https://buymeacoffee.com/faalbane',
   GITHUB_URL: 'https://github.com/faalbane',
+  /** Leaderboard: a Firebase Realtime Database, rules in database.rules.json. Public by design; empty = scores stay in the browser. */
+  DB_URL: '',
 } as const;
 
 export const SIM_DT = 1 / 60;

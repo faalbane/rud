@@ -18,16 +18,13 @@
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "mediabunny": "^1.66.8",
-    "nostr-tools": "^2.26.1",
     "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
-    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
-    "ws": "^8.23.4"
+    "vite": "^8.4.5"
   }
 }

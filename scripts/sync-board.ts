@@ -1,13 +1,14 @@
 /**
- * The referee. Runs in GitHub Actions: collects submissions from the relays, re-simulates every contender, and writes board.json.
+ * The referee. Runs in GitHub Actions: reads new submissions from the database, flies every contender again, and writes board.json:
+ * the list most visitors see (cached and free), and the ids of fakes, so that nobody else has to check those. It cannot write to the database.
  *   tsx scripts/sync-board.ts <in board.json or -> <out board.json> [rejected.json]
  * rejected.json remembers fakes between runs so nobody can keep the referee busy with the same garbage.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { GAME } from '../src/config.ts';
 import { isDoom } from '../src/sim/score.ts';
-import { KIND, parseEvent, RELAYS, TOPIC, type Submission } from '../src/net/protocol.ts';
-import { query } from '../src/net/relay.ts';
+import { firebaseFeed } from '../src/net/feed.ts';
+import type { Submission } from '../src/net/protocol.ts';
 import type { BoardFile } from '../src/net/leaderboard.ts';
 import type { BoardEntry } from '../src/types.ts';
 import { decodeReplay, runReplay } from '../src/sim/replay.ts';
@@ -16,7 +17,7 @@ import { initPhysics } from '../src/sim/sim.ts';
 type Row = BoardEntry & { pub?: string };
 interface Moderation { players: string[]; runs: string[]; names: string[]; }
 const TOP = 200, RECENT = 60, BUDGET_MS = +(process.env.BUDGET_MS ?? 240_000);
-const relays = process.env.RELAYS?.split(',') ?? RELAYS;
+const db = process.env.DB_URL ?? GAME.DB_URL;
 const [inp, out, rejectedPath] = process.argv.slice(2);
 if (!out) throw new Error('usage: sync-board <in|-> <out>');
 const now = Math.floor(Date.now() / 1000), started = Date.now();
@@ -26,28 +27,16 @@ if (old.v !== GAME.SIM_VERSION) { console.log(`new season: sim v${old.v} -> v${G
 const rejected = new Set<string>(rejectedPath && existsSync(rejectedPath) ? JSON.parse(readFileSync(rejectedPath, 'utf8')) : []);
 const mod: Moderation = JSON.parse(readFileSync(new URL('../moderation.json', import.meta.url), 'utf8'));
 
-// Page backwards through each relay: late or slow relays are why we overlap by six hours.
-const since = old.updated ? old.updated - 6 * 3600 : 0;
-const subs = new Map<string, Submission>();
-let answered = 0;
-await Promise.all(relays.map(async (url) => {
-  let until: number | undefined, pages = 0, n = 0, ok = false;
-  for (; pages < 20; pages++) {
-    const r = await query(url, [{ kinds: [KIND], '#t': [TOPIC], since, until, limit: 500 }], 15_000);
-    ok ||= r.ok;
-    let oldest = Infinity;
-    for (const e of r.events) { oldest = Math.min(oldest, e.created_at); if (!subs.has(e.id)) { const s = parseEvent(e, now); if (s) { subs.set(s.id, s); n++; } } }
-    if (!r.ok || r.events.length < 100 || oldest - 1 === until) break;
-    until = oldest - 1;
-  }
-  if (ok) answered++;
-  console.log(`${url}: ${ok ? 'ok' : 'NO ANSWER'}, ${n} new`);
-}));
-if (!answered) { console.log('no relay answered; keeping the old board'); writeFileSync(out, JSON.stringify(old)); process.exit(0); }
+// Overlap by an hour: cheap, and forgiving about clocks and runs we had no time for.
+let subs: Submission[];
+try { subs = db ? await firebaseFeed(db).all(old.updated ? old.updated - 3600 : 0) : []; } catch (e) {
+  console.log(`no answer from the database (${(e as Error).message}); keeping the old board`); writeFileSync(out, JSON.stringify(old)); process.exit(0);
+}
+console.log(`${subs.length} submissions to look at`);
 
 const banned = (s: { pub?: string; id: string; name: string }) => mod.players.includes(s.pub ?? '') || mod.runs.includes(s.id) || mod.names.some((n) => n.toLowerCase() === s.name.toLowerCase());
 const known = new Map<string, Row>([...old.top, ...old.doom, ...old.recent].map((e) => [e.id, e]));
-/** Inputs without the name: stops someone re-signing another player's run. */
+/** Inputs without the name: stops someone putting their own on another player's run. */
 const inputsOf = (code: string) => { const r = decodeReplay(code); return r.frames.map((f) => `${f.sx},${f.sy},${+f.burn}${+f.boom}`).join(';'); };
 const taken = new Set<string>();
 for (const e of known.values()) taken.add(inputsOf(e.code));
@@ -55,7 +44,7 @@ for (const e of known.values()) taken.add(inputsOf(e.code));
 await initPhysics();
 const cut = (l: Row[]) => (l.length >= TOP ? l[TOP - 1].score : 0), cutTop = cut(old.top), cutDoom = cut(old.doom);
 const makesIt = (s: Submission) => s.score > (isDoom(s.score) ? cutDoom : cutTop);
-const fresh = [...subs.values()].filter((s) => !known.has(s.id) && !rejected.has(s.id) && !banned(s));
+const fresh = subs.filter((s) => !known.has(s.id) && !rejected.has(s.id) && !banned(s));
 const contenders = fresh.filter(makesIt).sort((a, b) => b.score - a.score);
 const latest = fresh.filter((s) => !makesIt(s)).sort((a, b) => b.at - a.at).slice(0, RECENT);
 let good = 0, bad = 0, skipped = 0;
@@ -87,7 +76,7 @@ const board = (doom: boolean): Row[] => {
 const top = board(false), doom = board(true);
 const recent = all.sort((a, b) => b.at - a.at).slice(0, RECENT);
 // Anything skipped for time must be seen again next run, so do not move the clock past it.
-const file: BoardFile = { v: GAME.SIM_VERSION, updated: skipped ? old.updated : now, top, doom, recent };
+const file: BoardFile = { v: GAME.SIM_VERSION, updated: skipped ? old.updated : now, top, doom, recent, bad: [...rejected].slice(-400) };
 writeFileSync(out, JSON.stringify(file));
 if (rejectedPath) writeFileSync(rejectedPath, JSON.stringify([...rejected].slice(-5000)));
 console.log(`verified ${good}, rejected ${bad}, deferred ${skipped}; board has ${top.length} + ${doom.length} planets, best $${top[0]?.score ?? 0}`);

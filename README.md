@@ -24,18 +24,18 @@ going to tell you what they are.
 - **The simulation is deterministic.** Physics ([Rapier](https://rapier.rs), cross-platform deterministic build), building collapse, traffic and
   scoring run in plain TypeScript with its own trig functions, so the same inputs give the same crash on every machine.
   A replay is just your inputs, small enough to live in a link: anyone who opens it watches *your* crash, re-simulated live.
-- **The leaderboard has no server.** A submission is a signed [Nostr](https://nostr.com) event containing the replay, sent to a handful of public relays.
-  A [GitHub Action](.github/workflows/board.yml) collects them, **re-simulates each one**, throws out any whose score doesn't match, and commits
-  the result to the [`data`](../../tree/data) branch. Lying about your score means lying to physics.
+- **The leaderboard flies your run again.** A submission is a name, a claimed score and your inputs, stored in a Firebase database that only accepts new
+  entries ([rules](database.rules.json)). Every score is **re-simulated** before it ranks, in your browser within seconds, and again by a
+  [GitHub Action](.github/workflows/board.yml) that publishes the checked list to the [`data`](../../tree/data) branch. Lying about your score means lying to physics.
 - **Clips are rendered, not recorded.** The exporter replays your crash frame by frame and encodes an MP4 in the browser.
 - **Rendering** is three.js / WebGL2. Models are scripted in Blender (`tools/models`), fire and smoke come from a small fluid solver (`tools/fxbake`), and
   the soundtrack is synthesised (`tools/audio`). No stock assets.
 
 ## Privacy
 
-No account, no analytics, no cookies. Your settings, name and best score stay in your browser. Showing the leaderboard reads it from GitHub and from the
-public relays, which see your IP address as any website does. Nothing about you or your run is sent unless you press submit. Submitting publishes the name
-you typed and your replay to public relays, where anyone can see it and it can't reliably be deleted.
+No account, no analytics, no cookies. Your settings, name and best score stay in your browser. Showing the leaderboard reads it from GitHub and Firebase,
+which see your IP address as any website does. Nothing about you or your run is sent unless you press submit. Submitting publishes the name you typed, your
+replay and a random number that stands for your browser, where anyone can see them. To have an entry hidden, open an issue.
 
 ## Development
 

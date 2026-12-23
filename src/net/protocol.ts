@@ -1,50 +1,16 @@
 /**
- * Leaderboard wire format, shared by the browser and the GitHub Action that referees.
+ * What a leaderboard entry is, shared by the browser and the GitHub Action that referees.
  *
- * A submission is a signed Nostr event (kind 30078, app data) whose content is the encoded replay: the player's inputs, not a
- * score to be trusted. Anyone can publish anything, so nothing is ranked until its inputs have been re-simulated and the
- * result matches the claim. Events carry a coarse score bucket tag so a client can ask relays for "only the big ones".
+ * A submission is a name, a claimed score and the encoded replay: the player's inputs. Anyone can claim anything, so nothing is
+ * ranked until its inputs have been flown again and the result matches the claim.
  */
-import { finalizeEvent, verifyEvent } from 'nostr-tools/pure';
-import type { NostrEvent } from 'nostr-tools/pure';
 import { GAME } from '../config.ts';
-import { isDoom, plausible } from '../sim/score.ts';
 
-export type { NostrEvent };
-export const KIND = 30078;
-export const TOPIC = `rud-crash-v${GAME.SIM_VERSION}`;
+/** Older simulations produce other crashes from the same inputs, so every version has a board of its own. */
+export const SEASON = `v${GAME.SIM_VERSION}`;
 export const MAX_CODE = 6000;
-export const RELAYS = [
-  'wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.snort.social',
-];
 
-/** Half-octave buckets: ~80 cover $1 to $900B. Planet-enders share one of their own. */
-export const DOOM_BUCKET = 99;
-export const bucketOf = (score: number): number => (isDoom(score) ? DOOM_BUCKET : score < 1 ? 0 : Math.floor(Math.log2(score) * 2));
-export const MAX_BUCKET = 80;
-export const bucketTag = (b: number): string => `${TOPIC}-b${b}`;
-
-export interface Submission { id: string; pub: string; name: string; score: number; at: number; code: string; }
-
-export function makeEvent(sk: Uint8Array, s: { name: string; score: number; code: string; at: number }): NostrEvent {
-  return finalizeEvent({
-    kind: KIND, created_at: s.at, content: s.code,
-    tags: [['d', `${TOPIC}:${s.at}:${s.score}`], ['t', TOPIC], ['t', bucketTag(bucketOf(s.score))], ['score', String(s.score)], ['name', s.name], ['client', 'R.U.D.']],
-  }, sk);
-}
-
-/** Structural + signature check. Says nothing about whether the score is real. */
-export function parseEvent(e: unknown, now: number): Submission | null {
-  try {
-    const ev = e as NostrEvent;
-    if (ev.kind !== KIND || typeof ev.content !== 'string' || ev.content.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(ev.content)) return null;
-    const tag = (n: string) => ev.tags.find((t) => t[0] === n)?.[1];
-    if (!ev.tags.some((t) => t[0] === 't' && t[1] === TOPIC)) return null;
-    const score = Number(tag('score'));
-    if (!plausible(score) || !verifyEvent(ev)) return null;
-    return { id: ev.id, pub: ev.pubkey, name: cleanName(tag('name') ?? ''), score, at: Math.min(ev.created_at, now), code: ev.content };
-  } catch { return null; }
-}
+export interface Submission { id: string; /** Random per browser; tells players with the same name apart. */ pub: string; name: string; score: number; at: number; code: string; }
 
 const LEET: Record<string, string> = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's' };
 // Stems, rot13 so the source stays readable at work.

@@ -1,13 +1,12 @@
-import { generateSecretKey } from 'nostr-tools/pure';
 import { GAME } from '../config.ts';
 import { isDoom } from '../sim/score.ts';
 import type { Leaderboard } from '../contracts.ts';
 import type { BoardEntry, Replay } from '../types.ts';
-import { bucketOf, bucketTag, cleanName, DOOM_BUCKET, makeEvent, MAX_BUCKET, KIND, parseEvent, RELAYS, TOPIC, type Submission } from './protocol.ts';
-import { publish, query } from './relay.ts';
+import { firebaseFeed, runId, type Feed } from './feed.ts';
+import { cleanName, type Submission } from './protocol.ts';
 
 /** Written to the repo's `data` branch by .github/workflows/board.yml after re-simulating every entry. */
-export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; }
+export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** Ids of runs that did not earn what they claimed. */ bad?: string[]; }
 
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
@@ -20,18 +19,18 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem('rud.' + k, JSON.stringify(v)); } catch { /* private mode: play on */ } },
 };
 
-export interface LeaderboardOptions { relays?: string[]; sources?: string[]; verify?: (code: string) => Promise<{ ok: boolean; score: number; place: string }>; }
+export interface LeaderboardOptions { feed?: Feed | null; sources?: string[]; verify?: (code: string) => Promise<{ ok: boolean; score: number; place: string }>; }
 
 export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
-  const relays = o.relays ?? RELAYS, sources = o.sources ?? [RAW, MIRROR];
+  const feed = o.feed !== undefined ? o.feed : GAME.DB_URL ? firebaseFeed(GAME.DB_URL) : null, sources = o.sources ?? [RAW, MIRROR];
   const verify = o.verify ?? workerVerify();
   let file: Promise<BoardFile> | null = null, fileAt = 0, fresh: Promise<Submission[]> | null = null, freshAt = 0;
   const checked = new Map<string, { ok: boolean; score: number; place: string }>();
 
-  const key = (): Uint8Array => {
-    const saved = store.get<number[] | null>('key', null);
-    if (Array.isArray(saved) && saved.length === 32) return Uint8Array.from(saved);
-    const k = generateSecretKey(); store.set('key', Array.from(k)); return k;
+  /** Who this browser is on the board: a random number, nothing about the person. */
+  const player = (): string => {
+    const saved = store.get<unknown>('player', null); if (typeof saved === 'string' && /^[0-9a-f]{24}$/.test(saved)) return saved;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); store.set('player', id); return id;
   };
   const own = (): BoardEntry[] => store.get<BoardEntry[]>(RUNS, []).filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string');
 
@@ -52,19 +51,16 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     })());
   };
 
-  /** Submissions the referee has not seen yet, straight from the relays. Unverified. */
+  /** Submissions the referee has not seen yet, straight from the database. Unverified. */
   const pending = (): Promise<Submission[]> => {
     if (fresh && Date.now() - freshAt < 20_000) return fresh;
     freshAt = Date.now();
     return (fresh = (async () => {
-      const f = await snapshot(), now = Math.floor(Date.now() / 1000);
-      const since = f.updated ? f.updated - 900 : undefined;
-      const cut = f.top.length >= SHOWN ? bucketOf(f.top[SHOWN - 1].score) : 0;
-      const big = Array.from({ length: MAX_BUCKET - cut + 1 }, (_, i) => bucketTag(cut + i)).concat(bucketTag(DOOM_BUCKET));
-      const got = await Promise.all(relays.map((r) => query(r, [{ kinds: [KIND], '#t': big, since, limit: 200 }, { kinds: [KIND], '#t': [TOPIC], since, limit: 60 }], 4000)));
-      const seen = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id)), out = new Map<string, Submission>();
-      for (const g of got) for (const e of g.events) { if (seen.has(e.id) || out.has(e.id)) continue; const s = parseEvent(e, now); if (s) out.set(s.id, s); }
-      return [...out.values()];
+      const f = await snapshot(); if (!feed) return [];
+      const got = await feed.read(f.updated ? Math.max(1, f.updated - 900) : 0, SHOWN).catch(() => [] as Submission[]);
+      if (!got.length) freshAt = Date.now() - 15_000; // nothing, or no answer: ask again soon
+      const known = new Set([...f.top, ...f.doom, ...f.recent].map((e) => e.id).concat(f.bad ?? []));
+      return got.filter((x) => !known.has(x.id));
     })());
   };
 
@@ -102,19 +98,12 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
       return merge([f.recent, p.map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
     },
     async submit(r: Replay, code: string) {
-      const at = Math.floor(Date.now() / 1000), name = cleanName(r.name);
-      const ev = makeEvent(key(), { name, score: r.score, code, at });
-      const runs = [{ id: ev.id, name, score: r.score, at, code, verified: true, mine: true } as BoardEntry, ...own().filter((e) => e.code !== code)];
+      const name = cleanName(r.name), id = await runId(code).catch(() => 'local-' + Date.now());
+      const runs = [{ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: true, mine: true } as BoardEntry, ...own().filter((e) => e.id !== id && e.code !== code)];
       store.set(RUNS, runs.sort((a, b) => b.score - a.score).slice(0, KEEP_OWN));
-      let accepted = 0;
-      // One relay is enough to be on the board; give the others a moment, but never keep the player waiting for a slow one.
-      await new Promise<void>((done) => {
-        let left = relays.length;
-        if (!left) done();
-        for (const u of relays) void publish(u, ev).then((x) => { if (x.ok && ++accepted === 1) setTimeout(done, 1500); if (--left === 0) done(); });
-      });
+      const { ok } = feed ? await feed.add({ name, score: r.score, code, player: player() }) : { ok: false };
       fresh = null;
-      return { ok: accepted > 0, accepted, tried: relays.length, id: ev.id };
+      return { ok, accepted: +ok, tried: 1, id };
     },
     async rank(score: number) {
       const t = await ranked(isDoom(score), SHOWN);
