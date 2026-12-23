@@ -28,7 +28,7 @@ export class Town {
   /** The parts have arrived. */
   arm(a: Assets): void {
     const { rows } = this; this.a = a; writePlans(rows, PLAN_ROW * SW * 4, SW * 4, a.bay); a.bays.forEach((b, i) => rows.set([b.w, b.h, b.room, b.span, b.blind[0], b.blind[1], 0, 0], (BAY_ROW + i) * SW * 4)); PLAN_NAMES.forEach((_, i) => { rows[(PLAN_ROW + i) * SW * 4 + 3] = 0; });
-    this.pen = new Pen(this.st, a); this.relief = new Relief(this.reliefs, a, rows, SW); this.live = new Live(this.pen, this.blocks, this.cells, this.tCell, this.xf, this.tXf, rows, this.tStruct, SW, this.view, a.patches ?? null, this.small ? 0.55 : 1);
+    this.pen = new Pen(this.st, a); this.relief = new Relief(this.reliefs, a, rows, SW); this.live = new Live(this.pen, this.blocks, this.cells, this.tCell, this.xf, this.tXf, rows, this.tStruct, SW, this.view, a.patches ?? null, this.small ? 0.9 : 1);
   }
   /** One row of colours and numbers per building. */
   private row(b: Block, i: number): void {

@@ -27,10 +27,12 @@ float rudBuilt(vec3 c, float km) { float s = 0.13 * smoothstep(0.02, 0.1, km) + 
 float rudDice(vec2 i) { return fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453); }
 /** The lamps of a town at a point of it, game metres: quarters whose streets are turned against each other, main roads between them, a few bright blocks, no two streets alike. What is finer than a pixel is there as its mean. dx, dy = how p changes from pixel to pixel. Light of its own: times uAir.z. */
 vec3 rudLamps(vec2 p, vec2 dx, vec2 dy) {
-  p += vec2(64.0, 52.0) * sin(p.yx / vec2(270.0, 340.0) + vec2(1.3, 4.1)); vec2 c = p / vec2(760.0, 540.0); c.x += 0.5 * mod(floor(c.y), 2.0);
+  p += vec2(26.0, 21.0) * sin(p.yx / vec2(270.0, 340.0) + vec2(1.3, 4.1)); vec2 c = p / vec2(760.0, 540.0); c.x += 0.5 * mod(floor(c.y), 2.0);
   vec2 e = (0.5 - abs(fract(c) - 0.5)) * vec2(760.0, 540.0); float h = rudDice(floor(c)), a = h * 1.5708, k = fract(h * 57.31), w = mix(46.0, 82.0, k); mat2 m = mat2(cos(a), sin(a), -sin(a), cos(a));
-  vec2 q = m * p, f = abs(m * dx) + abs(m * dy), b = clamp(f, vec2(3.5), vec2(w * 0.5)), i = floor(q / w), j = floor(q / w + 0.5), on = 3.5 / b * smoothstep(b, vec2(0.0), (0.5 - abs(fract(q / w) - 0.5)) * w) * (0.15 + 1.7 * vec2(rudDice(vec2(j.x, i.y) + h * 9.0), rudDice(vec2(i.x, j.y) + h * 23.0))); float g = max(f.x, f.y), far_ = smoothstep(0.35, 0.9, g / w), r = clamp(g, 5.0, 270.0);
-  return 0.16 * (vec3(1.0, 0.58, 0.25) * mix(on.x + on.y, 7.0 / w, far_) * (0.5 + 0.9 * k) + vec3(1.0, 0.68, 0.36) * mix(5.0 / r * smoothstep(r, 0.0, min(e.x, e.y)), 0.016, smoothstep(100.0, 270.0, g)) + vec3(1.0, 0.82, 0.58) * mix(0.03 + 0.34 * smoothstep(0.80, 1.0, rudDice(i + h * 40.0)), 0.064, far_));
+  vec2 q = m * p, f = abs(m * dx) + abs(m * dy), b = clamp(f, vec2(3.5), vec2(w * 0.5)), i = floor(q / w), j = floor(q / w + 0.5), on = 3.5 / b * smoothstep(b, vec2(0.0), (0.5 - abs(fract(q / w) - 0.5)) * w) * (0.15 + 1.7 * vec2(rudDice(vec2(j.x, i.y) + h * 9.0), rudDice(vec2(i.x, j.y) + h * 23.0)));
+  float u = w / 3.0, s = w / 5.0; vec2 k2 = clamp(f.yx, vec2(3.0), vec2(u * 0.5)); on *= mix(u / k2 * smoothstep(k2, vec2(0.0), (0.5 - abs(fract(q.yx / u) - 0.5)) * u), vec2(1.0), smoothstep(vec2(0.25), vec2(0.5), f.yx / u)); // a street is a row of lamps, from far away a line
+  float g = max(f.x, f.y), far_ = smoothstep(0.35, 0.9, g / w), r = clamp(g, 5.0, 270.0), yard = rudDice(floor(q / s) + h * 61.0); yard *= yard; yard *= yard * yard; // windows and yards between the streets: without them a town is a fishing net
+  return 0.16 * (vec3(1.0, 0.55, 0.21) * mix(on.x + on.y, 7.0 / w, far_) * (0.7 + 1.4 * k) + vec3(1.0, 0.64, 0.30) * mix(7.0 / r * smoothstep(r, 0.0, min(e.x, e.y)), 0.022, smoothstep(100.0, 270.0, g)) + vec3(1.0, 0.74, 0.42) * mix(yard, 0.143, smoothstep(0.35, 0.9, g / s)) * mix(0.35 + 6.5 * smoothstep(0.80, 1.0, rudDice(i + h * 40.0)), 1.0, far_));
 }
 `;
 export const GROUND_GLSL = /* glsl */ `

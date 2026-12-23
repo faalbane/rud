@@ -38,8 +38,8 @@ export class Assets {
   fetch(...packs: Pack[]): Promise<unknown> { return Promise.all(packs.map((p) => { if (this.jobs.has(p)) return null; let b = this.bytes.get(p); if (!b) { const url = `${import.meta.env.BASE_URL}assets/audio/${p}.mp3`, once = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.arrayBuffer(); }; b = once().catch(once); b.catch(() => this.bytes.delete(p)); this.bytes.set(p, b); } return b; })); }
   /** These are needed now. Resolves when they sound; asking again costs nothing. */
   want(...packs: Pack[]): Promise<unknown> { return Promise.all(packs.map((p) => { let j = this.jobs.get(p); if (!j) { j = this.unpack(p); this.jobs.set(p, j); j.catch(() => this.jobs.delete(p)); } return j; })); }
-  /** Out of memory again. Whatever is sounding sounds to its end. */
-  drop(...packs: Pack[]): void { for (const p of packs) if (this.of.get(p)![0].buffer) { this.jobs.delete(p); for (const s of this.of.get(p)!) s.buffer = null; } }
+  /** Out of memory again. Whatever is sounding sounds to its end. Returns what was really there. */
+  drop(...packs: Pack[]): Pack[] { return packs.filter((p) => { const all = this.of.get(p)!; if (!all[0].buffer) return false; this.jobs.delete(p); for (const s of all) s.buffer = null; return true; }); }
   private async unpack(p: Pack): Promise<void> {
     await this.fetch(p); const raw = await this.bytes.get(p)!; this.bytes.delete(p); let dec: BaseAudioContext; const rate = (manifest.rate as Record<string, number>)[p.replace(/\d/, '')]; try { dec = new OfflineAudioContext(1, 1, rate); } catch { dec = new OfflineAudioContext(1, 1, 44100); }
     const buffer = await dec.decodeAudioData(raw), late = lag(buffer); for (const s of this.of.get(p)!) { s.buffer = buffer; s.start = s.at + late; }
@@ -50,7 +50,9 @@ export const stems = (i: number): Pack[] => [`pulse${i + 1}`, `drive${i + 1}`] a
 let cache: Assets | null = null;
 /** One set for the whole page. */
 export const audioAssets = (): Assets => (cache ??= new Assets());
-/** For films: everything a run can meet, before the first picture. */
-export async function loadAudioAssets(): Promise<Assets> { const a = audioAssets(); await a.want(...PACKS, 'hold', 'rush', ...stems(a.tune)); return a; }
+/** A dome or a silo stands here: a reactor may go up, or the world end. */
+export const grave = (l: { structures: readonly { style: string }[] }): boolean => l.structures.some((q) => q.style === 'dome' || q.style === 'silo');
+/** For films: everything a run can meet, before the first picture. The organ, the Moon, reactors and the end of the world are eleven megabytes that few runs need: rare = this one does. */
+export async function loadAudioAssets(rare = false): Promise<Assets> { const a = audioAssets(); await a.want(...PACKS.filter((p) => rare || p !== 'pads'), 'hold', 'rush', ...stems(a.tune)); return a; }
 /** For the game: what the first seconds need first, then the crash, and the rest only as files. */
 export async function prepareAudio(): Promise<void> { const a = audioAssets(); await a.want('go', 'lift', ...stems(a.tune)); await a.want('low', 'fx', 'big', 'rare', 'rush'); await a.fetch('hold', 'pads'); }

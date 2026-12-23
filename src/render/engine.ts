@@ -51,7 +51,7 @@ export class Engine {
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
+    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false; r.capabilities.getMaxAnisotropy(); /* three remembers it. Asked for the first time when the driver is busy with our programs, the page would wait for all of them */
     // Metal and Direct3D take a flat value from the first corner of a triangle, WebGL from the last. Left alone, the browser makes up for it at every single draw call: with a new
     // index buffer each time on Apple's cards (Safari ran out of memory over it), with a geometry shader behind every program on Windows. Ours are the same at all three corners.
     const flat = r.getContext().getExtension('WEBGL_provoking_vertex') as { FIRST_VERTEX_CONVENTION_WEBGL: number; provokingVertexWEBGL(k: number): void } | null; flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);

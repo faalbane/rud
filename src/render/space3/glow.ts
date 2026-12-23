@@ -8,6 +8,7 @@ import type { Eye } from './eye.ts';
 import type { Hardware } from './hardware.ts';
 import { SPOTS } from './places.ts';
 import { oncePicture } from '../../boot/once.ts';
+import { breath, launched } from '../../boot/warm.ts';
 
 const CENTRE: Vec3 = [0, 0, 0], MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
 /** Colours of the signs; fx3 uses the same ones at a place. */
@@ -46,20 +47,23 @@ void main() {
   gl_FragColor = vec4(e * s, clamp(a, 0.0, 1.0) * s);
 }`;
 
-function glyphs(): THREE.CanvasTexture {
-  const W = 192, c = document.createElement('canvas'); c.width = W * 6; c.height = W; const g = c.getContext('2d', { willReadFrequently: true })!; /* painted by the processor: soft shadows and type would cost the graphics process a second before LAUNCH */ g.fillStyle = '#000'; g.fillRect(0, 0, c.width, W); g.textAlign = 'center'; g.textBaseline = 'middle';
+/** What stands on the coins, one per step. */
+function* glyphs(): Generator<void, THREE.CanvasTexture, void> {
+  const W = 192, c = document.createElement('canvas'); c.width = W * 6; c.height = W; const g = c.getContext('2d', { willReadFrequently: true })!; /* painted by the processor: soft shadows and type would cost the graphics process a second */ g.fillStyle = '#000'; g.fillRect(0, 0, c.width, W); g.textAlign = 'center'; g.textBaseline = 'middle';
   const put = (i: number, draw: () => void): void => { g.save(); g.beginPath(); g.rect(i * W, 0, W, W); g.clip(); g.translate((i + 0.5) * W, W * 0.53); g.shadowColor = g.fillStyle = '#0f0'; g.shadowBlur = 20; draw(); draw(); g.shadowBlur = 0; g.fillStyle = '#ff0'; draw(); g.restore(); }, text = (s: string, px: number) => () => { g.font = `900 ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`; g.fillText(s, 0, 0, W * 0.94); };
-  put(0, text('×2', 150)); put(1, text('×3', 150)); put(2, text('×5', 150)); put(3, text('½', 150)); put(5, text('$', 165)); put(4, () => { g.beginPath(); for (const [x, y] of [[18, -78], [-40, 10], [-5, 10], [-21, 74], [42, -21], [6, -21]]) g.lineTo(x, y); g.closePath(); g.fill(); });
+  for (const [i, s, px] of [[0, '×2', 150], [1, '×3', 150], [2, '×5', 150], [3, '½', 150], [5, '$', 165]] as const) { put(i, text(s, px)); yield; } put(4, () => { g.beginPath(); for (const [x, y] of [[18, -78], [-40, 10], [-5, 10], [-21, 74], [42, -21], [6, -21]]) g.lineTo(x, y); g.closePath(); g.fill(); });
   const t = oncePicture(new THREE.CanvasTexture(c)); t.anisotropy = 4; return t;
 }
 
 export class Glow {
   readonly mesh: THREE.Mesh; private n = 0; private buf = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX * STRIDE), STRIDE); private geo = new THREE.InstancedBufferGeometry(); private taken: Float32Array; private pops: { at: Vec3; born: number; size: number; tint: readonly [number, number, number] }[] = []; /** Share of the ship's speed a pop keeps: it opens round the nose, not behind the lens. */ private static readonly RIDE = 0.94; private v = new THREE.Vector3(); private up = new THREE.Vector3(); private p: Vec3 = [0, 0, 0];
   private u = { ...DEPTH_UNIFORMS, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uView: { value: new THREE.Vector4() }, uCentre: { value: new THREE.Vector3() }, uGlyph: { value: null as THREE.Texture | null } };
-  constructor(private space: SpaceLayout) {
+  constructor(private space: SpaceLayout, eager: boolean) {
     const g = this.geo; this.buf.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); ['aAt', 'aAxis', 'aTint'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4))); this.taken = new Float32Array(space.pickups.length).fill(-1);
-    this.u.uGlyph.value = glyphs(); const m = new THREE.ShaderMaterial({ name: 'glow', uniforms: this.u, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false }); fxBlending(m); this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.layers.set(LAYER_FX); this.mesh.renderOrder = 60; this.mesh.name = 'glow'; g.instanceCount = 0;
+    void this.write(eager); const m = new THREE.ShaderMaterial({ name: 'glow', uniforms: this.u, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false }); fxBlending(m); this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.layers.set(LAYER_FX); this.mesh.renderOrder = 60; this.mesh.name = 'glow'; g.instanceCount = 0;
   }
+  /** Nobody sees a coin before LAUNCH, and the first type a page paints takes a Mac a quarter of a second: so that is done afterwards, and a little at a time. */
+  private async write(eager: boolean): Promise<void> { if (!eager) await launched; const work = glyphs(); for (;;) { const r = work.next(); if (r.done) { this.u.uGlyph.value = r.value; return; } if (!eager) await breath(); } }
   private add(x: number, y: number, z: number, kind: number, ax: number, ay: number, az: number, size: number, r: number, g: number, b: number, a: number): void { if (this.n >= MAX) return; const A = this.buf.array as Float32Array, o = this.n++ * STRIDE; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = kind; A[o + 4] = ax; A[o + 5] = ay; A[o + 6] = az; A[o + 7] = size; A[o + 8] = r; A[o + 9] = g; A[o + 10] = b; A[o + 11] = a; }
   update(f: FrameCtx, eye: Eye, sun: THREE.Vector3, hardware: Hardware, glare: number): void {
     const { sim, camera: c } = f, u = this.u, R = GLOBE.R, v = this.v; this.n = 0; u.uSunW.value.copy(sun); u.uView.value.set(2 * Math.tan(c.fov * Math.PI / 360) / Math.max(f.renderer.domElement.height, 1), Math.atan(Math.sqrt(eye.e * (2 + eye.e))), f.time, Math.tan(c.fov * Math.PI / 360) * 2); eye.level(CENTRE, u.uCentre.value);

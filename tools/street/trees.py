@@ -181,15 +181,16 @@ def shrub(v):
 def hedge():
     """Two metres of clipped hedge along X, 0.95 m high."""
     rnd = np.random.default_rng(191); C, F = [], []
-    for i in range(230):
+    for i in range(216):
         s = rnd.random(); x = rnd.uniform(-1, 1)
         if s < .38: C.append((x, .93, rnd.uniform(-.32, .32))); F.append((0, 1, 0))
         else: z = 1 if s < .69 else -1; C.append((x, rnd.uniform(.08, .92), z * .33)); F.append((0, .25, z))
-    return bushy('hedge0', np.array(C), np.array(F, float), .26, ['small'], rnd, box(1.96, .84, .56, M('#1d2a14', .95)).at(0, .44, 0))
+    for i in range(28): x = 1 if i % 2 else -1; C.append((x * 1.0, .10 + .82 * (i // 2 + rnd.random()) / 14, rnd.uniform(-.27, .27))); F.append((x, .25, 0))          # where a path leads through, its end is no black door
+    return bushy('hedge0', np.array(C), np.array(F, float), .26, ['small'], rnd, [box(1.96, .84, .56, M('#26381a', .95)).at(0, .44, 0), box(1.92, .10, .52, M('#54402c', 1.0)).at(0, .01, 0)]) # with the earth it stands in: it can be knocked over
 def bushy(name, C, F, size, cells, rnd, core=None):
     n = len(C); F = F + rnd.normal(size=(n, 3)) * .38; F /= np.linalg.norm(F, axis=1, keepdims=True); U = rnd.normal(size=(n, 3)) * .5 + [0, 1, 0]; s = size * rnd.uniform(.8, 1.2, n); names = list(CELL); c = foliage(C, F, U, s, s, [names.index(cells[i]) for i in rnd.integers(0, len(cells), n)], rnd, .5, .4); c['ao'] = np.clip(c['ao'] * np.clip(.35 + C[:, 1] / .8, 0, 1), .1, 1); res = []
     for l in (0, 1):
-        set_lod(l); m = Model(f'{name}@{l}'); m.add(core) if core is not None else m.add(ico(1, seg(1, 0), M('#1b2712', .95)).scale(.36, .36, .34).at(0, .34, 0)); m.cards = c if not l else thin_out(c, .30, 1.7, rnd); res.append(m)
+        set_lod(l); m = Model(f'{name}@{l}'); [m.add(q) for q in core] if core is not None else m.add(ico(1, seg(1, 0), M('#1b2712', .95)).scale(.36, .36, .34).at(0, .34, 0)); m.cards = c if not l else thin_out(c, .30, 1.7, rnd); res.append(m)
     set_lod(0); return res
 
 def rays(rnd, n, lo, hi, size, at=(0, 0, 0), wide=.5):

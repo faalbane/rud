@@ -19,10 +19,10 @@ const painted = async (): Promise<void> => {
 
 async function main(): Promise<void> {
   secondChance();
-  quality.display.watch(); const lobby = openLobby(get('ui')); get('boot').className = ''; flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame();
+  quality.display.watch(); const lobby = openLobby(get('ui')); get('boot').className = ''; flags.__menu = true; performance.mark('rud:menu'); const still = painted(); await frame(); sound.wake();
   try {
     if (!('WebGL2RenderingContext' in window)) throw new Error('no WebGL 2');
-    const code = import('./game.ts'); code.catch(() => {}); if (!/[?&]freeze\b/.test(location.search)) void Promise.race([code.then(() => true, () => true), later(700)]).then((here) => { if (!here) sound.open(); }); // a slow line: nobody waits for this page now. Otherwise game.ts finds the moment
+    const code = import('./game.ts'); code.catch(() => {}); if (!/[?&]freeze\b/.test(location.search)) void Promise.race([code.then(() => true, () => true), later(700)]).then((here) => { if (!here) void sound.stirred.then(() => sound.open()); }); // a slow line: nobody waits for this page now. Otherwise game.ts finds the moment
     const wish = quality.tierAsked() ?? (settings.tier === 'auto' ? undefined : settings.tier); // the pictures of the Earth are put together by workers: they need not wait for the engine
     void sure('render/space3/head.ts', () => import('./render/space3/head.ts')).then((m) => m.headStartMaps()).catch(() => {});
     const { createGame } = await code;
