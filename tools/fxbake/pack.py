@@ -1,54 +1,60 @@
-"""Pack the four rendered sheets into the runtime atlas (2x2 sheets of 8x8 frames) and emit src/render/fx/atlas.ts.
-  a: right, left, top light      b: bottom, front, back light      o: opacity      e: fire (left column only: fireball, plume)      m: motion xy
-Light and fire are stored as square roots. Opacity and fire are plain lossy greyscale images because WebP's own alpha channel is either huge or
-quantised to a handful of levels; fx/index.ts merges them back into the alpha of a and b on the GPU. Shipped set: sim.py + render.py for
-fireball --n 192 and dust, plume, puff --n 144 (about 40 min on 2 threads), then pack.py --res 144 --n fireball=192."""
-import argparse, os
+"""Pack rendered books into the atlases of the game and write src/render/fx3/books.ts. Usage: pack.py [--books dir]
+a.webp = light from right, left, top; b.webp = from bottom, front, back (square roots); o.webp = thin opacity; e.webp = fire (root, half size); m.webp = motion (lossless, 1/8 size).
+-s = half size, for phones. A book that is not rendered yet borrows the frames of the blast, so that the game always runs."""
+import argparse, glob, os
 import numpy as np
 from PIL import Image
-from scipy.ndimage import zoom
+from render import BOOK, HERE
 
-ORDER = ['fireball', 'dust', 'plume', 'puff']; ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-p = argparse.ArgumentParser(); p.add_argument('--n', nargs='*', default=[]); p.add_argument('--res', type=int, default=192)
-p.add_argument('--cache', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../.cache/fx')); p.add_argument('--q', type=int, default=74); a = p.parse_args()
-res = {s: a.res for s in ORDER}; res.update({k.split('=')[0]: int(k.split('=')[1]) for k in a.n})
-sheets = [np.load(f'{a.cache}/{s}_{res[s]}/layers.npz') for s in ORDER]
+W, H, GLOW = 2048, 1536, 1.4
+OUT, TS = os.path.join(HERE, '../../public/assets/fx3'), os.path.join(HERE, '../../src/render/fx3/books.ts')
 
 
-def atlas(frames):  # [4][64, H, W, C] -> [16H, 16W, C]
-    h = frames[0].shape[1]; out = np.zeros((16 * h, 16 * h, frames[0].shape[-1]), np.float32)
-    for s, f in enumerate(frames):
-        for i in range(64):
-            y, x = (s // 2 * 8 + i // 8) * h, (s % 2 * 8 + i % 8) * h; out[y:y + h, x:x + h] = f[i]
-    return out
+def load(d, name):
+    parts = [np.load(f) for f in sorted(glob.glob(f'{d}/{name}/*of*.npz'))]
+    if not parts or sum(len(p['idx']) for p in parts) < len(BOOK[name]['pick']): return None
+    o = np.argsort(np.concatenate([p['idx'] for p in parts])); j = lambda k: np.concatenate([p[k] for p in parts]).astype(np.float32)[o]
+    return dict(light=j('light'), dens=j('dens'), fire=j('fire'), mv=j('mv'), crop=parts[0]['crop'], time=np.asarray(parts[0]['time'], np.float64))
 
 
-light = atlas([z['light'].astype(np.float32) for z in sheets]); alpha = atlas([z['alpha'].astype(np.float32)[..., None] for z in sheets]); fire = atlas([z['fire'].astype(np.float32)[..., None] for z in sheets])
-mv = [z['mv'] for z in sheets]
-for f, o in ((63, 62),): mv[0][f] = mv[0][o]; mv[1][f] = mv[1][o]; mv[3][f] = mv[3][o]
-MV = float(np.ceil(np.percentile(np.abs(np.concatenate([m.ravel() for m in mv])), 99.95) * 200) / 200)
-mv = atlas([np.stack([zoom(m[i], (64 / m.shape[1], 64 / m.shape[2], 1), order=1) for i in range(64)]) for m in mv])
-enc = lambda x: (np.clip(x, 0, 1) * 255 + .5).astype(np.uint8)
-A = enc(np.sqrt(light[..., :3].clip(0))); B = enc(np.sqrt(light[..., 3:].clip(0))); O = enc(alpha); E = enc(np.sqrt(fire.clip(0)))[:, :fire.shape[1] // 2]
-M = enc(np.concatenate([.50196 + mv / (2 * MV), np.full_like(mv[..., :1], .5)], -1)); out = f'{ROOT}/public/assets/fx'; os.makedirs(out, exist_ok=True)
+def main():
+    p = argparse.ArgumentParser(); p.add_argument('--books', default=os.path.join(HERE, '../../.cache/books')); a = p.parse_args(); data = {n: load(a.books, n) for n in BOOK}; data = {n: d for n, d in data.items() if d}
+    A, B, O, E, M = np.zeros((H, W, 3), np.float32), np.zeros((H, W, 3), np.float32), np.zeros((H, W), np.float32), np.zeros((H, W), np.float32), np.zeros((H // 8, W // 8, 2), np.float32)
+    A[:] = B[:] = .5; shelves, rects, top = [], {}, 0
+    for n in sorted(BOOK, key=lambda n: (-BOOK[n]['cell'][1], -BOOK[n]['cell'][0])):  # first fit, tallest first: fills the sheet to the last row
+        w, h = BOOK[n]['cell']
+        for i in range(len(BOOK[n]['pick'])):
+            s = next((s for s in shelves if s[1] >= h and s[2] + w <= W), None)
+            if not s: s = [top, h, 0]; shelves.append(s); top += h
+            rects.setdefault(n, []).append((s[2], s[0], w, h)); s[2] += w
+    assert top <= H, top; rng = max(np.abs(d['mv']).max() for d in data.values())
+    for n, d in data.items():
+        for (x, y, w, h), l, o, e, m in zip(rects[n], d['light'], d['dens'], d['fire'], d['mv']):
+            l = np.sqrt(np.clip(l, 0, 1)); A[y:y + h, x:x + w] = l[..., :3]; B[y:y + h, x:x + w] = l[..., 3:]; O[y:y + h, x:x + w] = o; E[y:y + h, x:x + w] = np.sqrt(np.clip(e / GLOW, 0, 1)); M[y // 8:(y + h) // 8, x // 8:(x + w) // 8] = m
+    os.makedirs(OUT, exist_ok=True); im = lambda x: Image.fromarray((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8)); size = 0
+    mv = np.zeros((H // 8, W // 8, 3), np.float32); mv[..., :2] = np.sign(M) * np.sqrt(np.abs(M) / rng) * .5 + .5; mv[..., 2] = .5  # signed root: slow smoke needs the fine steps, thrown water the wide range
+    for t, k in (('', 1), ('-s', 2)):
+        for n, x, q, f in (('a', A, 88, 1), ('b', B, 86, 1), ('o', O, 90, 1), ('e', E, 86, 2)):
+            i = im(x); i = i.resize((W // k // f, H // k // f), Image.LANCZOS) if k * f > 1 else i; i.save(f'{OUT}/{n}{t}.webp', quality=q, method=6); s = os.path.getsize(f'{OUT}/{n}{t}.webp'); size += s; print(n + t, i.size, s // 1024, 'KB')
+    im(mv).save(f'{OUT}/m.webp', lossless=True, method=6); print('all', (size + os.path.getsize(f'{OUT}/m.webp')) // 1024, 'KB', 'mv range', rng)
+    r4 = lambda v: ('%.4f' % v).rstrip('0').rstrip('.').replace('0.', '.', 1) if abs(v) < 1 else ('%.4f' % v).rstrip('0').rstrip('.')
+    rows, books, at = [], [], 0
+    for n in BOOK:
+        d = data.get(n); src = n if d else 'blast'; d = d or data['blast']; R = rects[src]; k = len(R); t = d['time']; t = (t - t[0]) / (t[-1] - t[0]) if 'loop' not in BOOK[n] else np.arange(k) / k; floor = src != 'blast'
+        gl = [(e.mean(where=o > .05) if (o > .05).any() else 0) for e, o in zip(d['fire'], d['dens'])]; ext = max(c[2] for c in d['crop'])
+        for (x, y, w, h), c, tt, g in zip(R, d['crop'], t, gl): rows.append(','.join(r4(v) for v in (x / W, 1 - (y + h) / H, w / W, h / H, c[0], c[1], c[2], c[3], tt, g)))
+        books.append(f"  {n}: {{ at: {at}, n: {k}, loop: {'true' if 'loop' in BOOK[n] else 'false'}, floor: {'true' if floor else 'false'}, ext: {ext:.4f}, tall: {max(c[1] + c[3] for c in d['crop']):.4f} }},"); at += k
+    open(TS, 'w').write('''/** Written by tools/fxbake/pack.py: where every frame of the flip-books lies and which part of its simulation it shows. Own simulations, own renderer. */
+export interface Book { /** First row in FRAMES. */ at: number; n: number; loop: boolean; /** Stands on the ground: anchored at the bottom middle, never rolled. */ floor: boolean; /** Largest half width and highest point, in widths of the simulated cube. */ ext: number; tall: number }
+export const BOOKS = {
+''' + '\n'.join(books) + f'''
+}} as const satisfies Record<string, Book>;
+export type BookName = keyof typeof BOOKS;
+/** Fire is stored as sqrt(value / GLOW), motion as the signed root of value / MOTION, halved and centred on 0.5, in widths of the cube per frame. */
+export const GLOW = {GLOW}, MOTION = {rng:.5f}, ROW = 10;
+/** Per frame: rectangle in the atlas (u, v, w, h; v up), crop in the cube (middle x, y, half width, half height), time 0..1, mean fire. */
+export const FRAMES = new Float32Array([
+''' + ',\n'.join(rows) + ',\n]);\n')
 
 
-def half(x):
-    h, w = x.shape[0] // 2, x.shape[1] // 2; return (x.reshape(h, 2, w, 2, -1).astype(np.float32).mean((1, 3)) + .5).astype(np.uint8)
-
-
-for tag, f in (('', lambda x: x), ('-s', half)):
-    for name, img, q in (('a', A, a.q), ('b', B, a.q), ('m', M, 88), ('o', O, 82), ('e', E, 86)):
-        x = f(img); Image.fromarray(x if x.shape[-1] == 3 else x[..., 0]).save(f'{out}/{name}{tag}.webp', quality=q, method=6)
-curve = []
-for z in sheets:
-    f = z['fire'].astype(np.float32).mean((1, 2)); curve += [round(float(v), 4) for v in f / .25]
-open(f'{ROOT}/src/render/fx/atlas.ts', 'w').write(f"""/** Generated by tools/fxbake/pack.py. */
-export const ATLAS_FILES = ['a', 'b', 'm', 'o', 'e'] as const;
-/** Largest motion-vector component, in frame widths per frame. */
-export const MV_RANGE = {MV:.4g};
-/** Mean emitted light per frame, 64 per sheet: drives how much a sprite lights its neighbours. */
-export const FIRE_CURVE = new Float32Array([{','.join(f'{v:g}' for v in curve)}]);
-""")
-for f in sorted(os.listdir(out)): print(f, os.path.getsize(f'{out}/{f}') // 1024, 'KB')
-print('MV', MV)
+if __name__ == '__main__': main()

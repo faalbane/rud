@@ -207,7 +207,7 @@ export class Game implements GameHost, ReplayHost {
 
   private show(sim: SimView, alpha: number, dt: number, simDt: number, dir: Director): void {
     this.time += simDt; const f = this.ctx; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase;
-    this.stage.present(f, this.events, dir, dir !== this.director || this.director.launch ? undefined : this.s ? () => this.settle(dt) : () => this.hover());
+    this.stage.present(f, this.events, dir, dir !== this.director || 'launch' in dir ? undefined : this.s ? () => this.settle(dt) : () => this.hover());
   }
   // Until the director knows the first scene: the ship from the side with the Earth below it, and from there the short way round to behind it.
   private hover(): void { const c = this.engine.camera, R = this.ctx.sim.rocket.pos, a = -0.62 + 0.06 * Math.sin(this.clock * 0.11), tall = Math.max(1, 1.2 / c.aspect), d = 62 * tall; c.position.set(R[0] + Math.sin(a) * d, R[1] + 9 + 1.5 * Math.sin(this.clock * 0.17), R[2] + Math.cos(a) * d); c.up.set(0, 1, 0); c.lookAt(R[0] - (c.aspect > 1 ? 14 : 0), R[1] - (c.aspect > 1 ? 1 : 9), R[2] - 6); c.fov = 40; c.updateProjectionMatrix(); c.updateMatrixWorld(); (this.director as unknown as { dip: number }).dip = 0; }

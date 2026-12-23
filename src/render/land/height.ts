@@ -1,0 +1,73 @@
+/** Where streets, plots and the ground are, as they are drawn. Pure, no three.js: for everybody who puts something on the ground. */
+import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
+import { COVER, WATER, type BlockKind, type PlaceLayout } from './plan.ts';
+
+/** Height of pavements and plots above the carriageway, metres. The simulation's ground is y = 0. */
+export const KERB = 0.15;
+/** Half a street, corner radius of the kerb, width of the pavement. */
+export const HALF = 10, CORNER = 3, WALK = 4.5;
+/** Along a street, from the middle of the crossing: zebra crossing from, to; stop line. */
+export const ZEBRA: readonly [number, number] = [12.5, 15.9], STOP = 17.1;
+export const PITCH = 96;
+
+/** What the ground of a tile is laid out as. The first nine are BlockKind; wild: open country; quay: the strip between a street and the water. */
+export const KINDS = ['city', 'park', 'stadium', 'refinery', 'port', 'lot', 'suburb', 'plaza', 'substation', 'wild', 'quay'] as const;
+export type TileKind = (typeof KINDS)[number];
+
+const cache = new WeakMap<PlaceLayout, Plots>();
+/** Which squares of the grid (carried on beyond the block map wherever there is a town) have streets around them. */
+export class Plots {
+  /** Squares before the first column and row, and how many there are each way. */
+  readonly c0: number; readonly r0: number; readonly nc: number; readonly nr: number;
+  /** Per square: index into KINDS, or -1 = no street touches it, only terrain. */ readonly kind: Int8Array;
+  /** Per square, bits: street in the west 1, east 2, north 4, south 8. */ readonly sides: Uint8Array;
+  constructor(readonly l: PlaceLayout) {
+    const g = l.grid, H = landHalf(l.land) - 4, c0 = (this.c0 = Math.ceil((-H - g.x0) / g.pitch)), r0 = (this.r0 = Math.ceil((-H - g.z0) / g.pitch)), nc = (this.nc = Math.floor((H - g.x0) / g.pitch) - c0), nr = (this.nr = Math.floor((H - g.z0) / g.pitch) - r0);
+    this.kind = new Int8Array(nc * nr).fill(-1); this.sides = new Uint8Array(nc * nr);
+    // what each square would like to be
+    const want = new Int8Array(nc * nr).fill(-1);
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) want[c + nc * r] = this.wish(c + c0, r + r0);
+    const at = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? -1 : want[c + nc * r]), stadium = KINDS.indexOf('stadium');
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+      const me = at(c, r), street = (o: number) => (me >= 0 || o >= 0) && !(me === stadium && o === stadium), k = c + nc * r;
+      const s = (street(at(c - 1, r)) ? 1 : 0) | (street(at(c + 1, r)) ? 2 : 0) | (street(at(c, r - 1)) ? 4 : 0) | (street(at(c, r + 1)) ? 8 : 0); this.sides[k] = s;
+      // a square without a street of its own may still have the corner of one in it
+      const corner = me < 0 && !s && [[-1, -1], [1, -1], [-1, 1], [1, 1]].some(([i, j]) => at(c + i, r + j) >= 0);
+      this.kind[k] = me >= 0 ? me : s || corner ? (this.wet(c + c0, r + r0) ? 10 : 9) : -1;
+    }
+  }
+  /** Block (c, r) of the map, counted from its own first block: a street kind, or -1 for water and open country. */
+  private wish(c: number, r: number): number {
+    const { l } = this, g = l.grid; if (c >= 0 && r >= 0 && c < g.cols && r < g.rows) { const ch = l.def.blocks[r]?.[c]; if (ch === WATER || ch === '.') return -1; if (ch === undefined && this.wet(c, r)) return -1; return KINDS.indexOf(l.blocks[c + g.cols * r]); }
+    const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch, at = (dx: number, dz: number) => COVER[coverAt(l.land, x + dx, z + dz)] === 'town' && shoreAt(l.land, x + dx, z + dz) > 16;
+    if (!at(0, 0) || !at(-46, -46) || !at(46, -46) || !at(-46, 46) || !at(46, 46)) return -1;
+    let lo = 1e9, hi = -1e9; for (const dx of [-48, 0, 48]) for (const dz of [-48, 0, 48]) { const h = heightAt(l.land, x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (hi - lo > 14) return -1; // too steep for a street
+    const h = hash(c * 31 + 7, r * 17 + l.seed); return h < 0.05 ? 1 : h < 0.5 ? 6 : h < 0.62 ? 5 : 0;
+  }
+  private wet(c: number, r: number): boolean { const { l } = this, g = l.grid, x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch; return shoreAt(l.land, x, z) < 0; }
+  static of(l: PlaceLayout): Plots { let p = cache.get(l); if (!p) cache.set(l, (p = new Plots(l))); return p; }
+}
+export const hash = (a: number, b: number): number => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+
+/** The beach: the last metres of natural land slope down into the water. How far below the simulated ground, metres. */
+export const BEACH = 16;
+export const beachDrop = (shore: number, natural: number): number => natural * 3 * Math.min(1, Math.max(0, 1 - shore / BEACH)) ** 1.25;
+
+/** Height of the ground as it is drawn at (x, z): 0 on a carriageway, KERB on pavements and plots, hills outside the town, beaches down to the water. */
+export function groundY(l: PlaceLayout, x: number, z: number): number {
+  const g = l.grid, P = Plots.of(l), u = (x - g.x0) / g.pitch, v = (z - g.z0) / g.pitch, c = Math.floor(u) - P.c0, r = Math.floor(v) - P.r0, y = heightAt(l.land, x, z);
+  if (c >= 0 && r >= 0 && c < P.nc && r < P.nr) {
+    const k = P.kind[c + P.nc * r], s = P.sides[c + P.nc * r];
+    if (k >= 0) {
+      if (k === 9) return y; const bx = (u - Math.floor(u) - 0.5) * g.pitch, bz = (v - Math.floor(v) - 0.5) * g.pitch, ex = s & (bx < 0 ? 1 : 2) ? 48 - HALF : 60, ez = s & (bz < 0 ? 4 : 8) ? 48 - HALF : 60, R = ex < 50 && ez < 50 ? CORNER : 0;
+      const qx = Math.abs(bx) - ex + R, qz = Math.abs(bz) - ez + R; return y + (Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - R < 0 ? KERB : 0);
+    }
+  }
+  return y - beachDrop(shoreAt(l.land, x, z), COVER[coverAt(l.land, x, z)] === 'town' ? 0 : 1);
+}
+/** The squares outside the block map that streets lead around: middle, and what the plot is. */
+export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind }[] {
+  const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind }[] = [];
+  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows)) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind }); }
+  return out;
+}
