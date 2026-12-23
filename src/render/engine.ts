@@ -125,7 +125,7 @@ export class Engine {
   }
 
   /** Call with raw frame intervals, and the share of them our own code took. Only a run is judged (`playing`); the quiet screens before it tell how fast the display is. */
-  adapt(frameMs: number, ownMs: number, playing = true): void { display.playing = true; display.tick(frameMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
+  adapt(frameMs: number, ownMs: number, playing = true, /** From one picture of the display to the next, where not all of them are drawn. */ beatMs = frameMs): void { display.playing = true; display.tick(beatMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {

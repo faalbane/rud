@@ -28,7 +28,7 @@ import { Film } from './clip/film.ts';
 import { Director } from './render/director.ts';
 import { VOYAGE } from './render/voyage.ts';
 import type { FrameCtx } from './render/module.ts';
-import { isWebKit, lowerTier, tierAsked } from './render/quality.ts';
+import { display, isMobile, isWebKit, lowerTier, tierAsked } from './render/quality.ts';
 import { Stage } from './render/stage.ts';
 import { expose } from './hooks.ts';
 
@@ -40,6 +40,7 @@ const RULES: Record<State, { hud: boolean; stick: boolean; pace: Pace }> = {
   boot: { hud: false, stick: false, pace: 'blank' }, home: { hud: false, stick: false, pace: 'menu' }, flight: { hud: true, stick: true, pace: 'flight' }, crash: { hud: true, stick: true, pace: 'crash' },
   replay: { hud: true, stick: false, pace: 'flight' }, tour: { hud: true, stick: true, pace: 'tour' }, invoice: { hud: false, stick: false, pace: 'still' }, clip: { hud: false, stick: false, pace: 'blank' },
 };
+const PHONE = isMobile();
 /** From here on R means "again". */
 const OVER = new Set<State>(['crash', 'tour', 'invoice']);
 const NONE: SimEvent[] = [];
@@ -79,7 +80,7 @@ export class Game implements GameHost, ReplayHost {
   async load(tier: QualityTier): Promise<void> {
     performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = tierAsked(); this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
-    E.onLost = () => this.lost(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
+    E.onLost = () => this.lost(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('pointerdown', () => { this.felt = performance.now(); }, true); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
     await scene;
@@ -239,11 +240,14 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
   private loop = (): void => {
-    if (this.frozen || this.raf || document.hidden) return; this.then = performance.now();
-    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then; this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
-      this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour'); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
+    if (this.frozen || this.raf || document.hidden) return; this.then = this.heard = performance.now();
+    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then, beat = t - this.heard; this.heard = t; if (this.lazy(ms) && !this.clip) { display.tick(beat); return; } this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
+      this.engine.adapt(ms, this.own, this.state === 'flight' || this.state === 'crash' || this.state === 'tour', beat); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
     this.raf = requestAnimationFrame(f);
   };
+  private heard = 0; /** When somebody last touched the page. */ private felt = 0;
+  /** On a phone every picture is warmth, and a warm phone gets slow. Where nobody plays, half as many do: behind the bill, and behind the menu once it has not been touched for a while. In play sixty a second, whatever the display could show. */
+  private lazy(ms: number): boolean { return PHONE && ms < (this.state === 'invoice' || (this.state === 'home' && performance.now() - this.felt > 20_000) ? 30 : 10.5); }
   /** How much may be done behind this picture. */
   private pacing(): Pace {
     if (this.frozen || document.hidden) return 'blank'; const p = this.s?.sim.phase, st = this.state; if ((this.s && this.trip < 0 && this.stage.missing(this.s.sim)) || this.curtain === 1) return 'held'; if (p === 'docking' || this.trip >= 0 || (this.s?.sim.tli ?? 0) > 0) return 'still'; // on his way to the Moon: now it matters
