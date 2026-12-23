@@ -69,7 +69,7 @@ export class Backlog {
   }
   /** Once per frame, after it has been drawn, which took the main thread `own` ms. beat: ms from frame to frame, as a rule. */
   tick(own: number, beat = 16.7): void {
-    this.spent = 0; this.did = ''; if (this.pace_ === 'blank' || !this.jobs.length) return;
+    this.spent = 0; this.did = ''; this.look(); if (this.pace_ === 'blank' || !this.jobs.length) return;
     const t = performance.now(), P = PACES[this.pace_], k = Math.max(1, Math.min(3, beat / 16.7)); this.slice(Math.max(P.least * k, Math.min(P.most * k, beat - SELF - own))); this.spent = performance.now() - t;
   }
 
@@ -131,7 +131,7 @@ export class Warmer {
   *ready(o: THREE.Object3D, of: string, late = false): Work {
     if (this.off) return; shareLight(o); if (late) this.later = null; const list = late ? drawables(o).filter((m) => this.veiled.has(m)) : this.veil(drawables(o));
     for (const x of new Set(list.flatMap((m) => this.pictures(m)))) if (this.sent.get(x) !== x.version && x.version) { yield 'card'; this.sent.set(x, x.version); this.E.renderer.initTexture(x); }
-    for (const m of list) if (!this.met.has(m)) { yield this.one; this.compile(m, of); }
+    for (const m of list) if (this.met.get(m) !== version(m)) { yield this.one; this.compile(m, of); }
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
@@ -166,13 +166,13 @@ export class Warmer {
   /** Same pipeline, same key: program, what it draws into, and the shape of the numbers it is fed. */
   private key(m: Drawable): string {
     const G = m.geometry.attributes, a = Object.keys(G).sort().map((k) => { const x = G[k] as THREE.BufferAttribute; return `${k}${x.itemSize}${x.normalized ? 'n' : ''}${(x.array ?? (x as unknown as THREE.InterleavedBufferAttribute).data?.array)?.constructor.name}`; }).join();
-    return `${materials(m).map((x) => x.uuid).join()}|${this.mask(m) & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
+    return `${version(m)}|${this.mask(m) & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
   }
 
-  /** Meshes the driver has heard of. */
-  private met = new WeakSet<Drawable>();
+  /** Meshes the driver has heard of, and which edition of their materials. */
+  private met = new WeakMap<Drawable, string>();
   private compile(m: Drawable, of: string): void {
-    this.met.add(m);
+    this.met.set(m, version(m));
     const { renderer: r, scene, camera } = this.E, had = new Set(this.programs), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
     if (this.mask(m) & 1) materials(m).forEach(encodeOutput); r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
     try { r.compile(alias(m), camera, scene); } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; } for (const p of this.programs) if (!had.has(p)) this.write(p, of, t);
@@ -213,6 +213,7 @@ export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.M
 const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
+const version = (m: Drawable): string => materials(m).map((x) => `${x.uuid} ${x.version}`).join();
 const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
 /** The same mesh without its children. */
 const alias = (m: Drawable): Drawable => Object.create(m, { children: { value: [] } }) as Drawable;

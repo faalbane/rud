@@ -60,7 +60,7 @@ class Engine {
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
     const deep = this.crashT >= 0 && scene === 'crash' ? smooth(0.62 - f.timeScale, 0, 0.5) ** 1.4 : 0; this.slow += (deep - this.slow) * (1 - Math.exp(-dt * 10));
-    const calm = scene === 'bill' ? 0.55 : this.slamT >= 0 && this.holdOn ? 0.5 : 0, air = scene === 'approach' || scene === 'crash' || scene === 'tour' || scene === 'bill' ? 1 : scene === 'entry' ? sim.rocket.heat : 0;
+    const calm = scene === 'bill' ? 0.55 : this.slamT >= 0 && this.holdOn ? 0.5 : 0;
     mix.worldCut.to(moon ? (scene === 'lunar' ? 620 : 430) : mixf(20000, 620, Math.max(this.slow ** 1.8, calm)), now); const shut = scene === 'doom' || this.wreck.hush; mix.worldGain.to(shut ? 0 : scene === 'bill' ? 0.4 : this.holdOn ? 0.5 : scene === 'tour' ? 0.4 : this.crashT > 1.4 ? 0.52 : scene === 'approach' ? 0.74 : 1, now, shut ? 0.025 : this.crashT > 1.4 ? 0.4 : 0.05); // the hit is the loudest thing there is, what follows leaves room for the next bang mix.wet.to(moon || scene === 'menu' ? 0 : air, now, 0.3);
     d.v.update(now, 1 - 0.25 * smooth(this.slow, 0.04, 0.4)); this.heartbeat(f, now, dt);
 

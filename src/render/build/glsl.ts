@@ -2,13 +2,14 @@
  * Shaders of the buildings. Everything is an instance of a small list of quads that stands in tQuad; one instance = three uvec4 (store.ts):
  *   iA  cell | flags << 17,  first quad | mode << 16 | extra << 24,  row in tStruct | seed << 16,  colour (kit) or rectangle in cells (walls)
  *   iB  position, scale x;   iC  scale y, scale z, quaternion as 4 x snorm16
- * tCell has one texel per breakable cell: 0 standing, 1..254 rides that falling piece (tXf), 255 gone; z = broken glass, w = soot.
+ * tCell has one texel per breakable cell: xy = 0 standing, 255 gone, other numbers ride that falling piece (tXf); z = broken glass, w = soot.
  * tStruct has a row per building (colours, plan, grid), then the plans (which facade module where) and the facts about each module.
  */
 import { LIGHT_GLSL } from '../light/index.ts';
 
 export const PLAN_ROW = 420, BAY_ROW = 460, WALL_MODE = 128;
-export const MODE = { plain: 0, relief: 1, cooling: 2, hull: 3, sign: 4, ad: 5 } as const;
+/** relief sinks into the wall with distance; cooling, hull, vault bend straight pieces into towers, ships and barrel roofs; part = a piece of a picture that goes over several cells. */
+export const MODE = { plain: 0, relief: 1, cooling: 2, hull: 3, part: 5, vault: 6 } as const;
 export const KIND = { facade: 0, roof: 1, torn: 2, floor: 3, under: 4 } as const;
 export const MERGED = 1;
 
@@ -24,6 +25,8 @@ vec3 dice(ivec3 p) { uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + 
 /** One vertex shader for all of it; WALL, KIT and neither (shadow: both kinds of instance through one program). */
 export const VERTEX = /* glsl */ `${SHARED}
 in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;
+/** Half width of a ship, 1 = full: X -0.5 bow .. 0.5 stern, h 0 keel .. 1 deck. form 0 ship, 1 bow at both ends, 2 barge, 3 blunt. */
+float beam(float X, float h, int form) { float k = form == 2 ? 0.0 : clamp(((form == 1 ? abs(X) : -X) - 0.24) / 0.26, 0.0, 1.0); return (1.0 - k * k * (form == 3 ? 0.5 : 1.0 - 0.30 * h)) * (0.86 + 0.14 * h); }
 vec3 turnBy(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 #define GONE { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
 #if defined(WALL) || defined(KIT)
@@ -38,15 +41,16 @@ out vec4 vBay; flat out vec4 vCol, vTrim; flat out ivec4 vI;
 void main() {
   int v = int(position.x + 0.5), cell = int(iA.x & 0x1FFFFu), flags = int(iA.x >> 17), mode = int(iA.y >> 16) & 255, extra = int(iA.y >> 24), sr = int(iA.z & 0xFFFFu), slot;
   if ((flags & ${MERGED}) != 0 && ROW(sr, 3).w > 0.5) GONE
-  vec4 state = cellAt(cell); slot = int(state.x); if (slot == 255) GONE
+  vec4 state = cellAt(cell); slot = int(state.x) + 256 * int(state.y); if (slot == 255) GONE
   vec4 q = normalize(vec4(unpackSnorm2x16(iC.z), unpackSnorm2x16(iC.w))); vec3 o = uintBitsToFloat(iB.xyz), s = uintBitsToFloat(uvec3(iB.w, iC.x, iC.y)), p, n, t, w;
 #ifndef KIT
   if (mode >= ${WALL_MODE}) {
-    vec2 c = vec2(v == 1 || v == 2, v > 1); p = vec3(c * s.xy, 0.0); n = vec3(0.0, 0.0, 1.0); t = vec3(1.0, 0.0, 0.0);
+    vec2 c = vec2(v == 1 || v == 2, v > 1); if ((flags & 2) != 0 && v > 1) c.x += (v == 2 ? -1.0 : 1.0) * float(flags >> 2) / 1024.0; p = vec3(c * s.xy, 0.0); n = vec3(0.0, 0.0, 1.0); t = vec3(1.0, 0.0, 0.0);
   #ifdef WALL
     vec4 dim = ROW(sr, 5); int f = int(iA.y >> 8) & 7, nx = int(dim.x), kind = mode - ${WALL_MODE}; vR = ivec4(iA.w & 255u, (iA.w >> 8) & 255u, (iA.w >> 16) & 255u, iA.w >> 24); vUv = vec2(vR.xy) + c * vec2(vR.zw);
     vI = ivec4(cell, f == 0 ? -nx : f == 1 ? nx : f == 5 ? -1 : 1, f == 2 ? -nx : f == 3 ? nx : nx * int(dim.z), kind | (int(iA.y & 255u) << 8) | (f << 16)); vC0 = ROW(sr, 0); vC1 = ROW(sr, 1); vC2 = ROW(sr, 2); vC3 = ROW(sr, 6);
     vec4 g = ROW(sr, 4), h = ROW(sr, 7); vec3 size = ROW(sr, 3).xyz; bool side = f < 2; vK = vec4(side ? g.xy : g.zw, h.xy); vS = vec3(side ? size.z : size.x, f == 2 || f == 3 ? size.z : size.y, float(side ? int(dim.z) : nx) + 1024.0 * dim.y); if (f == 2 || f == 3) vK.w = h.z; vC3.w += 4.0 * floor(dim.w);
+    if (dim.y < 0.5) { int sd = int(iA.z >> 16); vI.yz = ivec2(0); vS.z = float(vR.z) + 1024.0 * float(vR.w); vC3.w += 4.0 * float(sd); vC0.rgb *= 0.8 + 0.36 * dice(ivec3(sd, 3, 1)).x; if (kind == ${KIND.roof}) vC3.rgb = ROW(sr, 8).rgb * (0.75 + 0.5 * dice(ivec3(sd, 1, 3)).y); } // outer town: no cells, height and colour per house
   #endif
   } else
 #endif
@@ -55,7 +59,12 @@ void main() {
     int first = int(iA.y & 0xFFFFu) * 4 + v; ivec2 at = ivec2((first * 2) & 1023, first >> 9); vec4 a = texelFetch(tQuad, at, 0), b = texelFetch(tQuad, at + ivec2(1, 0), 0); int code = int(b.z), nn = int(a.w);
     n = normalize((vec3(nn & 255, (nn >> 8) & 255, nn >> 16) - 127.0) / s); p = a.xyz;
     if (mode == ${MODE.cooling}) { float y = p.y, r = 0.72 + 0.28 * pow(abs(y - 0.76) / 0.76, 1.7); p.xz *= r; n.y = y < 0.76 ? 0.35 : -0.15; }
-    else if (mode == ${MODE.hull}) { float k = clamp((p.x - 0.28) / 0.22, 0.0, 1.0), h = clamp(p.y, 0.0, 1.0); p.z *= (1.0 - k * k * (1.0 - 0.25 * h)) * (0.86 + 0.14 * h); p.x += k * h * h * 0.045; }
+    else if (mode == ${MODE.hull}) { // extra = place along | place across << 5, seed = level | levels << 4 | form << 8
+      int sd = int(iA.z >> 16); vec3 g = ROW(sr, 5).xyz; float row = float(extra >> 5) + 0.5 - g.z * 0.5, X = (float(extra & 31) + 0.5 + p.x) / g.x - 0.5, h = clamp((float(sd & 15) + p.y) / float((sd >> 4) & 15), 0.0, 1.0), k = clamp((-X - 0.24) / 0.26, 0.0, 1.0); int form = sd >> 8;
+      if (abs(n.z) > 0.5) n = normalize(vec3((beam(X - 0.01, h, form) - beam(X + 0.01, h, form)) * 25.0 * g.z * s.z / (g.x * s.x), -0.12, sign(n.z))); p.z = beam(X, h, form) * (row + p.z) - row; if (form == 0) p.x -= k * h * h * 0.045 * g.x;
+    } else if (mode == ${MODE.vault}) { // extra = strip, seed = strips; equal steps of the angle
+      float c = float(int(iA.z >> 16)), row = float(extra) + 0.5 - c * 0.5, a = (row + p.z) / c * 3.14159; p.z = sin(a) * c * 0.5 - row; p.y *= cos(a); if (abs(n.x) < 0.5) n = normalize(vec3(0.0, cos(a) / s.y, sin(a) / (c * 0.5 * s.z))) * sign(n.y);
+    }
   #ifdef KIT
     vBay = vec4(0.0);
     if (mode == ${MODE.relief}) { vec4 bay = ROW(${BAY_ROW} + extra, 0); vBay = vec4((p + n * vec3(0.03, 0.03, 0.0)).xy / bay.xy, p.z, 1.0 - smoothstep(uSink.y, uSink.x, distance(cameraPosition, o))); p.z = p.z * vBay.w + 0.02; }
@@ -64,8 +73,9 @@ void main() {
   #ifdef KIT
     bool flat_ = abs(n.y) > 0.999; t = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), n)); vec3 h = cross(n, t); vUv = ((code & 0x40000) != 0 ? b.xy * vec2((s.x + s.z) * 0.5, s.y) : vec2(dot(p, t), dot(p, h)) + (mode == ${MODE.relief} ? vec2(0.0) : vec2(iA.z >> 16, (iA.z >> 20)) * 0.317)) / 2.5;
     int tint = (code >> 5) & 63; vec4 own = vec4(iA.w & 255u, (iA.w >> 8) & 255u, (iA.w >> 16) & 255u, iA.w >> 24) / 255.0; own.rgb *= own.rgb; vCol = tint < 3 ? vec4(ROW(sr, tint).rgb, 0.0) : tint < 5 ? own : uPal[tint]; vCol.rgb *= float((code >> 11) & 127) / 64.0; vTrim = vec4(ROW(sr, 1).rgb, b.w);
-    vI = ivec4(code & 31, mode, extra, int(state.w)); if ((code & 31) >= 24 && (code & 0x40000) != 0) vUv = b.xy;
+    vI = ivec4(code & 31, mode, extra, int(state.w)); if ((code & 31) >= 24 && (code & 0x40000) != 0) { vUv = b.xy; if (mode == ${MODE.part}) { int k = int(iA.z >> 16); vUv = (vec2(k & 15, (k >> 4) & 15) + vUv) / vec2((k >> 8) & 15, k >> 12); } }
   #else
+    if ((code & 31) == 30) GONE // railings are too thin for the shadow map
     t = n;
   #endif
 #endif
@@ -88,7 +98,7 @@ float selfShadow(vec3 uv, vec2 dx, vec2 dy, vec2 size, float h, vec3 T, vec3 B, 
   return 1.0 - smoothstep(0.0, 0.05, s);
 }
 /** Large soft stains, 1 = clean. */
-float stains(vec3 w) { float a = texture(tMat, vec3((w.x + w.z) * 0.021, w.y * 0.012, 9.0)).z; return 1.0 + (a - 0.5) * 0.9; }
+float stains(vec3 w) { float a = texture(tMat, vec3((w.x + w.z) * 0.021, w.y * 0.012, 13.0)).z; return 1.0 + (a - 0.5) * 0.9; }
 `;
 
 export const WALL_FRAGMENT = /* glsl */ `${RELIEF}
@@ -123,8 +133,10 @@ void main() {
       vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
       s.normal = normalize(mix(s.normal, N, far * 0.6 * pane));
     }
+  } else if (kind == ${KIND.roof} && vK.w > 99.0) { // tiles, shingle, sheet on a slope
+    vec4 t = texture(tMat, vec3(vUv * vS.xy / 2.5, vK.w - 100.0)); vec2 nn = t.xy * 2.0 - 1.0; s.normal = normalize(T * nn.x + B * nn.y + N); s.albedo = vC3.rgb * t.z * 2.0 * (0.6 + 0.4 * stains(vW.xzy)); s.rough = t.w; s.ao = 0.95;
   } else if (kind == ${KIND.roof} || kind == ${KIND.under}) {
-    vec2 m = vUv * vS.xy, u = m / vec2(10.0, 15.0) + vec2(seed & 15, seed & 7) * 0.31; float layer = kind == ${KIND.roof} ? vK.w : 8.0; if (kind == ${KIND.under}) u = m / vec2(2.5, 3.75); vec4 a = texture(tFaceA, vec3(u, layer)), b = texture(tFaceB, vec3(u, layer)); float fine = layer < 37.0 ? 13.0 : layer < 38.0 ? 12.0 : layer < 40.0 ? 0.0 : 1.0; vec4 t = texture(tMat, vec3(m / 2.5, fine)); vec2 nn = (t.xy + (b.xy - 0.5) * 0.7) * 2.0 - 1.0;
+    vec2 m = vUv * vS.xy, u = m / vec2(10.0, 15.0) + vec2(seed & 15, seed & 7) * 0.31; float layer = kind == ${KIND.roof} ? vK.w : 8.0; if (kind == ${KIND.under}) u = m / vec2(2.5, 3.75); vec4 a = texture(tFaceA, vec3(u, layer)), b = texture(tFaceB, vec3(u, layer)); float fine = layer < 37.0 ? 13.0 : layer < 38.0 ? 12.0 : layer < 39.0 ? 0.0 : layer < 40.0 ? 11.0 : 1.0; vec4 t = texture(tMat, vec3(m / 2.5, fine)); vec2 nn = (t.xy + (b.xy - 0.5) * 0.7) * 2.0 - 1.0;
     vec3 col = layer < 37.0 ? uPal[23].rgb : layer < 38.0 ? uPal[24].rgb : layer < 39.0 ? vec3(0.60, 0.59, 0.56) : layer < 40.0 ? mix(vC0.rgb, uPal[22].rgb, 0.4) : vec3(0.42, 0.40, 0.37); if (kind == ${KIND.under}) col = vec3(0.36, 0.35, 0.33);
     s.albedo = mix(col, uPal[8].rgb, a.y) * a.x * 2.0 * mix(1.0, t.z * 2.0, 0.85) * (1.0 - 0.55 * vC0.w * clamp(1.4 - stains(vW.xzy * 1.7), 0.0, 1.0)) * (1.0 - 0.8 * soot); s.normal = normalize(T * nn.x + B * nn.y + N); s.rough = mix(0.92, 0.45, step(38.5, layer) * step(layer, 39.5)); vec2 rim = min(rel + 1.0, vec2(vR.zw)) ; s.ao = 0.92;
   } else { // torn open
@@ -145,12 +157,17 @@ in vec3 vW, vN, vT; in vec2 vUv; in vec4 vBay; flat in vec4 vCol, vTrim; flat in
 void main() {
   vec3 N = normalize(vN), T = normalize(vT - N * dot(vT, N)), B = cross(N, T), col = vCol.rgb; int m = vI.x; Surf s = rudSurf(col, N); s.ao = vTrim.w; float near = distance(cameraPosition, vW), soot = float(vI.w) / 255.0;
 #ifdef CUT
-  { vec2 w = fwidth(vUv) * 2.5; vec2 g = abs(fract(vUv * 2.5 / vec2(0.115, 4.0)) - 0.5); float bar = clamp((0.13 - g.x) / max(w.x / 0.115, 1e-4) + 0.5, 0.0, 1.0); bar = mix(bar, 0.26, smoothstep(0.25, 0.7, w.x / 0.115)); if (bar < rudIgn(gl_FragCoord.xy)) discard; }
+  if (!gl_FrontFacing) { N = -N; s.normal = N; }
+  if (m == 30) { vec2 w = fwidth(vUv) * 2.5, g = abs(fract(vUv * 2.5 / vec2(0.115, 4.0)) - 0.5); float bar = clamp((0.13 - g.x) / max(w.x / 0.115, 1e-4) + 0.5, 0.0, 1.0); if (mix(bar, 0.0, smoothstep(0.3, 1.0, w.x / 0.115)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
 #endif
   if (m < 24) {
     vec4 t = texture(tMat, vec3(vUv, float(m))); vec2 nn = t.xy * 2.0 - 1.0; float own = m == 2 ? step(0.955, t.w) : 0.0; s.normal = normalize(T * nn.x + B * nn.y + N * sqrt(max(1.0 - dot(nn, nn), 0.05))); s.albedo = mix(col, vTrim.rgb, own * 0.62) * t.z * 2.0; s.rough = m == 2 ? 0.88 : t.w; s.metal = vCol.a > 1.0 ? 0.0 : vCol.a * step(3.0, float(m)) * 0.75;
     if ((m == 6 || m == 7 || m == 11 || m == 14 || m == 15 || m == 22) && t.w > 0.8) { s.albedo = mix(s.albedo, vec3(0.17, 0.075, 0.035) * t.z * 2.0, 0.8); s.metal = 0.0; }
-  } else if (m == 24) { vec4 g = texture(tSign, vec3(vec2(float(vI.z & 1), float((vI.z >> 1) & 7)) * vec2(0.5, 0.125) + vUv * vec2(0.5, 0.125), float(vI.z >> 4))); s.albedo = mix(col, g.rgb, g.a); s.rough = 0.42; s.emit = s.albedo * uAir.z * 2.2; }
+  } else if (m == 24) { vec4 g = texture(tSign, vec3(vec2(float(vI.z & 1), float((vI.z >> 1) & 7)) * vec2(0.5, 0.125) + vUv * vec2(0.5, 0.125), float(vI.z >> 4))); 
+#ifdef CUT
+    if (g.a < 0.4) discard;
+#endif
+    s.albedo = mix(col, g.rgb, g.a); s.rough = 0.42; s.emit = s.albedo * uAir.z * 2.2; }
   else if (m == 28) { vec4 g = texture(tSign, vec3(vec2(float(vI.z & 1), float((vI.z >> 1) & 1)) * 0.5 + vUv * 0.5, float(vI.z >> 2))); s.albedo = g.rgb; s.rough = 0.5; s.emit = s.albedo * uAir.z * 1.6; }
   else if (m == 25) { s.metal = 1.0; s.albedo = vec3(0.13, 0.15, 0.16); s.rough = 0.05; s.normal = normalize(N + T * sin(vW.x * 1.7 + vW.y) * 0.004); }
   else if (m == 26) { s.albedo = vec3(0.75); s.emit = col * uAir.z * 7.0; }
