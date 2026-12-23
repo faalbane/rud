@@ -13,13 +13,13 @@ import { createAudio, loadAudioAssets } from '/src/audio/engine.ts';
 const log = (t) => (document.querySelector('#log').textContent += t + '\n');
 await initPhysics(); const A = await loadAudioAssets(true);
 window.process ??= { argv: [], env: {} }; const { bots, pilot } = await import('/scripts/playtest.ts'); // the scripted players used for balancing know every trick in the game
-/** The whole game without pictures: scripted player, real sim, real camera. bot: a player from scripts/playtest.ts; or place and zone: dive at the middle of that. doom: end the world `after` seconds into the crash. inject: [[seconds after impact (negative: into the dive), event], ...] for what no bot manages. */
-function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [], home = 0, count = 0 } = {}) {
+/** The whole game without pictures: scripted player, real sim, real camera. bot: a player from scripts/playtest.ts; or place and zone: dive at the middle of that. doom: end the world `after` seconds into the crash. hold: a thumb that stays on BURN from the launch to the hit, as most do. inject: [[seconds after impact (negative: into the dive), event], ...] for what no bot manages. */
+function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [], home = 0, count = 0, hold = false } = {}) {
   const cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 20000), dir = new Director(cam), dt = 1 / fps; dir.reset('chase');
   const z = zone && layoutOf(place).zones.find((k) => k.id === zone), brain = place ? pilot({ place, launch, burn, at: () => (z ? [z.x, 6, z.z] : [0, 30, 0]) }) : bots[bot].bot(), sim = createSim(brain.start ?? LAUNCH);
   if (home) { const parked = createSim(LAUNCH); dir.reset('menu'); const f = { sim: parked, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} }; for (let t = 0; t < home; t += dt) { f.time = t; dir.update(f, []); const m = cam.matrixWorld.elements; yield { sim: parked, events: [], mode: 'menu', screen: 'menu', ui: { 120: 'hover', 150: 'hover', 160: 'hover', 200: 'click', [Math.round(home * fps) - 2]: 'click' }[Math.round(t * fps)], cam: { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: 1, tour: null }; } dir.reset('chase'); }
   let acc = 0, wait = 0, screen = 'run', input = { sx: 0, sy: 0, burn: false, boom: false }, billed = 0, armed = doom !== '';
-  const tick = () => { if (sim.step % 3 === 0) input = { ...brain(sim) }; sim.tick(input); };
+  const tick = () => { if (sim.step % 3 === 0) input = { ...brain(sim) }; if (hold && sim.sinceImpact < 0) input.burn = true; sim.tick(input); };
   const f = { sim, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} };
   let left = 3; // count: seconds between the figures before the run (START in src/config.ts)
   for (;;) {

@@ -18,7 +18,7 @@ export const WAY = {
   /** The ship unfolds its fins. */ fins: [240 * KM, 95 * KM],
   /** From orbital speed to that of a rocket falling on a town. */ speed: [230 * KM, 8 * KM],
   /** The lines that a burn draws through space thin out. */ lines: [560 * KM, 250 * KM],
-  /** Where the air is thick enough it becomes lines itself, */ streaks: [46 * KM, 13 * KM],
+  /** Where the air is thick enough it becomes lines itself, */ streaks: [33 * KM, 8.4 * KM],
   /** and here shreds of cloud fly at the lens. */ shreds: [12.5 * KM, 7.7 * KM],
   /** The name of the town comes, and what gold costs there. */ town: [66 * KM, 36 * KM],
   /** Coins hang in the sky. */ coins: [30 * KM, 14 * KM],
