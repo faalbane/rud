@@ -21,7 +21,7 @@ import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './i
 import { pad } from './input.ts';
 import { Messages } from './messages.ts';
 import { Signs } from './signs.ts';
-import { slam, slamWidth, warmSlam } from './slam.ts';
+import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
 import { WorldMap } from './worldmap.ts';
@@ -62,7 +62,7 @@ export function createHud(): Hud {
     draw(c, f) {
       const { sim, tour, inset } = f, dt = Math.min(f.realDt, 0.1), W = (st.W = f.w), H = (st.H = f.h), dpr = (st.dpr = c.getTransform().a || 1), tall = (st.tall = H > W * 1.05), small = (st.small = Math.min(W, H) < 520); now += dt; st.now = now; st.dt = dt; st.p = W / 390;
       const q = (st.q = Math.min(H, W * (tall ? 1.72 : 0.72)) / 100), rim = tall ? Math.min(28, 16 * st.p) : clamp(4.2 * q, 14, 60); st.u = tall ? st.p * 0.72 : clamp(Math.min(W / 1280, H / 720), 0.6, 2.4); st.ml = Math.max(rim, inset.l + 10); st.mr = Math.max(rim, inset.r + 10); st.mt = Math.max(rim * 0.86, inset.t + 6); st.mb = Math.max(rim * 0.9, inset.b + 8);
-      if (warmed !== dpr) { warmed = dpr; warmSlam(dpr, [11 * q, 16 * q, 4 * q]); }
+      if (warmed !== dpr) { warmed = dpr; warmSlam(dpr, [11 * q, 4 * q, 16 * q]); } warmSome();
       c.clearRect(0, 0, W, H); c.save(); c.textBaseline = 'alphabetic'; st.taken.length = 0; st.setCamera(f.camera.projectionMatrix.elements, f.camera.matrixWorldInverse.elements);
 
       const watching = !f.clip && (!!f.replay || pad.watching), hands = !f.clip && !watching, doomed = !!tour && isDoom(tour.final), over = doomed || !!sim.doom || sim.phase === 'doom' || (sim.launchIn ?? -1) >= 0;
