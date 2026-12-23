@@ -20,6 +20,8 @@ const PUSH = ease(3), SLOWER = ease(0.28), FASTER = ease(0.9), LIMIT = ease(6), 
 const FREE = GLOBE.TOP, HELD = 2 * GLOBE.TOP;
 /** Room around the town, metres: the lower the ship, the further out somebody may fall. From CALM down nobody is helped anywhere. */
 const ROOM = 600, CALM = 500;
+/** Real metres. Higher up there is no air to be faster than. */
+const THIN = 13_000;
 /** Seconds until the Earth has taken hold. */
 const GRIP = 0.5;
 /** While the town holds the ship the nose cannot be turned away from it by more than LOOK, nor pushed below it by more than DEEP (whoever holds the stick down because he wants to get down would come down two kilometres short), softly over the last SOFT; and how fast it is brought back if it has been, rad/s. */
@@ -63,7 +65,7 @@ export class Flight {
     let x = h.turn + h.helpX, y = up + h.helpY; if (high) { const k = smooth(0, GRIP, this.age), g = this.grip * k; x = leash(x, OX * dcos(this.pitch), g, LOOK); y = OY > 0 ? leash(y, OY, smooth(CALM, FREE, this.height) * k, DEEP) : leash(y, OY, g, LOOK); }
     this.yaw -= x * SIM_DT / Math.max(0.35, dcos(this.pitch)); this.pitch += y * SIM_DT; this.limits();
     this.pose(); for (let k = 0; k < 3; k++) p[k] += r.vel[k] * SIM_DT; this.sink(); if (sim.phase === 'entry' && this.height < GLOBE.TOP) sim.setPhase('approach');
-    r.mach = this.speed / MACH1; while (this.machs < 5 && r.mach >= this.machs + 1) { this.machs++; sim.emit({ t: 'mach', n: this.machs, pos: [p[0], p[1], p[2]] }); }
+    const was = Math.floor(r.mach), n = Math.floor(r.mach = this.speed / MACH1); if (n > was && n > this.machs && this.height * this.scale < THIN) { this.machs = n; sim.emit({ t: 'mach', n, pos: [p[0], p[1], p[2]] }); }
     sim.debris.approach(); this.boom(); this.sweepAir(); this.contact();
   }
   /** What the height says. */
