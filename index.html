@@ -61,7 +61,7 @@ background:url(data:image/webp;base64,UklGRswBAABXRUJQVlA4TMABAAAvN4AIEBcnFkwGkL
 #home h1{font:italic 900 calc(158 * var(--k))/.8 "Barlow Condensed","Arial Narrow",Impact,sans-serif;letter-spacing:-.025em;white-space:nowrap;margin-left:-.02em;text-shadow:0 .012em 0 rgba(3,12,28,.5)}
 #home h1 span{display:inline-block}#home h1 .d{transform:rotate(9deg) translate(.025em,0);transform-origin:0 100%;transition:transform .55s cubic-bezier(.5,0,.9,.6)}
 #home .sub{font:italic 700 max(13px,21 * var(--k))/1.2 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.045em;text-transform:uppercase;margin-top:calc(25 * var(--k))}
-#home nav{grid-area:nav;justify-self:end;display:flex;gap:calc(26 * var(--k));align-items:flex-start;position:relative}
+#home nav{grid-area:nav;place-self:start end;display:flex;gap:calc(26 * var(--k));align-items:flex-start;position:relative;z-index:1} /* its settings open over the other blocks */
 #home nav :is(a,summary){display:block;padding:12px 0;margin:-6px 0;font-size:max(13px,15 * var(--k));color:rgba(255,255,255,.94)}#home nav :is(a,summary):hover{color:#fff;text-decoration:underline;text-underline-offset:4px}
 #home summary{list-style:none}#home summary::-webkit-details-marker{display:none}
 #home .set{position:absolute;right:0;top:100%;z-index:3;width:max(248px,270 * var(--k));margin-top:4px;padding:6px 16px;background:#f3eee2;color:#1b1916;text-shadow:none}
