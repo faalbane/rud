@@ -1,134 +1,153 @@
 /**
- * Gets the graphics driver ready for things nobody has seen yet, without anybody noticing.
+ * The work behind the picture. The game is on screen long before it is complete, so everything that is still to be done goes onto one list,
+ * in the order of need, and is done in slices small enough for nobody to notice: a few milliseconds of every frame.
  *
- *   submit()  hands over every shader of some meshes, shadow casters included. Returns once they are handed over; the driver compiles
- *             them side by side on its own threads.
- *   rehearse() for work that renders on its own account (baked maps, reflections): goes through the motions, shaders are handed over,
- *             nothing is drawn. perform() draws a corner of what was rehearsed; after that the work has to start over.
- *   draw()    waits for those, uploads every texture and draws every mesh once into a 4x4 picture (and a 4x4 shadow map): the driver has
- *             built its pipelines.
- *
- * Both work in slices, and draw() starts the next one only when the graphics card has swallowed the last. All of it happens before anybody
- * flies: what is compiled in flight is a stutter, however small the slice. Only what hardly anybody gets to see (the Moon, the end of the
- * world) may have to be built with a picture on screen: in menus, one slice of a few milliseconds per frame.
+ * Backlog  the list. A piece of work is a generator; every `yield` is a point where the frame may be cut:
+ *            yield              carry on when there is time
+ *            yield promise      sleep until it is settled (others go on meanwhile)
+ *            yield 'card'       what follows sends something large to the graphics card: wait until it has swallowed the last delivery
+ *            yield 'program'    what follows draws with a program for the first time, which costs the driver 30 to 150 ms on a Mac, once,
+ *                               whatever we do: one at a time, and with a good gap in between while somebody is flying
+ * Warmer   what there is to do for the graphics card: programs are handed over early and compiled side by side on the driver's own threads
+ *          while pictures are uploaded; then each is drawn once into a few pixels, in the very state of the real frame (formats, samples, depth, blending).
  */
 import * as THREE from 'three';
 import type { Engine } from '../render/engine.ts';
 import { LAYER_FX } from '../render/passes.ts';
 
-export type Drawable = THREE.Mesh & { count?: number };
-/** Some meshes in the scene, or something that has not been added to it yet. */
-type What = THREE.Object3D | readonly Drawable[];
-export type Rehearsed = { scene: THREE.Object3D; camera: THREE.Camera; target: THREE.WebGLRenderTarget | null }[];
-/** idle = nothing is being drawn; live = something is; hold = the picture is standing still and waiting for us; off = not now, somebody is flying. */
-export type Pace = 'idle' | 'live' | 'hold' | 'off';
-/** Milliseconds of main thread per slice. */
-const SLICE: Record<Pace, number> = { idle: 12, live: 3, hold: 24, off: 0 };
+export type Step = void | Promise<unknown> | 'card' | 'program';
+export type Work = Generator<Step, void, unknown>;
+/** blank: nobody sees a picture yet, or nobody is looking. menu, flight, dive, crash: what the player is doing. still: tour and invoice. */
+export type Pace = 'blank' | 'menu' | 'flight' | 'dive' | 'crash' | 'still';
+/** Main thread per frame, pause between two first draws (both ms), and what may be worked on at all: ranks up to this one. */
+const PACES: Record<Pace, { ms: number; gap: number; rank: number }> = {
+  blank: { ms: 10, gap: 0, rank: 99 }, menu: { ms: 7, gap: 0, rank: 99 }, flight: { ms: 2.5, gap: 450, rank: 99 },
+  dive: { ms: 8, gap: 120, rank: 9 }, crash: { ms: 1.5, gap: 200, rank: 9 }, still: { ms: 5, gap: 60, rank: 99 },
+};
 /** A wedged driver must not strand the player. */
-const PATIENCE = 20_000;
-/** What three renders into a shadow map for a material without a side of its own (WebGLShadowMap.js). */
-const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as Record<THREE.Side, THREE.Side>;
+const PATIENCE = 15_000;
 const channel = new MessageChannel(), turns: (() => void)[] = []; channel.port1.onmessage = () => turns.shift()?.();
 /** Let the browser breathe. Unlike a timer this is not slowed down in a background tab. */
 export const turn = () => new Promise<void>((ok) => { turns.push(ok); channel.port2.postMessage(0); });
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-export class Warmer {
-  private pace: Pace = 'idle'; private wake: (() => void) | null = null; private began = 0; private last: Promise<unknown> = Promise.resolve();
-  private depth = new Map<string, THREE.MeshDepthMaterial>();
-  private small: { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; shadow: THREE.DirectionalLightShadow['map'] } | null = null;
-  /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. */
-  constructor(private E: Engine, private off = false) {}
+interface Job { name: string; rank: number; seq: number; work: Work; asleep: boolean; next: Step; oops: unknown; ok(): void; bad(e: unknown): void }
 
-  setPace(p: Pace): void { if (p === this.pace) return; this.pace = p; if (p === 'idle') this.tick(); }
-  /** Something is being built between the frames right now. */
-  get busy(): boolean { return this.jobs > 0 && this.pace !== 'off'; }
+export class Backlog {
+  private jobs: Job[] = []; private seq = 0; private pumping = false; private pace_: Pace = 'blank';
+  private fence: WebGLSync | null = null; private fenced = 0; private drew = -1e9;
+  /** Milliseconds the last slice took: the frame it was in says nothing about the graphics card. */
+  spent = 0;
+  /** What was done in it, for whoever wonders why a frame came late. */
+  did = '';
+  constructor(private gl: WebGL2RenderingContext) {}
+
+  get pace(): Pace { return this.pace_; }
+  set pace(p: Pace) { this.pace_ = p; if (p === 'blank') this.kick(); }
+  /** Frames are not what they were: something is being built between them, or the card is still busy with it. */
+  get busy(): boolean { return this.spent > 0.6 || !!this.fence || performance.now() - this.drew < 120; }
+  /** Names of what is still to be done, for the curious. */
+  get open(): string[] { return this.jobs.map((j) => j.name); }
+
+  add(name: string, rank: number, work: Work): Promise<void> {
+    const done = new Promise<void>((ok, bad) => { this.jobs.push({ name, rank, seq: this.seq++, work, asleep: false, next: undefined, oops: null, ok, bad }); });
+    this.jobs.sort((a, b) => a.rank - b.rank || a.seq - b.seq); this.kick(); return done;
+  }
   /** Once per frame, after it has been drawn. */
-  tick(): void { if (this.pace === 'off') return; const w = this.wake; this.wake = null; w?.(); }
-  private frame(): Promise<void> { return this.pace === 'idle' ? turn() : new Promise((ok) => { this.wake = ok; }); }
+  tick(): void { this.spent = 0; this.did = ''; if (this.pace_ !== 'blank' && this.jobs.length) { const t = performance.now(); this.slice(); this.spent = performance.now() - t; } }
 
-  /** Ends a slice if its time is up: gives way, and waits until the card has caught up. */
-  async breathe(force = false, patience = 4000): Promise<void> {
-    if (!force && performance.now() - this.began < SLICE[this.pace]) return;
-    const gl = this.E.renderer.getContext() as WebGL2RenderingContext, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); await this.frame();
-    if (sync) { const from = performance.now(); while (!document.hidden && !gl.isContextLost() && performance.now() - from < patience) { const s = gl.clientWaitSync(sync, 0, 0); if (s === gl.ALREADY_SIGNALED || s === gl.CONDITION_SATISFIED || s === gl.WAIT_FAILED) break; if (this.pace === 'idle') await pause(2); else await this.frame(); } gl.deleteSync(sync); }
-    this.began = performance.now();
-  }
-  /** One thing at a time, in the order asked. */
-  private queue<T>(work: () => Promise<T>): Promise<T> { this.jobs++; const run = this.last.then(() => { this.began = performance.now(); return work(); }).finally(() => { this.jobs--; }); this.last = run.catch(() => {}); return run; }
-  private jobs = 0;
+  /** Nobody draws frames: turn by turn, as fast as the page allows. */
+  private kick(): void { if (!this.pumping && this.pace_ === 'blank') { this.pumping = true; void this.pump(); } }
+  private async pump(): Promise<void> { while (this.pace_ === 'blank' && this.jobs.length) { const did = this.slice(); await (did ? turn() : pause(document.hidden ? 60 : 2)); } this.pumping = false; }
 
-  submit(what: What, more: readonly THREE.Material[] = []): Promise<void> {
-    if (this.off) return Promise.resolve();
-    return this.queue(async () => {
-      const list = [...drawables(what), ...more.map((m) => new THREE.Mesh(BLANK, m) as Drawable)];
-      for (const m of list) { this.inScene(what, () => this.compile(m)); if (performance.now() - this.began > SLICE[this.pace]) { await this.frame(); this.began = performance.now(); } }
-    });
+  private slice(): boolean {
+    const { ms, gap, rank } = PACES[this.pace_], from = performance.now(); let did = false; this.look();
+    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= rank && this.may(x.next, gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
+    return did;
+  }
+  private may(s: Step, gap: number): boolean { return typeof s !== 'string' || (!this.fence && (s === 'card' || performance.now() - this.drew >= gap)); }
+  private step(j: Job): void {
+    const heavy = j.next, what = typeof heavy === 'string' ? `${j.name} (${heavy})` : j.name; j.next = undefined; let r: IteratorResult<Step, void>; if (this.pace_ !== 'blank' && !this.did.includes(what)) this.did += `${this.did && ', '}${what}`;
+    try { const e = j.oops; j.oops = null; r = e ? j.work.throw(e) : j.work.next(); } catch (e) { this.drop(j); j.bad(e); return; }
+    if (typeof heavy === 'string') { this.fence ??= this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.gl.flush(); this.fenced = performance.now(); if (heavy === 'program') this.drew = this.fenced; }
+    if (r.done) { this.drop(j); j.ok(); return; }
+    if (typeof r.value === 'string') j.next = r.value; else if (r.value) { j.asleep = true; r.value.catch((e: unknown) => { j.oops = e ?? new Error('failed'); }).then(() => { j.asleep = false; }); }
+  }
+  private drop(j: Job): void { const i = this.jobs.indexOf(j); if (i >= 0) this.jobs.splice(i, 1); }
+  /** Has the card swallowed the last delivery? */
+  private look(): void {
+    const { gl, fence } = this; if (!fence) return; const s = gl.isContextLost() ? gl.WAIT_FAILED : gl.clientWaitSync(fence, 0, 0);
+    if (s !== gl.TIMEOUT_EXPIRED || performance.now() - this.fenced > PATIENCE) { gl.deleteSync(fence); this.fence = null; this.onDry?.(performance.now()); }
+  }
+  /** Told whenever the card has caught up. */
+  onDry: ((now: number) => void) | null = null;
+}
+
+export type Drawable = THREE.Mesh & { count?: number };
+/** One program: whose it is, when it was asked for, when the driver had compiled it, when it was drawn first and how long that took (ms, page clock). */
+export interface Built { name: string; of: string; asked: number; linked: number; drawn: number; cost: number }
+/** What three renders into a shadow map for a material without a side of its own (WebGLShadowMap.js). */
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as Record<THREE.Side, THREE.Side>;
+interface Program { name: string; type: string; isReady(): boolean }
+
+export class Warmer {
+  readonly built: Built[] = [];
+  private depth = new Map<string, THREE.MeshDepthMaterial>(); private sent = new WeakMap<THREE.Texture, number>(); private seen = new Set<string>();
+  private asked = new Map<Program, Built>(); private open: Built[] = [];
+  private small: { of: string; hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; shadow: THREE.WebGLRenderTarget } | null = null;
+
+  /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. */
+  constructor(private E: Engine, private work: Backlog, private off = false) { work.onDry = (now) => { for (const b of this.open) b.cost = Math.round((now - b.drawn) * 10) / 10; this.open.length = 0; }; }
+
+  /** Hand the programs of these meshes to the driver. Needs neither pictures nor numbers, so do it as early as possible. */
+  *ask(o: THREE.Object3D, of: string): Work { if (this.off) return; for (const m of drawables(o)) { this.compile(m, of); yield; } }
+
+  /** Everything about `o` that would make a frame wait: pictures up, programs built and drawn once, geometry up. Costs nothing where nothing is new, so call it after every load. */
+  *ready(o: THREE.Object3D, of: string): Work {
+    if (this.off) return; const list = drawables(o);
+    for (const x of new Set(list.flatMap((m) => this.pictures(m)))) if (this.sent.get(x) !== x.version && x.version) { yield 'card'; this.sent.set(x, x.version); this.E.renderer.initTexture(x); }
+    for (const m of list) { this.compile(m, of); yield; }
+    yield* this.linked(list);
+    for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.note(() => this.dab([m]), of); }
+    // Lots of numbers in few deliveries. What has not changed since is not sent again.
+    for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
   }
 
-  draw(what: What): Promise<void> {
-    if (this.off) return Promise.resolve();
-    return this.queue(async () => {
-      const list = drawables(what); await this.settled();
-      for (const m of new Set(list.flatMap(materials))) for (const x of pictures({ ...this.driver.get(m).uniforms, ...m })) await this.upload(x);
-      // Never more at a time than the card swallows in one go: the next batch would ask the driver a question, and the answer has to wait for the last one.
-      for (const layer of [list.filter((m) => m.layers.isEnabled(0)), list.filter((m) => !m.layers.isEnabled(0))]) for (let i = 0; i < layer.length; ) { const batch = layer.slice(i, (i += this.pace === 'live' || this.pace === 'off' ? 1 : 8)); this.inScene(what, () => this.dab(batch)); await this.breathe(true); }
-    });
+  /** What was true of the old targets is not true of the new ones. */
+  forget(): void { this.seen.clear(); for (const b of this.asked.values()) b.drawn = 0; }
+
+  /** The driver has finished all of these. Asking about one is free; using one that is not finished stops the page. */
+  private *linked(list: readonly Drawable[]): Work {
+    const from = performance.now(), wait = new Set(list.flatMap(materials)), P = this.E.renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: Program } };
+    for (;;) {
+      for (const m of wait) if (P.get(m).currentProgram?.isReady() !== false) wait.delete(m); for (const [p, b] of this.asked) if (!b.linked && p.isReady()) b.linked = performance.now();
+      if (!wait.size || performance.now() - from > PATIENCE) return; yield pause(document.hidden ? 100 : 5);
+    }
   }
-  /** All shaders handed over so far are finished, not just those of one mesh: asking a driver about one program while it is busy with another can hold up the page. */
-  private async settled(): Promise<void> {
-    const from = performance.now(), busy = () => { for (const m of this.awaited) if (this.driver.get(m).currentProgram?.isReady() !== false) this.awaited.delete(m); return this.awaited.size > 0; }; if (!this.awaited.size) return;
-    while (busy() && performance.now() - from < PATIENCE) { await pause(document.hidden ? 100 : 6); if (this.pace !== 'idle') await this.frame(); this.began = performance.now(); }
-    await this.breathe(true, PATIENCE); // a driver without that extension is done when it gets to the end of its queue
+  /** Any other work that draws with programs for the first time (a lens, a baked map), so that it shows up in the records. */
+  note(draw: () => void, of: string): void {
+    const L = this.E.renderer.info.programs as unknown as Program[], had = L.length, t = performance.now(); draw();
+    for (const p of L) { let b = this.asked.get(p); if (!b) this.asked.set(p, (b = { name: p.name || p.type, of, asked: t, linked: 0, drawn: 0, cost: 0 })); if (b.drawn || !p.isReady()) continue; b.linked ||= t; if (b.of !== of && had === L.length) continue; b.drawn = t; this.built.push(b); this.open.push(b); }
   }
-  private awaited = new Set<THREE.Material>(); private sent = new WeakSet<THREE.Texture>();
-  private get driver() { return this.E.renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: { isReady(): boolean }; uniforms?: Record<string, THREE.IUniform> } }; }
-  private async upload(x: THREE.Texture): Promise<void> { if (this.sent.has(x) || !x.version) return; this.sent.add(x); this.E.renderer.initTexture(x); await this.breathe(); }
-  /** Geometry, and the pictures that are here already: large deliveries that need no shader and are best made while nobody is flying. */
-  haul(what: What): Promise<void> {
-    if (this.off) return Promise.resolve();
-    return this.queue(async () => {
-      this.inScene(what, () => this.unload(drawables(what))); await this.breathe();
-      for (const m of new Set(drawables(what).flatMap(materials))) {
-        // Our surfaces hang their own pictures into a stock shader at compile time: hand them a stock shader and see what they add.
-        const lib = (m as THREE.MeshStandardMaterial).isMeshStandardMaterial ? THREE.ShaderLib.standard : (m as THREE.MeshBasicMaterial).isMeshBasicMaterial ? THREE.ShaderLib.basic : null, s = { uniforms: {}, ...(lib && { ...lib, uniforms: { ...lib.uniforms } }) };
-        if (lib) try { m.onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, this.E.renderer); } catch { /* wants more than that: its pictures go up with the rest */ }
-        for (const x of pictures({ ...s.uniforms, ...(m as THREE.ShaderMaterial).uniforms, ...m })) await this.upload(x);
+  /** Same pipeline, same key: program, what it draws into, and the shape of the numbers it is fed. */
+  private key(m: Drawable): string {
+    const G = m.geometry.attributes, a = Object.keys(G).sort().map((k) => { const x = G[k] as THREE.BufferAttribute; return `${k}${x.itemSize}${x.normalized ? 'n' : ''}${(x.array ?? (x as unknown as THREE.InterleavedBufferAttribute).data?.array)?.constructor.name}`; }).join();
+    return `${materials(m).map((x) => x.uuid).join()}|${m.layers.mask}|${this.casts(m)}|${m.type}|${a}`;
+  }
+
+  private compile(m: Drawable, of: string): void {
+    const { renderer: r, scene, camera } = this.E, before = new Set(r.info.programs as unknown as Program[]), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask;
+    const root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
+    r.setRenderTarget(this.targets.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
+    try {
+      r.compile(alias(m), camera, scene);
+      if (this.casts(m)) { // the shadow pass sees no fog and no environment, and turns surfaces inside out
+        const { fog, environment } = scene; scene.fog = null; scene.environment = null;
+        for (const mat of materials(m)) { const d = m.customDepthMaterial ?? this.plainDepth(mat), side = d.side; d.side = mat.shadowSide ?? SHADOW_SIDE[mat.side]; r.compile(alias(m, d), camera, scene); if (m.customDepthMaterial) d.side = side; }
+        scene.fog = fog; scene.environment = environment;
       }
-    });
-  }
-
-  /** Returns what the work wanted to render. */
-  rehearse(work: () => void): Rehearsed {
-    const r = this.E.renderer, seen: Rehearsed = [], render = r.render, clear = r.clear;
-    r.render = (scene, camera) => { const o = scene as THREE.Object3D; seen.push({ scene: o, camera, target: r.getRenderTarget() }); if (!this.off && (o.children.length || isDrawable(o))) for (const m of r.compile(o, camera)) this.awaited.add(m as THREE.Material); }; r.clear = () => {};
-    try { work(); } finally { r.render = render; r.clear = clear; } return seen;
-  }
-  /** Even what had nothing to show when it was rehearsed (no scorch marks yet) gets its first stroke. One corner will do, whoever rehearsed starts over anyway. */
-  perform(seen: Rehearsed): Promise<void> {
-    if (this.off) return Promise.resolve();
-    return this.queue(async () => {
-      const r = this.E.renderer; await this.settled();
-      for (const { scene, camera, target } of seen) { const was = r.getRenderTarget(), blank = drawables(scene).flatMap((m) => { const g = m.geometry as THREE.InstancedBufferGeometry; return g.isInstancedBufferGeometry && g.instanceCount === 0 ? [g] : []; }); for (const g of blank) g.instanceCount = 1; if (target) { target.scissor.set(0, 0, 4, 4); target.scissorTest = true; } r.setRenderTarget(target); r.render(scene, camera); if (target) { target.scissorTest = false; target.scissor.set(0, 0, target.width, target.height); } r.setRenderTarget(was); for (const g of blank) g.instanceCount = 0; await this.breathe(true); }
-    });
-  }
-
-  /** Any other piece of work that belongs between two frames. */
-  run(work: () => void): Promise<void> { return this.queue(async () => { work(); await this.breathe(true); }); }
-
-  /** Things that have not been added to the scene yet stand in it while they are being worked on, so that they are lit like the rest. */
-  private inScene(what: What, work: () => void): void {
-    const { scene, renderer: r, camera } = this.E, guest = isObject(what) && !what.parent ? what : null, target = r.getRenderTarget(), layers = camera.layers.mask; if (guest) { scene.add(guest); guest.updateMatrixWorld(); }
-    try { work(); } finally { if (guest) scene.remove(guest); r.setRenderTarget(target); camera.layers.mask = layers; }
-  }
-
-  private compile(m: Drawable): void {
-    const { renderer: r, scene, camera } = this.E; r.setRenderTarget(this.targets.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
-    for (const x of r.compile(alias(m), camera, scene)) this.awaited.add(x as THREE.Material); if (!this.casts(m)) return;
-    // The shadow pass sees no fog and no environment, and turns surfaces inside out.
-    const { fog, environment } = scene; scene.fog = null; scene.environment = null;
-    for (const mat of [m.material].flat()) { const d = m.customDepthMaterial ?? this.plainDepth(mat), side = d.side; d.side = mat.shadowSide ?? SHADOW_SIDE[mat.side]; r.compile(alias(m, d), camera, scene); this.awaited.add(d); if (m.customDepthMaterial) d.side = side; }
-    scene.fog = fog; scene.environment = environment;
+    } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
+    for (const p of r.info.programs as unknown as Program[]) if (!before.has(p)) this.asked.set(p, { name: p.name || p.type, of, asked: t, linked: 0, drawn: 0, cost: 0 });
   }
   private casts(m: Drawable): boolean { return m.castShadow && this.E.sun.castShadow && m.layers.isEnabled(0); }
   /** Stands in for the depth materials three keeps to itself: same parameters, so three finds the finished program. */
@@ -137,43 +156,51 @@ export class Warmer {
     if (!d) { d = new THREE.MeshDepthMaterial(); if (cut) { d.map = map; d.alphaMap = alphaMap; d.alphaTest = alphaTest; } this.depth.set(k, d); } return d;
   }
 
-  /** Some meshes of one layer, alone in the world, a few pixels big. */
+  /** Textures of a mesh, except those that are rendered here. Our surfaces hang theirs into a stock shader at compile time: three keeps the finished list. */
+  private pictures(m: Drawable): THREE.Texture[] {
+    const P = this.E.renderer.properties as unknown as { get(m: THREE.Material): { uniforms?: Record<string, THREE.IUniform> } }, out: THREE.Texture[] = [];
+    for (const x of materials(m)) for (const u of [...Object.values(P.get(x).uniforms ?? {}), ...Object.values((x as THREE.ShaderMaterial).uniforms ?? {}), ...Object.values(x)] as (THREE.IUniform | null)[]) for (const t of [u?.value ?? u].flat() as (THREE.Texture & { isRenderTargetTexture?: boolean; isDepthTexture?: boolean })[]) if (t?.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture) out.push(t);
+    return out;
+  }
+
+  /** Some meshes of one layer, alone in the world, a few pixels big, whatever is hidden or empty right now. */
   private dab(ms: readonly Drawable[]): void {
-    const { renderer: r, scene, camera, sun } = this.E, T = this.targets, undo: (() => void)[] = [], fx = !ms[0].layers.isEnabled(0), on = new Set<THREE.Object3D>();
+    const { renderer: r, scene, camera, sun } = this.E, T = this.targets, undo: (() => void)[] = [], fx = !ms[0].layers.isEnabled(0), on = new Set<THREE.Object3D>(), root = top(ms[0]), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); }
     const put = <K extends string, V>(x: Record<K, V>, k: K, v: V) => { const was = x[k]; if (was !== v) { x[k] = v; undo.push(() => { x[k] = was; }); } };
     for (const m of ms) for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) on.add(p);
     const strip = (o: THREE.Object3D) => { for (const c of o.children) if (!(c as THREE.Light).isLight) { put(c, 'visible', on.has(c)); if (on.has(c)) strip(c); } }; strip(scene); const drawn = new Set(ms);
     for (const o of on) if (isDrawable(o) && !drawn.has(o)) put(o.layers, 'mask', 0); // a parent that is not meant
-    for (const m of ms) { put(m, 'frustumCulled', false); if (m.count === 0) put(m as { count: number }, 'count', 1); const g = m.geometry as THREE.InstancedBufferGeometry; if (g.isInstancedBufferGeometry && g.instanceCount === 0) put(g, 'instanceCount', 1); }
-    const S = sun.shadow, real = S.map, size = S.mapSize.x, cast = ms.some((m) => this.casts(m));
+    for (const m of ms) { put(m, 'frustumCulled', false); if (m.count === 0) put(m as { count: number }, 'count', 1); const g = m.geometry as THREE.InstancedBufferGeometry; if (g.isInstancedBufferGeometry && !g.instanceCount) put(g, 'instanceCount', 1); if (!g.drawRange.count) put(g.drawRange, 'count', 3); for (const x of materials(m)) put(x, 'visible', true); }
+    const S = sun.shadow, real = S.map, w = S.mapSize.x, h = S.mapSize.y, cast = ms.some((m) => this.casts(m)), was = r.getRenderTarget(), layers = camera.layers.mask;
     if (cast) { S.map = T.shadow; S.mapSize.set(4, 4); r.shadowMap.needsUpdate = true; }
     try { r.setRenderTarget(fx ? T.fx : T.hdr); camera.layers.set(fx ? LAYER_FX : 0); r.render(scene, camera); }
-    finally { if (cast) { T.shadow = S.map; S.map = real; S.mapSize.set(size, size); this.E.shadowDirty = true; } for (let i = undo.length - 1; i >= 0; i--) undo[i](); }
+    finally { if (cast) { S.map = real; S.mapSize.set(w, h); this.E.shadowDirty = true; } for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
 
   /** three sends the buffers of whatever is in sight before it looks at the material, and draws nothing if that is invisible. */
   private unload(list: readonly Drawable[]): void {
-    const { renderer: r, scene, camera } = this.E, mats = [...new Set(list.flatMap(materials))].filter((m) => m.visible), sight = list.filter((m) => m.frustumCulled), others = scene.children.filter((c) => c.visible && !(c as THREE.Light).isLight && !list.some((m) => inside(m, c)));
-    for (const m of mats) m.visible = false; for (const m of sight) m.frustumCulled = false; for (const c of others) c.visible = false; camera.layers.enableAll();
-    const S = this.E.sun, cast = S.castShadow; S.castShadow = false;
-    try { r.setRenderTarget(this.targets.hdr); r.render(scene, camera); } finally { S.castShadow = cast; for (const m of mats) m.visible = true; for (const m of sight) m.frustumCulled = true; for (const c of others) c.visible = true; }
+    const { renderer: r, scene, camera, sun } = this.E, root = top(list[0]), guest = root !== scene; if (guest) scene.add(root);
+    const undo: (() => void)[] = [], put = <K extends string, V>(x: Record<K, V>, k: K, v: V) => { const was = x[k]; if (was !== v) { x[k] = v; undo.push(() => { x[k] = was; }); } }, on = new Set<THREE.Object3D>(list);
+    for (const m of list) for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) { on.add(p); put(p, 'visible', true); }
+    for (const c of scene.children) if (!(c as THREE.Light).isLight && !on.has(c)) put(c, 'visible', false);
+    for (const m of list) { put(m, 'frustumCulled', false); for (const x of materials(m)) put(x, 'visible', false); } root.traverse((o) => { if (isDrawable(o) && !on.has(o)) put(o.layers, 'mask', 0); });
+    const cast = sun.castShadow, was = r.getRenderTarget(), layers = camera.layers.mask; sun.castShadow = false; camera.layers.enableAll();
+    try { r.setRenderTarget(this.targets.hdr); r.render(scene, camera); } finally { sun.castShadow = cast; for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
 
-  /** Same formats and sample count as the real buffers, but next to no pixels. */
+  /** The engine's own targets in small: same formats and samples, next to no pixels. */
   private get targets() {
-    if (this.small && this.small.hdr.samples === this.E.spec.msaa) return this.small; this.small?.hdr.dispose(); this.small?.fx.dispose();
-    const o = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false } as const, d = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); d.minFilter = d.magFilter = THREE.NearestFilter;
-    return (this.small = { hdr: new THREE.WebGLRenderTarget(4, 4, { ...o, samples: this.E.spec.msaa, depthTexture: d }), fx: new THREE.WebGLRenderTarget(4, 4, { ...o, depthBuffer: false }), shadow: null });
+    const { hdr, fx } = this.E as unknown as { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget }, of = `${hdr.samples}|${hdr.texture.type}|${fx.texture.type}`; if (this.small?.of === of) return this.small;
+    const tiny = (t: THREE.WebGLRenderTarget) => { const c = t.clone(); c.setSize(4, 4); return c; }, real = this.E.sun.shadow.map; this.small?.hdr.dispose(); this.small?.fx.dispose();
+    const depth = (real?.depthTexture?.clone() as THREE.DepthTexture | undefined) ?? new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); if (!real) { depth.format = THREE.DepthFormat; depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter; }
+    return (this.small = { of, hdr: tiny(hdr), fx: tiny(fx), shadow: new THREE.WebGLRenderTarget(4, 4, { depthTexture: depth }) });
   }
 }
 
-const BLANK = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
 export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.Mesh).isMesh || (x as unknown as THREE.Points).isPoints || (x as unknown as THREE.Line).isLine);
-const inside = (o: THREE.Object3D | null, top: THREE.Object3D): boolean => { for (; o; o = o.parent) if (o === top) return true; return false; };
-const isObject = (w: What): w is THREE.Object3D => !!(w as THREE.Object3D).isObject3D;
-const drawables = (w: What): readonly Drawable[] => { if (!isObject(w)) return w; const out: Drawable[] = []; w.traverse((x) => { if (isDrawable(x)) out.push(x); }); return out; };
+const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
+const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
-/** Textures among the values of some uniforms, or of a material itself; not the ones that are rendered here. */
-const pictures = (from: object): THREE.Texture[] => Object.values(from).flatMap((u: THREE.IUniform | null) => [u?.value ?? u].flat()).filter((x) => x?.isTexture && !x.isRenderTargetTexture && !x.isDepthTexture) as THREE.Texture[];
+const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
 /** The same mesh without its children, optionally in another material. */
 const alias = (m: Drawable, material: THREE.Material | THREE.Material[] = m.material): Drawable => Object.create(m, { children: { value: [] }, material: { value: material } }) as Drawable;

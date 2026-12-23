@@ -1,0 +1,24 @@
+# Prices of shader programs, texture reads and uploads on a real Apple graphics chip. Started by hand:
+#   gh workflow run lab.yml --ref main          then read the log of the job
+name: Shader lab
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: 'Branch, tag or full commit id (empty = the commit this was started on)', default: '' }
+permissions: { contents: read }
+jobs:
+  lab:
+    strategy: { fail-fast: false, matrix: { include: [{ browser: chrome, os: macos-26 }, { browser: webkit, os: macos-26 }] } }
+    name: lab-${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.commit || github.sha }}', persist-credentials: false, sparse-checkout: tools/lab }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: mkdir -p pw && cd pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.63.0
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
+      - if: matrix.browser == 'webkit'
+        run: cd pw && npx playwright install webkit
+      - run: sysctl -n machdep.cpu.brand_string hw.ncpu; caffeinate -dimsu node tools/lab/run.mjs --browser ${{ matrix.browser }} --headed

@@ -18,9 +18,12 @@ export type StructStyle =
  * lattice: riveted iron tower on four splayed legs, the mask gives the taper (style 'crane'). spire: needle on top of a tower. pylon: stone or steel bridge tower with an arch. cable: main cable and hangers
  * of a suspension bridge, one cell = one hanger bay. statue: large green robed figure on a plinth, generic. collider: experiment hall over a shaft, corrugated, painted with a large detector cross-section.
  * mansard: six-storey limestone block with zinc roof, dormers and iron balconies. brownstone: row house with stoop, cornice and fire escape. walkup: tenement with fire escapes and a water tank.
+ * jet: parked aircraft, 3 x 1 x 3 cells, nose along local -X, plain white or grey, no markings. saucer: parked disc, about 18 m across. bunker: earth-covered concrete arch with a steel door. sphere: spherical pressure
+ * tank on legs (style 'tank'). monument: big stone arch with one opening, the mask says where.
  * neon: narrow Tokyo building, every floor another sign (invented words). tiled: low house with a tiled roof. mission: white stucco, red tiles, arches. hall: iron and glass market hall. terminal: long low airport or cruise terminal.
  */
-export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal';
+export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal'
+  | 'jet' | 'saucer' | 'bunker' | 'sphere' | 'monument';
 
 /** What things are made of. Decides how they break and what they do to whatever they land on. */
 export type Material = 'steel' | 'glass' | 'concrete' | 'brick' | 'wood' | 'fuel' | 'asphalt' | 'dough';
@@ -54,7 +57,8 @@ export interface StructureDef {
   /** Energy needed to break a cell (arbitrary "toughness" units, 1 = normal office cell). */
   hp: number;
   /** Detonates when any cell breaks. */
-  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number };
+  /** lights: fuses, gas mains, ring tunnels: when this one goes off, structure `id` goes off `after` seconds later, however far away it is (nothing happens if that one is gone already). */
+  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number; lights?: readonly { readonly id: number; readonly after: number }[] };
   tint: Vec3;           // linear-ish 0..1 base colour of the facade
   seed: number;         // integer
   hero: boolean;        // named landmark: gets a label in the world and priority in the tally tour
@@ -228,6 +232,8 @@ export interface GlobeView {
   /** Degrees of flight left: engine first, then the fall. The ring on the little globe. */ readonly range: number;
   /** The tank is dry and the ship is coming down, wherever that is. Steering still works. */ readonly falling: boolean;
   /** The place we are heading for. angle: degrees to go; bearing: radians, right positive; eta: seconds at this speed. */
+  /** The Endurable in ball space: it turns its docking port (local +Z) towards whoever comes near, so where it points is state, not a function of time. null = gone or docked. (Filled by the flight package.) */
+  readonly ring?: null | { readonly at: Vec3; readonly quat: Quat };
   readonly lock: null | { readonly place: number; readonly angle: number; readonly bearing: number; readonly eta: number; readonly reach: boolean };
 }
 
@@ -401,6 +407,9 @@ export interface SimView {
   readonly space: SpaceLayout;
   /** Number of the place we are at; 0 on the globe. */ readonly place: number;
   /** null from 'entry' on. */ readonly globe: GlobeView | null;
+  /** Degrees: the point of the Earth that is (0, 0) of the city space, and how its axes are turned (PlaceDef.turn). For a real place the same as in layout.def, for "nowhere in particular" wherever the ship came down. */
+  readonly origin?: { readonly lat: number; readonly lon: number; readonly turn: number };
+  /** During the crash: the yaw of the aftertouch, after the wreck has been turned along its street. "Stick up" pushes towards (-sin aim, -cos aim). The camera stands behind it, otherwise up is not away. */ readonly aim?: number;
   /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
   readonly start: Start;
   /** Seconds on the crash clock (15 at first contact, then 0), -1 before and after. Counts in seconds of the player, not of the slowed-down world. */ readonly crashLeft: number;
