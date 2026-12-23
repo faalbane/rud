@@ -32,8 +32,11 @@ export class Space implements PlaceModule {
   /** What the first picture can do without. */
   rest(): void { this.maps.home(); void this.maps.rest(); void this.hardware.load(`${DIR}hardware.bin`).catch((e: unknown) => console.warn('[space] models', e)); new THREE.ImageLoader().load(`${DIR}moon.webp`, (i) => { this.disc.image = i; this.disc.needsUpdate = true; }); }
   *load(l: PlaceLayout): Generator<void, void, void> { this.want(l.def.n); yield; }
-  shows(f: FrameCtx): boolean { return f.phase !== 'lunar' && f.phase !== 'doom'; }
+  /** On the Moon nothing of this but The Endurable, on the ship's nose or in the dust. What is left of the planet in the end is none of it: the stage knows. */
+  shows(f: FrameCtx): boolean { return f.sim.world !== 'moon' || f.sim.docked; }
   want(place: number): void { this.maps.want(place); }
+  /** For whoever jumps to a place instead of flying there (tests, photographs, replays): resolves when its close-ups are in the picture, whether frames are drawn or not. */
+  async there(place: number): Promise<void> { this.want(place); for (const from = performance.now(); !this.maps.has(place) && performance.now() - from < 12_000;) { this.maps.update(0.1, 8 << 20); await new Promise((r) => setTimeout(r, 16)); } }
   globeLight(_f: FrameCtx): GlobeLight['out'] { return this.light.out; }
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
@@ -41,7 +44,8 @@ export class Space implements PlaceModule {
   onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
-    const { eye, earth, maps } = this, u = earth.u, s = f.sim; eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    const { eye, earth, maps } = this, u = earth.u, s = f.sim, away = s.world === 'moon'; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
+    eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
     u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uMoon.value.copy(this.moon[0]); u.uMoonX.value.copy(this.moon[1]); u.uMoonY.value.copy(this.moon[2]); if (A !== eye) for (const v of [u.uSun, u.uMoon, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();
@@ -78,4 +82,4 @@ export class Space implements PlaceModule {
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
 export { headStartMaps } from './head.ts';
-export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); s.rest(); return s; }
+export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); (c as { early?(o: THREE.Object3D): void }).early?.(s.object); await s.maps.first(); s.rest(); return s; } // the driver builds while the maps are being made

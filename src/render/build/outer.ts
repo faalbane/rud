@@ -4,7 +4,7 @@
  */
 import { landHalf, shoreAt } from '../../sim/places/land.ts';
 import { type BlockKind, type BlockRecipe, COVER, type PlaceLayout, type StructureDef, type Vec3 } from '../../types.ts';
-import { groundY, outerBlocks, Plots } from '../land/height.ts';
+import { groundY, outerBlocks, Plots, settled } from '../land/height.ts';
 import type { Assets } from './assets.ts';
 import { KIND, WALL_MODE } from './glsl.ts';
 import { ALWAYS } from './live.ts';
@@ -20,10 +20,10 @@ interface Sort { row: number; shape: Shape; roof: 'flat' | 'gable' | 'hip' | 'ma
 interface Out { far: Store; a: Assets; rows: Float32Array; sw: number; row(b: Block, i: number): void; }
 
 export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
-  const squares = outerBlocks(l), sorts = new Map<BlockKind, Sort[]>(); if (!squares.length) return; let next = FIRST; const base = l.structures[0], roofAt = (r: number, c: Vec3): void => { o.rows.set(c, (r * o.sw + 8) * 4); };
+  const mid = l.grid, X0 = mid.x0 + (mid.cols * mid.pitch) / 2, Z0 = mid.z0 + (mid.rows * mid.pitch) / 2, away2 = (q: { x: number; z: number }): number => (q.x - X0) ** 2 + (q.z - Z0) ** 2, squares = [...outerBlocks(l)].sort((a, b) => away2(a) - away2(b)), sorts = new Map<BlockKind, Sort[]>(); if (!squares.length) return; let next = FIRST; const base = l.structures[0], roofAt = (r: number, c: Vec3): void => { o.rows.set(c, (r * o.sw + 8) * 4); };
   const sort = (style: StructureDef['style'], look: StructureDef['look'], tint: Vec3, low: number, high: number, times: number, into: Sort[]): void => {
     if (next > LAST) return; const row = next++, home = style === 'house' || look === 'mission', cell = home ? 5 : 7.5, storey = home ? 3.1 : style === 'warehouse' ? 6 : 3.72, k = dice(row, l.seed, 3), b = blockOf({ ...base, id: row, name: '', look, style, tint, seed: k & 0xffff, nx: 2, ny: 3, nz: 2, sx: cell, sy: storey, sz: cell, mask: undefined }); o.row(b, row); const e = row * o.sw * 4; o.rows[e + 20] = o.rows[e + 21] = o.rows[e + 22] = 0;
-    const clay = look === 'mission' || b.look.plan === 'stucco', roof: Sort['roof'] = look === 'mansard' ? 'mansard' : home ? (clay || d0(k) < 0.4 ? 'hip' : 'gable') : 'flat', cover = roof === 'mansard' ? 'seam' : clay ? 'claytile' : 'shingle'; roofAt(row, ROOFS[cover][(k >>> 7) % ROOFS[cover].length]); if (roof === 'mansard') o.rows[e + 30] = TILE + MAT.seam; else if (roof !== 'flat') o.rows[e + 30] = TILE + MAT[cover];
+    const clay = look === 'mission' || b.look.plan === 'stucco', roof: Sort['roof'] = look === 'mansard' ? 'mansard' : home ? (clay || d0(k) < 0.4 ? 'hip' : 'gable') : 'flat', cover = roof === 'mansard' ? 'seam' : clay ? 'claytile' : 'shingle'; if (roof !== 'flat') roofAt(row, ROOFS[cover][(k >>> 7) % ROOFS[cover].length]); if (roof === 'mansard') o.rows[e + 30] = TILE + MAT.seam; else if (roof !== 'flat') o.rows[e + 30] = TILE + MAT[cover];
     const shape: Shape = look === 'mansard' ? 'court' : look === 'brownstone' || look === 'walkup' ? 'rows' : look === 'neon' || look === 'tiled' ? 'small' : home ? 'houses' : style === 'warehouse' || style === 'retail' ? 'sheds' : 'big'; for (let i = 0; i < times; i++) into.push({ row, shape, roof, cell, storey, low, high, plain: o.a.bay.get(b.look.plan === 'house' ? 'house_wall' : 'conc_blank')! });
   };
   // the place's own recipes, each colour a sort of its own
@@ -38,6 +38,7 @@ export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
   /** Sloping rectangle or trapezium over the eave of one side: a = where it faces, d = eave from the middle, w = its length, run and rise of the slope, inset = how much shorter it is at the top, on each side. */
   const slope = (t: Sort, x: number, y: number, z: number, a: number, d: number, w: number, run: number, rise: number, inset: number, seed: number): void => { const S = Math.sin(a), C = Math.cos(a), b = (Math.atan2(rise, run) - Math.PI / 2) / 2, sb = Math.sin(b), cb = Math.cos(b), s2 = Math.sin(a / 2), c2 = Math.cos(a / 2), len = Math.hypot(run, rise); put(t, KIND.roof, 2, 255, x + S * d - (C * w) / 2, y, z + C * d + (S * w) / 2, w, len, Math.max(1, Math.round(w / t.cell)), Math.max(1, Math.round(len / t.cell)), c2 * sb, s2 * cb, -s2 * sb, c2 * cb, seed, inset); };
   const house = (t: Sort, x: number, z: number, yaw: number, W: number, D: number, floors: number, seed: number, dy = 0): void => {
+    if (far.n + 12 > far.fixed) return; // a place with more houses than fit goes without the last ones: nearest first, so those at the horizon
     const S = Math.sin(yaw), C = Math.cos(yaw), at = (u: number, v: number): number => groundY(l, x + u * C + v * S, z - u * S + v * C), lo = Math.min(at(-W / 2, -D / 2), at(W / 2, -D / 2), at(-W / 2, D / 2), at(W / 2, D / 2)) - 0.25, y = dy || lo, nu = Math.max(1, Math.round(W / t.cell)), nd = Math.max(1, Math.round(D / t.cell)), h = floors * t.storey + (dy ? 0 : 0.35), top = y + h;
     for (let i = 0; i < 4; i++) { const a = yaw + (i * Math.PI) / 2, s = Math.sin(a), c = Math.cos(a), w = i & 1 ? D : W, d = (i & 1 ? W : D) / 2; put(t, KIND.facade, [4, 0, 5, 1][i], dy ? t.plain : 255, x + s * d - (c * w) / 2, y, z + c * d + (s * w) / 2, w, h, i & 1 ? nd : nu, floors, 0, Math.sin(a / 2), 0, Math.cos(a / 2), seed); }
     const flat = (yy: number, w: number, d: number): void => { const c2 = Math.cos(yaw / 2) * H, s2 = Math.sin(yaw / 2) * H; put(t, KIND.roof, 2, 255, x - (w / 2) * C + (d / 2) * S, yy, z + (w / 2) * S + (d / 2) * C, w, d, Math.max(1, Math.round(w / t.cell)), Math.max(1, Math.round(d / t.cell)), -c2, s2, s2, c2, seed); }, P = Math.PI / 2;
@@ -48,7 +49,7 @@ export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
   };
   const g = l.grid, hx = (g.cols * g.pitch) / 2, hz = (g.rows * g.pitch) / 2, mx = g.x0 + hx, mz = g.z0 + hz, M = 33.2; let n = 0;
   for (const q of squares) {
-    if (q.kind === 'park') continue; const kind = q.kind === 'suburb' || q.kind === 'lot' ? q.kind : 'city', all = kindOf(kind); if (!all.length) continue; const s0 = dice(Math.round(q.x), Math.round(q.z), l.seed), away = Math.hypot(Math.max(0, Math.abs(q.x - mx) - hx), Math.max(0, Math.abs(q.z - mz) - hz)), tall = Math.max(0.35, 1 - away / 1100), turn = d1(s0) < 0.5 ? 0 : Math.PI / 2, tS = Math.sin(turn), tC = Math.cos(turn), one = all[(s0 >>> 4) % all.length];
+    if (q.kind === 'park') continue; if (!settled(q.x, q.z, d2(dice(Math.round(q.x), Math.round(q.z), 77)))) continue; const kind = q.kind === 'suburb' || q.kind === 'lot' ? q.kind : 'city', all = kindOf(kind); if (!all.length) continue; const s0 = dice(Math.round(q.x), Math.round(q.z), l.seed), away = Math.hypot(Math.max(0, Math.abs(q.x - mx) - hx), Math.max(0, Math.abs(q.z - mz) - hz)), tall = Math.max(0.35, 1 - away / 1100), turn = d1(s0) < 0.5 ? 0 : Math.PI / 2, tS = Math.sin(turn), tC = Math.cos(turn), one = all[(s0 >>> 4) % all.length];
     const spot = (t: Sort, u: number, v: number, W: number, D: number, h: number, flip = 0): void => { const floors = Math.max(1, Math.round((t.low + (t.high - t.low) * d2(h) * d2(h)) * tall)); house(t, q.x + u * tC + v * tS, q.z - u * tS + v * tC, turn + flip, W, D, floors, h & 0xffff); if (t.roof === 'flat' && floors > 2 && t.shape !== 'sheds' && d1(h) < 0.6) { const y = groundY(l, q.x, q.z) - 0.25 + floors * t.storey + 0.3, a = (d0(h) - 0.5) * W * 0.5; house({ ...t, storey: 2.8 }, q.x + (u + a) * tC + v * tS, q.z - (u + a) * tS + v * tC, turn, 5, 4, 1, h & 0xffff, y); } };
     const line = (v: number, D: number, flip: number, len: number): void => { const parts = 3 + (dice(s0, v | 0, 1) % 3), w = Array.from({ length: parts }, (_, i) => 0.7 + d0(dice(s0, i, v | 0))), sum = w.reduce((a, b) => a + b, 0); let u = -len / 2; for (let i = 0; i < parts; i++) { const W = (w[i] / sum) * len, h = dice(s0, i + 7, (v | 0) + 3), same = all.filter((t) => t.shape === one.shape); spot(same[h % same.length], u + W / 2, v, W, D, h, flip); u += W; } };
     if (one.shape === 'houses') { for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) { const h = dice(s0, i, r + 11); if (d0(h) < 0.06) continue; const t = all[(h >>> 5) % all.length]; if (t.shape === 'houses') spot(t, (i - 2) * 13.4 + (d1(h) - 0.5) * 2, (r ? 1 : -1) * (19 + d2(h) * 3), 8.6 + d1(h) * 2.6, 9 + d0(h) * 4.5, h, r ? 0 : Math.PI); } }
@@ -60,11 +61,12 @@ export function* outer(l: PlaceLayout, o: Out): Generator<void, void, void> {
   }
   // no streets lead there: slopes, shores, corners. One house per sample of the land
   const P = Plots.of(l), f = l.land, TOWN = COVER.indexOf('town'), half = landHalf(f), loose = kindOf('suburb').filter((t) => t.shape === 'houses'); if (!loose.length) return;
-  for (let j = 1; j < f.n - 1; j++) {
+  for (let q = 0; q < (f.n - 3) * 2; q++) { // from the middle outwards, for the same reason
+    const j = (f.n >> 1) + (q & 1 ? -1 : 1) * ((q + 1) >> 1); if (j < 1 || j >= f.n - 1) continue;
     for (let i = 1; i < f.n - 1; i++) {
-      if (f.cover[i + f.n * j] !== TOWN) continue; const h = dice(i, j, l.seed + 5), x = i * f.cell - half + (d0(h) - 0.5) * 9, z = j * f.cell - half + (d1(h) - 0.5) * 9, u = (x - g.x0) / g.pitch, v = (z - g.z0) / g.pitch, c = Math.floor(u) - P.c0, r = Math.floor(v) - P.r0, inside = c >= 0 && r >= 0 && c < P.nc && r < P.nr, k = inside ? P.kind[c + P.nc * r] : -1; if ((k >= 0 && k < 9) || (u > 0 && v > 0 && u < g.cols && v < g.rows) || shoreAt(f, x, z) < 15) continue;
-      const near = (q: number): number => Math.abs(q - Math.round(q)) * g.pitch; if (k >= 0 && (near(u) < 20 || near(v) < 20)) continue; house(loose[h % loose.length], x, z, ((h >>> 9) & 3) * (Math.PI / 2) + (k < 0 ? (d2(h) - 0.5) * 0.5 : 0), 8.6 + d1(h) * 3, 9 + d2(h) * 4, 1 + ((h >>> 13) & 1), h & 0xffff);
+      if (f.cover[i + f.n * j] !== TOWN) continue; const h = dice(i, j, l.seed + 5), x = i * f.cell - half + (d0(h) - 0.5) * 5, z = j * f.cell - half + (d1(h) - 0.5) * 5, u = (x - g.x0) / g.pitch, v = (z - g.z0) / g.pitch, c = Math.floor(u) - P.c0, r = Math.floor(v) - P.r0, inside = c >= 0 && r >= 0 && c < P.nc && r < P.nr, k = inside ? P.kind[c + P.nc * r] : -1; if ((k >= 0 && k < 9) || (u > 0 && v > 0 && u < g.cols && v < g.rows) || shoreAt(f, x, z) < 15 || !settled(x, z, d2(h))) continue;
+      const near = (q: number): number => Math.abs(q - Math.round(q)) * g.pitch; if (k >= 0 && (near(u) < 20 || near(v) < 20)) continue; house(loose[h % loose.length], x, z, (j & 1 ? Math.PI : 0) + (d2(h) - 0.5) * 0.06, 8.6 + d1(h) * 3, 9 + d2(h) * 4, 1 + ((h >>> 13) & 1), h & 0xffff);
     }
-    if (j % 8 === 0) yield;
+    if (q % 8 === 0) yield;
   }
 }

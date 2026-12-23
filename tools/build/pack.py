@@ -13,10 +13,13 @@ def grey(name, tiles, cols, **k):
     """Row 0 of a tile is its bottom edge and stays the first row: exactly what the card wants."""
     global total; im = Image.fromarray((np.clip(sheet(tiles, cols), 0, 1) * 255 + .5).astype(np.uint8)).convert('RGB'); p = f'{OUT}/{name}.webp'; im.save(p, 'WEBP', method=6, **k); total += os.path.getsize(p); print(f'{name:8s} {im.size[0]}x{im.size[1]} {os.path.getsize(p) / 1024:.0f} KB')
 
-if 'quads' not in sys.argv:
+only = {'quads', 'mats'} & set(sys.argv)   # 'quads' or 'mats' alone: seconds instead of minutes
+if not only:
     A, B = zip(*[bays.bake(b) for b in bays.BAYS]); f = lambda S, c: [s[..., c] for s in S]; small = lambda ts: [t.reshape(t.shape[0] // 2, 2, t.shape[1] // 2, 2).mean((1, 3)) for t in ts]
     grey('f_lum', f(A, 0), 8, quality=72); grey('f_nx', f(B, 0), 8, quality=80); grey('f_ny', f(B, 1), 8, quality=80); grey('f_ao', small(f(B, 2)), 8, quality=70); grey('f_h', f(B, 3), 8, quality=90); grey('f_trim', f(A, 1), 8, quality=80); grey('f_frame', f(A, 2), 8, quality=80); grey('f_glass', f(A, 3), 8, quality=80)
-    m = [mats.packed(n) for n in mats.NAMES]; grey('m_nx', f(m, 0), 6, quality=72); grey('m_ny', f(m, 1), 6, quality=72); grey('m_lum', f(m, 2), 6, quality=72); grey('m_rough', small(f(m, 3)), 6, quality=82)
+if not only or 'mats' in only:
+    f = lambda S, c: [s[..., c] for s in S]; small = lambda ts: [t.reshape(t.shape[0] // 2, 2, t.shape[1] // 2, 2).mean((1, 3)) for t in ts]; m = [mats.packed(n) for n in mats.NAMES]; grey('m_nx', f(m, 0), 6, quality=72); grey('m_ny', f(m, 1), 6, quality=72); grey('m_lum', f(m, 2), 6, quality=72); grey('m_rough', small(f(m, 3)), 6, quality=82)
+if not only:
     # rooms: day and lamp light in one colour picture each, square root coded, exposure 0.5 so that lamps do not clip at once
     R = [np.load(f'{sys.argv[1]}/r.{i}.npy') for i in range(16)]; fit = lambda a: np.stack([np.asarray(Image.fromarray(a[..., c]).resize((256, 176), Image.LANCZOS)) for c in range(3)], -1)
     for k, n, e in ((0, 'r_day', .55), (1, 'r_lamp', 1.6)):

@@ -77,12 +77,13 @@ void main() {
   float land = g.a;
   bool melts = vLid > 0.5 && uLid.y < 1.0; if (cover <= 0.0) { if (melts || grain() < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
 
-  float mu = dot(n, uSun), cv = max(-dot(n, D), 0.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
+  float mu = dot(n, uSun), cv = clamp(-dot(n, D), 0.0, 1.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
   vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
   vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
-    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
-    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity)); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * mix(1.25, 0.62, uCity));
+    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.07, 0.34, steep) * (1.0 - 0.3 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
+    float bare = uCity * (1.0 - seen); g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity) + 0.5 * bare) * (1.0 - 0.42 * bare); /* somebody was here before the close-ups were: the map of the world is a lawn from down here */ float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); vec2 dv = clamp(vec2(dFdx(v), dFdy(v)), -0.6, 0.6) * need * (0.22 + 0.55 * rock); vec3 cx = cross(ny, n), cy = cross(n, nx); float det = dot(n, cross(nx, ny));
+    relief = normalize(n + (E * slope.x + N * slope.y) * mix(1.25, 0.62, uCity) * (1.0 - need * mix(0.35, 0.70, sand)) - (dv.x * cx + dv.y * cy) * inversesqrt(max(abs(det), 1e-20)) * sign(det)); // what the tile draws stands up into the light too, equally steep from any height: behind it the wide map's softness does not show
     if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
@@ -91,7 +92,7 @@ void main() {
     sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea *= 0.72 + 0.56 * textureLod(tBillow, n.xz * 2.1 + n.y, 3.0).r; sea = sea * (1.0 - 0.55 * seen) + (g0 - base * (1.0 - seen)) * 0.9; sea = mix(sea, vec3(0.010, 0.030, 0.040), uCity * 0.8);
     float ice = smoothstep(0.972, 0.984, abs(n.y) + (b.r - 0.5) * 0.02) * (n.y > 0.0 ? 1.0 : 0.0); sea = mix(sea, vec3(0.55, 0.62, 0.68), ice); // the Arctic in December
     up = normalize(n + (E * (b.g - 0.5) + N * (b.b - 0.5)) * 0.10); vec3 H = normalize(uSun - D); float nh = max(dot(up, H), 1e-3), t2 = (1.0 - nh * nh) / (nh * nh), rough = 0.020 + 0.022 * b.r, w = min(exp(-t2 / rough) / (PI * rough) / (4.0 * max(cv, 0.10) * nh * nh * nh * nh), 40.0);
-    fres = 0.02 + 0.98 * pow(1.0 - max(cv, 0.0), 5.0) * 0.55; foil = (0.02 + 0.98 * pow(1.0 - max(dot(H, -D), 0.0), 5.0)) * w * smoothstep(-0.02, 0.10, mu) * (1.0 - ice);
+    fres = 0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.55; foil = (0.02 + 0.98 * pow(1.0 - clamp(dot(H, -D), 0.0, 1.0), 5.0)) * w * smoothstep(-0.02, 0.10, mu) * (1.0 - ice);
   }
   vec3 col = vec3(0.0);
   if (uCity < 1.0) { // ── seen from space ──
