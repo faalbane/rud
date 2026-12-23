@@ -40,8 +40,7 @@ function square(along: number[], arc: number, road: number[], walk: number[], fi
   { const h = E + walk[walk.length - 1], first = pos.length / 3, n = inner, line2 = Array.from({ length: n + 1 }, (_, i) => (n === 2 * Math.ceil(h) ? Math.max(-h, Math.min(h, i - n / 2)) : -h + (2 * h * i) / n)); // the plot; with metre squares its edge has the points of the pavement's
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { pos.push(line2[i], 1, line2[j]); nor.push(0, 1, 0); uv.push(0, -20); zone.push(PLOT); }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = first + i + j * (n + 1); idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
-  { const y = -4, first = pos.length / 3, e = [[-48, -48], [48, -48], [48, 48], [-48, 48]]; // a skirt: hides the seam to neighbours of another fineness on a slope
-    for (let s = 0; s < 4; s++) { const [x0, z0] = e[s], [x1, z1] = e[(s + 1) % 4], a = first + s * 4; for (const [x, z, yy] of [[x0, z0, 0], [x1, z1, 0], [x0, z0, y], [x1, z1, y]]) { pos.push(x, yy, z); nor.push(0, 1, 0); uv.push(0, 9); zone.push(ROAD); } idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  band({ d: HALF, y: -4, n: 0, z: ROAD }, { d: HALF, y: 0, n: 0, z: ROAD }); // a skirt: hides the seam to neighbours of another fineness on a slope
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aZone', new THREE.Float32BufferAttribute(zone, 1)); g.setIndex(idx); return g;
 }
 const steps = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
@@ -67,7 +66,7 @@ export class Tiles {
   private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
   /** Per used square: index, middle, lowest and highest point. */
   private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0;
-  constructor(material: THREE.Material, private readonly far: number) {
+  constructor(material: THREE.Material) {
     this.tTile = new THREE.DataTexture(new Float32Array(SPAN * TEXELS * SPAN * 4), SPAN * TEXELS, SPAN, THREE.RGBAFormat, THREE.FloatType); this.tTile.needsUpdate = true;
     for (const make of LODS) {
       const b = make(), g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
@@ -96,10 +95,10 @@ export class Tiles {
     }
     this.tTile.needsUpdate = true;
   }
-  /** Picks fineness and throws out what is not in view. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
-  cull(see: (x: number, y: number, z: number, r: number) => number): void {
+  /** Picks fineness and throws out what is not in view, except around the subject: mirrors look at that from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
+  cull(see: (x: number, y: number, z: number, r: number) => number, subject: THREE.Vector3): void {
     const { list, attr, meshes } = this; let a = 0, b = 0, c = 0;
-    for (let i = 0; i < this.n; i++) { const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (d < 0 || d > this.far) continue; const e = d - 48; if (e < REACH[0]) list[0][a++] = this.ids[i]; else if (e < REACH[1]) list[1][b++] = this.ids[i]; else list[2][c++] = this.ids[i]; }
+    for (let i = 0; i < this.n; i++) { const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (d < 0) { if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) < 130) list[2][c++] = this.ids[i]; continue; } const e = d - 48; if (e < REACH[0]) list[0][a++] = this.ids[i]; else if (e < REACH[1]) list[1][b++] = this.ids[i]; else list[2][c++] = this.ids[i]; }
     const n = [a, b, c]; for (let k = 0; k < 3; k++) { (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n[k]; meshes[k].visible = n[k] > 0; if (n[k]) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n[k]); attr[k].needsUpdate = true; } }
   }
 }

@@ -32,7 +32,10 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
     t *= 1.0 - 0.34 * dash(row + 0.01, g < 0.42 ? 0.9 : 1.8, g < 0.42 ? 0.40 : 0.55, w); t *= 0.90 + 0.2 * dash(row, 24.0, 12.0, w); float edge = min(e.x, e.y); t = mix(vec3(0.70, 0.78, 0.55), t, smoothstep(0.6, 1.4, edge + nA.g)); if (edge < 1.0) l = M_meadow; return;
   }
   if (k == 1) { l = M_dirt; t = mix(vec3(0.40, 0.36, 0.24), vec3(0.58, 0.50, 0.36), nA.r) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)); return; }
-  if (k == 0) { l = M_meadow; t = vec3(1.05, 1.0, 0.92); return; }
+  if (k == 0) { // back yards and works yards, each its own floor
+    vec2 z = vec2(24.0, 32.0), q = P / z, id = floor(q); q -= id; if (h21(id + 3.0) > 0.5) { q.y *= 2.0; id.y += floor(q.y) * 0.37; q.y = fract(q.y); z.y *= 0.5; } float h = h21(id + 29.0), g = h21(id + 53.0); vec2 e = (0.5 - abs(q - 0.5)) * z; float edge = min(e.x, e.y);
+    l = h < 0.30 ? M_concrete : h < 0.52 ? M_asphaltOld : h < 0.66 ? M_gravel : h < 0.84 ? M_grass : M_dirt; t = (h < 0.30 ? vec3(0.72, 0.70, 0.66) : h < 0.52 ? vec3(1.0) : h < 0.66 ? vec3(1.15, 1.08, 1.0) : h < 0.84 ? vec3(1.10, 1.02, 0.85) : vec3(0.95, 0.9, 0.85)) * (0.86 + 0.24 * g) * (1.0 - 0.45 * bar(edge, 0.18, f)); if (edge < 0.7 + nA.g * 0.5) { l = M_meadow; t = vec3(0.9, 0.95, 0.8); } return;
+  }
   l = M_meadow; t = mix(vec3(0.86, 1.0, 0.78), vec3(1.30, 1.16, 0.86), nB.r);
 }
 /** l = landAt, steep = rise over run, natural = 1 where a beach may be. */
@@ -41,9 +44,9 @@ Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
   for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + o * (fract(nB.g * 1.7 + nA.g * 0.5 + float(i) * 0.37) - 0.5) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
   Wild r; cover_(a, P, nA, nB, f, r.la, r.ta); cover_(b, P, nA, nB, f, r.lb, r.tb); r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(0.16, 0.0, wa - wb);
   if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
-    if (a == 2 || a == 0) { r.lb = M_dirt; r.tb = vec3(1.02, 0.94, 0.84); r.kb = smoothstep(0.60, 0.74, nB.r * 0.55 + nA.r * 0.35 + (a == 0 ? 0.10 : 0.0)); }
+    if (a == 2) { r.lb = M_dirt; r.tb = vec3(1.02, 0.94, 0.84); r.kb = smoothstep(0.62, 0.76, nB.r * 0.55 + nA.r * 0.35); }
     else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.30, 1.12, 0.92); r.kb = smoothstep(0.56, 0.72, nB.g * 0.6 + nA.g * 0.35); } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
-  float sh = shoreOf(l), beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(34.0, 20.0, sh + (nB.r - 0.5) * 26.0) * (1.0 - ice); if (beach > 0.5) { if (beach < 0.98) { r.lb = r.la; r.tb = r.ta; r.kb = 2.0 - 2.0 * beach; } else r.kb = 0.0; r.la = M_sand; r.ta = vec3(0.98, 0.96, 0.93); }
+  float sh = shoreOf(l), beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(22.0, 12.0, sh + (nB.r - 0.5) * 18.0) * (1.0 - ice); if (beach > 0.5) { if (beach < 0.98) { r.lb = r.la; r.tb = r.ta; r.kb = 2.0 - 2.0 * beach; } else r.kb = 0.0; r.la = M_sand; r.ta = vec3(0.98, 0.96, 0.93); }
   float rock = smoothstep(0.42, 0.72, steep + (nB.g - 0.5) * 0.5); if (rock > 0.01) { r.lb = M_rock; r.tb = ice > 0.5 ? vec3(0.62, 0.66, 0.74) : vec3(1.0, 0.95, 0.88); r.kb = rock; }
   return r;
 }
