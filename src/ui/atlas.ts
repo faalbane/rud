@@ -6,13 +6,13 @@ export interface AtlasEntry { readonly n: number; readonly id: string; readonly 
 /** In the order of the strip on the opening screen. */
 export const ATLAS: readonly AtlasEntry[] = [
   /* atlas */
-  { n: 2, id: 'newyork', name: 'New York', hint: 'Hard to park.', lat: 40.7484, lon: -73.9857, worth: 55351049277, medals: [100000000, 400000000, 1200000000] },
-  { n: 1, id: 'losangeles', name: 'Los Angeles', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, worth: 28578135872, medals: [100000000, 400000000, 1200000000] },
-  { n: 3, id: 'sandiego', name: 'San Diego', hint: 'Home of the Navy. Ask about the mints.', lat: 32.7151, lon: -117.179, worth: 25416733584, medals: [100000000, 400000000, 1200000000] },
-  { n: 4, id: 'nevada', name: 'Nevada', hint: 'There is nothing here. Please do not hit it.', lat: 37.238, lon: -115.805, worth: 4974041074, medals: [100000000, 400000000, 1200000000] },
-  { n: 5, id: 'cern', name: 'CERN', hint: 'They were looking for a small collision.', lat: 46.2357, lon: 6.0553, worth: 15114787106, medals: [100000000, 400000000, 1200000000] },
-  { n: 6, id: 'paris', name: 'Paris', hint: 'Closed in August. Closed now.', lat: 48.8584, lon: 2.2945, worth: 30654441449, medals: [100000000, 400000000, 1200000000] },
-  { n: 7, id: 'tokyo', name: 'Tokyo', hint: 'Always on time. So are you.', lat: 35.6586, lon: 139.7454, worth: 66578474664, medals: [100000000, 400000000, 1200000000] },
+  { n: 2, id: 'newyork', name: 'New York', hint: 'Hard to park.', lat: 40.7484, lon: -73.9857, worth: 53631722160, medals: [800000000, 2500000000, 5000000000] },
+  { n: 1, id: 'losangeles', name: 'Los Angeles', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, worth: 32842746129, medals: [800000000, 3000000000, 5000000000] },
+  { n: 3, id: 'sandiego', name: 'San Diego', hint: 'Home of the Navy. Ask about the mints.', lat: 32.7151, lon: -117.179, worth: 28715703236, medals: [600000000, 2000000000, 4000000000] },
+  { n: 4, id: 'nevada', name: 'Nevada', hint: 'There is nothing here. Please do not hit it.', lat: 37.238, lon: -115.805, worth: 6513262406, medals: [800000000, 3000000000, 6000000000] },
+  { n: 5, id: 'cern', name: 'CERN', hint: 'They were looking for a small collision.', lat: 46.2357, lon: 6.0553, worth: 11473019410, medals: [800000000, 3000000000, 5000000000] },
+  { n: 6, id: 'paris', name: 'Paris', hint: 'Closed in August. Closed now.', lat: 48.8584, lon: 2.2945, worth: 20907714924, medals: [800000000, 3000000000, 5000000000] },
+  { n: 7, id: 'tokyo', name: 'Tokyo', hint: 'Always on time. So are you.', lat: 35.6586, lon: 139.7454, worth: 34587238509, medals: [1000000000, 3000000000, 6000000000] },
   /* /atlas */
 ];
 /** Where a flight goes if nobody says otherwise. */
