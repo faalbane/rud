@@ -133,7 +133,7 @@ export class Wreckage {
   meltdown(now: number): void { const { d } = this; d.hero('chime', now, 0.6, { prio: 7 }); d.hero('offline', now, 0.3, { rate: 0.8, delay: 0.02 }); d.mix.duck(now, 0.45, 1.2, 0.4); }
   private reactor(p: Vec3, now: number): void {
     const { d } = this; d.v.clear(now, 0.01, 9); this.loops.siren.stop(now, 0.006); d.mix.duck(now, 0.96, 1.9, 1.1); this.hushed = true; this.hush = false; this.dark = now + 4.2;
-    d.hero('reactor', now, 1.48, { prio: 10, delay: 0.1 }); d.one('quake', now, { gain: 1, bus: 'mid', delay: 1.2, prio: 6 }); d.one('rain1', now, { gain: 0.7, bus: 'mid', delay: 1.35, prio: 5 }); d.one('far1', now, { gain: 0.9, bus: 'far', delay: 2.1, prio: 5 }); this.blaze = 1; this.rubble = this.shards = 1.2; this.focus(p, 30);
+    d.hero('reactor', now, 1.3, { prio: 10, delay: 0.1 }); d.one('quake', now, { gain: 1, bus: 'mid', delay: 1.2, prio: 6 }); d.one('rain1', now, { gain: 0.7, bus: 'mid', delay: 1.35, prio: 5 }); d.one('far1', now, { gain: 0.9, bus: 'far', delay: 2.1, prio: 5 }); this.blaze = 1; this.rubble = this.shards = 1.2; this.focus(p, 30);
   }
 
   // ───────────────────────────── continuous ─────────────────────────────

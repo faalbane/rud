@@ -67,7 +67,7 @@ class Engine {
     const shut = scene === 'doom' || this.wreck.hush, crash = scene === 'crash', C = this.crashT, paper = scene === 'bill' || this.holdOn;
     mix.worldCut.to(moon ? (scene === 'lunar' ? 620 : 430) : mixf(20000, 1500, Math.max(this.slow ** 1.5, calm)), now); mix.worldGain.to(shut ? 0 : paper ? 0.4 : scene === 'tour' ? 0.5 : 1, now, shut ? 0.025 : 0.2);
     mix.detail.to(0.8, now); mix.blast.to(crash ? 0.5 : 0.7, now); mix.bedding.to(crash ? 0.5 + 0.2 * smooth(C, 6, 12) : 1, now, crash ? 0.1 : 0.3); mix.wet.to(moon || scene === 'menu' || scene === 'orbit' || scene === 'docking' || scene === 'lunar' ? 0 : scene === 'entry' ? 0.3 : crash && sim.phase !== 'settled' ? 0.5 : 1, now, 0.3); // an echo needs air and walls, and in the thick of it, some restraint
-    d.v.update(now, 1 - 0.25 * smooth(this.slow, 0.04, 0.4)); this.heartbeat(f, now, dt);
+    d.v.update(now, 1 - 0.25 * smooth(this.slow, 0.04, 0.4)); this.score.tick(now); this.heartbeat(f, now, dt);
 
     if (scene === 'doom') { this.trip.doom(f, now); return; } // nothing else matters now
     for (const e of f.events) this.on(e, f, now, moon); this.wreck.settle(sim, now, dt, this.slow);
