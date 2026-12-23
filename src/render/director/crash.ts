@@ -15,7 +15,7 @@ import type { Street } from './street.ts';
 
 /** Furthest the camera strays from straight behind. At 62 degrees "away" is still clearly more away than sideways. */
 export const CONE = rad(62);
-const AZ = [0, 12, -12, 25, -25, 38, -38, 50, -50, 61, -61].map(rad), EL = [0.14, 0.26, 0.42, 0.64, -0.22, 0.9], TRAILS = 3, ROUND = AZ.length * EL.length + TRAILS;
+const AZ = [0, 12, -12, 25, -25, 38, -38, 50, -50, 61, -61].map(rad), EL = [0.1, 0.19, 0.32, 0.5, -0.22, 0.8], TRAILS = 3, ROUND = AZ.length * EL.length + TRAILS;
 /** Metres: nearest, furthest, and how low the lens may go. */
 const NEAR = 10, FAR = 34, FLOOR = 1.35;
 /** Seconds of the audience between two cuts, at least. */
@@ -125,7 +125,7 @@ export class Crash {
   private rate(S: Scene, az: number, el: number, like: number): number {
     const { sim, probe, street, haze } = S, T = this.T, V = this.V, fast = V.length(), first = this.since < 2.1, high = T.y - probe.ground(T.x, T.z), a = this.heading + az, ca = Math.cos(el), dx = Math.sin(a) * ca, dy = Math.sin(el), dz = Math.cos(a) * ca, P = this.a, want = this.radius; if (el < 0 && high < 9) return 9;
     // Side-on while everything hangs in the air, behind the wreck when it runs, three-quarter when it slows down.
-    const azP = first ? rad(54) : lerp(rad(33), rad(9), smooth(fast, 14, 60)), elP = first ? 0.15 : high > 22 && sim.rocket.vel[1] > 4 ? -0.05 : lerp(0.2, 0.26, smooth(fast, 10, 60)); let cost = like + Math.abs(Math.abs(az) - azP) * 1.05 + Math.abs(el - elP) * 1.3 + (az !== 0 && Math.sign(az) !== this.side && !first ? 0.35 : 0) + (Math.abs(wrap(az - this.az.x)) + Math.abs(el - this.el.x)) * (this.since < 0.05 ? 0 : 0.22); if (cost > this.best) return 9;
+    const azP = first ? rad(54) : lerp(rad(33), rad(9), smooth(fast, 14, 60)), elP = first ? 0.15 : high > 22 && sim.rocket.vel[1] > 4 ? -0.05 : lerp(0.15, 0.2, smooth(fast, 10, 60)); let cost = like + Math.abs(Math.abs(az) - azP) * 1.05 + Math.abs(el - elP) * 1.3 + (az !== 0 && Math.sign(az) !== this.side && !first ? 0.35 : 0) + (Math.abs(wrap(az - this.az.x)) + Math.abs(el - this.el.x)) * (this.since < 0.05 ? 0 : 0.22); if (cost > this.best) return 9;
     const lx = T.x + V.x * 0.16, ly = T.y + clamp(V.y * 0.16, -6, 3), lz = T.z + V.z * 0.16; let got = 0;
     for (const k of [1, 0.74, 0.52]) {
       const d = Math.max(NEAR * 0.8, this.size * 0.8, want * k); P.set(lx + dx * d, ly + dy * d, lz + dz * d); P.y = Math.max(P.y, probe.ground(P.x, P.z) + FLOOR); const c = cost + (1 - k) * 1.5; if (c > this.best) return 9;
@@ -160,7 +160,7 @@ export class Crash {
    * If the way stays barred and a cut is allowed again, take the best place there is. A wall that arrives where the camera already stands (a tower leans over) is the one reason to cut at any time.
    */
   private settle(S: Scene, E: THREE.Vector3, dt: number): void {
-    const { sim, probe } = S, W = this.was, D = this.d, L = this.lag, floor = (p: THREE.Vector3) => { p.y = Math.max(p.y, probe.ground(p.x, p.z) + FLOOR); }, free = (p: THREE.Vector3, m = 0.6) => probe.roof(sim, p.x, p.y, p.z, m) === -Infinity;
+    const { sim, probe } = S, W = this.was, D = this.d, L = this.lag, floor = (p: THREE.Vector3) => { p.y = Math.max(p.y, probe.ground(p.x, p.z) + FLOOR); }, free = (p: THREE.Vector3, m = 0.6) => probe.roof(sim, p.x, p.y, p.z, m) === -Infinity && !S.street.leaves(p.x, p.y, p.z, m * 0.5);
     if (this.cut) { L.set(0, 0, 0); floor(E); if (free(E)) return; } const caught = !free(W, 0.3), open = (p: THREE.Vector3) => free(p) && (caught || probe.ray(sim, W.x, W.y, W.z, p.x, p.y, p.z) >= 1);
     if (!this.cut) { L.multiplyScalar(Math.exp(-7 * dt)); const x = E.x + L.x, y = E.y + L.y, z = E.z + L.z; for (let i = 0; i < 5; i++) { D.set(i === 1 || i === 4 ? W.x : x, i === 3 ? W.y : y, i === 2 || i === 4 ? W.z : z); floor(D); if (open(D)) { L.copy(D).sub(E); E.copy(D); this.stuck = L.lengthSq() > 9 && i > 0 ? this.stuck + dt : 0; if (this.stuck < 0.4 || this.calm < CALM || this.far) return; break; } if (i === 4) { this.stuck += dt; L.copy(W).sub(E); E.copy(W); } } }
     if (caught || (this.stuck >= 0.4 && this.calm > CALM && !this.far)) { this.i = 0; this.choose(S, ROUND); if (this.score < 8) { this.jump(caught ? 'caught' : 'wall'); L.set(0, 0, 0); this.place(this.az.x, this.el.x, this.r.x, E); floor(E); if (free(E)) return; } } if (!caught && !this.cut) return;
