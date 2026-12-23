@@ -9,7 +9,7 @@
  * Until setReady() neither host.start() nor host.watch() is ever called. Whoever presses LAUNCH before that sees the words leave and the picture
  * begin to move, and gets the call the moment setReady() comes in. Without setLoading() everything is ready from the start.
  */
-import { outdated } from '../boot/link.ts';
+import { outdated, peek } from '../boot/link.ts';
 import { poster } from '../boot/poster.ts';
 import { GAME } from '../config.ts';
 import look from './styles.css?inline';
@@ -223,7 +223,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const tagWho = el('div', { class: 'rt-who' }), tag = el('div', { class: 'rt' }, el('div', { class: 'rt-tag' }, el('i'), 'Replay'), tagWho), tagBtns = el('div', { class: 'rt-btns' });
   screen('replay', 'pass', tag, tagBtns);
   const label = (e: Watchable & { where?: number }) => {
-    const doom = isDoom(e.score), mine = flown.has(e.code) || prefs.own(doom ? 'doom' : 'top')?.code === e.code, back = !!rewatching, go2 = back ? 'Invoice' : mine ? 'Fly again' : 'Beat it'; filmPlace = e.where || undefined;
+    const doom = isDoom(e.score), mine = flown.has(e.code) || prefs.own(doom ? 'doom' : 'top')?.code === e.code, back = !!rewatching, go2 = back ? 'Invoice' : mine ? 'Fly again' : 'Beat it'; filmPlace = e.where || peek(e.code)?.place || undefined;
     tagWho.replaceChildren(mine ? 'Your crash' : safeName(e.name), ' ', ...(doom ? [el('em', {}, 'Total Loss'), ' '] : []), el('b', {}, tally(e.score)));
     tagBtns.replaceChildren(btn('slab', takeOver, go2, el('kbd', {}, 'Space')), btn('slab line', back ? () => host.retry() : quitFilm, back ? 'Retry' : 'Leave', el('kbd', {}, back ? 'R' : 'Esc'))); measure();
   };
