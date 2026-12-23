@@ -19,6 +19,7 @@ export const LIGHT = {
   uSH: { value: Array.from({ length: 9 }, () => v()) },
   /** x haze per metre at sea level, y its height scale (m), z 0..1 lamps and windows, w 0..1 wet streets. */
   uAir: { value: v4(0.0002, 500, 0, 0) },
+  uVeil: { value: v4(0, 0, 0, 0) },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */
   tEnv: { value: null as THREE.CubeTexture | THREE.Texture | null }, uEnv: { value: new THREE.Vector2(1, 6) },
   /** The street around the camera's subject as a mirror standing there sees it; uStreet = where that is, w = 0 none .. 1. */
@@ -39,7 +40,7 @@ export const LIGHT = {
   uTime: { value: 0 },
 };
 /** The part of it AIR_GLSL reads. */
-export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir };
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uVeil: LIGHT.uVeil };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
