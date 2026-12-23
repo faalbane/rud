@@ -25,7 +25,7 @@ export type { Probe } from './director/probe.ts';
 
 /** Seconds from the home screen to the seat behind the ship: it is reached just before GO. */
 const LAUNCH = START.BEAT * 2.7;
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 
 /** Whoever asked the device for less motion gets a fifth of the shaking. */
 const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
@@ -185,7 +185,7 @@ export class Director {
   private reel(f: FrameCtx, r: Rig): boolean {
     const F = this.film!, shot = F.frame(f.sim, f.sim.step + f.alpha - 1, f.realDt, this.probe, this.street, this.haze, this.camera.aspect);
     if (!shot) { if (F.fresh) { this.cut = true; if (f.sim.sinceImpact < 0) this.fresh = true; else this.hit = false; } return false; }
-    if (F.fresh) this.cut = true; this.mode = 'cinematic'; r.p.copy(shot.p); r.fov = shot.fov; lookTo(r, shot.look); this.lens.focus = shot.focus; this.lens.aperture = shot.aperture; this.lens.shake = shot.shake; this.trauma *= 0.35 + 0.65 * shot.shake; this.soft.t = 9; this.focus.copy(shot.look); return true;
+    if (F.fresh) this.cut = true; this.mode = 'cinematic'; r.p.copy(shot.p); r.fov = shot.fov; lookTo(r, shot.look); const up = f.sim.world === 'orbit' ? 0 : 0.1 * smooth(1.05 - this.camera.aspect, 0, 0.4) * (1 - smooth((shot.look.y - shot.p.y) / (shot.focus + 1), 0.05, 0.4)); if (up) r.q.multiply(this.q.setFromAxisAngle(ACROSS, rad(shot.fov) * up)); /* an upright picture is half asphalt otherwise: from a metre above the road the horizon lies in its middle */ this.lens.focus = shot.focus; this.lens.aperture = shot.aperture; this.lens.shake = shot.shake; this.trauma *= 0.35 + 0.65 * shot.shake; this.soft.t = 9; this.focus.copy(shot.look); return true;
   }
 
   // ── Handing over ──

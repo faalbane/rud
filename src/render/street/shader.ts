@@ -36,7 +36,7 @@ float across(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 float room(vec3 at) {
   vec2 e = at.xz - uEye.xz, a = uSeen.xz - uSpan - uEye.xz, b = uSeen.xz + uSpan - uEye.xz, c = b - a; float t = across(a, b), d = min(length(e - a * clamp(dot(e, a) / max(dot(a, a), 1.0), 0.0, 0.94)), length(e - b * clamp(dot(e, b) / max(dot(b, b), 1.0), 0.0, 0.94)));
   if (across(a, e) * t > 0.0 && across(e, b) * t > 0.0 && across(e - a, c) * across(-a, c) > 0.0) d = 0.0;
-  return 1.0 - uSeen.y * (1.0 - smoothstep(3.5, 4.0, d)) * smoothstep(18.5, 17.5, uEye.y - at.y); // there or gone: a tree that stays half gone for as long as the shot lasts is a pale blue ghost before the sky
+  return 1.0 - uSeen.y * (1.0 - smoothstep(2.8, 4.1, d)) * smoothstep(20.0, 17.0, uEye.y - at.y); // in between it has half of its leaves, each of them whole: a tree that is half transparent is a pale blue ghost before the sky
 }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
@@ -98,17 +98,17 @@ void main() {
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
 #ifndef DEPTH
-    float seen = dmg > 0.5 ? 1.0 : room(T0.xyz);
+    float seen = room(dmg > 0.5 ? T0.xyz + turn(vec3(0.0, 0.6 * T0.w, 0.0), T1) : T0.xyz); // one that has been felled lies where its crown is
 #ifdef SOLID
-    if (seen < 0.35) { away(); return; } // a trunk goes with its crown
+    if (seen < 0.1) { away(); return; } // a trunk goes with the last of its leaves
+#else
+    if (w.w + 0.004 > seen * 1.01) { away(); return; } // leaf by leaf
 #endif
 #endif
     float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), m = 0.5 * (uLod.x + uLod.y); // one version is whole before the other begins to go: half of each would be a tree one can look through
     vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - smoothstep(m, uLod.y, d) : smoothstep(uLod.x, m, d)) * (1.0 - smoothstep(0.5 * (uLod.z + uLod.w), uLod.w, d));
 #ifdef DEPTH
     vU.w = 1.0; // the shadow takes one version of a tree, whole
-#else
-    vU.w *= seen;
 #endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
@@ -173,9 +173,9 @@ void main() {
   else if (KIND(${K.glass})) { s = rudSurf(vec3(0.02, 0.026, 0.026), faceforward(N, -V, N)); s.rough = 0.05; s.coat = 0.0; float f = pow(1.0 - abs(dot(N, V)), 5.0); a = 0.20 + 0.75 * f; }
   else if (KIND(${K.mesh})) { vec2 q = vU.xy * 2.0, gx = dFdx(q) * 256.0, gy = dFdy(q) * 256.0; float l = clamp(0.25 * log2(max(dot(gx, gx), 1e-7) * max(dot(gy, gy), 1e-7)), 0.0, 5.0); t = textureLod(tLeaf, (vec2(256.0, 768.0) + clamp(fract(q), 0.004, 0.996) * 256.0) / vec2(2048.0, 1024.0), min(l, 4.0) - leafLess()); a = l > 2.0 ? mix(t.a, 0.24, clamp(l - 2.0, 0.0, 1.0)) : t.a; s = rudSurf(t.rgb, faceforward(N, -V, N)); s.rough = 0.45; s.metal = 0.5; }
   else if (KIND(${K.water})) { // threads and drops with nothing between them, thick in the middle and torn at the edges. vL: is it the rain?, across, down
-    vec2 e = vL.yz * 2.0 - 1.0; bool rain = vL.x > 0.5; vec2 g = rain ? vec2(vL.y * 11.0 + floor(vV.z), vL.z * 4.5 + vV.z) : vec2(vL.y * 8.0, vL.z * 9.0 + vV.z * 2.0);
+    vec2 e = vL.yz * 2.0 - 1.0; bool rain = vL.x > 0.5; vec2 g = rain ? vec2(vL.y * 26.0 + floor(vV.z) * 7.0, vL.z * 7.0 + vV.z * 1.6) : vec2(vL.y * 9.0, vL.z * 9.0 + vV.z * 2.0);
     float thread = 0.6 * spots(g) + 0.4 * spots(g * vec2(2.7, 2.3) + 5.0), thick = rain ? 0.86 * sqrt(max(1.0 - dot(e, e), 0.0)) : (1.0 - e.x * e.x) * (0.62 + 0.75 * vL.z) * smoothstep(0.0, 0.22, vL.z);
-    a = smoothstep(0.34, 0.62, thick * (0.18 + 1.25 * thread)) * vU.w; s = rudSurf(vec3(0.70, 0.75, 0.78) * (0.70 + 0.45 * thread), N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
+    a = (rain ? smoothstep(0.30, 0.86, thick * (0.10 + 1.25 * thread)) * 0.85 : smoothstep(0.34, 0.70, thick * (0.18 + 1.25 * thread))) * vU.w; s = rudSurf(vec3(0.66, 0.80, 0.92) * (0.72 + 0.45 * thread), N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
   else {
     float lit = dot(N, uSunDir); vec3 al; t = card(); a = vU.w; bool pic = vM.w > 4.0;
     if (pic) { vec4 w = leafAt(vV.xy, vV.xy, 3.0); vec3 c = mix(t.rgb * t.a, w.rgb * w.a, vV.z); t.a = mix(t.a, w.a, vV.z); t.rgb = c / max(t.a, 1e-3); at += vO * vL.z * 0.8 * sqrt(max(0.0, 1.0 - dot(vL.xy, vL.xy))); } // a picture: two neighbouring sides, blended
