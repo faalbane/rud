@@ -41,11 +41,11 @@ export class Street {
       const up = A[k + 7] + m - p.y; if (up < Math.min(ex, ez) * 2.2) out.y += up; else if (ex < ez) { const g = x < 0 ? -ex : ex; out.x += g * c; out.z -= g * s; } else { const g = z < 0 ? -ez : ez; out.x += g * s; out.z += g * c; }
     }
   }
-  /** How much of the way from p to its subject is behind something: 0 = open view, 1 = a bus in front of the lens. Things close to the subject are part of the picture, not in its way. */
-  between(p: THREE.Vector3, to: THREE.Vector3): number {
+  /** How much of the way from p to its subject is behind something: 0 = open view, 1 = a bus in front of the lens. Things close to the subject are part of the picture, not in its way. trees = false: without them, the street takes their leaves away as long as they are in the way. */
+  between(p: THREE.Vector3, to: THREE.Vector3, trees = true): number {
     const A = this.a, wx = to.x - p.x, wy = to.y - p.y, wz = to.z - p.z, l = Math.hypot(wx, wz) || 1; let sum = 0;
     for (let i = 0, k = 0; i < this.n; i++, k += W) {
-      const dx = p.x - A[k], dz = p.z - A[k + 1], c = A[k + 2], s = A[k + 3], x = dx * c - dz * s, z = dx * s + dz * c, vx = wx * c - wz * s, vz = wx * s + wz * c, hx = A[k + 4], hz = A[k + 5]; let t0 = 0, t1 = Math.max(0, 1 - 5 / l);
+      if (!trees && A[k + 8]) continue; const dx = p.x - A[k], dz = p.z - A[k + 1], c = A[k + 2], s = A[k + 3], x = dx * c - dz * s, z = dx * s + dz * c, vx = wx * c - wz * s, vz = wx * s + wz * c, hx = A[k + 4], hz = A[k + 5]; let t0 = 0, t1 = Math.max(0, 1 - 5 / l);
       if (Math.abs(vx) < 1e-6) { if (Math.abs(x) > hx) continue; } else { const u = (-hx - x) / vx, w = (hx - x) / vx; t0 = Math.max(t0, Math.min(u, w)); t1 = Math.min(t1, Math.max(u, w)); } if (t1 <= t0) continue;
       if (Math.abs(vz) < 1e-6) { if (Math.abs(z) > hz) continue; } else { const u = (-hz - z) / vz, w = (hz - z) / vz; t0 = Math.max(t0, Math.min(u, w)); t1 = Math.min(t1, Math.max(u, w)); } if (t1 <= t0) continue;
       if (Math.min(p.y + wy * t0, p.y + wy * t1) > A[k + 7] || Math.max(p.y + wy * t0, p.y + wy * t1) < A[k + 6]) continue; sum += clamp((hx + hz) / (t0 * l * 0.5 + 1.5), 0, 1);

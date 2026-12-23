@@ -4,7 +4,7 @@ import type { LunarLayout, PlaceLayout, SimView, StructureDef, Vec3 } from '../.
 import { cellCenter } from '../../sim/city.ts';
 import { lunarHeight } from '../../sim/moon.ts';
 import { coverAt, heightAt, shoreAt } from '../../sim/places/land.ts';
-import { overRubble, rubbleAt } from '../rubble.ts';
+import { overRubble, rubbleTop } from '../rubble.ts';
 import { clamp, lerp } from './math.ts';
 
 /** `roof` = height of whatever stands within m metres of a point (-Infinity: nothing), `ray` = share of a segment that is clear, `ground` = height of the ground or the water. */
@@ -62,7 +62,7 @@ export class PlaceProbe implements Probe {
     this.x0 = G.x0 - 12; this.x1 = G.x0 + G.cols * G.pitch + 12; this.z0 = G.z0 - 12; this.z1 = G.z0 + G.rows * G.pitch + 12;
   }
   private inside(x: number, z: number): boolean { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1; }
-  ground(x: number, z: number): number { return this.inside(x, z) ? rubbleAt(x, z) : shoreAt(this.layout.land, x, z) < -4 ? -3 : heightAt(this.layout.land, x, z); }
+  ground(x: number, z: number): number { return this.inside(x, z) ? rubbleTop(x, z) : shoreAt(this.layout.land, x, z) < -4 ? -3 : heightAt(this.layout.land, x, z); }
   /** Height of the houses that only exist for the eye: outside the block map, wherever the map says town, but not on the streets, which run on along the same lines. */
   sprawl(x: number, z: number): number {
     if (this.inside(x, z)) return 0; const L = this.layout, G = L.grid, u = Math.abs((x - G.x0) / G.pitch - Math.round((x - G.x0) / G.pitch)) * G.pitch, v = Math.abs((z - G.z0) / G.pitch - Math.round((z - G.z0) / G.pitch)) * G.pitch;

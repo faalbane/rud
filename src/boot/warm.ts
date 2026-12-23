@@ -200,7 +200,7 @@ export class Warmer {
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
-    for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
+    const solid = list.filter((m) => !m.userData.easel); for (let i = 0; i < solid.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < solid.length && (bytes < 3e6 || !some.length); i++) { some.push(solid[i]); bytes += weight(solid[i]); } yield 'card'; this.unload(some); }
     if (late) for (const m of list) { m.layers.mask = this.mask(m); this.veiled.delete(m); }
   }
 
@@ -301,7 +301,7 @@ export const isDrawable = (x: THREE.Object3D): x is Drawable => !!((x as THREE.M
 const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.parent; return o; };
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
-const edition = (x: THREE.Material, plain: boolean): void => { const d = (x.defines ??= {}); if (plain === 'PLAIN' in d) return; if (plain) d.PLAIN = 1; else delete d.PLAIN; x.needsUpdate = true; };
+const edition = (x: THREE.Material, plain: boolean): void => { const d = (x.defines ??= {}); if (plain === 'PLAIN' in d) return; if (plain) { d.PLAIN = 1; if ('FAR' in d) { delete d.FAR; x.userData.far = true; } /* near and far share the plain one */ } else { delete d.PLAIN; if (x.userData.far) d.FAR = ''; } x.needsUpdate = true; };
 const version = (m: Drawable): string => materials(m).map((x) => `${x.uuid} ${x.version}`).join();
 const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
 /** The same mesh without its children. */

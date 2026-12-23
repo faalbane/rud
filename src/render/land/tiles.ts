@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
 import { isMirror } from '../passes.ts';
 import { SIGHT } from '../sight.ts';
+import { AWAY } from '../stretch.ts';
 import { CORNER, diceOf, HALF, hash, KINDS, lowDecks, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
@@ -55,8 +56,8 @@ const LODS = [
   () => square([0, 31, 32, C], 2, [HALF, 0], [-0.16, -WALK], false, 2),
   () => square([0, C], 2, [HALF, 0], [0, -WALK], null, 1),
 ];
-/** Distances (m, for a 55 degree lens) at which the next coarser mesh takes over. The first two: only where the ground is bent. */
-const REACH = [30, 95, 60, 300], FAR = LODS.length - 1, COARSE = FAR - 1;
+/** Distances (m, for a 55 degree lens) at which the next coarser mesh takes over. The first two: only where the ground is bent. From AWAY on the squares are drawn with the small program (#ifdef FAR in street.ts). */
+const REACH = [30, 95, 60], FAR = LODS.length - 1, COARSE = FAR - 1;
 
 /** The numbers the shaders read, five texels per square:
  *  0  street west, east, north, south: 0 = none, else 1 + class
@@ -71,12 +72,12 @@ export class Tiles {
   private readonly many = new Int32Array(LODS.length + 1); private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
   /** Per used square: index, middle, lowest and highest point. */
   private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0; /** 1 = it lies on a slope, 2 = something has dug into it, 4 = it has a shore, whose line hangs on the corners of the mesh. */ private readonly bent = new Uint8Array(SPAN * SPAN);
-  constructor(material: THREE.Material, private readonly small: boolean) {
+  constructor(material: THREE.Material, far: THREE.Material, /** All that burns: middle x, z, how far it reaches. Flames are only in the large program. */ private readonly fire: THREE.Vector3, private readonly small: boolean) {
     this.tTile = new THREE.DataTexture(new Float32Array(SPAN * TEXELS * SPAN * 4), SPAN * TEXELS, SPAN, THREE.RGBAFormat, THREE.FloatType); this.tTile.needsUpdate = true;
     const shapes = LODS.map((make) => make()); for (const b of [...shapes, shapes[COARSE]]) {
       const g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
       const a = new Float32Array(SPAN * SPAN), at = new THREE.InstancedBufferAttribute(a, 1); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTile', at); g.instanceCount = 0; this.list.push(a); this.attr.push(at);
-      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; const last = this.meshes.length === LODS.length; m.userData.mirror = last; if (last) m.onBeforeRender = (_r, _s, c) => { g.instanceCount = isMirror(c) ? this.many[LODS.length] : 0; }; this.meshes.push(m);
+      const m = new THREE.Mesh(g, this.meshes.length < COARSE ? material : far); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; const last = this.meshes.length === LODS.length; m.userData.mirror = last; if (last) m.onBeforeRender = (_r, _s, c) => { g.instanceCount = isMirror(c) ? this.many[LODS.length] : 0; }; this.meshes.push(m);
     }
   }
   /** Writes a place into the texture. `lift`: height of the ground at a point. */
@@ -107,10 +108,10 @@ export class Tiles {
   reset(): void { for (let i = 0; i < this.n; i++) this.bent[i] &= 5; }
   /** Picks fineness and throws out what is not in view; mirrors look at the surroundings of the subject from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
   cull(see: (x: number, y: number, z: number, r: number) => number, subject: THREE.Vector3): void {
-    const { list, attr, meshes, many } = this, plain = SIGHT.rows * 0.4; many.fill(0); // from here on a kerb, 16 centimetres, is less than 0.4 of a pixel
+    const { list, attr, meshes, many, fire } = this, plain = SIGHT.rows * 0.4, away = SIGHT.rows * AWAY * SIGHT.ease; many.fill(0); // plain: from here on a kerb, 16 centimetres, is less than 0.4 of a pixel
     for (let i = 0; i < this.n; i++) {
       const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) < 340) list[LODS.length][many[LODS.length]++] = this.ids[i]; if (d < 0) continue;
-      const e = d - 48, b = this.bent[i], k = b & 3 && e < REACH[1] ? (this.small && e > REACH[0] ? 1 : 0) : e < REACH[2] ? 2 : e < REACH[3] ? 3 : e < plain || b & 4 ? COARSE : FAR; list[k][many[k]++] = this.ids[i];
+      const e = d - 48, b = this.bent[i], k = b & 3 && e < REACH[1] ? (this.small && e > REACH[0] ? 1 : 0) : e < REACH[2] ? 2 : e < away || (fire.z > 0 && e < 900 && Math.max(Math.abs(this.x[i] - fire.x), Math.abs(this.z[i] - fire.y)) < fire.z + 48) ? 3 : e < plain || b & 4 ? COARSE : FAR; list[k][many[k]++] = this.ids[i];
     }
     for (let k = 0; k < many.length; k++) { const n = many[k]; (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n; meshes[k].visible = n > 0; if (n) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n); attr[k].needsUpdate = true; } }
   }

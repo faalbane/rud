@@ -64,12 +64,12 @@ void main() {
     if (vis > 0.0) vis *= shipShadow(p, L) * heritageShadow(p, 0.05);
     // dark, porous and strongly back-scattering: no limb darkening, and a flare of its own where it is seen straight down the light
     float ph = 0.62 + 0.85 * exp(-g * 1.15) + 1.1 * exp(-g * 17.0), ls = max(mu0, 0.0) / (max(mu0, 0.0) + mu) * 0.62 + max(mu0, 0.0) * 0.62;
-    col = alb * tint * (SUN * ls * ph * vis * 0.62 + SUN * 0.018 * (0.5 + 0.5 * N.y) * smoothstep(-0.02, 0.10, st) + EARTHSHINE * 0.030 * max(dot(N, uEarth) * 0.7 + 0.3, 0.0));
+    col = alb * tint * (SUN * ls * ph * vis * 0.62 + SUN * 0.018 * (0.5 + 0.5 * N.y) * smoothstep(-0.02, 0.10, st) + EARTHSHINE * 0.13 * max(dot(N, uEarth) * 0.8 + 0.2, 0.0));
   }
   if (dark > 0.0) { // fused to black glass where they have been driving on it for a million years
     vec3 glow = cityGlow(p.xz, 0.0), wide = cityGlow(p.xz, 3.0); float up = exp(-max(p.y - 30.0, 0.0) / 130.0), pave = dark * smoothstep(0.30, 0.52, g1.b + 0.28 * smoothstep(0.05, 0.35, dot(wide, vec3(0.4)))) * smoothstep(420.0, 250.0, abs(p.x));
     vec3 nn = normalize(mix(N, gN, pave * 0.86)), H = reflect(-V, nn); float fr = 0.045 + 0.955 * pow(1.0 - clamp(dot(nn, V), 0.0, 1.0), 5.0);
-    vec3 dif = (glow * 1.75 + wide * 0.75) * up * (0.55 + 0.45 * nn.y) + EARTHSHINE * 0.085 * max(dot(nn, uEarth) * 0.6 + 0.4, 0.0);
+    vec3 dif = (glow * 1.75 + wide * 0.75) * up * (0.55 + 0.45 * nn.y) + EARTHSHINE * 0.26 * max(dot(nn, uEarth) * 0.8 + 0.2, 0.0);
     float ao = clamp((fieldAt(p.xz).g + 200.0) * 0.01, 0.0, 1.0); dif *= 1.0 - 0.88 * ao; vec3 c2 = alb * mix(1.65, 0.55, pave) * dif;
     vec2 h = normalize(H.xz + 1e-4); vec3 mir = cityGlow(p.xz + h * 26.0, 1.0) * 0.8 + cityGlow(p.xz + h * 74.0, 2.0) * 0.9 + cityGlow(p.xz + h * 170.0, 3.0) * 0.9; c2 += mir * fr * pave * 0.75 * (1.0 - 0.7 * ao);
     float alive = 1.0; if (uWave.x >= 0.0) { float w = uWave.x - length(p.xz - uCore.xz) / 700.0; alive = w > 0.0 ? 0.0 : 1.0 + 2.5 * exp(w * 5.0) + 0.8 * step(0.5, h11(floor(uT * 24.0))); }

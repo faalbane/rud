@@ -11,7 +11,7 @@ const FAR = 384_400;
 const COUNT = Object.keys(FAILSAFE).length;
 
 export class Gauges {
-  private meltAt: Vec3 | null = null; private digit = -1; private digitAt = 0; private meltA = 0;
+  private meltAt: Vec3 | null = null; private digit = -1; private digitAt = 0; private meltA = 0; private meltY = 0;
   private notes: { label: string; at: number; down: number }[] = [];
   private shown = 0; private nudgeAt = -9; private moonA = 0;
   reset(): void { this.meltAt = null; this.digit = -1; this.meltA = this.shown = this.moonA = 0; this.notes.length = 0; this.nudgeAt = -9; }
@@ -22,16 +22,20 @@ export class Gauges {
   get alarm(): number { return this.meltA; }
 
   /** Goes under everything else: brackets on whatever is making that noise. */
-  source(c: Ctx, st: Stage): void { const m = this.meltAt; if (!m || !this.meltA || st.now % 0.24 > 0.15 || !st.project(m[0], m[1], m[2])) return; const b = clamp((50 * st.H) / st.d, 18, 90); c.save(); c.globalAlpha *= this.meltA; c.beginPath(); corners(c, st.x, st.y, b, b * 0.4); cased(c, RED, 2.6); c.restore(); }
+  source(c: Ctx, st: Stage): void { const m = this.meltAt; if (!m || !this.meltA || st.now % 0.24 > 0.15 || !st.project(m[0], m[1], m[2])) return; const b = clamp((50 * st.H) / st.d, 18, 90); if (!st.free(st.x - b, st.y - b, 2 * b, 2 * b)) return; c.save(); c.globalAlpha *= this.meltA; c.beginPath(); corners(c, st.x, st.y, b, b * 0.4); cased(c, RED, 2.6); c.restore(); }
+  /** Before any price tag is put there: where the countdown is going to stand. (x1, y1): lower right corner of the sum, which it keeps clear of. */
+  hold(st: Stage, sim: SimView, x1: number, y1: number): void {
+    const n = sim.meltdownIn ?? -1, { W, H } = st, k = st.tall ? st.p * 0.62 : Math.max(st.u, 0.6), late = 1 + (3 - clamp(Math.ceil(n), 0, 3)) * 0.13; if (n < 0) return;
+    this.meltY = Math.max(H * (st.tall ? 0.33 : st.small ? 0.42 : 0.36), x1 > W / 2 - 100 * k ? y1 + (40 + 158 * late) * k : 0); st.take(W / 2 - 180 * k, this.meltY - (158 * late + 34) * k, 360 * k, (158 * late + 90) * k); const th = Math.max(7, 13 * k); st.take(0, 0, W, th + 4); st.take(0, H - th - 4, W, th + 4);
+  }
   countdown(c: Ctx, st: Stage, sim: SimView): void {
     const n = sim.meltdownIn ?? -1, on = n >= 0, { W, H, now, dt } = st; this.meltA += ((on ? 1 : 0) - this.meltA) * Math.min(1, dt * (on ? 14 : 20)); if (this.meltA < 0.02) { this.meltA = 0; this.digit = -1; return; }
     const k = st.tall ? st.p * 0.62 : Math.max(st.u, 0.6), d = on ? Math.ceil(n) : 0; if (on && d !== this.digit) { this.digit = d; this.digitAt = now; }
     c.save(); c.globalAlpha *= this.meltA; const th = Math.max(7, 13 * k), run = (now * 46 * k) % (th * 2); // hazard tape, top and bottom
     for (const [y, s] of [[0, 1], [H - th, -1]] as const) { c.save(); c.beginPath(); c.rect(0, y, W, th); c.clip(); c.fillStyle = '#ffc21a'; c.fillRect(0, y, W, th); c.fillStyle = '#14100a'; c.beginPath(); for (let x = -th * 4 + run * s; x < W + th * 4; x += th * 2) { c.moveTo(x, y + th); c.lineTo(x + th, y + th); c.lineTo(x + th * 2, y); c.lineTo(x + th, y); } c.fill(); c.restore(); }
-    const age = now - this.digitAt, y = H * (st.tall ? 0.33 : st.small ? 0.42 : 0.36), pop = lerp(1.9, 1, easeOut(age / 0.18)), late = 1 + (3 - clamp(d, 0, 3)) * 0.13, shake = CALM ? 0 : (4 - clamp(d, 0, 3)) * 1.6 * k;
+    const age = now - this.digitAt, y = this.meltY, pop = lerp(1.9, 1, easeOut(age / 0.18)), late = 1 + (3 - clamp(d, 0, 3)) * 0.13, shake = CALM ? 0 : (4 - clamp(d, 0, 3)) * 1.6 * k;
     scrim(c, W / 2, y - 40 * k, 340 * k, 0.42, 0.7); c.save(); c.translate(W / 2 + Math.sin(now * 83) * shake, y + Math.cos(now * 71) * shake); c.scale(pop, pop); if (this.digit > 0) slam(c, st.dpr, String(this.digit), -5 * k, 0, 190 * k * late, 'red', { align: 'center' }); c.restore();
     slam(c, st.dpr, 'REACTOR', W / 2, y - 158 * k * late, 40 * k, 'white', { align: 'center' }); text(c, CALMING[clamp(this.digit - 1, 0, 3)], W / 2, y + 42 * k, Math.max(15, 25 * k), { align: 'center' }); c.restore();
-    st.take(W / 2 - 180 * k, y - 210 * k, 360 * k, 270 * k); st.take(0, 0, W, th + 4); st.take(0, H - th - 4, W, th + 4);
   }
 
   /** Things that have quietly stopped working. Nobody says why that matters. Returns the y below the last one. */
