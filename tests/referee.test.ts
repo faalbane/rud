@@ -80,6 +80,11 @@ test('ten thousand rows in one night: nothing takes long, the best are on the bo
   let t = NOW + 30_000, worst = 0; for (let k = 0; k < 6; k++) { const t0 = performance.now(); s.pass((t += 600)); worst = Math.max(worst, performance.now() - t0); } assert.equal(s.file.top[0].score, best); assert.equal(s.head.ranks.top.length, TOP); assert.ok(worst < 6000, `${worst.toFixed(0)} ms`); assert.ok(Object.values(s.file.places).every((l) => l.length === HERE));
 });
 
+test('copies are found among thousands without comparing everybody with everybody', () => {
+  const s = season(), like = 5_000_017, one = run('FIRST', 7e9, { at: NOW, like }); s.db.push(one); for (let i = 0; i < 6000; i++) s.db.push(run('N' + i, 1e9 + i * 1e5, { at: NOW + 10 + i })); s.db.push(run('THIEF', 71e8, { at: NOW + 7000, like, boom: 9 }));
+  const t0 = performance.now(); s.pass(NOW + 8000); const ms = performance.now() - t0; assert.equal(s.file.top[0].name, 'FIRST'); assert.ok(!s.file.recent.some((e) => e.name === 'THIEF')); assert.equal(s.file.recent.length, RECENT); assert.ok(ms < 8000, `${ms.toFixed(0)} ms`);
+});
+
 test('every place keeps its best runs, however small they are next to the others', () => {
   const s = season(); for (let i = 0; i < TOP + 5; i++) s.db.push(run('BIG' + i, 9e9 + i, { at: NOW + i, place: 2 })); for (let i = 0; i < HERE + 6; i++) s.db.push(run('SMALL' + i, 1e8 + i, { at: NOW + 300 + i, place: 4 }));
   s.db.push(run('SMALL0', 2e8, { at: NOW + 400, pub: 'someone', place: 4 }), run('LOST', 3e8, { at: NOW + 401, place: 4, where: 243 })); s.pass(NOW + 600); s.pass(NOW + 90_000); s.pass(NOW + 180_000);

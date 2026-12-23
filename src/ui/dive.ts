@@ -2,13 +2,14 @@
  * The dive: where you are and what gold costs there, signs on masts over the good targets, and a thin mark where you will hit. Every sign stands above the
  * middle third of the picture, however low its target lies, so the city itself stays free; the one you are about to hit turns gold.
  */
+import { DIVE } from '../config.ts';
 import type { HudFrame } from '../contracts.ts';
 import { visitorAt } from '../sim/visitors.ts';
 import type { PlaceLayout, StructureDef, Vec3, VisitorDef, Zone } from '../types.ts';
 import { isNowhere, placeInfo } from './atlas.ts';
 import { title } from './finale.ts';
 import { insured, moneyWords } from './format.ts';
-import { GOLD, TAU, cased, clamp, corners, easeOut, lerp, smooth, text, type Ctx, type Stage } from './ink.ts';
+import { CALM, GOLD, TAU, cased, clamp, corners, easeOut, lerp, pointer, smooth, text, type Ctx, type Stage } from './ink.ts';
 import { prefs } from './prefs.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -18,8 +19,8 @@ interface Target { z: Zone; name: string; price: string; worth: number; top: num
 const MOST = 5;
 
 export class Dive {
-  readonly impact: Vec3 = [0, 0, 0]; ok = false; private aim: Target | null = null; private eta = 0; private at: Vec3 = [0, 0, 0]; private of: PlaceLayout | null = null; private list: Target[] = []; private seen: VisitorDef | null = null; private bx = 0; private by = 0;
-  reset(): void { this.of = null; this.list = []; this.ok = false; this.aim = this.seen = null; this.eta = 0; }
+  readonly impact: Vec3 = [0, 0, 0]; ok = false; private aim: Target | null = null; private eta = 0; private at: Vec3 = [0, 0, 0]; private of: PlaceLayout | null = null; private list: Target[] = []; private seen: VisitorDef | null = null; private bx = 0; private by = 0; private shown = 0; private lost = 0; private stray = 0;
+  reset(): void { this.of = null; this.list = []; this.ok = false; this.aim = this.seen = null; this.eta = this.shown = this.lost = this.stray = 0; }
 
   /** What stands in and around each zone, at the price on the invoice. */
   private open(L: PlaceLayout): void {
@@ -52,6 +53,24 @@ export class Dive {
       t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + (t.price && Math.abs(px - t.x) > pw / 2 + 4 ? z : h) + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
       const s = 1 + 0.12 * t.hot; slam(c, dpr, t.name, t.x, t.y + z * 0.8, z * s, t.hot > 0.5 ? 'cash' : 'sign', { weight: 700, align: 'center' }); if (t.price) slam(c, dpr, t.price, t.x, t.y + z + pz * 0.8, pz * s, 'cash', { align: 'center' }); c.restore();
     }
+    this.shown = n;
+  }
+  /** Metres outside the map. */
+  private outside(f: HudFrame): number { const b = f.sim.layout.bounds, p = f.sim.rocket.pos; return Math.max(b.x0 - p[0], p[0] - b.x1, b.z0 - p[2], p[2] - b.z1); }
+  /** Far outside and still leaving: a moment later the ship turns round by itself (flight.ts does the same sum). True once, just before, so that somebody can say so. */
+  turning(f: HudFrame, dt: number): boolean {
+    const { layout: { bounds: b }, rocket: { pos: p, vel: v } } = f.sim, x = (b.x0 + b.x1) / 2 - p[0], z = (b.z0 + b.z1) / 2 - p[2], away = this.outside(f) > DIVE.OUTSIDE && v[0] * x + v[2] * z < 0.6 * Math.hypot(v[0], v[2]) * Math.hypot(x, z), was = this.stray, say = DIVE.STRAY - 0.6;
+    this.stray = away ? was + dt : Math.max(0, was - 2 * dt); return was < say && this.stray >= say;
+  }
+  /** No sign in the picture: an arrow at its edge says where the best of the town is, and how far. From the fields outside it points to the town itself. */
+  way(c: Ctx, st: Stage, f: HudFrame, a: number): void {
+    const T = this.list[0], { W, H, q, dpr, dt, now } = st; if (!T) return; const out = this.outside(f), town = out > 60, tx = T.z.x, ty = town ? 60 : T.top, tz = T.z.z, e = f.camera.matrixWorldInverse.elements, P = f.camera.projectionMatrix.elements, x = e[0] * tx + e[4] * ty + e[8] * tz + e[12], y = e[1] * tx + e[5] * ty + e[9] * tz + e[13], d = -(e[2] * tx + e[6] * ty + e[10] * tz + e[14]), front = d > 1, nx = front ? (x * P[0]) / d : 0, ny = front ? (y * P[5]) / d : 0, mid = front && Math.abs(nx) < 0.94;
+    this.lost = clamp(this.lost + (this.shown || (mid && Math.abs(ny) < 1) ? -4 : 1) * dt, 0, 0.6); const v = a * smooth((this.lost - 0.25) / 0.3); if (v <= 0.01) return;
+    const p = f.sim.rocket.pos, far = Math.hypot(tx - p[0], tz - p[2]), name = town ? (placeInfo(f.sim.place)?.name ?? f.sim.layout.def?.name ?? T.name).toUpperCase() : T.name, sub = far > 950 ? `${(far / 1000).toFixed(1)} km` : `${Math.round(far / 50) * 50} m`, z = Math.max(18, 3.5 * q), s = z * 0.74, r = 1.7 * q + 4, w = Math.max(slamWidth(name, { weight: 700 }) * z, slamWidth(sub, { weight: 700 }) * s), left = x < 0, push = CALM ? 0 : (0.5 + 0.5 * Math.sin(now * 6)) * 0.7 * q, color = out > DIVE.OUTSIDE ? GOLD : '#fff';
+    c.save(); c.globalAlpha *= v; const words = (wx: number, wy: number, align: 'left' | 'center' | 'right') => { slam(c, dpr, name, wx, wy, z, 'sign', { weight: 700, align }); slam(c, dpr, sub, wx, wy + s * 1.02, s, 'sign', { weight: 700, align }); };
+    if (mid) { const px = clamp(((nx + 1) * W) / 2, W * 0.24, W * 0.76), py = ny < 0 ? H - st.mb - (f.touch ? (st.tall ? 210 : 40) : 10 * q) : st.mt + 12 * q; pointer(c, px, py + push * (ny < 0 ? 1 : -1), r, ny < 0 ? Math.PI / 2 : -Math.PI / 2, color); words(px, ny < 0 ? py - r * 1.5 - s : py + r * 1.3 + z, 'center'); st.take(px - w / 2 - 6, ny < 0 ? py - r * 1.5 - s - z : py - r, w + 12, z + s + r * 2.6); }
+    else { const px = left ? st.ml * 0.6 + r + push * -0.5 : W - st.mr * 0.6 - r + push * 0.5, py = H * 0.47; pointer(c, px, py, r, left ? Math.PI : 0, color); words(left ? px + r * 1.7 : px - r * 1.7, py - s * 0.2, left ? 'left' : 'right'); st.take(left ? 0 : px - r * 1.7 - w - 6, py - z * 1.2, w + r * 2.7 + 12 + st.ml, z * 1.2 + s * 1.3); }
+    c.restore();
   }
 
   /** "NEW YORK, GOLD $5.9 BILLION": large for a moment, then the same line keeps still in its corner. Returns the y below. age: seconds since the arrival. */

@@ -22,7 +22,7 @@ import { pad } from './input.ts';
 import { Messages } from './messages.ts';
 import './remarks.ts';
 import { Signs } from './signs.ts';
-import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
+import { slam, slamWidth, tidyLetters, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
 import { voyage } from './voyage.ts';
@@ -39,7 +39,7 @@ export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
   /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
   let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
-  const reset = () => { for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
+  const reset = () => { tidyLetters(); for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
 
   const events = (f: HudFrame) => {
     const { sim } = f;
@@ -59,7 +59,7 @@ export function createHud(): Hud {
       const plate = (word: string, x: number, bw: number) => { c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + bw, y); c.lineTo(x + bw - s, y + h); c.lineTo(x, y + h); c.closePath(); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.75)'; c.stroke(); slam(c, dpr, word, x + bw / 2, y + h / 2 + z * 0.35, z, 'sign', { align: 'center' }); st.take(x, y, bw, h); };
       plate('RETRY', x, bw); pad.retry = { x: x - 4, y: y - 4, w: bw + 8, h: h + 8 }; if (tour) { const iw = slamWidth('INVOICE') * z + 30; plate('INVOICE', x - iw - 4, iw); } // a tap anywhere else does that
     }
-    else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, y = st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const kw = cap * 2.3, tw = slamWidth('INVOICE') * z, x2 = x - cap * 1.1 - tw - kw - cap * 0.25; keycap(c, 'SPACE', x2, y - cap * 0.86, kw, cap, false); slam(c, dpr, 'INVOICE', x2 + kw + cap * 0.25, y, z, 'sign'); st.take(x2 - 6, 0, W, y + cap * 0.4); } }
+    else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, low = st.tall && !tour, y = low ? st.H - st.mb - 8.5 * q : st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); if (low) st.take(x - 6, y - cap, W, cap * 1.5); /* upright the sum needs the whole width up there */ else st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const kw = cap * 2.3, tw = slamWidth('INVOICE') * z, x2 = x - cap * 1.1 - tw - kw - cap * 0.25; keycap(c, 'SPACE', x2, y - cap * 0.86, kw, cap, false); slam(c, dpr, 'INVOICE', x2 + kw + cap * 0.25, y, z, 'sign'); st.take(x2 - 6, 0, W, y + cap * 0.4); } }
     c.restore();
   };
   /** How far above the lower edge the last five seconds stand: over the thumbs, or over the crashbreaker of an upright video. */
@@ -92,14 +92,15 @@ export function createHud(): Hud {
         if (f.clip && !crashed && sim.world === 'orbit') { title(c, st, f, 1 - docking); line = H * 0.36; side = null; } // the first picture of a video is its cover
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; side = null; }
         if (sim.world === 'city' && !crashed) { // entry and dive
-          const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, 'left');
-          if (sim.phase === 'approach' || t > 0.6) { const d = sim.phase === 'approach' ? clamp(sim.phaseTime * 3) : 0; dive.predict(f); dive.mark(c, st, f, d); dive.signs(c, st, Math.max(d, clamp((t - 0.6) * 2.5))); dive.visitors(c, st, f, d); }
+          const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); const bar = !up && !f.clip && sim.phase === 'approach' ? Math.max(24, z * 1.15) : 0; /* with a keyboard nothing else says what is left in the tank; on a phone it is the ring round the button */ if (bar) cockpit.tank(c, st, f, st.ml + 1, H - st.mb - bar, z * 7.6, Math.max(6, q * 0.95)); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1 - bar * 1.3, z); st.take(0, up ? y : H - st.mb - z * 1.4 - bar * 1.3, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, 'left');
+          if (sim.phase === 'approach' || t > 0.6) { const d = sim.phase === 'approach' ? clamp(sim.phaseTime * 3) : 0; dive.predict(f); dive.mark(c, st, f, d); dive.signs(c, st, Math.max(d, clamp((t - 0.6) * 2.5))); if (sim.phase === 'approach' && !f.clip) { dive.way(c, st, f, d); if (dive.turning(f, dt)) said.say('TURNING BACK', 'Home is where the invoice is.', { style: 'white', rank: 3, k: 0.8, hold: 2.8 }); } dive.visitors(c, st, f, d); }
         }
         let moonY = 0; if (sim.world === 'moon') { // the same places as round the Earth: figures and fuel at the lower left, or up where thumbs do not cover them
           if (!crashed) { const z = up ? Math.max(20, 3.7 * q) : 4.7 * q, by = up ? st.mt + z * 2.35 : H - st.mb - 5.2 * q, bw = (up ? 30 : 36) * q; cockpit.tank(c, st, f, st.ml, by, bw, up ? Math.max(7, q) : 1.7 * q); cockpit.figures(c, st, f, st.ml, up ? st.mt + z * 0.86 : by - 3.4 * q, z, up); st.take(0, up ? 0 : by - 9.4 * q, st.ml + Math.max(bw, z * 6.4), up ? by + z : H); }
           const low = crashed ? easeOut((now - crashAt - 0.2) / 0.4) * (tall ? tally.box.y1 + 1.5 * q - st.mt : f.touch ? 56 : Math.max(18, 3.4 * q) * 1.75) : 0; line = H * 0.3; // once it is a crash the sum or RETRY stands there
           moonY = gauges.moon(c, st, sim, W - st.mr - (quit && !tall && !crashed ? quit.w + 10 : 0), (tall && quit ? quit.y + quit.h + 6 : tall ? st.mt : top) + low, 1 - tourA); if (!crashed) tags.moon(c, st, f, hull(f, STACK.RADIUS, 0.4));
         }
+        if (crashed && said.busy && tall && sim.world === 'moon') st.take(W / 2 - 26 * q, moonY + q, 52 * q, 13 * q); // a remark stands there in a moment: no label may
         if (crashed) { line = crash(c, f, hands, watching); side = null; if (tall && sim.world === 'moon') line = Math.max(line, moonY + 1.5 * q); }
         if (crashed && !tour) gauges.countdown(c, st, sim); if (!tour) gauges.notices(c, st, st.ml, H * (tall ? 0.36 : 0.42));
         const hint = f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q, late = crashed && !settled && sim.crashLeft > 0 && sim.crashLeft <= 5, low = H - st.mb - floor + Math.max(f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? (f.clip && tall ? 17 : 9) : 3) * q, late ? rise(f, watching) + Math.max(52, 13.5 * q) + q : 0); // what was picked up stands above the hint, if there is one, above the buttons of a replay and above the last seconds

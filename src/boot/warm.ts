@@ -144,6 +144,10 @@ export class Warmer {
   /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. later: names of materials that the very first picture can do without. */
   constructor(private E: Engine, private work: Backlog, private off = false, private later: RegExp | null = null) { let ok = nothing; this.stood = new Promise((x) => { ok = x; }); this.stands = ok; this.slow = !off && isSlow(E.renderer.getContext() as WebGL2RenderingContext); work.onDry = (now) => { for (const b of this.open) b.cost = Math.round((now - b.drawn) * 10) / 10; this.open.length = 0; }; }
   readonly slow: boolean;
+  /** Firefox on Windows: every program stops the picture for as long as it takes. So streets and countryside keep their small editions, and the Earth has only the full one. */
+  private get single(): boolean { return this.slow && !this.E.askable; }
+  /** The driver has heard of something of it. */
+  heard(of: string): boolean { for (const b of this.asked.values()) if (b.of === of) return true; return false; }
   /** Programs that have been asked for and not been drawn yet. */
   get pending(): number { let n = 0; for (const b of this.asked.values()) if (!b.drawn) n++; return n; }
 
@@ -154,7 +158,7 @@ export class Warmer {
   /** The same for a module that has just been made, along with everybody else's: plain editions first, then the rest in the order of need (rank), then what shadows are drawn with; full editions not before LAUNCH works, on a small machine not before the town stands. Come as early as you can: the materials have to hang on meshes, nothing else has to be there. */
   want(o: THREE.Object3D, of: string, rank: number): void {
     if (this.off) return; shareLight(o); const W = this.wishes;
-    for (const m of this.veil(drawables(o))) { const two = this.slow && materials(m).map((x) => x.userData.plain as true | number | undefined).find((x) => x); W.push({ m, of, rank: two ? 0 : rank, what: 'mesh' }); if (two) void this.when(two).then(() => { W.push({ m, of, rank: two === true ? FULL : two, what: 'full' }); this.go(); }); if (m.castShadow && this.mask(m) & 1) W.push({ m, of, rank: rank + SHADE, what: 'shadow' }); }
+    for (const m of this.veil(drawables(o))) { const two = this.slow && !this.single && materials(m).map((x) => x.userData.plain as true | number | undefined).find((x) => x); W.push({ m, of, rank: two ? 0 : rank, what: 'mesh' }); if (two) void this.when(two).then(() => { W.push({ m, of, rank: two === true ? FULL : two, what: 'full' }); this.go(); }); if (m.castShadow && this.mask(m) & 1) W.push({ m, of, rank: rank + SHADE, what: 'shadow' }); }
     this.go();
   }
   /** The town is complete (stage.ts), if perhaps a little plain: time for the rest. */
@@ -170,7 +174,7 @@ export class Warmer {
     } finally { this.asking = false; }
   }
   /** Before every order to the driver, once there are frames to be drawn: one per frame, and never more than a few under way. (Direct3D takes its orders without a hitch.) */
-  private *turn(): Work { if (this.work.pace === 'blank') { yield; return; } while (this.busy() >= (this.slow ? FEW : MANY)) yield pause(8); yield this.slow ? undefined : 'card'; }
+  private *turn(): Work { if (this.work.pace === 'blank') { yield; return; } while (this.busy() >= (!this.E.askable ? 1 : this.slow ? FEW : MANY)) yield pause(8); yield this.slow && this.E.askable ? undefined : 'card'; }
   /** Programs the driver is working on. */
   private busy(): number { let n = 0; for (const [p, b] of this.asked) if (!b.linked) { if (p.isReady()) b.linked = performance.now(); else n++; } return n; }
 
@@ -226,7 +230,8 @@ export class Warmer {
   /** Meshes the driver has heard of, and which edition of their materials. */
   private met = new WeakMap<Drawable, string>();
   private compile(m: Drawable, of: string): void {
-    if (this.slow) for (const x of materials(m)) if (x.userData.plain && !this.fine.has(x)) { let r = this.rough.get(x); if (!r) { this.rough.set(x, (r = { full: null, meshes: new Set(), of })); edition(x, true); void this.work.add(`${of}: finer`, FINER, this.finer(x, r)).catch((e: unknown) => console.warn('[warm] finer', e)); } r.meshes.add(m); }
+    if (this.single) { for (const x of materials(m)) if (x.userData.plain === true) edition(x, true); }
+    else if (this.slow) for (const x of materials(m)) if (x.userData.plain && !this.fine.has(x)) { let r = this.rough.get(x); if (!r) { this.rough.set(x, (r = { full: null, meshes: new Set(), of })); edition(x, true); void this.work.add(`${of}: finer`, FINER, this.finer(x, r)).catch((e: unknown) => console.warn('[warm] finer', e)); } r.meshes.add(m); }
     this.met.set(m, version(m)); if (this.mask(m) & 1) materials(m).forEach(encodeOutput);
     const { renderer: r, scene, camera } = this.E, was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
     r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);

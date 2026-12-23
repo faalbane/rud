@@ -119,12 +119,12 @@ export class Game implements GameHost, ReplayHost {
    */
   private *inked(sim: SimView, events: readonly SimEvent[], camera: THREE.PerspectiveCamera, replay: boolean): Work {
     const c = document.createElement('canvas'), ink = c.getContext('2d')!, hud = createHud(), { w, h } = this, k = (c.width = this.sheet.width) / w; c.height = this.sheet.height; ink.setTransform(k, 0, 0, k, 0, 0);
-    for (let i = 0; i < 8; i++) {
+    try { for (let i = 0; i < 8; i++) {
       yield 'program'; if (RULES[this.state].hud && (!replay || this.state !== 'flight')) return; // the real one is up already
       ink.save(); ink.beginPath(); ink.rect(i % 2 ? w / 2 : 0, ((i >> 1) * h) / 4, w / 2, h / 4); ink.clip();
       hud.draw(ink, { pins: replay ? [] : this.stage.pins(this.ctx, w, h), sim, events: i ? NONE : events, camera, mode: 'chase', w, h, realDt: 0.1, time: this.clock, tour: null, touch: this.input.touch, clip: false, replay, playerName: '', inset: this.inset });
       ink.restore(); this.ink.drawImage(c, 0, 0, 1, 1); this.smudged = true;
-    }
+    } } finally { c.width = c.height = 0; } // as large as the screen, and browsers take their time to give a canvas back
   }
   /** This place is probably next: its plan, its physics, and behind them its streets and houses. The newest call wins. */
   private prepare(place: number): void {
@@ -325,13 +325,13 @@ export class Game implements GameHost, ReplayHost {
   }
   clipHost(): ClipHost {
     return {
-      begin: async (code, name, w, h, audio) => {
+      begin: async (code, name, w, h, audio, signal) => {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
         const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), how = isWebKit() ? PAINT : undefined /* a film is read back frame by frame: Safari paints it better without its graphics process */, ink = sheet.getContext('2d', how)!; ink.setTransform(k, 0, 0, k, 0, 0);
-        if (audio) await loadAudioAssets().catch(() => {}); const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
+        if (audio) await loadAudioAssets().catch(() => {}); if (signal?.aborted) { film.dispose(); sound.run(); throw signal.reason as Error; } /* cancelled, and perhaps already on another flight: hands off */ const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
         this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d', how)!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
-        this.state = 'clip'; this.engine.eager = this.engine.build.impatient = true; this.engine.setFixed({ w, h }); await this.stage.finish(this.placeOf(r)); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
+        this.state = 'clip'; this.stage.work.pace = 'blank'; /* no frames now, and what is still to be built must not wait for them */ this.engine.eager = this.engine.build.impatient = true; this.engine.setFixed({ w, h }); await Promise.race([this.stage.finish(this.placeOf(r)), ...(signal ? [new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason as Error), { once: true }))] : [])]); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
       frame: (t, dt) => { const c = this.clip!; this.clipFrame(c, t, dt); return c.canvas; },
       end: () => this.endClip(),

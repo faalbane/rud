@@ -16,8 +16,9 @@ function aloud(on: boolean): void {
 
 export const sound = {
   ctx: null as AudioContext | null,
-  /** The first one waits until the browser has woken the sound card: a tenth of a second here, half of one on the Mac of the tests. So it is opened while the still stands, not between the key and the rocket. It sleeps until somebody touches something. */
-  open(): AudioContext | null { if (!sound.ctx) try { sound.ctx = new AudioContext({ latencyHint: 'interactive' }); performance.mark('rud:sound'); } catch { return null; } return sound.ctx; },
+  /** The first one waits until the browser has woken the sound card: a tenth of a second here, half of one on the Mac of the tests. So it is opened while the still stands, not between the key and the rocket. It sleeps until somebody touches something.
+   *  A fiftieth of a second ahead: with 'interactive' (a two hundredth) the sound of a busy Mac had eight holes a minute, with this none, and nobody sees that the bang is 40 ms later. */
+  open(): AudioContext | null { if (!sound.ctx) try { sound.ctx = new AudioContext({ latencyHint: 0.02 }); performance.mark('rud:sound'); } catch { return null; } return sound.ctx; },
   /** Call from a gesture: browsers only allow sound after one, and it may well be LAUNCH, pressed long before the game is here. iOS also needs it again after every interruption. */
   unlock(): AudioContext | null { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return null; const ctx = sound.open(); woken ||= !!ctx; sound.run(); return ctx; },
   /** Whenever something changes: it runs while somebody can hear it, not behind another tab and not with the sound off. */
