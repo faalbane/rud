@@ -33,6 +33,8 @@ function some(m: Caster): Caster {
 
 /** Half sizes (m) a map may have; discrete, so that the edges of shadows do not crawl while the camera breathes. */
 const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
+/** From this half size on a map holds the whole town, seen from high up. A car would be two texels in it, and all cars together have more triangles than the rest: they stay out. */
+const WHOLE = 700;
 const pick = (want: number, now: number): number => { const s = SIZES.find((x) => x >= want) ?? SIZES[SIZES.length - 1]; return s > now || want < now * 0.68 ? s : now; };
 
 export class Shadows {
@@ -102,6 +104,7 @@ export class Shadows {
     const { r, gl, ball, t } = this, S = r.state, w = cam.right, h = cam.top, e = cam.matrixWorldInverse.elements;
     S.bindFramebuffer(gl.FRAMEBUFFER, into); S.viewport(this.v4.set(0, 0, size, size)); S.setScissorTest(false); S.buffers.depth.setMask(true); S.buffers.depth.setClear(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.firsts = 0;
     for (const m of what) {
+      if (w >= WHOLE && m.parent?.name === 'cars') continue;
       if (m.frustumCulled) {
         const g = m.geometry; if (m.boundingSphere !== undefined) { if (m.boundingSphere === null) m.computeBoundingSphere!(); ball.copy(m.boundingSphere!); } else { if (g.boundingSphere === null) g.computeBoundingSphere(); ball.copy(g.boundingSphere!); }
         ball.applyMatrix4(m.matrixWorld); if (ball.radius < least) continue; t.copy(ball.center); const x = e[0] * t.x + e[4] * t.y + e[8] * t.z + e[12], y = e[1] * t.x + e[5] * t.y + e[9] * t.z + e[13]; if (Math.abs(x) - ball.radius > w || Math.abs(y) - ball.radius > h) continue;
