@@ -1,6 +1,6 @@
 /**
  * Where instances live. One Store per size of quad list (1, 8, 32) and program. Its one buffer on the card has three parts:
- *   fixed   what stands there after load(), sorted by group (0 always drawn, 1 / 2 / 3 only nearer and nearer), within a group by unit (= building, or block of the outer town)
+ *   fixed   what stands there after load(), sorted by group (0 always drawn, CROWN too, but never into the wide shadow map; 1 / 2 / 3 only nearer and nearer), within a group by unit (= building, or block of the outer town)
  *   pages   what the crash adds: opened walls, rubble, stumps; handed out to units in pages of 32. Those of single rectangles are drawn straight from here: tens of thousands, but nothing to copy
  *   view    copies of what is in view, and behind them of what throws shadows into the crisp map. Looking at a few thousand instances one by one takes less than a tenth of a millisecond, and leaves a quarter of what the buildings in view are made of.
  * An instance is twelve 32 bit numbers, see glsl.ts.
@@ -8,13 +8,15 @@
 import * as THREE from 'three';
 import { MODE } from './glsl.ts';
 
-export const W = 12, GROUPS = 4, PAGE = 32, UNITS = 1500; const SPARE = 5;
+export const W = 12, GROUPS = 5, PAGE = 32, UNITS = 1500; const SPARE = 5;
+/** Group of what runs round a roof: a line in the picture from any distance, nothing in a shadow map with half a metre to a texel. It stands second, so the groups after it move up by one. */
+export const CROWN = 9;
 const fl = new Float32Array(1), un = new Uint32Array(fl.buffer);
 export const bits = (x: number): number => { fl[0] = x; return un[0]; };
 const s16 = (x: number): number => Math.round(Math.max(-1, Math.min(1, x)) * 32767) & 0xffff;
 
 export class Store {
-  readonly u: Uint32Array; readonly f: Float32Array; readonly buf: THREE.InstancedInterleavedBuffer; n = 0; readonly start: Uint32Array[] = []; readonly count: Uint16Array[] = []; readonly groupN = [0, 0, 0, 0];
+  readonly u: Uint32Array; readonly f: Float32Array; readonly buf: THREE.InstancedInterleavedBuffer; n = 0; readonly start: Uint32Array[] = []; readonly count: Uint16Array[] = []; readonly groupN = [0, 0, 0, 0, 0];
   /** What was added and is not sorted yet: only there while a place is being loaded. */ private tmp = new Uint32Array(0); private tf = new Float32Array(0); private tg = new Uint8Array(0); private tu = new Uint16Array(0); private pagesUsed = 0; private head: Int32Array; private tail: Int32Array; private next: Int32Array; private fill: Uint8Array; private lo = 1e9; private hi = 0; readonly viewAt: number; readonly backAt: number; /** In view; near the crisp shadow map. */ seen = 0; cast = 0; lost = 0;
   constructor(readonly quads: number, readonly fixed: number, readonly pages: number, readonly view: number, readonly behind = 0) {
     const total = fixed + pages * PAGE + view + behind; this.u = new Uint32Array(total * W); this.f = new Float32Array(this.u.buffer); this.viewAt = fixed + pages * PAGE; this.backAt = this.viewAt + view; this.buf = new THREE.InstancedInterleavedBuffer(this.u, W); this.buf.setUsage(THREE.DynamicDrawUsage);
@@ -35,7 +37,7 @@ export class Store {
     u[o] = a0; u[o + 1] = a1; u[o + 2] = a2; u[o + 3] = a3; f[o + 4] = x; f[o + 5] = y; f[o + 6] = z; f[o + 7] = sx; f[o + 8] = sy; f[o + 9] = sz; u[o + 10] = s16(qx) | (s16(qy) << 16); u[o + 11] = s16(qz) | (s16(qw) << 16);
   }
   add(unit: number, group: number, a0: number, a1: number, a2: number, a3: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, qx: number, qy: number, qz: number, qw: number): void {
-    if (this.n >= this.fixed) { this.lost++; return; } const i = this.n++; this.tg[i] = group; this.tu[i] = unit; Store.write(this.tmp, this.tf, i * W, a0, a1, a2, a3, x, y, z, sx, sy, sz, qx, qy, qz, qw);
+    if (this.n >= this.fixed) { this.lost++; return; } const i = this.n++; this.tg[i] = group === CROWN ? 1 : group ? group + 1 : 0; this.tu[i] = unit; Store.write(this.tmp, this.tf, i * W, a0, a1, a2, a3, x, y, z, sx, sy, sz, qx, qy, qz, qw);
   }
   /** Sorts what was added into place. */
   *settle(): Generator<void, void, void> {
@@ -72,7 +74,7 @@ export class Store {
     const x = Math.max(-b[0], b[3]) * Math.abs(f[o + 7]), y = Math.max(-b[1], b[4]) * Math.abs(f[o + 8]), z = Math.max(-b[2], b[5]) * Math.abs(f[o + 9]); return (this.rad[i] = Math.sqrt(x * x + y * y + z * z));
   }
   /**
-   * Copies whatever of these units still stands and lies inside four planes (P: normal and distance, four times) to `at`, in the order given, and says how many that were. Groups up to lod[unit]. What rides a falling part of a building may be anywhere and always comes along; loose bodies are looked up, with SPARE metres to go until somebody looks again.
+   * Copies whatever of these units still stands and lies inside four planes (P: normal and distance, four times) to `at`, in the order given, and says how many that were. The first lod[unit] groups. What rides a falling part of a building may be anywhere and always comes along; loose bodies are looked up, with SPARE metres to go until somebody looks again.
    * slope: how much wider the planes open per metre from the eye E. least: smallest radius per metre of distance that is worth drawing; small: smallest radius at all.
    */
   gather(units: Uint16Array, to: number, lod: Uint8Array, P: Float64Array, E: Float64Array, slope: number, least: number, small: number, at: number, room: number): number {

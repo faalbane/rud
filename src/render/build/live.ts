@@ -3,11 +3,11 @@ import type * as THREE from 'three';
 import type { BodyState, PlaceLayout, SimEvent, SimView, StructureDef, Vec3 } from '../../types.ts';
 import type { FrameCtx } from '../module.ts';
 import { KIND, MODE } from './glsl.ts';
-import { lowest, type Patches, Ruins, type Slots } from './ruin.ts';
+import { lowest, type Patches, Ruins, type Slots, wallOf } from './ruin.ts';
 import { type Store, UNITS, W } from './store.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { houseHue, onFace, partyWall, slopes, shaderSeed } from './dress.ts';
-import { type Block, cellOn, colour, containerTint, FACES, has, local, pack, type Pen, type Placed, planeOf } from './town.ts';
+import { type Block, cellOn, colour, containerTint, FACES, has, local, pack, type Pen, type Placed, planeOf, SIDES } from './town.ts';
 import type { View } from './view.ts';
 
 /** Cells from here on are not real: 1,000 for loose bodies, then one that never breaks. */
@@ -18,6 +18,8 @@ const GLASS: Partial<Record<StructureDef['style'], number>> = { glass: 2.6, reta
 interface Beam { t: number; long: number; low: Vec3; up: Vec3; axis: Vec3; angle: number; x: number; z: number; }
 interface Heap { at: Placed[]; /** Sizes of the pieces when all of them have arrived, three each. */ size: number[]; b: Block; x: number; z: number; key: number; amount: number; shown: number; }
 const RUBBLE = [pack(0.33, 0.325, 0.31), pack(0.25, 0.245, 0.235), pack(0.38, 0.365, 0.335), pack(0.29, 0.275, 0.25)], STEEL = [pack(0.085, 0.09, 0.10), pack(0.13, 0.075, 0.05), pack(0.17, 0.17, 0.175), pack(0.20, 0.085, 0.04)], PLANK = [pack(0.33, 0.24, 0.145), pack(0.24, 0.14, 0.08)];
+/** Carpets and curtains. */
+const CLOTH = [pack(0.19, 0.055, 0.045), pack(0.09, 0.12, 0.17), pack(0.30, 0.26, 0.19), pack(0.10, 0.13, 0.09), pack(0.36, 0.34, 0.30), pack(0.24, 0.17, 0.09), pack(0.16, 0.15, 0.15)];
 const H = Math.SQRT1_2, N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 export class Live {
@@ -72,9 +74,15 @@ export class Live {
   private open(b: Block, c: number, ix: number, iy: number, iz: number, f: number): void {
     const { s } = b, pen = this.pen.at(b, s.id), [layer, u, v] = cellOn(s, f, ix, iy, iz), plane = planeOf(s, f, layer), h = dice(c, f, 77), hue = colour(b.look.wall); pen.wall(f === 2 || f === 3 ? KIND.floor : KIND.torn, f, c, plane, u, v, 1, 1);
     if (s.look === 'mansard' && f !== 2 && f !== 3 && !has(s, ix, iy + 1, iz)) partyWall(pen, f, plane, (iy + 1) * s.sy, u, c);
-    if (f === 3 || pen.st.k32.left < 50) return; if (f === 2) { if (d0(h) < 0.5) { const y = (iy + 1) * s.sy, x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, k = 0.55 + 0.4 * d1(h); const e = { yaw: d2(h) * 6.28, tint: hue }, w = Math.min(s.sx, s.sz) / 8.4 * k * 1.15, name = 'heap_' + heapOf(s); pen.part(name, c, x, y - 0.03, z, w, w * 0.8, w, e); pen.part(name + '_b', c, x, y - 0.03, z, w, w * 0.8, w, { ...e, meshlet: h & 1 }); } return; }
-    const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, [x, z] = onFace(s, f, plane, (u + 0.5) * w - half, 0), kind = s.mat === 'brick' ? 'brick' : s.mat === 'wood' || s.style === 'house' ? 'wood' : 'frame', e = { yaw: FACES[f].q, tint: hue };
-    pen.part('torn_' + kind, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e); if (d0(h) < 0.75) pen.part(`torn_${kind}_b`, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e);
+    if (pen.st.k32.left < 50) return; const frame = s.mat !== 'brick' && s.mat !== 'wood' && s.style !== 'house', x0 = (ix + 0.5 - s.nx / 2) * s.sx, z0 = (iz + 0.5 - s.nz / 2) * s.sz, wide = Math.min(s.sx, s.sz) / 7.5;
+    if (f === 3) { if (frame && d0(h) < 0.6) pen.part('tear_under', c, x0, iy * s.sy, z0, s.sx / 7.5, 1, s.sz / 7.5, { yaw: Math.floor(d1(h) * 4) * Math.PI / 2 * (s.sx === s.sz ? 1 : 2) }); return; }
+    if (f === 2) { // the floor lies open: heaps, stumps of columns, and here and there the foot of the storey that stood on it
+      const y = (iy + 1) * s.sy; if (d0(h) < 0.5) { const k = 0.55 + 0.4 * d1(h), e = { yaw: d2(h) * 6.28, tint: hue }, w = wide * 7.5 / 8.4 * k * 1.15, name = 'heap_' + heapOf(s); pen.part(name, c, x0, y - 0.03, z0, w, w * 0.8, w, e); pen.part(name + '_b', c, x0, y - 0.03, z0, w, w * 0.8, w, { ...e, meshlet: h & 1 }); }
+      if (frame && d1(h) < 0.4) pen.part(`ruin_stump_${h & 1}`, c, x0 + s.sx * (d2(h) < 0.5 ? 0.42 : -0.42), y, z0 + s.sz * (d0(h) < 0.25 ? 0.42 : -0.42), 0.9, 0.5 + 0.7 * d2(h), 0.9, { yaw: d0(h) * 6.28 });
+      for (const g of SIDES) { const k = dice(c, g, 79), [dx, , dz] = FACES[g].n; if (has(s, ix + dx, iy, iz + dz) || d0(k) > 0.62 || iy + 1 >= s.ny) continue; const [l2, u2] = cellOn(s, g, ix, iy, iz), w = g < 2 ? s.sz : s.sx, [x, z] = onFace(s, g, planeOf(s, g, l2), (u2 + 0.5) * w - (g < 2 ? s.nz : s.nx) * w / 2, 0); pen.part(s.style === 'glass' ? 'ruin_wall_glass_0' : `ruin_wall_${wallOf(b)}_${k & 1}`, c, x, y, z, w / 7.5, s.sy / 7.4 * (0.55 + 0.6 * d1(k)), 1, { yaw: FACES[g].q, tint: hue }); }
+      return; }
+    const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, [x, z] = onFace(s, f, plane, (u + 0.5) * w - half, 0), kind = frame ? 'frame' : s.mat === 'brick' ? 'brick' : 'wood', e = { yaw: FACES[f].q, tint: hue }, n = dice(h, 3, 5), cloth = { ...e, tint: CLOTH[(n >>> 5) % CLOTH.length] }, put = (name: string): void => { pen.part(name, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, name.startsWith('tear_') ? cloth : e); };
+    put(kind === 'frame' && d0(n) < 0.7 ? `tear_edge_${n & 1}` : kind === 'brick' && d0(n) < 0.5 ? 'tear_edge_2' : 'torn_' + kind); if (d1(n) < 0.86) put(kind === 'frame' && d2(n) < 0.8 ? `tear_${Math.floor(d2(n) * 5)}` : kind === 'brick' && d2(n) < 0.55 ? 'tear_4' : `torn_${kind}_b`);
   }
   private hurt(c: number, glass: number, soot: number): void { const o = c * 4, g = Math.min(255, glass), t = Math.min(255, soot); if (g > this.cells[o + 2]) { this.cells[o + 2] = g; this.touched = true; } if (t > this.cells[o + 3]) { this.cells[o + 3] = t; this.touched = true; } }
   /** A blast breaks windows much further out than walls, and blackens what is close. */
