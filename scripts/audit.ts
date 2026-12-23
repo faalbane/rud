@@ -20,6 +20,16 @@ function pierce(a: StructureDef, b: StructureDef): boolean {
       if (bx >= 0 && by >= 0 && bz >= 0 && bx < b.nx && by < b.ny && bz < b.nz && (!b.mask || b.mask[bx + b.nx * (bz + b.nz * by)])) return true; } }
   return false;
 }
+/** Share of the straight dives (up to 40 degrees off the course, 14 to 62 degrees steep) that touch a sign before they touch anything else. */
+export function reach(L: PlaceLayout, p: { x: number; y: number; z: number }, course: number, wide = 40): number {
+  const tall = L.structures.filter((s) => Math.abs(s.x - p.x) < 900 && Math.abs(s.z - p.z) < 900 && s.y + s.ny * s.sy > p.y); let free = 0, all = 0;
+  for (let a = -wide; a <= wide; a += 5) for (let e = 14; e <= 62; e += 4) {
+    const h = ((course + a) * Math.PI) / 180, q = (e * Math.PI) / 180, dx = -Math.sin(h) * Math.cos(q), dy = Math.sin(q), dz = Math.cos(h) * Math.cos(q); let hit = false; all++;
+    for (const s of tall) { const c = Math.cos(s.yaw), n = Math.sin(s.yaw), top = s.y + s.ny * s.sy; for (let t = 4; t < 900; t += 3) { const y = p.y + dy * t; if (y > top) break; if (y < s.y) continue; const ex = p.x + dx * t - s.x, ez = p.z + dz * t - s.z, ix = Math.floor((ex * c - ez * n) / s.sx + s.nx / 2), iz = Math.floor((ex * n + ez * c) / s.sz + s.nz / 2), iy = Math.floor((y - s.y) / s.sy); if (ix < 0 || iz < 0 || ix >= s.nx || iz >= s.nz) continue; if (!s.mask || s.mask[ix + s.nx * (iz + s.nz * iy)]) { hit = true; break; } } if (hit) break; }
+    if (!hit) free++;
+  }
+  return free / all;
+}
 export function audit(L: PlaceLayout): string[] {
   const out: string[] = [], S = L.structures, at = (x: number, z: number) => `(${Math.round(x)}, ${Math.round(z)})`, name = (s: StructureDef) => `${s.name} ${at(s.x, s.z)}`;
   const over = (what: string, n: number, max: number) => { if (n > max) out.push(`${what}: ${n} of ${max}`); };

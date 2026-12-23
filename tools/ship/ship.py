@@ -5,7 +5,7 @@ import random
 
 R, TIP, NOSE, SKIRT, END = 1.4, -12., -6.4, 9.3, 12.; CUTS = (-2.9, 4.9); HULLZ = (-12., 9.6); USED = .9     # the hull fills this share of the texture's width, the bells the rest
 FIN_Z, FIN_R, FINS = -4.9, 1.50, (45, 135, 225, 315); LEGS = (0, 90, 180, 270); RING, PIVOT = .90, 9.75; ENG = [(0., 0.)] + [(RING * math.cos(math.radians(30 + 60 * i)), RING * math.sin(math.radians(30 + 60 * i))) for i in range(6)]
-HULL = M((1, 1, 1), .5, 0, 1); BELL = M((1, 1, 1), .4, 1, .5); STEEL = M('#a3a6a8', .38, 1); DSTEEL = M('#4a4c4f', .5, .8); TI = M('#77736e', .42, 1); BLK = M('#17181a', .55); CU = M('#b06a42', .34, 1); PIPE = M('#c2c5c7', .26, 1); WHT = M((.70, .69, .66), .42); BOOT = M('#2a2826', .85); INNER = M('#5f4d40', .55, .8)
+HULL = M((1, 1, 1), .5, 0, 1); BELL = M((1, 1, 1), .4, 1, .5); STEEL = M('#a3a6a8', .38, 1); DSTEEL = M('#6a6c6f', .5, .8); TI = M('#a09b93', .46, .55); BLK = M('#17181a', .55); CU = M('#b06a42', .34, 1); PIPE = M('#c2c5c7', .26, 1); WHT = M((.70, .69, .66), .42); BOOT = M('#2a2826', .85); INNER = M('#5f4d40', .55, .8)
 FOIL = M('#c79a4e', .3, 1); PRIMER = M('#7d8a58', .6); SKIN = M('#8d9093', .42, 1); FOAM = M('#b98d4a', .95); COPV = M('#141416', .35); YEL = M('#c79a16', .5); RED = M('#9c1c12', .5); SOOT = M('#15130f', .9)
 
 def prof(z):
@@ -76,9 +76,9 @@ def details(m):
     for a in (18, 162, 198, 342):                                                                          # thruster pods
         m.add(stand(box(.40, .26, .62, WHT, .07, 2), a, -6.05, .06))
         for x, z, rx, ry in ((.0, -.20, 0, 0), (.0, .12, 0, 0), (.17, .18, 0, 62), (-.17, .18, 0, -62)): m.add(stand(lathe([(.025, 0), (.055, .11), (.045, .11), (.012, .01)], 9, DSTEEL).rot('X', -90).rot('Z', -ry).at(x, .17, z), a, -6.05))
-    m.add(patch(-2.35, -1.35, math.radians(58), lambda t: .78, lambda t: .035, HULL, 6), uv=hull_uv)                    # the hatch
-    for s in (-.30, .30): m.add(stand(box(.05, .06, .26, DSTEEL, .012), 58 + math.degrees(.42 / R) * np.sign(s), -1.85 + s, .03))
-    m.add(stand(cyl(.16, .05, 20, STEEL, .012).rot('X', -90), 58, -1.62, .045)); m.add(stand(cyl(.115, .055, 20, M('#0b0f14', .05)).rot('X', -90), 58, -1.62, .046)); m.add(stand(tube([(-.13, .05, 0), (-.13, .11, .02), (.13, .11, .02), (.13, .05, 0)], .016, 6, YEL), 58, -2.12))
+    m.add(patch(-2.12, -1.12, math.radians(150), lambda t: .78, lambda t: .035, HULL, 6), uv=hull_uv)                    # the hatch
+    for s in (-.30, .30): m.add(stand(box(.05, .06, .26, DSTEEL, .012), 150 + math.degrees(.42 / R), -1.62 + s, .03))
+    m.add(stand(cyl(.16, .05, 20, STEEL, .012).rot('X', -90), 150, -1.39, .045)); m.add(stand(cyl(.115, .055, 20, M('#0b0f14', .05)).rot('X', -90), 150, -1.39, .046)); m.add(stand(tube([(-.13, .05, 0), (-.13, .11, .02), (.13, .11, .02), (.13, .05, 0)], .016, 6, YEL), 150, -1.89))
     for a, z in ((112, 1.1), (70, 6.3), (110, 2.9), (250, .4), (292, 5.6)): m.add(patch(z - .27, z + .27, math.radians(a), lambda t: .42, lambda t: .022, HULL, 3), uv=hull_uv)   # covers, screwed on
     for a in (72, 108, 252, 288): m.add(stand(lathe([(.11, 0), (.11, .07), (.075, .085), (.07, .02), (0, .02)], 12, STEEL).rot('X', -90), a, 4.2))                     # vents
     for a in (24, 204): m.add(stand(prism([(-.30, 0), (.18, 0), (.06, .22), (-.10, .22)], .035, BLK, 'x'), a, -7.0))                                                         # blade aerials
@@ -91,7 +91,7 @@ def engines(m):
     m.add(torus(.47, .035, 24, 6, STEEL).at(0, 0, SKIRT + .12))
     for i, (x, y) in enumerate(ENG):
         th = math.degrees(math.atan2(y, x)) if i else 0; X = lambda p: p.rot('Z', th).at(x, y, 10.1); k = 5 + i
-        m.add(X(lathe(bell, n, BELL)), part=k, uv=uv(x, y, th)); m.add(X(lathe([(r - .022, z) for r, z in bell[1:]], n, INNER).flip()), part=k); m.add(X(lathe([(.42, 1.90), (.434, 1.905), (.43, 1.93), (.398, 1.90)], n, DSTEEL)), part=k); m.add(X(lathe([(.292, .60), (.325, .61), (.330, .65), (.310, .67)], n, STEEL)), part=k)
+        m.add(X(lathe(bell, n, BELL)), part=k, uv=uv(x, y, th)); m.add(X(lathe([(r - .022, z) for r, z in bell[1:]], n, INNER).flip()), part=k, tear=1.); m.add(X(lathe([(.42, 1.90), (.434, 1.905), (.43, 1.93), (.398, 1.90)], n, DSTEEL)), part=k); m.add(X(lathe([(.292, .60), (.325, .61), (.330, .65), (.310, .67)], n, STEEL)), part=k)
         m.add(X(torus(.165, .036, 16, 6, CU).at(0, 0, .20)), part=k); m.add(X(lathe([(.30, -.86), (.27, -.62), (.31, -.55), (.24, -.42), (.27, -.36), (.18, -.22)], 16, BOOT, sharp=70)), part=k); m.add(X(lathe([(.17, -.24), (.155, -.10), (.125, 0)], 14, TI)), part=k)
         if i: # the pump side looks outwards
             m.add(X(cyl(.075, .42, 10, PIPE, .02).at(.23, .09, .02)), part=k); m.add(X(cyl(.10, .10, 12, DSTEEL, .02).at(.23, .09, .24)), part=k); m.add(X(tube([(.23, .09, .28), (.25, .05, .42), (.17, .02, .40)], .03, 6, CU)), part=k); m.add(X(tube([(.18, -.12, -.30), (.27, -.14, -.02), (.20, -.09, .22)], .024, 6, PIPE)), part=k)

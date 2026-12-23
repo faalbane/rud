@@ -154,7 +154,7 @@ export class Director {
   }
   /** One frame of an edited film. False: this stretch is shown with the live camera. */
   private reel(f: FrameCtx, r: Rig): boolean {
-    const F = this.film!, shot = F.frame(f.sim, f.sim.step + f.alpha - 1, f.realDt, this.probe, this.haze, this.camera.aspect);
+    const F = this.film!, shot = F.frame(f.sim, f.sim.step + f.alpha - 1, f.realDt, this.probe, this.street, this.haze, this.camera.aspect);
     if (!shot) { if (F.fresh) { this.cut = true; if (f.sim.sinceImpact < 0) this.fresh = true; else this.hit = false; } return false; }
     if (F.fresh) this.cut = true; this.mode = 'cinematic'; r.p.copy(shot.p); r.fov = shot.fov; lookTo(r, shot.look); this.lens.focus = shot.focus; this.lens.aperture = shot.aperture; this.lens.shake = shot.shake; this.trauma *= 0.35 + 0.65 * shot.shake; this.soft.t = 9; this.focus.copy(shot.look); return true;
   }

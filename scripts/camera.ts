@@ -4,20 +4,31 @@
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
  * share of the time it is hidden behind something, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
  * step (metres in one picture beyond what the wreck did), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
+ *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
+ *   --sheet out.png [--every 0.5] [--from 0] [--cols 5] [--size 384]: a contact sheet of the run, drawn as shaded boxes (greybox.ts); with --film of its clip. Seconds count from the first picture, --crash: from contact.
  * Before it: how far from the middle of the picture the point is that the ship flies at (90 %, 1 = the edge), and the largest step of the camera as seen from the ship, metres and degrees, the change of worlds included.
  */
 import * as THREE from 'three';
-import { SHIP, SIM_DT } from '../src/config.ts';
+import { Film } from '../src/clip/film.ts';
+import { INPUT_EVERY, SHIP, SIM_DT } from '../src/config.ts';
 import { Director } from '../src/render/director.ts';
 import { PlaceProbe } from '../src/render/director/probe.ts';
 import { Street } from '../src/render/director/street.ts';
 import type { FrameCtx } from '../src/render/module.ts';
-import { createSim, initPhysics } from '../src/sim/sim.ts';
-import type { InputFrame, SimView, Start } from '../src/types.ts';
+import { createSim, initPhysics, makeReplay, replayInput } from '../src/sim/sim.ts';
+import type { InputFrame, SimEvent, SimView, Start } from '../src/types.ts';
+import { Grey, Sheet } from './greybox.ts';
 
 const args = process.argv.slice(2), has = (f: string) => args.includes(f), num = (f: string, d: number) => (has(f) ? +args[args.indexOf(f) + 1] : d), filter = args[0] && !args[0].startsWith('--') ? args[0] : '', aspect = has('--tall') ? 0.5 : 16 / 9, D2 = 180 / Math.PI;
 const med = (a: number[], q = 0.5) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : NaN), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v)));
 
+const sheet = has('--sheet') ? args[args.indexOf('--sheet') + 1] : '', cols = num('--cols', aspect < 1 ? 10 : 5), size = num('--size', aspect < 1 ? 150 : 384), every = num('--every', 0.5), start = num('--from', 0);
+/** Takes a picture every so often; the names of what is on it go to the console. */
+class Photographer {
+  private g = new Grey(size, Math.round(size / aspect)); private s = new Sheet(size, Math.round(size / aspect), cols, Math.max(1, Math.ceil(num('--pics', 20) / cols))); private next = start; private notes: string[] = [];
+  see(t: number, sim: SimView, cam: THREE.PerspectiveCamera, alpha: number, ev: readonly SimEvent[], dt: number, note = ''): void { this.g.see(ev, dt); if (t < this.next || this.s.full) return; this.next += every; this.g.draw(cam, sim, alpha); this.s.add(this.g.rgb); this.notes.push(`${t.toFixed(1)} ${note}`.trim()); }
+  done(): void { this.s.save(sheet); console.log(`${sheet}: ${this.notes.join(' | ')}`); }
+}
 /** What the hand does after the hit: forward, nothing, left and right in turns, a beginner's flailing. */
 type Hand = 'up' | 'off' | 'weave' | 'wild';
 export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand }
@@ -45,11 +56,11 @@ export interface Row { name: string; dist: number; near: number; far: number; sh
 export function film(plan: Plan, trace: boolean): Row {
   const sim = createSim(plan.start), bot = pilot(plan), cam = new THREE.PerspectiveCamera(58, aspect, 1, 30000), D = new Director(cam), f = { sim, alpha: 0, dt: 0, realDt: 0, time: 0, camera: cam, renderer: null, quality: null, phase: sim.phase, focus: D.focus } as unknown as FrameCtx;
   D.reset(plan.start.drop ? 'chase' : 'menu'); let acc = 0, t = 0, since = -1, lastCut = -9, still = 0, probe: PlaceProbe | null = null; const dt = 1 / 60, street = new Street(), was = new THREE.Vector3(), wq = new THREE.Quaternion(), wreckWas = new THREE.Vector3(), w = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Quaternion(), dir = new THREE.Vector3(), seatWas = new THREE.Vector3(), lookWas = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-  const dist: number[] = [], share: number[] = [], high: number[] = [], above: number[] = [], turn: number[] = [], ms: number[] = [], stick: number[] = [], dive: number[] = [], why: string[] = []; let hid = 0, wall = 0, car = 0, small = 0, off = 0, cuts = 0, gap = 99, jump = 0, n = 0, seat = 0, look = 0, seen = 0;
+  const dist: number[] = [], share: number[] = [], high: number[] = [], above: number[] = [], turn: number[] = [], ms: number[] = [], stick: number[] = [], dive: number[] = [], why: string[] = []; let hid = 0, wall = 0, car = 0, small = 0, off = 0, cuts = 0, gap = 99, jump = 0, n = 0, seat = 0, look = 0, seen = 0, clock0 = -1; const photo = sheet ? new Photographer() : null;
   if (!plan.start.drop) { for (let i = 0; i < 30; i++) { f.realDt = dt; f.dt = 0; D.update(f, []); } D.launch(); }
   while (sim.phase !== 'settled' && t < 150) {
     t += dt; acc += dt * sim.timeScale; while (acc >= SIM_DT) { sim.tick(bot(sim)); acc -= SIM_DT; } const ev = sim.drain(); f.alpha = acc / SIM_DT; f.dt = dt * sim.timeScale; f.realDt = dt; f.phase = sim.phase; f.time += f.dt; if (sim.phase !== 'orbit' && sim.phase !== 'docking') probe ??= new PlaceProbe(sim.layout);
-    const a = performance.now(); D.update(f, ev); ms.push(performance.now() - a); const p = cam.position, R = sim.rocket, far = Math.abs(R.pos[0] - R.prev[0]) + Math.abs(R.pos[1] - R.prev[1]) + Math.abs(R.pos[2] - R.prev[2]) > 90 ? 1 : f.alpha; w.set(R.prev[0] + (R.pos[0] - R.prev[0]) * far, R.prev[1] + (R.pos[1] - R.prev[1]) * far, R.prev[2] + (R.pos[2] - R.prev[2]) * far);
+    const a = performance.now(); D.update(f, ev); ms.push(performance.now() - a); if (photo && (!has('--crash') || sim.sinceImpact >= 0)) photo.see(has('--crash') ? (clock0 < 0 ? ((clock0 = t), 0) : t - clock0) : t, sim, cam, f.alpha, ev, f.dt); const p = cam.position, R = sim.rocket, far = Math.abs(R.pos[0] - R.prev[0]) + Math.abs(R.pos[1] - R.prev[1]) + Math.abs(R.pos[2] - R.prev[2]) > 90 ? 1 : f.alpha; w.set(R.prev[0] + (R.pos[0] - R.prev[0]) * far, R.prev[1] + (R.pos[1] - R.prev[1]) * far, R.prev[2] + (R.pos[2] - R.prev[2]) * far);
     if (sim.sinceImpact < 0) { qa.fromArray(R.prevQuat).slerp(qb.fromArray(R.quat), far).invert(); v.copy(p).sub(w).applyQuaternion(qa); qb.copy(qa).multiply(cam.quaternion); if (seen++ > 1 && !D.cut) { const j = v.distanceTo(seatWas), g = 2 * Math.acos(Math.min(1, Math.abs(qb.dot(lookWas)))) * D2; if (trace && (j > 2.5 || g > 2.5)) console.log(`   ~~ ${sim.phase} ${sim.phaseTime.toFixed(2)} seat ${j.toFixed(2)} m ${g.toFixed(1)} deg`); seat = Math.max(seat, j); look = Math.max(look, g); } seatWas.copy(v); lookWas.copy(qb);
       if (sim.phase === 'approach') { v.fromArray(R.vel).normalize().multiplyScalar(400).add(w).project(cam); dive.push(Math.hypot(v.x, v.y)); } if (trace && seen % 24 === 0) { v.copy(w).project(cam); console.log(`   ${sim.phase} ${sim.phaseTime.toFixed(1)}s h=${w.y.toFixed(0)} v=${R.speed.toFixed(0)} eye ${seatWas.toArray().map((x) => x.toFixed(1))} fov=${cam.fov.toFixed(0)} ship at ${v.x.toFixed(2)},${v.y.toFixed(2)} aim ${(dive[dive.length - 1] ?? 0).toFixed(2)}`); } }
     if (sim.sinceImpact >= 0 && probe) {
@@ -62,11 +73,25 @@ export function film(plan: Plan, trace: boolean): Row {
     }
     was.copy(p); wq.copy(cam.quaternion); wreckWas.copy(w); if (!R.live && sim.sinceImpact > 0 && ++still > 60 * 14) break;
   }
-  const m = Math.max(1, share.length), total = sim.total; sim.free(); return { name: plan.name, dist: med(dist), near: med(dist, 0.05), far: med(dist, 0.95), share: med(share), small: small / m, off: off / m, hid: hid / m, wall, car, high: med(high), above: med(above), cuts, gap, jump, turn: med(turn, 0.99), stick: med(stick, 0.98) * D2, ms: ms.reduce((a, b) => a + b, 0) / ms.length, worst: med(ms, 0.999), dive: med(dive, 0.9), seat, look, at: since, total, why: why.join(' ') };
+  photo?.done(); const m = Math.max(1, share.length), total = sim.total; sim.free(); return { name: plan.name, dist: med(dist), near: med(dist, 0.05), far: med(dist, 0.95), share: med(share), small: small / m, off: off / m, hid: hid / m, wall, car, high: med(high), above: med(above), cuts, gap, jump, turn: med(turn, 0.99), stick: med(stick, 0.98) * D2, ms: ms.reduce((a, b) => a + b, 0) / ms.length, worst: med(ms, 0.999), dive: med(dive, 0.9), seat, look, at: since, total, why: why.join(' ') };
+}
+/** The clip of a run, played the way the exporter does it. */
+function clip(plan: Plan, trace: boolean): string {
+  const live = createSim(plan.start), bot = pilot(plan); let i0: InputFrame = bot(live); while ((live as SimView).phase !== 'settled' && live.step < 20000) { if (live.step % INPUT_EVERY === 0) i0 = bot(live); live.tick(i0); live.drain(); } const frames = makeReplay(live, 'TEST').frames; live.free();
+  const t0 = performance.now(), F = new Film(plan.start, frames, true); F.open(); const planned = performance.now() - t0, sim = createSim(plan.start), cam = new THREE.PerspectiveCamera(58, aspect, 1, 30000), D = new Director(cam), f = { sim, alpha: 0, dt: 0, realDt: 0, time: 0, camera: cam, phase: sim.phase, focus: D.focus } as unknown as FrameCtx, dt = 1 / 30, look = new THREE.Vector3(), out: string[] = []; D.reset('chase'); D.film = F;
+  let acc = 0, t = 0, wall = 0, hid = 0, n = 0, car = 0, worst = 0, probe: PlaceProbe | null = null, label = '', from = 0; const photo = sheet ? new Photographer() : null, street = new Street(), d: number[] = [], w = new THREE.Vector3(), tick = () => sim.tick(replayInput(frames, sim.step));
+  while ((sim as SimView).phase !== 'settled' && t < 60) {
+    const to = F.skipTo(sim.step); while (to > sim.step && (sim as SimView).phase !== 'settled') { for (let k = 0; k < 5 && sim.step < to; k++) tick(); f.alpha = 1; f.dt = f.realDt = 5 / 60; f.phase = sim.phase; D.update(f, sim.drain()); acc = 0; } if ((sim as SimView).phase === 'settled') break; const rate = F.speed(sim.step + acc / SIM_DT); acc += dt * rate; while (acc >= SIM_DT) { tick(); acc -= SIM_DT; }
+    f.alpha = acc / SIM_DT; f.dt = dt * rate; f.realDt = dt; f.phase = sim.phase; f.time += f.dt; const a = performance.now(), ev = sim.drain(); D.update(f, ev); worst = Math.max(worst, performance.now() - a); photo?.see(t, sim, cam, f.alpha, ev, f.dt, F.label); t += dt; if (F.label !== label || F.fresh) { if (label) out.push(`${label} ${(t - from).toFixed(1)}`); label = F.label; from = t; }
+    if (sim.phase === 'orbit' || sim.phase === 'docking') continue; probe ??= new PlaceProbe(sim.layout); const p = cam.position; look.copy(D.focus); n++; if (probe.roof(sim, p.x, p.y, p.z, 0.2) > -Infinity) wall++; street.survey(sim.layout, sim, p.x, p.z, 12); if (!label.includes('dash') && street.top(p.x, p.y, p.z, -0.1) > -Infinity) car++;
+    if (sim.sinceImpact >= 0 || !label.includes('live')) { const l = p.distanceTo(look); d.push(l); if ((1 - probe.ray(sim, p.x, p.y, p.z, look.x, look.y, look.z)) * l > 14) hid++; if (trace) { w.fromArray(sim.rocket.pos).project(cam); console.log(`   ${t.toFixed(2)} ${label.padEnd(16)} rate ${rate.toFixed(2)} eye (${p.toArray().map((x) => x.toFixed(0))}) to subject ${l.toFixed(0)} m fov ${cam.fov.toFixed(0)}${D.cut ? ' CUT' : ''}`); } }
+  }
+  photo?.done(); out.push(`${label} ${(t - from).toFixed(1)}`); sim.free(); return `${plan.name.padEnd(23)}${F.seconds.toFixed(1).padStart(5)} s  wall ${String(wall).padStart(3)} car ${String(car).padStart(3)} hid ${pc(hid / Math.max(1, d.length), 4)} dist ${med(d).toFixed(0).padStart(3)} plan ${planned.toFixed(0).padStart(5)} ms worst ${worst.toFixed(0).padStart(3)} ms | ${out.join(' | ')}`;
 }
 const cell = (x: number, d = 1, w = 6) => x.toFixed(d).padStart(w), pc = (x: number, w = 5) => `${(x * 100).toFixed(0)}%`.padStart(w);
 if (process.argv[1]?.includes('camera')) {
   await initPhysics(); const rows: Row[] = [], list = plans().filter((p) => p.name.includes(filter)).slice(0, num('--n', 99));
+  if (has('--film')) { for (const p of list) console.log(clip(p, has('--trace'))); process.exit(0); }
   console.log('run                    hit at  dist   (5..95 %)  share<12%  off  hid wall car high above cuts gap step turn stick  ms worst |  aim seat look   total  cuts');
   for (const p of list) { const r = film(p, has('--trace')); rows.push(r); console.log(`${r.name.padEnd(23)}${cell(r.at, 1, 5)}${cell(r.dist)}${cell(r.near)}${cell(r.far)}  ${pc(r.share, 4)}${pc(r.small)}${pc(r.off)}${pc(r.hid)} ${String(r.wall).padStart(4)}${String(r.car).padStart(4)}${cell(r.high, 1, 5)}${cell(r.above, 1)}${String(r.cuts).padStart(5)}${cell(r.gap, 1, 5)}${cell(r.jump, 1, 5)}${cell(r.turn, 0, 5)}${cell(r.stick, 0, 5)}${cell(r.ms, 2, 5)}${cell(r.worst, 1, 5)} |${cell(r.dive, 2, 5)}${cell(r.seat, 2, 5)}${cell(r.look, 1, 5)} ${(r.total / 1e6).toFixed(0).padStart(6)}M  ${r.why}`); }
   const m = (g: (r: Row) => number, q = 0.5) => med(rows.map(g), q), sum = (g: (r: Row) => number) => rows.reduce((a, r) => a + g(r), 0);

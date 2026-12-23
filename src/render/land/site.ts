@@ -42,7 +42,7 @@ export class Site {
     }
     yield;
     for (const p of l.props) {
-      if (p.y > 1) continue; const lawn = kindAt(p.x, p.z), green = lawn === 'park' || lawn === 'suburb';
+      if (p.y > 1) continue; const lawn = kindAt(p.x, p.z), u = (((p.x - g.x0) % g.pitch) + g.pitch) % g.pitch, t = (((p.z - g.z0) % g.pitch) + g.pitch) % g.pitch, green = (lawn === 'park' || lawn === 'suburb') && Math.min(u, g.pitch - u, t, g.pitch - t) > 15.2; // on the pavement every tree has a pit
       if (p.type === 'tree' || p.type === 'palm') this.put(green ? FEATURE.bed : FEATURE.tree, p.x, p.z, 0, green ? 1.1 : 0.8, green ? 1.1 : 0.8); else if (p.type === 'lamp' || p.type === 'signal') this.put(FEATURE.post, p.x, p.z, 0, 0.34, 0.34);
     }
     yield; this.tWall.needsUpdate = true; yield; this.tFeat.needsUpdate = true;

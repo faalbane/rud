@@ -7,7 +7,12 @@ export const LOOSE = 160; // pieces that can lie about at the same time
 export const ROWS = LIMITS.VEHICLES + LOOSE;
 /** Texels per vehicle: in the traffic (written once per place), and after it has been hit (written while it moves). 64 vehicles share a line of the texture, because three uploads line by line. */
 export const CAR_W = 4, BODY_W = 16, PER_LINE = 64;
-const float = (w: number, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(new Float32Array(w * h * 4), w, h, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; };
+const float = (w: number, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(new Float32Array(w * h * 4), w, h, THREE.RGBAFormat, THREE.FloatType); whole(t); return t; };
+
+/** Marks one line of a texture for sending. Lines that are still waiting (nothing was drawn since) must not be forgotten; without any mark three sends the whole picture. */
+export function line(t: THREE.DataTexture, i: number, n: number): void { if (t.userData.whole) return; for (const r of t.updateRanges) if (r.start === i * n) { t.needsUpdate = true; return; } t.addUpdateRange(i * n, n); t.needsUpdate = true; }
+/** All of it, once, however many lines are marked before it goes. */
+export function whole(t: THREE.DataTexture): void { t.clearUpdateRanges(); t.userData.whole = true; t.onUpdate = () => { t.userData.whole = false; }; t.needsUpdate = true; }
 
 export class Tables {
   readonly car = float(CAR_W * PER_LINE, Math.ceil(LIMITS.VEHICLES / PER_LINE)); readonly body = float(BODY_W * PER_LINE, Math.ceil(ROWS / PER_LINE)); readonly type: THREE.DataTexture; readonly matA: THREE.Vector4[]; readonly matB: THREE.Vector4[];
@@ -21,7 +26,7 @@ export class Tables {
   get data(): Float32Array { return this.body.image.data as Float32Array; }
   touch(row: number): void { this.dirty[row >> 6] = 1; this.any = true; }
   /** Sends the lines that changed. */
-  flush(): void { if (!this.any) return; this.any = false; this.body.clearUpdateRanges(); const n = BODY_W * PER_LINE * 4; for (let i = 0; i < this.dirty.length; i++) if (this.dirty[i]) { this.dirty[i] = 0; this.body.addUpdateRange(i * n, n); } this.body.needsUpdate = true; }
+  flush(): void { if (!this.any) return; this.any = false; for (let i = 0; i < this.dirty.length; i++) if (this.dirty[i]) { this.dirty[i] = 0; line(this.body, i, BODY_W * PER_LINE * 4); } }
 }
 
 /** A list of stretches of the index buffer for one multi-draw, with a number for each that says whose it is. */
@@ -32,7 +37,8 @@ export class DrawList {
   clear(): void { this.n = 0; this.indices = 0; }
   /** row: vehicle, or 0 for a loose piece. slot: row in `body` + 1, 0 = still in the traffic. part + 1 for a loose piece. */
   add(r: Range, row: number, slot: number, part: number, lod: number): void { if (!r[1] || this.n >= DrawList.MAX) return; this.starts[this.n] = r[0] * 4; this.counts[this.n] = r[1]; (this.who.image.data as Uint32Array)[this.n++] = row | (slot << 11) | (part << 22) | (lod << 28); this.indices += r[1]; }
-  done(): void { this.who.clearUpdateRanges(); if (this.n) { this.who.addUpdateRange(0, this.n); this.who.needsUpdate = true; } }
+  /** three counts update ranges in fours, as if every texture were RGBA. */
+  done(): void { this.who.clearUpdateRanges(); if (this.n) { this.who.addUpdateRange(0, this.n * 4); this.who.needsUpdate = true; } }
 }
 
 /** A mesh that three draws with one multiDrawElements call. Two lists: what the camera sees and what the sun sees. */
