@@ -94,6 +94,13 @@ const CASES = {
       const s = await v.do(async ([code, phase, more]) => { const r = window.__rud; await r.all(); await r.extras(); r.play(code); r.until((q) => q.phase === phase); const at = r.state().phase; r.skip(more); return at; }, [tape(name).code, phase, more]); v.ok(s === phase, `${name}: ${s}`); await sleep(1200); await v.pic(`ends-${name.replace(/\W+/g, '-')}`); await v.do(() => window.__rud.game.menu()); await sleep(400);
     } await v.clean();
   },
+  /** Somebody changes his mind while a clip is being made, and flies again at once. */
+  async cancel(v) {
+    const p = await v.open('/'); await v.to('invoice'); for (const [what, ms] of [['at once', 120], ['after three seconds', 3000]]) {
+      await p.click('#ui .on button:has-text("Make a clip")'); await p.click('#ui .on button:has-text("Film it")'); await sleep(ms); await p.click('#ui .on button:has-text("Cancel")'); await p.click('#ui .on button:has-text("Back")'); await v.until(`cancelled ${what}: the invoice again`, () => window.__rud.state().screen === 'invoice' && !window.__rud.game.clip, 20_000);
+      await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await sleep(4000); const s = await v.state(); v.ok(s.state === 'flight' && s.step === 0 && s.phase === 'orbit', `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
+    } await v.clean(/AbortError|aborted/i);
+  },
   /** The graphics driver goes away. */
   async lost(v) {
     for (const phase of PHASES) {
