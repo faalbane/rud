@@ -4,7 +4,7 @@
 
 The wish: no transition when the ship enters the atmosphere, one continuous way down to the ground.
 
-## What one sees in season 3 (filmed, one picture every 0.1 s: `tools/remote/shots/fall.json`)
+## What one sees in season 3 (filmed, one picture every 0.1 s: `tools/remote/lists/fall.json`)
 1. The ground rushes up FIFTY times in 1.2 seconds (585 km -> 1.1 km), then stands nearly still: for two seconds the ship seems to hang over the town (1,110 m -> 740 m).
    As a rate, how fast the height shrinks (d ln h / dt): 0.7 per second on the globe, 3 to 5 in the entry, 0.2 afterwards. That jump IS the transition.
 2. White lines from the middle of the picture in all directions, like a jump to hyperspace, exactly while it happens.

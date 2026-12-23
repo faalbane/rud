@@ -28,7 +28,7 @@ tools/remote/anywhere.sh ff ubuntu-latest "NODE_PATH=pw/node_modules LIBGL_ALWAY
 tools/remote/anywhere.sh win windows-latest "node tools/lab/start.mjs --launch --card" "" yes
 tools/remote/anywhere.sh clip macos-26 "NODE_PATH=pw/node_modules node tools/trouble.mjs --browser webkit --out out --print --case clip,start" webkit yes
 tools/remote/anywhere.sh iphone macos-26 "node tools/phone.mjs --dist dist --out out --device 'iPhone 17' --hand --every 900000 --query q=low --steps tools/phone-thumbs.json --limit 1700" "" yes
-tools/remote/pics.sh places tools/remote/shots/places.json
+tools/remote/pics.sh places tools/remote/lists/places.json
 ```
 
 Good to know
@@ -36,5 +36,5 @@ Good to know
 - Linux has no graphics card: about twenty times slower, colours and shapes right. No machine has a sound card: in Firefox "the sound is on" and "something can be heard" always fail there. Safari's engine on Linux cannot play its own clip.
 - Chromium in software hardly gets through long cases of `trouble.mjs` within their time; Safari's engine and Firefox do.
 - `anywhere.sh` runs what is on `main` for the workflow file itself, and your worktree for everything else.
-- Shot lists: `shots/places.json` (all seven places, dive, crash and tour, desktop and phone), `shots/fall.json` (the fall, a picture every 0.1 s), `shots/count.json` (the countdown). Format: tools/studio.mjs.
+- Shot lists: `lists/places.json` (all seven places, dive, crash and tour, desktop and phone), `lists/fall.json` (the fall, a picture every 0.1 s), `lists/count.json` (the countdown). Format: tools/studio.mjs.
 - Merging long lines: `python3 tools/remote/conflicts.py` shows every conflict word for word, `python3 tools/remote/join.py` joins those in which both sides changed different words.

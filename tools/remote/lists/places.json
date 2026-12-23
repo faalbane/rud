@@ -1,0 +1,254 @@
+[
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-la",
+    "eval": "await __rud.all(1); __rud.dropIn(1); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-la-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-ny",
+    "eval": "await __rud.all(2); __rud.dropIn(2); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-ny-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-sd",
+    "eval": "await __rud.all(3); __rud.dropIn(3); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-sd-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-nv",
+    "eval": "await __rud.all(4); __rud.dropIn(4); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-nv-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-cern",
+    "eval": "await __rud.all(5); __rud.dropIn(5); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-cern-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-paris",
+    "eval": "await __rud.all(6); __rud.dropIn(6); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-paris-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=high&freeze",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "shots": [
+   {
+    "name": "d-tokyo",
+    "eval": "await __rud.all(7); __rud.dropIn(7); __rud.until('entry'); return __rud.sheet(9,0.55,3)",
+    "say": true
+   },
+   {
+    "name": "d-tokyo-crash",
+    "eval": "__rud.until('crash'); return __rud.sheet(9,0.8,3)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-la-crash",
+    "eval": "await __rud.all(1); __rud.dropIn(1); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-la-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-ny-crash",
+    "eval": "await __rud.all(2); __rud.dropIn(2); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-ny-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-sd-crash",
+    "eval": "await __rud.all(3); __rud.dropIn(3); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-sd-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-nv-crash",
+    "eval": "await __rud.all(4); __rud.dropIn(4); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-nv-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-cern-crash",
+    "eval": "await __rud.all(5); __rud.dropIn(5); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-cern-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-paris-crash",
+    "eval": "await __rud.all(6); __rud.dropIn(6); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-paris-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ },
+ {
+  "page": "/?q=low&freeze",
+  "w": 390,
+  "h": 664,
+  "dpr": 2,
+  "shots": [
+   {
+    "name": "p-tokyo-crash",
+    "eval": "await __rud.all(7); __rud.dropIn(7); __rud.until('crash'); return __rud.sheet(12,0.55,6,1/30,250)",
+    "say": true
+   },
+   {
+    "name": "p-tokyo-tour",
+    "eval": "__rud.unsheet(); __rud.until('settled'); return __rud.sheet(6,1.6,6,1/30,250)",
+    "say": true
+   }
+  ]
+ }
+]

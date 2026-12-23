@@ -1,6 +1,6 @@
 #!/bin/bash
 # pics.sh <name> <shots.json>: photographs of THIS worktree on GitHub's free Linux machines, one machine per page of the list, no waiting for a Mac. Software renderer: colours and shapes are right, times are not.
-# Pictures: .remote/<name>/. DPR=<n>: more pixels per point (default at most 1). Lists: tools/remote/shots/*.json, format in tools/studio.mjs.
+# Pictures: .remote/<name>/. DPR=<n>: more pixels per point (default at most 1). Lists: tools/remote/lists/*.json, format in tools/studio.mjs.
 . "$(dirname "$0")/lib.sh"; o=$OUT/$1; mkdir -p "$o"; N=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))))" "$2") || exit 1
 for i in $(seq 0 $((N - 1))); do
   J=$(python3 -c "import json,base64,sys;p=json.load(open(sys.argv[1]))[int(sys.argv[2])];p['dpr']=min(p.get('dpr',1),float(sys.argv[3]));print(base64.b64encode(json.dumps([p]).encode()).decode())" "$2" "$i" "${DPR:-1}")

@@ -49,7 +49,7 @@ the place the display names).
 use `realHeight(sim)` (src/fall.ts) or `rocket.altKm`. `r.vel` is the real velocity (up to 200,000 m/s), `r.speed` stays the ship's own (330 to 800). Phase `entry` lasts from the edge of the air to 1,400 m (3.2 s, burning 2.2).
 
 **Left to do, in this order:**
-1. Look at the fall in all seven places and one empty one (`tools/remote/pics.sh fall tools/remote/shots/fall.json`; New York, Paris and Tokyo have been seen and are right). Known: **Tokyo is far too dark** all the way down (a
+1. Look at the fall in all seven places and one empty one (`tools/remote/pics.sh fall tools/remote/lists/fall.json`; New York, Paris and Tokyo have been seen and are right). Known: **Tokyo is far too dark** all the way down (a
    carpet of light is what one expects); New York from 10 km could show water, parks and blocks more clearly.
 2. No hitch on the way down: first draws of shader programs belong before the fall (area guide *loading*), the picture of the air is painted anew nearly every frame (src/render/space3/air.ts, threshold and size), and on a slow
    PC the fall outruns the houses: slow the world down a little while the town is not ready, never in films.
