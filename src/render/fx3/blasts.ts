@@ -2,7 +2,7 @@
 import { GRAVITY, WATER_Y } from '../../config.ts';
 import type { PlaceLayout, SimEvent } from '../../types.ts';
 import { LOOK } from './cloud.ts';
-import { ANGLE, BRICK, LUMP, ROD, SHEET, SLAB, SPLINTER } from './debris.ts';
+import { ANGLE, BRICK, LUMP, ROD, SHEET, SLAB, SPLINTER } from './pieces.ts';
 import { E, type Kit, type RGB, rnd, SOIL, SOOT, STEAM, STREET, TAU } from './kit.ts';
 import { CRACKLE, EMBER, GLINT, SPARK } from './streaks.ts';
 
@@ -62,7 +62,7 @@ export function makeBlasts(kit: Kit) {
   const reactor = (l: PlaceLayout | null, x: number, y: number, z: number, R: number): void => {
     const s = R / 120, low = st.low, g = ground.land(x, z); y = Math.max(y, g + 6); S.sweep(x, y + 20 * s, z, 210 * s, 120); glow(LOOK.flare, x, y, z, 100 * s, 140 * s, 0.07, 12, 21, 20); glow(LOOK.glow, x, y, z, 70 * s, 120 * s, 0.16, 1, 3.4, 3.1); light(x, y + 30, z, 160000 * s, 0.12, 0.5, 1, 0.92, 30); jolt(x, y, z, 1, 900, 1); wave(x, y, z, 420, 1, 1); front(x, y, z, 640 * s, 430, 185, 0.8, 1.1, 4, [0.75, 0.9, 0.8]);
     for (let i = low ? 2 : 3; i > 0; i--) { const a = rnd(0, TAU), p = fireball(x + Math.cos(a) * 6, y + rnd(2, 10), z + Math.sin(a) * 6, Math.cos(a) * rnd(5, 18), rnd(8, 26), Math.sin(a) * rnd(5, 18), rnd(16, 24) * s, rnd(2.6, 3.6), 1.2, 0, 2); if (p) { p.hue = 1; p.f0 = 0.03; } }
-    spikes(6, x, y, z, 70 * s, 4.4 * s, 3.4, STREET, 0.25, 1.3, 0, 0, 1); rubble(150, x, y + 6, z, 0, 40, 0, 50, 0.3, 2.4, [SLAB, SLAB, LUMP, ROD, ANGLE, LUMP], [0.42, 0.40, 0.37]); spray(SPARK, 380, x, y + 4, z, 0, 0.7, 0, 0.8, 40, 260, 1.2, 3.4, 0.2, 0.07, GRAVITY, 0.5, [6, 28, 24], [2, 12, 9], 0, 16); windows(l, x, z, 420, 80, 300); emitter(E.Core, x, g + 3, z, 0, 0, 0, 20 * s, 1e9);
+    spikes(6, x, y, z, 70 * s, 4.4 * s, 3.4, STREET, 0.25, 1.3, 0, 0, 1); rubble(150, x, y + 6, z, 0, 40, 0, 50, 0.3, 2.4, [SLAB, SLAB, LUMP, ROD, ANGLE, LUMP], [0.42, 0.40, 0.37]); spray(SPARK, 240, x, y + 4, z, 0, 0.7, 0, 0.8, 40, 260, 1.2, 3.4, 0.2, 0.07, GRAVITY, 0.5, [6, 28, 24], [2, 12, 9], 0, 16); windows(l, x, z, 420, 80, 300); emitter(E.Core, x, g + 3, z, 0, 0, 0, 20 * s, 1e9);
     later(0.13, () => { // the second flash lasts, and brings the fire with it
       glow(LOOK.flare, x, y + 14, z, 110 * s, 170 * s, 0.09, 16, 12, 8); glow(LOOK.glow, x, y + 20, z, 90 * s, 170 * s, 0.6, 2.2, 1.1, 0.4); light(x, y + 60 * s, z, 110000 * s * s, 4, 1, 0.56, 0.24, 50 * s); light(x, y + 130 * s, z, 70000 * s * s, 8, 1, 0.45, 0.16, 60 * s); jolt(x, y, z, 1, 900, 1); wave(x, y, z, 330, 1.2, 1); front(x, y, z, 420 * s, 290, 150, 0, 0.8, 1.6, [1, 0.6, 0.3], 0.1);
       const m = mushroom(x, z, 104 * s, 17, 1.2); if (m) { m.grow = 1.4; m.s0 = 62 * s; m.pace = 0.8; } const m2 = mushroom(x + 14 * s, z + 6 * s, 78 * s, 15, 1.1, 0.25); if (m2) { m2.s0 = 46 * s; m2.pace = 0.8; }

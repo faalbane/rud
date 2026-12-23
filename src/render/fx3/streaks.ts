@@ -8,7 +8,7 @@ import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending } from '../passes.ts';
 import { WIND } from './cloud.ts';
 
 /** spark: glows. ember: glows and drifts. crackle: pops. glint: flashes when it catches the sun. drop: not light but matter, lit by sky and sun (water, grit). */
-export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4;
+export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4, WAKE = 5;
 const STRIDE = 20, MOTES = 420;
 
 const VERT = /* glsl */ `
@@ -31,7 +31,7 @@ void main() {
   } else {
     if (t < 0.0 || u >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float tt = max(t - s * i4.y, 0.0); p = at(tt); q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
-    if (i4.z > 3.5) solid = 0.8;
+    if (i4.z > 3.5) solid = i4.z > 4.5 ? 0.42 : 0.8;
     else if (i4.z > 1.5) { float f = h1(floor(t * (i4.z > 2.5 ? 18.0 : 26.0) + i4.w * 91.0) + i4.w * 777.0); fade *= i4.z > 2.5 ? pow(f, 6.0) * 5.0 + 0.04 : (u > 0.45 ? step(0.55, f) * 3.2 : 1.0); }
     else if (i4.z > 0.5) fade *= 0.65 + 0.35 * sin(t * 9.0 + i4.w * 50.0);
   }
