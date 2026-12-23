@@ -18,7 +18,7 @@ home = lambda k, d: d.get('pack') or ('big' if d['stereo'] else 'fx' if k in BRI
 
 
 def table():
-    import sfx, hazards, space, cues
+    import sfx, hazards, space, cues, crash
     return sfx.SFX
 
 
