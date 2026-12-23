@@ -1,6 +1,6 @@
 /** The pictures the ground is made of: a worker unpacks them (unpack.ts), the page passes them on to the card, one layer at a time. Made by tools/land/bake.py. */
 import * as THREE from 'three';
-import { inWorker } from '../../boot/webp/read.ts';
+import { work } from '../../boot/crew.ts';
 import type { Quality } from '../../types.ts';
 import LAYERS from './layers.json';
 import { TILE, unpack, type Order, type Piece } from './unpack.ts';
@@ -23,9 +23,9 @@ export interface GroundMaps { /** The sixteen materials, an array. */ tMat: THRE
 const turn = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The pieces as they come in. Without a worker (or one that cannot read pictures: Safari before 16.4) the page makes them itself, slower and with pauses. */
 function pieces(o: Order): () => Promise<Piece> {
-  const ready: Piece[] = []; let wake = () => {}, w: Worker | null = null; const put = (p: Piece) => { ready.push(p); wake(); }, fail = (x: unknown): Piece => ({ at: -1, data: new Uint8Array(0), tone: 0, height: 0, error: String(x) });
-  const here = () => { w = null; unpack(o, (p) => { put(p); return turn(0); }).catch((x) => put(fail(x))); };
-  try { if (!inWorker) throw 0; w = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e: MessageEvent<Piece>) => { if (e.data.error) here(); else put(e.data); }; w.onerror = () => { if (w) here(); }; w.postMessage(o); } catch { here(); }
+  const ready: Piece[] = []; let wake = () => {}; const put = (p: Piece) => { ready.push(p); wake(); }, fail = (x: unknown): Piece => ({ at: -1, data: new Uint8Array(0), tone: 0, height: 0, error: String(x) });
+  const here = () => { unpack(o, (p) => { put(p); return turn(0); }).catch((x) => put(fail(x))); };
+  work('ground', o, put).catch(here);
   return async () => { while (!ready.length) await new Promise<void>((ok) => { wake = ok; }); return ready.shift()!; };
 }
 /** A picture that repeats, with smaller levels. */

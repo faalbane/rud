@@ -21,7 +21,7 @@ const SEASIDE = ['losangeles', 'sandiego', 'sea'], CITY = ['losangeles', 'newyor
 const styleOf = (l: PlaceLayout) => (l.def.id === 'tokyo' ? 2 : l.def.id === 'paris' || l.def.id === 'cern' ? 1 : 0);
 
 export async function createLand(c: StageCtx): Promise<PlaceModule> {
-  const maps = await loadMaps(c.renderer, c.quality), hurt = new Hurt(maps.tNoise), site = new Site(); await turn();
+  const maps = await loadMaps(c.renderer, c.quality), small = c.quality.tier === 'low', hurt = new Hurt(maps.tNoise, small), site = new Site(small); await turn();
   const land = new Uint8Array(N * N * 4), cover = new Uint8Array(N * N * 4), field = (d: Uint8Array) => { const t = new THREE.DataTexture(d, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tLand = field(land), tCover = field(cover);
   const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, 0, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, u = { tMat: { value: maps.tMat }, tNoise: { value: maps.tNoise }, uLay: { value: maps.uLay }, uLo: { value: maps.uLo }, uHi: { value: maps.uHi }, uAvg: { value: maps.uAvg }, ...GROW, uTimes: { value: new THREE.Vector3(2, 4, 8) }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
   const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; await turn();

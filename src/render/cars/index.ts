@@ -21,7 +21,7 @@ import { Wrecks } from './wrecks.ts';
 const N = LIMITS.VEHICLES, NEAR = 45, MID = 140, TRIANGLES = 300_000; // the last: full and middle level together; what is further away costs little and cannot be cut
 
 export async function createCars(c: StageCtx): Promise<PlaceModule> {
-  const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true)]);
+  const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true, c.quality.tier === 'low')]);
   return new Cars(c, pack.geometry, pack.types, new Tables(pack.types, pack.mats), grit, skin, pack.span);
 }
 /** Real traffic is mostly white, silver, grey and black. The layout has more colours than that: some of its coloured cars turn grey here, the rest lose a little of their sweetness. */
@@ -31,8 +31,8 @@ export function paintOf(v: { type: string; color: number }, i: number): number {
   if (hash2(i, 31) < (sweet > 90 && r < 1.6 * b + 90 || sweet > 135 ? 0.75 : 0.32)) return GREYS[Math.floor(hash2(i, 37) * GREYS.length)]; const m = 0.18 * (r * 0.3 + g * 0.59 + b * 0.11), k = (x: number): number => Math.round(x * 0.82 + m); return (k(r) << 16) | (k(g) << 8) | k(b);
 }
 const CIVIL = new Set(['sedan', 'hatch', 'suv', 'pickup', 'van', 'sports', 'rv']);
-async function picture(url: string, colour: boolean): Promise<THREE.Texture> {
-  const t = sheet(await load(url), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
+async function picture(url: string, colour: boolean, half = false): Promise<THREE.Texture> {
+  const t = sheet(await load(url, { half }), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
 }
 
 class Cars implements PlaceModule {
