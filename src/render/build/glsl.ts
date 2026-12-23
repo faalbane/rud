@@ -7,6 +7,7 @@
  */
 import { GROW_GLSL } from '../land/grow.ts';
 import { LIGHT_GLSL } from '../light/index.ts';
+import { WAY_GLSL } from './way.ts';
 
 export const PLAN_ROW = 420, BAY_ROW = 460, WALL_MODE = 128;
 /** relief sinks into the wall with distance; cooling, hull, vault bend straight pieces into towers, ships and barrel roofs; part = a piece of a picture that goes over several cells; ruin = the mound of a fallen building, whose heights swell from one state to the next; dust = what has come down with it, extra = how much lies on it. */
@@ -27,7 +28,7 @@ vec3 houseHue(vec3 h) { return mix(vec3(0.72), vec3(1.42, 1.30, 1.16), h.x) * mi
 
 /** One vertex shader for all of it; WALL, KIT and neither (shadow: both kinds of instance through one program). */
 export const VERTEX = /* glsl */ `${SHARED}${GROW_GLSL}
-in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;
+in uvec4 iA, iB, iC; uniform sampler2D tQuad, tXf; uniform vec2 uSink;${WAY_GLSL}
 /** Half width of a ship, 1 = full: X -0.5 bow .. 0.5 stern, h 0 keel .. 1 deck. form 0 ship, 1 bow at both ends, 2 barge, 3 blunt. */
 float beam(float X, float h, int form) { float k = form == 2 ? 0.0 : clamp(((form == 1 ? abs(X) : -X) - 0.24) / 0.26, 0.0, 1.0); return (1.0 - k * k * (form == 3 ? 0.5 : 1.0 - 0.30 * h)) * (0.86 + 0.14 * h); }
 vec3 turnBy(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -88,6 +89,9 @@ void main() {
   }
   w = o + turnBy(q, p); n = turnBy(q, n); t = turnBy(q, t);
   if (slot > 0) { vec4 k = texelFetch(tXf, ivec2(0, slot), 0); w = turnBy(k, w - texelFetch(tXf, ivec2(1, slot), 0).xyz) + texelFetch(tXf, ivec2(2, slot), 0).xyz; n = turnBy(k, n); t = turnBy(k, t); }
+#ifdef KIT
+  if (mode == ${MODE.ruin}) { vec3 k = rudWay(w.xz); if (k.x < w.y) { w.y = k.x; n = normalize(vec3(-k.y, 1.0, -k.z)); t = normalize(vec3(1.0, 0.0, 0.0) - n * n.x); } }
+#endif
 #if defined(WALL) || defined(KIT)
   vW = w; vN = n; vT = t;
 #endif

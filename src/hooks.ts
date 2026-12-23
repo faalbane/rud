@@ -17,7 +17,7 @@ const q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v))), wrap = (a: n
 
 export function expose(g: Game): void {
   const ctx = () => (g as unknown as { ctx: FrameCtx }).ctx, sim = () => g.s?.sim;
-  const state = () => ({ state: g.state, screen: g.screen, phase: sim()?.phase, place: sim()?.place, step: sim()?.step, time: +(sim()?.time ?? 0).toFixed(2), sinceImpact: sim()?.sinceImpact, total: sim()?.total, mode: g.director?.mode, tier: g.stage?.engine.quality.tier, ...g.stage?.engine.stats, bodies: sim()?.bodies.length, ready: g.stage?.ready, open: g.stage?.work.open.length, times: { ...g.times } });
+  const state = () => ({ state: g.state, screen: g.screen, phase: sim()?.phase, place: sim()?.place, step: sim()?.step, time: +(sim()?.time ?? 0).toFixed(2), sinceImpact: sim()?.sinceImpact, total: sim()?.total, mode: g.director?.mode, tier: g.stage?.engine.quality.tier, ...g.stage?.engine.stats, bodies: sim()?.bodies.length, ready: g.stage?.ready, open: g.stage?.work.open.length, /** figures until GO, 0 = the run is on */ count: g.waiting ? +(g as unknown as { left: number }).left.toFixed(2) : 0, times: { ...g.times } });
   const mute = <T>(work: () => T): T => { const E = g.engine, was = E.render; E.render = () => {}; try { return work(); } finally { E.render = was; } };
   const step = (dt = 1 / 60, n = 1) => { for (let i = 0; i < n; i++) g.frame(dt); return state(); };
   const paper = () => { const s = (document.getElementById('sheet') ?? document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' }))) as HTMLCanvasElement; s.style.cssText = 'position:fixed;inset:0;z-index:999'; return s; };
@@ -53,8 +53,8 @@ export function expose(g: Game): void {
     /** Park the camera anywhere for a beauty shot. */
     shot(p: [number, number, number], l: [number, number, number], fov = 50) { const c = g.engine.camera, D = g.director, up = D.update.bind(D); D.update = () => { c.position.set(...p); c.up.set(0, 1, 0); c.lookAt(...l); c.fov = fov; c.updateProjectionMatrix(); c.updateMatrixWorld(); D.focus.set(...l); }; g.engine.post.cut = true; g.frame(1 / 60); g.frame(1 / 60); D.update = up; return state(); },
     /** Contact sheet of n frames `every` seconds apart, over the page. */
-    sheet(n: number, every: number, cols = 4, dt = 1 / 30) {
-      const s = paper(), w = innerWidth / cols, h = (w * innerHeight) / innerWidth, x = s.getContext('2d')!, view = g.engine.canvas, hud = document.getElementById('hud') as HTMLCanvasElement, log: string[] = []; s.width = innerWidth; s.height = Math.ceil(h * Math.ceil(n / cols));
+    sheet(n: number, every: number, cols = 4, dt = 1 / 30, /** width of one picture: more than its share of the window, for a phone */ w = innerWidth / cols) {
+      const s = paper(), h = (w * innerHeight) / innerWidth, x = s.getContext('2d')!, view = g.engine.canvas, hud = document.getElementById('hud') as HTMLCanvasElement, log: string[] = []; s.width = Math.round(w * cols); s.height = Math.ceil(h * Math.ceil(n / cols));
       if (cols > 1) g.engine.setFixed({ w: Math.round(w * 1.25), h: Math.round(h * 1.25) }); // no point shading pixels a thumbnail throws away
       for (let i = 0; i < n; i++) { const k = Math.max(1, Math.round(every / dt)); mute(() => { for (let j = 0; j < k - 2; j++) g.frame(dt); }); g.frame(dt); if (k > 1) g.frame(dt); const X = (i % cols) * w, Y = Math.floor(i / cols) * h; x.drawImage(view, X, Y, w - 1, h - 1); x.drawImage(hud, X, Y, w - 1, h - 1); log.push(`${sim()?.phase ?? ''}/${g.director.mode}`); }
       if (cols > 1) g.engine.setFixed(null); return log.join(' ');

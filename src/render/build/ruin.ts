@@ -9,14 +9,16 @@ import { MODE } from './glsl.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { type Block, cellOn, colour, FACES, has, local, pack, type Pen, type Placed, SIDES } from './town.ts';
 import { GROUPS, type Store, W } from './store.ts';
+import { BOTTOM, FLAT, REACH, SLOPE, Way } from './way.ts';
 
 /** Rows of tQuad (1024 texels) for the mounds: eight patches of 4 x 4 quads each. */
 export const RUIN_ROWS = 112; const N = 4, PER = 8, FLOATS = 4096, SWELL = 0.9, RISE = 0.6, AGAIN = 0.4, SINK = 1.3, TRAIL = 96;
 /** Texels of the mounds, and how they get to the card. */
 export interface Patches { /** Number of the first quad. */ first: number; readonly data: Float32Array; send(row: number, rows: number, data: Float32Array): void; /** Smallest and largest x, y, z of the meshlet that begins with this quad. */ box(first: number): Float32Array | null; }
 type Kind = 'frame' | 'glass' | 'brick' | 'wood' | 'scrap';
-interface Column { slot: number; x: number; z: number; ref: number; up: number; }
-interface Ruin { b: Block; kind: Kind; /** Patches along x and z: the footprint and one ring around it. */ nx: number; nz: number; X: Float32Array; Z: Float32Array; h: Float32Array; from: Float32Array; open: Uint8Array; /** Columns that have opened; the first `ready` of them are in the shape of the mound already and wait for what lies on it. */ fresh: number[]; ready: number; fallen: number; columns: number; row: number; slot: number; t: number; wait: number; dirty: boolean; lying: Column[]; /** x, z, radius, top of the large pieces. */ tops: number[]; /** x, z, radius of everything that can be pushed aside. */ loose: { p: Placed; x: number; z: number; r: number }[]; high: number; core: boolean; }
+interface Column { slot: number; x: number; z: number; /** In the world. */ wx: number; wz: number; ref: number; up: number; /** Height of the mound there, and how far it is lifted now. */ h: number; y: number; /** What lies there: how far it reaches, its highest edge, how deep it has to go to be out of the way, how deep it is now, and whether it makes room for the lens. */ r: number; top: number; deep: number; down: number; low: boolean; }
+interface Point { readonly x: number; readonly y: number; readonly z: number }
+interface Ruin { b: Block; kind: Kind; /** Patches along x and z: the footprint and one ring around it. */ nx: number; nz: number; X: Float32Array; Z: Float32Array; h: Float32Array; from: Float32Array; open: Uint8Array; /** Columns that have opened; the first `ready` of them are in the shape of the mound already and wait for what lies on it. */ fresh: number[]; ready: number; fallen: number; columns: number; row: number; slot: number; t: number; wait: number; dirty: boolean; lying: Column[]; /** x, z, radius, top of the large pieces. */ tops: number[]; /** The largest of them, metres across, for the lens: x, z, radius, highest edge, column in `lying` (rubble.ts). */ plates: number[]; /** x, z, radius of everything that can be pushed aside. */ loose: { p: Placed; x: number; z: number; r: number }[]; high: number; core: boolean; }
 /** What a slot of the falling pieces is to this file: 0..999, -1 = none left. */
 export interface Slots { take(): number; /** Raises what rides on it. */ lift(slot: number, y: number): void; /** The factor of a mound, 0..1. */ swell(slot: number, k: number): void; cell(slot: number): number; /** Windows out, soot on the rest. */ dirty(slot: number): void; /** Nothing stands here. */ free(x: number, z: number): boolean; }
 
@@ -31,9 +33,9 @@ const SORT: Record<Kind, number> = { frame: 2 | (4 << 4), glass: 1 | (5 << 4), b
 const HIGH: Record<Kind, number> = { frame: 6.2, glass: 5.8, brick: 5.6, wood: 2.8, scrap: 2.0 };
 
 export class Ruins {
-  readonly all = new Map<number, Ruin>(); private rowsUsed = 0; private trail = new Float32Array(TRAIL * 2); private nTrail = 0; private B = new Float32Array(0); private C = new Float32Array(0); /** Something has been added: the lists of what is in view have to be made again. */ added = false; private log: Placed[] = [];
+  readonly way = new Way(); readonly all = new Map<number, Ruin>(); private rowsUsed = 0; private trail = new Float32Array(TRAIL * 2); private nTrail = 0; private B = new Float32Array(0); private C = new Float32Array(0); /** Something has been added: the lists of what is in view have to be made again. */ added = false; private log: Placed[] = [];
   constructor(private readonly pen: Pen, private readonly slots: Slots, private readonly patches: Patches | null, private readonly dry: (x: number, z: number) => boolean, private readonly much: number) {}
-  reset(): void { this.all.clear(); this.rowsUsed = 0; this.nTrail = 0; this.added = false; }
+  reset(): void { this.way.reset(); this.all.clear(); this.rowsUsed = 0; this.nTrail = 0; this.added = false; }
 
   /** A cell of this building has gone to pieces; all = how many by now. */
   fell(b: Block, all: number): void { const r = this.all.get(b.s.id); if (r && r.fallen !== all) { r.fallen = all; r.dirty = true; } }
@@ -46,28 +48,40 @@ export class Ruins {
     const { s } = b, nx = s.nx + 2, nz = s.nz + 2, ring = (w: number): number => Math.min(8.5, Math.max(5, w)), axis = (n: number, w: number): Float32Array => { const a = new Float32Array((n + 2) * N + 1), H = (n * w) / 2, R = ring(w); for (let i = 0; i < a.length; i++) { const c = i / N - 1; a[i] = c < 0 ? -H + c * R : c > n ? H + (c - n) * R : -H + c * w; } return a; };
     const X = axis(s.nx, s.sx), Z = axis(s.nz, s.sz), n = X.length * Z.length, rows = Math.ceil((nx * nz) / PER); let row = -1, slot = -1;
     if (this.patches && this.rowsUsed + rows <= RUIN_ROWS) { slot = this.slots.take(); if (slot >= 0) { row = this.rowsUsed; this.rowsUsed += rows; } }
-    const r: Ruin = { b, kind: kindOf(b), nx, nz, X, Z, h: new Float32Array(n).fill(ALWAYS_UP), from: new Float32Array(n).fill(ALWAYS_UP), open: new Uint8Array(s.nx * s.nz), fresh: [], ready: 0, fallen, columns: 0, row, slot, t: 1, wait: 0.12, dirty: true, lying: [], tops: [], loose: [], high: 0, core: false };
+    const r: Ruin = { b, kind: kindOf(b), nx, nz, X, Z, h: new Float32Array(n).fill(ALWAYS_UP), from: new Float32Array(n).fill(ALWAYS_UP), open: new Uint8Array(s.nx * s.nz), fresh: [], ready: 0, fallen, columns: 0, row, slot, t: 1, wait: 0.12, dirty: true, lying: [], tops: [], plates: [], loose: [], high: 0, core: false };
     if (row >= 0) { const pen = this.at(b); this.patches!.data.fill(0, row * FLOATS, (row + rows) * FLOATS); for (let k = 0; k < nx * nz; k += 2) pen.quads(this.patches!.first + row * PER * N * N + k * N * N, this.slots.cell(slot), MODE.ruin | (SORT[r.kind] << 8), colour(b.look.wall)); this.slots.swell(slot, 0); this.slots.lift(slot, 0); this.added = true; }
     return r;
   }
   private at(b: Block): Pen { const pen = this.pen.at(b, b.s.id); pen.live = true; return pen; }
 
-  /** dt: seconds as the player counts them. In slow motion a mound that kept the time of the crash would lie bare for four of them. */
-  update(sim: SimView, dt: number): void {
+  /** dt: seconds as the player counts them; in slow motion a mound that kept the time of the crash would lie bare for four of them. eye, at: the lens and what it looks at. real: seconds of the audience. alpha: how far between two steps. */
+  update(sim: SimView, dt: number, eye?: Point, at?: Point, real = dt, alpha = 1): void {
+    const { rocket: { pos: p, prev: q, wrecked } } = sim; if (wrecked && p[1] < 7) this.way.plough(q[0] + (p[0] - q[0]) * alpha, q[2] + (p[2] - q[2]) * alpha, dt); else this.way.lifted();
     if (!this.all.size) { if (sim.rocket.wrecked) this.follow(sim); return; } const moved = this.follow(sim); let budget = 5; // columns per frame: forty of them at once would be a hitch
+    const E = this.eye, cut = !!eye && Math.hypot(eye.x - E[0], eye.y - E[1], eye.z - E[2]) > 9, look = eye && at && sim.phase === 'crash'; if (eye) { E[0] = eye.x; E[1] = eye.y; E[2] = eye.z; } this.way.look(look ? eye : null, look ? at : null);
     for (const r of this.all.values()) {
       if (moved && this.near(r, moved[0], moved[1], 9)) { r.dirty = true; this.shove(r, moved[0], moved[1]); }
       r.wait -= dt; if (r.t < 1) { r.t = Math.min(1, r.t + dt / SWELL); if (r.slot >= 0) this.slots.swell(r.slot, smooth(r.t)); }
       if (r.dirty && r.wait <= 0) { this.shape(r); r.dirty = false; r.wait = AGAIN; r.t = 0; if (r.slot >= 0) this.slots.swell(r.slot, 0); r.ready = r.fresh.length; }
       while (r.ready > 0 && budget > 0) { r.ready--; budget--; const k = r.fresh.shift()!; this.lay(r, k % r.b.s.nx, Math.floor(k / r.b.s.nx)); this.added = true; }
-      for (const c of r.lying) { if (c.up >= 1 && r.t >= 1 && !r.dirty) continue; c.up = Math.min(1, c.up + dt / RISE); this.slots.lift(c.slot, this.now(r, c.x, c.z) - c.ref - (1 - smooth(c.up)) * SINK); }
+      for (const c of r.lying) { // a slab between the lens and the wreck settles into the rubble, and stays there until nobody sees it come back
+        if (c.top > 0 && (c.low ? cut : look)) { const h = !!look && this.hides(c, eye!, at!); if (c.low && !h) c.up = 1; c.low = h; }
+        if (c.up !== (c.low ? 0 : 1) || r.t < 1 || r.dirty || c.down !== (c.low ? c.deep : 0)) { c.up = c.low ? Math.max(0, c.up - Math.max(dt, real * 0.7) / 0.3) : Math.min(1, c.up + dt / RISE); c.down = (1 - smooth(c.up)) * c.deep; c.h = this.now(r, c.x, c.z); }
+        const y = Math.min(c.h, this.way.room(c.wx, c.wz)) - c.ref - c.down; if (Math.abs(y - c.y) > 0.004) { c.y = y; this.slots.lift(c.slot, y); }
+      }
     }
   }
   /** Notes where the wreck goes; the place if it is a new one. */
   private follow(sim: SimView): [number, number] | null { const { rocket: R } = sim; if (!R.wrecked || R.pos[1] > 7) return null; const T = this.trail, i = this.nTrail; if (i && Math.hypot(R.pos[0] - T[i * 2 - 2], R.pos[2] - T[i * 2 - 1]) < 2) return null; if (i >= TRAIL) return null; T[i * 2] = R.pos[0]; T[i * 2 + 1] = R.pos[2]; this.nTrail++; return [R.pos[0], R.pos[2]]; }
   private near(r: Ruin, x: number, z: number, d: number): boolean { const { s, cos, sin } = r.b, dx = x - s.x, dz = z - s.z, lx = dx * cos - dz * sin, lz = dx * sin + dz * cos; return Math.abs(lx) < -r.X[0] + d && Math.abs(lz) < -r.Z[0] + d; }
+  private eye = [0, 0, 0];
+  /** Does what lies on this column stand up into the picture before the wreck? */
+  private hides(c: Column, e: Point, t: Point): boolean {
+    const x = c.wx - e.x, z = c.wz - e.z, dx = t.x - e.x, dz = t.z - e.z, l = Math.hypot(dx, dz); if (l < 6 || l > 90) return false; const d = (x * dx + z * dz) / l, u = Math.max(0, d) / l;
+    return u < 1 && Math.hypot(x - dx * u, z - dz * u) < c.r + 1 + 3 * u && c.top > e.y + (t.y - e.y) * u - 1.5 - 0.06 * d;
+  }
   /** What stood or lay in the way of the wreck is gone. */
-  private shove(r: Ruin, x: number, z: number): void { const { s, cos, sin } = r.b, dx = x - s.x, dz = z - s.z, lx = dx * cos - dz * sin, lz = dx * sin + dz * cos; for (let i = r.loose.length - 1; i >= 0; i--) { const o = r.loose[i]; if (Math.hypot(o.x - lx, o.z - lz) > 2.6 + o.r) continue; const { st, n } = o.p; st.f[n * W + 7] = st.f[n * W + 8] = st.f[n * W + 9] = 0; st.touch(n); r.loose[i] = r.loose[r.loose.length - 1]; r.loose.pop(); this.added = true; } }
+  private shove(r: Ruin, x: number, z: number): void { const { s, cos, sin } = r.b, dx = x - s.x, dz = z - s.z, lx = dx * cos - dz * sin, lz = dx * sin + dz * cos; for (let i = r.loose.length - 1; i >= 0; i--) { const o = r.loose[i]; if (Math.hypot(o.x - lx, o.z - lz) > FLAT - 0.4 + o.r) continue; const { st, n } = o.p; st.f[n * W + 7] = st.f[n * W + 8] = st.f[n * W + 9] = 0; st.touch(n); r.loose[i] = r.loose[r.loose.length - 1]; r.loose.pop(); this.added = true; } for (let P = r.plates, i = 0; i < P.length; i += 5) if (Math.hypot(P[i] - lx, P[i + 1] - lz) < FLAT - 0.4 + P[i + 2]) P[i + 2] = 0; }
 
   // ── the mound ──
   private shape(r: Ruin): void {
@@ -88,18 +102,18 @@ export class Ruins {
   }
   /** Running mean over a ring to each side (2 N + 1 cells), along `step`. */
   private blur(a: Float32Array, to: Float32Array, n: number, lines: number, step: number, next: number): void { const R = N; for (let l = 0; l < lines; l++) { const o = l * next; let sum = 0; for (let i = 0; i < Math.min(R, n); i++) sum += a[o + i * step]; for (let i = 0; i < n; i++) { if (i + R < n) sum += a[o + (i + R) * step]; if (i - R - 1 >= 0) sum -= a[o + (i - R - 1) * step]; to[o + i * step] = sum / (2 * R + 1); } } }
-  /** The way of the wreck through the rubble. */
+  /** The way of the wreck through the rubble. It is open at once: in the picture it has been for a while (way.ts). */
   private furrow(r: Ruin): void {
-    const { X, Z, h } = r, { s, cos, sin } = r.b, T = this.trail; for (let p = 0; p < this.nTrail; p++) {
-      const x = T[p * 2], z = T[p * 2 + 1]; if (!this.near(r, x, z, 7)) continue; const dx = x - s.x, dz = z - s.z, lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
-      for (let j = 0; j < Z.length; j++) { const ez = Z[j] - lz; if (Math.abs(ez) > 7) continue; for (let i = 0; i < X.length; i++) { const ex = X[i] - lx, d2_ = ex * ex + ez * ez; if (d2_ > 49) continue; const o = i + j * X.length, top = 0.15 + Math.max(0, Math.sqrt(d2_) - 2.6) * 0.9; if (h[o] > top) h[o] = top; } }
+    const { X, Z, h, from } = r, { s, cos, sin } = r.b, T = this.trail; for (let p = 0; p < this.nTrail; p++) {
+      const x = T[p * 2], z = T[p * 2 + 1]; if (!this.near(r, x, z, REACH)) continue; const dx = x - s.x, dz = z - s.z, lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+      for (let j = 0; j < Z.length; j++) { const ez = Z[j] - lz; if (Math.abs(ez) > REACH) continue; for (let i = 0; i < X.length; i++) { const ex = X[i] - lx, d2_ = ex * ex + ez * ez; if (d2_ > REACH * REACH) continue; const o = i + j * X.length, top = BOTTOM + Math.max(0, Math.sqrt(d2_) - FLAT) * SLOPE; if (h[o] > top) h[o] = top; if (from[o] > top) from[o] = top; } }
     }
   }
   /** Height of the mound now, building axes. */
   private now(r: Ruin, x: number, z: number): number { const k = smooth(r.t); return this.read(r, x, z, r.from) * (1 - k) + this.read(r, x, z, r.h) * k; }
   private read(r: Ruin, x: number, z: number, h: Float32Array): number { const { X, Z } = r, i = find(X, x), j = find(Z, z), u = Math.min(1, Math.max(0, (x - X[i]) / (X[i + 1] - X[i]))), v = Math.min(1, Math.max(0, (z - Z[j]) / (Z[j + 1] - Z[j]))), o = i + j * X.length, p = o + X.length; return (h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[p] * (1 - u) + h[p + 1] * u) * v; }
-  /** Metres of rubble over the ground at this place of the world, 0 = none. */
-  height(x: number, z: number): number { let top = 0; for (const r of this.all.values()) { if (!this.near(r, x, z, 0)) continue; const { s, cos, sin } = r.b, dx = x - s.x, dz = z - s.z; top = Math.max(top, this.now(r, dx * cos - dz * sin, dx * sin + dz * cos)); } return top; }
+  /** Metres of rubble over the ground at this place of the world, 0 = none. soon: once it has swollen to what it is going to be. */
+  height(x: number, z: number, soon = false): number { let top = 0; for (const r of this.all.values()) { if (!this.near(r, x, z, 0)) continue; const { s, cos, sin } = r.b, dx = x - s.x, dz = z - s.z; top = Math.max(top, soon ? this.read(r, dx * cos - dz * sin, dx * sin + dz * cos, r.h) : this.now(r, dx * cos - dz * sin, dx * sin + dz * cos)); } return soon || top <= 0 ? top : Math.min(top, this.way.room(x, z)); }
   /** Is this column of cells rubble? */
   covers(b: Block, x: number, z: number): boolean { const r = this.all.get(b.s.id); if (!r || r.row < 0) return false; const { s, cos, sin } = b, dx = x - s.x, dz = z - s.z, ix = Math.floor((dx * cos - dz * sin) / s.sx + s.nx / 2), iz = Math.floor((dx * sin + dz * cos) / s.sz + s.nz / 2); return ix >= 0 && iz >= 0 && ix < s.nx && iz < s.nz && r.open[ix + iz * s.nx] === 1; }
   private write(r: Ruin): void {
@@ -119,12 +133,13 @@ export class Ruins {
   // ── what lies on it ──
   private lay(r: Ruin, ix: number, iz: number): void {
     const { b, kind } = r, { s } = b, x0 = (ix + 0.5 - s.nx / 2) * s.sx, z0 = (iz + 0.5 - s.nz / 2) * s.sz, k = ix + iz * s.nx, area = s.sx * s.sz, hue = colour(b.look.wall), many = this.much * Math.min(1, 44 / (s.nx * s.nz)) * Math.min(s.nx * s.nz < 4 ? 5 : 1.7, area / 56); let roll = 0; const next = (): number => dice(k * 64 + roll++, s.id, 41);
-    const slot = this.slots.take(); if (slot < 0) return; const c: Column = { slot, x: x0, z: z0, ref: this.read(r, x0, z0, r.h), up: 0 }; r.lying.push(c); this.slots.lift(slot, this.now(r, x0, z0) - c.ref - SINK); const cell = this.slots.cell(slot), pen = this.at(b); pen.log = this.log;
+    const slot = this.slots.take(); if (slot < 0) return; const { cos, sin } = b, c: Column = { slot, x: x0, z: z0, wx: s.x + x0 * cos + z0 * sin, wz: s.z - x0 * sin + z0 * cos, ref: this.read(r, x0, z0, r.h), up: 0, h: 0, y: -99, r: 0, top: 0, deep: SINK, down: SINK, low: false }, large = r.plates.length; r.lying.push(c); this.slots.lift(slot, this.now(r, x0, z0) - c.ref - SINK); const cell = this.slots.cell(slot), pen = this.at(b); pen.log = this.log;
     /** Puts a part on the mound: size = how far it reaches, tilt in radians on top of the slope. */
     const put = (name: string, h: number, size: number, sx: number, sy: number, sz: number, tilt: number, tint: number, wide = 0.42, dust = 130, lift = 0, px?: number, pz?: number): void => {
       const x = px ?? x0 + (d0(h) - 0.5) * s.sx * wide * 2, z = pz ?? z0 + (d1(h) - 0.5) * s.sz * wide * 2, e = 0.8, y0 = Math.max(px === undefined ? -9 : 0, this.read(r, x, z, r.h)), gx = (this.read(r, x - e, z, r.h) - this.read(r, x + e, z, r.h)) / (2 * e), gz = (this.read(r, x, z - e, r.h) - this.read(r, x, z + e, r.h)) / (2 * e), a = d2(h) * 6.283, t = tilt; const nx = gx * 0.7 + Math.sin(t) * Math.cos(a), nz = gz * 0.7 + Math.sin(t) * Math.sin(a), len = Math.hypot(nx, nz), th = Math.atan(len), yaw = d0(dice(h, 3, 5)) * 6.283;
       let y = y0; if (size > 1.6) { for (let i = 0; i < r.tops.length; i += 4) { const d = Math.hypot(r.tops[i] - x, r.tops[i + 1] - z), R = (r.tops[i + 2] + size) * 0.40; if (d < R) y = Math.max(y, r.tops[i + 3] - 0.15); } if (r.tops.length < 1200) r.tops.push(x, z, size, Math.min(y0 + 1.7, y + sy * (name[0] === 'r' && name[1] === 's' ? 1 : 0.5) + size * 0.10)); }
       const S = Math.sin(th / 2), C = Math.cos(th / 2), ux = len > 1e-4 ? nz / len : 0, uz = len > 1e-4 ? -nx / len : 0, sy2 = Math.sin(yaw / 2), cy2 = Math.cos(yaw / 2), q = [ux * S * cy2 - uz * S * sy2, C * sy2, uz * S * cy2 + ux * S * sy2, C * cy2] as const; this.log.length = 0;
+      if (size > 2.4) r.plates.push(x, z, size * 0.46, y + lift + size * 0.3 * Math.sin(th) + (name[0] === 'r' && name[1] === 'u' ? 0.8 : 0.3), r.lying.length - 1);
       pen.part(name, cell, x, y + lift - size * 0.16 * Math.sin(th), z, sx, sy, sz, { q, tint, mode: MODE.dust, extra: dust }); for (const p of this.log) r.loose.push({ p, x, z, r: size * 0.4 }); // what lies tilted has its lower edge in the dirt
     };
     // one large thing on every second or third column
@@ -134,6 +149,7 @@ export class Ruins {
     else if (kind === 'wood') { if (u < 0.5) put('ruin_roof', h0, 5 * big, big, 1, big, steep * 0.8, pack(0.13, 0.12, 0.12), 0.25, 90); if (u > 0.25) put('ruin_timber', next(), 4 * big, big, big, big, 0.12, hue, 0.3, 90); }
     else { if (u < 0.5) put(`ruin_steel_${v % 2}`, h0, 4.4 * big, big * 1.1, 1.1, big * 1.1, 0.10, hue, 0.35, 90); if (u > 0.55 && b.walled) put('ruin_ducts', next(), 4, 1, 1, 1, 0.14, hue, 0.3, 120); for (let i = 0; i < 2; i++) { const h = next(); put('rb_sheet', h, 4.5, 3.4 + 3 * d1(h), 1.1 + d2(h), 2.6 + 2.2 * d0(h), 0.05 + 0.25 * d2(h), d0(h >>> 4) < 0.6 ? hue : SHEET[v % 3], 0.5, 90, 0.1); } }
     this.remains(r, ix, iz, cell, pen, kind === 'scrap' ? 4 : kind === 'wood' ? 2 : 3); if (b.walled && kind !== 'scrap' && kind !== 'wood') this.facade(r, ix, iz, cell, slot, pen);
+    for (let i = large; i < r.plates.length; i += 5) { c.r = Math.max(c.r, Math.hypot(r.plates[i] - x0, r.plates[i + 1] - z0) + r.plates[i + 2]); c.top = Math.max(c.top, r.plates[i + 3]); } c.deep = Math.max(SINK, c.top - c.ref + 0.4);
     if (!r.core && b.walled && kind !== 'wood' && kind !== 'scrap' && s.nx * s.nz >= 6 && ix > 0 && iz > 0 && ix < s.nx - 1 && iz < s.nz - 1 && d0(dice(k, s.id, 77)) < 0.3) { r.core = true; pen.part('ruin_core', this.standing(), x0, 0, z0, 1, 0.85 + 0.35 * d1(h0), 1, { yaw: (v & 3) * Math.PI / 2, mode: MODE.dust, extra: 120 }); this.keep(r, x0, z0, 2.4); }
     // slabs, blocks and beams: few large ones, many small
     const n = Math.round((kind === 'scrap' ? 17 : 27) * many); for (let i = 0; i < n; i++) {
@@ -170,7 +186,7 @@ export class Ruins {
       const o = i * W, h = dice(i, unit, 17), g = dice(i, unit, 19), S = [st.f[o + 7], st.f[o + 8], st.f[o + 9]], e = [0, 1, 2].map((a) => (B[a + 3] - B[a]) * S[a]), thin = e[0] < e[2] ? 0 : 2, x = ((ix + 0.5 - s.nx / 2) + (d0(h) - 0.5) * 0.9) * s.sx, z = ((iz + 0.5 - s.nz / 2) + (d1(h) - 0.5) * 0.9) * s.sz;
       // flat things lie down, whatever is a box sits askew and half sunk: most of them have no underside
       const m = e[thin] < 0.4 * e[1] ? thin : 1, up = d2(h) < 0.5 ? 1 : -1, lie: Q4 = m === 1 ? [0, 0, 0, 1] : m === 0 ? [0, 0, Math.SQRT1_2 * up, Math.SQRT1_2] : [Math.SQRT1_2 * up, 0, 0, Math.SQRT1_2], q = times(turned(d0(g) * 6.283, d1(g) * 6.283, 0.08 + (m === 1 ? 0.42 : 0.26) * d2(g)), lie), c = spin(q, ((B[0] + B[3]) / 2) * S[0], ((B[1] + B[4]) / 2) * S[1], ((B[2] + B[5]) / 2) * S[2]), y = this.read(r, x, z, r.h) + e[m] * (e[m] > 0.8 ? 0.22 : 0.4), mode = (st.u[o + 1] >>> 16) & 255; this.log.length = 0;
-      pen.again(st, i, cell, x - c[0], y - c[1], z - c[2], q, mode === MODE.part ? mode : MODE.dust, mode === MODE.part ? st.u[o + 1] >>> 24 : 130); for (const p of this.log) r.loose.push({ p, x, z, r: Math.max(...e) * 0.35 });
+      pen.again(st, i, cell, x - c[0], y - c[1], z - c[2], q, mode === MODE.part ? mode : MODE.dust, mode === MODE.part ? st.u[o + 1] >>> 24 : 130); for (const p of this.log) r.loose.push({ p, x, z, r: Math.max(...e) * 0.35 }); if (Math.max(...e) > 2.4) r.plates.push(x, z, Math.max(...e) * 0.42, y + e[m] * 0.5 + Math.max(...e) * 0.35 * Math.sin(0.08 + (m === 1 ? 0.42 : 0.26) * d2(g)), r.lying.length - 1);
     }
   }
   /** Pieces of the facade, two storeys high, that slid down its foot and lean on the heap. */
@@ -179,7 +195,7 @@ export class Ruins {
       const F = FACES[f], h = dice(ix + iz * s.nx, f, s.id * 3 + 1); if (has(s, ix + F.n[0], 0, iz + F.n[2]) || d0(h) > 0.5) continue; const w = f < 2 ? s.sz : s.sx, iy = 1 + Math.floor(d1(h) * Math.min(s.ny - 1, 4) * 0.999); if (!has(s, ix, iy, iz)) continue; const x0 = (ix + 0.5 - s.nx / 2) * s.sx, z0 = (iz + 0.5 - s.nz / 2) * s.sz, [nx, , nz] = F.n, [tx, , tz] = F.t, out = 0.4 + 2.4 * d2(h), g = dice(h, 1, 2);
       const X = x0 + nx * (s.sx / 2 + out), Z = z0 + nz * (s.sz / 2 + out); if (this.passed(b, X, Z, 5)) continue; const y0 = Math.max(-0.1, this.read(r, X, Z, r.h)), y1 = this.read(r, X - nx * 6, Z - nz * 6, r.h), a = Math.min(1.25, Math.atan2(y1 - y0, 6) + 0.08 + 0.35 * d0(g) ** 2), turn_ = (d1(g) - 0.5) * 0.5, C = Math.cos(turn_), S = Math.sin(turn_), T: V3 = [tx * C - nx * S, 0, tz * C - nz * S], O: V3 = [nx * C + tx * S, 0, nz * C + tz * S], U: V3 = [-O[0] * Math.cos(a), Math.sin(a), -O[2] * Math.cos(a)], M: V3 = [O[0] * Math.sin(a), Math.cos(a), O[2] * Math.sin(a)];
       const [, u, v] = cellOn(s, f, ix, iy, iz), y = y0 - 0.25, H = s.sy; this.log.length = 0; pen.sheet(f, u, v, cell, X - T[0] * w / 2 + M[0] * 0.17, y + M[1] * 0.17, Z - T[2] * w / 2 + M[2] * 0.17, axes(T, U, M));
-      pen.part('ruin_panel', cell, X + U[0] * H / 2, y + U[1] * H / 2, Z + U[2] * H / 2, w * 1.01, 0.32, H * 1.01, { q: axes(T, M, [-U[0], -U[1], -U[2]]), mode: MODE.dust, extra: 90 }); this.slots.dirty(slot); for (const p of this.log) r.loose.push({ p, x: X + U[0] * 2, z: Z + U[2] * 2, r: w * 0.4 }); r.tops.push(X + U[0] * H / 2, Z + U[2] * H / 2, w, y + U[1] * H * 0.6);
+      pen.part('ruin_panel', cell, X + U[0] * H / 2, y + U[1] * H / 2, Z + U[2] * H / 2, w * 1.01, 0.32, H * 1.01, { q: axes(T, M, [-U[0], -U[1], -U[2]]), mode: MODE.dust, extra: 90 }); this.slots.dirty(slot); for (const p of this.log) r.loose.push({ p, x: X + U[0] * 2, z: Z + U[2] * 2, r: w * 0.4 }); r.tops.push(X + U[0] * H / 2, Z + U[2] * H / 2, w, y + U[1] * H * 0.6); r.plates.push(X + U[0] * H / 2, Z + U[2] * H / 2, Math.max(w, H) * 0.5, y + U[1] * H + 0.3, r.lying.length - 1);
     }
   }
   private standing(): number { this.log.length = 0; return this.slots.cell(-1); }

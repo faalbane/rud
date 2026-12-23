@@ -1,8 +1,8 @@
 """What passes by on the way down, a different thing in every place, and who is talking on the radio meanwhile. Nobody, in fact: the words are missing."""
 import numpy as np
 from dsp import SR, TAU, bp, curve, db, fade, hp, lp, noise, osc, rng, secs, seg, svf, tline
-from crash import takes
-from real import rec
+from crash import takes, warm
+from real import pile, rec
 from sfx import sfx
 
 
@@ -14,16 +14,15 @@ def whoosh(seed, d, dark):
     return fade(np.tanh(x / x.std() * 0.5 * near ** 1.3 * flap) + 0.5 * np.sin(TAU * np.cumsum(70 * bend) / SR) * near ** 2, 0.03, 0.1)
 
 
-takes('gull', [lambda: fade(hp(rec('seagull_ambient_6', 1.0, 0.0, 1.0), 900), 0.02, 0.2), lambda: fade(hp(rec('seagull_ambient_7', 0.94, 0.0, 0.9), 900), 0.02, 0.2)], db=-5)
+takes('gull', [lambda: fade(hp(rec('seagull_ambient_7', 0.868), 670), 0.02, 0.2), lambda: fade(hp(rec('seagull_ambient_7', 1.108)[:secs(0.725)], 1175), 0.02, 0.2)], db=-5)
 
 
 @sfx('crossing', db=-5)
 def crossing():
-    """A level crossing that stays closed: two bells, always the same two."""
-    n = secs(2.0); out = np.zeros(n)
-    for i in range(5):
-        k = secs(0.5); t = tline(k); f = 698.5 if i % 2 == 0 else 659.3; y = sum(np.sin(TAU * f * m * t) * np.exp(-t / q) * g for m, q, g in ((1, 0.16, 1), (1.012, 0.16, 0.5), (2.74, 0.05, 0.5), (5.1, 0.02, 0.35))) * (1 - np.exp(-t / 0.001)); j = secs(i * 0.36); m = min(k, n - j); out[j:j + m] += y[:m]
-    return fade(np.tanh(bp(out, 380, 5200, 1) * 1.6), 0, 0.2)
+    """A level crossing that stays closed, and the bell that says so."""
+    n = secs(2.4); L = []
+    for i in range(5): L += [(rec('bell', 0.569, tau=0.374), i * 0.438, 0), (rec('metal_04', 0.558, tau=0.187), i * 0.438, -14.5)]
+    return fade(hp(warm(pile(n, *L), 1.2), 232), 0, 0.3)
 
 
 # ───────────────────────────── somebody else's evening ─────────────────────────────
