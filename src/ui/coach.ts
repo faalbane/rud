@@ -39,7 +39,7 @@ export class Coach {
   draw(c: Ctx, st: Stage, f: HudFrame, x: number, y: number): void {
     const l = this.now; if (!l) return; const o = KEYS[l], z = Math.max(19, 4 * st.q), age = this.clock - this.at, a = easeOut(age / 0.25) * (this.gone ? 1 - clamp((this.clock - this.gone) / 0.25) : 1); c.save(); c.globalAlpha *= a;
     if (f.touch) {
-      const b = burnButton(st.W, st.H, f.inset), h = stickHome(st.W, st.H, f.inset), burn = l === 'burn', p = burn ? b : h, word = thumbOf(l).word, w = slamWidth(word), s = Math.min(Math.max(20, 3.2 * st.q), (st.W * 0.6) / w), tx = burn ? Math.min(p.x, st.W - 14 - (w * s) / 2) : Math.max(p.x, 14 + (w * s) / 2), ty = p.y - p.r - 16; slam(c, st.dpr, word, tx, ty + (1 - easeOut(age / 0.25)) * 10, s, 'sign', { align: 'center' });
+      const b = burnButton(st.W, st.H, f.inset), burn = l === 'burn'; above(c, st, f, l, (1 - easeOut(age / 0.25)) * 10);
       if (burn && !pad.burn) { const t = (this.clock * 0.9) % 1; c.globalAlpha *= 1 - t; c.beginPath(); c.arc(b.x, b.y, b.r + 2 + 20 * t, 0, TAU); c.lineWidth = 3; c.strokeStyle = GOLD; c.stroke(); } c.restore(); return;
     }
     const word = o.word, keys = prefs.invert && l === 'dive' ? ['W'] : prefs.invert && l === 'on' ? ['S'] : o.keys, cap = z * 1.18, cw = (k: string) => (k.length > 1 ? cap * 2.3 : cap), kw = keys.reduce((n, k) => n + cw(k) + cap * 0.14, 0), size = Math.min(z, (st.W - st.ml - st.mr - kw) / slamWidth(word)), w = kw + (kw ? cap * 0.25 : 0) + slamWidth(word) * size; let cx = x - w / 2;
@@ -49,24 +49,25 @@ export class Coach {
   show(): readonly [number, number] { const o = this.now && !this.gone ? thumbOf(this.now).go : null; if (!o) return [0, 0]; const t = this.clock - this.at, w = o[0] && o[1] ? 1 : 0, u = Math.sin(t * 3.4) * 0.55; return w ? [Math.cos(t * 4) * 0.5, Math.sin(t * 4) * 0.5] : o[0] ? [u, 0] : [0, Math.abs(Math.sin(t * 2)) * 0.6 * o[1]]; }
 }
 
-/** On the start line: which controls start the run. Nothing moves before one of them is touched. By touch it stands between the thumbs, otherwise beside the ship. (age = seconds it has stood there) */
-export function startLine(c: Ctx, st: Stage, f: HudFrame, age: number): void {
-  const a = easeOut((age - 0.55) / 0.3); if (a <= 0) return; const { W, H, q, dpr } = st; c.save(); c.globalAlpha *= a * (0.8 + 0.2 * Math.cos((age * TAU) / 1.6)); c.translate(0, (1 - a) * 14);
-  if (f.touch) {
-    const s = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), left = s.x + s.r, right = b.x - b.r, x = (left + right) / 2, lines = st.tall ? ['STEER', 'OR BURN', 'TO START'] : ['STEER OR BURN TO START'], z = Math.min(st.tall ? 27 : 30, ...lines.map((l) => (right - left - 14) / slamWidth(l))), y = st.tall ? b.y - z * 0.72 : H - st.mb - 6;
-    lines.forEach((l, i) => slam(c, dpr, l, x, y + i * z * 1.02, z, 'sign', { align: 'center' }));
-  } else {
-    const z = Math.max(20, 3.6 * q), cap = z * 1.18, big = z * 1.75, x0 = W / 2 + 9.5 * q, y = H * 0.68; let x = x0; for (const k of ['W', 'A', 'S', 'D', 'or', 'SPACE']) { const w = z * (k === 'or' ? 0.86 : k.length > 1 ? 2.7 : 1.18); if (k === 'or') slam(c, dpr, 'OR', x + z * 0.05, y, z * 0.62, 'sign', { weight: 700 }); else keycap(c, k, x, y - cap * 0.86, w, cap, false, false); x += w + z * 0.16; }
-    slam(c, dpr, 'TO START', x0 - z * 0.05, y + big * 1.02, big, 'sign'); st.take(x0 - 8, y - cap - 4, x - x0 + 16, cap + big * 1.3);
-  }
-  c.restore();
+/** A word right above the thumb it is for. (down = px it still has to rise) */
+function above(c: Ctx, st: Stage, f: HudFrame, l: Lesson, down = 0): void {
+  const burn = l === 'burn', p = burn ? burnButton(st.W, st.H, f.inset) : stickHome(st.W, st.H, f.inset), word = thumbOf(l).word, w = slamWidth(word), s = Math.min(Math.max(20, 3.2 * st.q), (st.W * 0.6) / w), x = burn ? Math.min(p.x, st.W - 14 - (w * s) / 2) : Math.max(p.x, 14 + (w * s) / 2); slam(c, st.dpr, word, x, p.y - p.r - 16 + down, s, 'sign', { align: 'center' });
 }
-/** A ring that leaves a control: this one, now. */
-function beckon(c: Ctx, now: number, x: number, y: number, r: number): void { const t = (now % 1.6) / 1.6; c.save(); c.globalAlpha *= (1 - t) * 0.9; c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r + 26 * easeOut(t), 0, TAU); c.stroke(); c.restore(); }
+/** Figures since GO until what the hands have is no longer said. */
+const SAID = 1.9;
+/** While the run is counted in, and a moment longer: what the hands have. By touch above either thumb, otherwise as keys at the lower edge, where the coach speaks later on. (left = figures until GO, below zero: since) */
+export function hands(c: Ctx, st: Stage, f: HudFrame, left: number): void {
+  const a = easeOut((3 - left) / 0.5) * clamp((SAID + left) / 0.5); if (a <= 0) return; c.save(); c.globalAlpha *= a; if (f.touch) { above(c, st, f, 'turn'); above(c, st, f, 'burn'); c.restore(); return; }
+  const z = Math.max(19, 4 * st.q), cap = z * 1.18, gap = cap * 0.14, parts: [string, number][] = [['W', cap], ['A', cap], ['S', cap], ['D', cap], ['STEER', 0], ['SPACE', cap * 2.3], ['BURN', 0]], wide = (k: number) => parts.reduce((n, [word, w]) => n + (w ? w * k + gap * k : (slamWidth(word) * z + cap * (word === 'STEER' ? 1.1 : 0.25)) * k), 0), k = Math.min(1, (st.W - st.ml - st.mr) / wide(1)), y = st.H - st.mb - 1.2 * st.q; let x = (st.W - wide(k)) / 2;
+  for (const [word, w] of parts) if (w) { keycap(c, word, x, y - cap * 0.86 * k, w * k, cap * k, word === 'SPACE' ? pad.burn : word === 'A' ? pad.keys.left : word === 'D' ? pad.keys.right : word === 'W' ? pad.keys.up : pad.keys.down, false); x += (w + gap) * k; } else { slam(c, st.dpr, word, x + cap * 0.12 * k, y, z * k, 'sign'); x += (slamWidth(word) * z + cap * (word === 'STEER' ? 1.1 : 0.25)) * k; }
+  c.restore(); st.take(st.W / 2 - wide(k) / 2 - 6, y - cap, wide(k) + 12, cap * 1.4);
+}
+/** A ring that leaves a control, one with every figure: this one, now. (t = how far it has come, 0 to 1) */
+function beckon(c: Ctx, t: number, x: number, y: number, r: number): void { c.save(); c.globalAlpha *= (1 - t) * 0.9; c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r + 26 * easeOut(t), 0, TAU); c.stroke(); c.restore(); }
 
 /** Stick and button. `gauge` draws the fuel round the button; in the crash the button counts down to the crashbreaker instead. */
 export function thumbs(c: Ctx, st: Stage, f: HudFrame, gauge: Cockpit, stuck: boolean, shown: readonly [number, number] = [0, 0]): void {
-  const { sim } = f, { W, H, dpr, now } = st, home = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), crashed = sim.sinceImpact >= 0, close = pad.docking, k = pad.stick, x = k.active ? k.ox : home.x, y = k.active ? k.oy : home.y; if (f.ready) { beckon(c, now, x, y, STICK_R); beckon(c, now, b.x, b.y, b.r); } c.save(); c.globalAlpha *= k.active || f.ready ? 1 : 0.62;
+  const { sim } = f, { W, H, dpr, now } = st, home = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), crashed = sim.sinceImpact >= 0, close = pad.docking, k = pad.stick, x = k.active ? k.ox : home.x, y = k.active ? k.oy : home.y; const left = f.count ?? -9; if (left > 0) { const t = Math.ceil(left) - left; beckon(c, t, x, y, STICK_R); beckon(c, t, b.x, b.y, b.r); } c.save(); c.globalAlpha *= k.active || left > 0 ? 1 : 0.62;
   c.beginPath(); c.arc(x, y, STICK_R, 0, TAU); c.fillStyle = 'rgba(3,11,28,.22)'; c.fill(); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.35)'; c.stroke(); c.lineWidth = 1.8; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { c.save(); c.translate(x, y); c.rotate((i * TAU) / 4); c.beginPath(); c.moveTo(0, -STICK_R + 8); c.lineTo(5.5, -STICK_R + 15); c.lineTo(-5.5, -STICK_R + 15); c.fill(); c.restore(); }
   c.beginPath(); c.arc(x + (k.active ? k.x : shown[0]) * STICK_R, y + (k.active ? k.y : shown[1]) * STICK_R, 23, 0, TAU); c.fillStyle = k.active ? '#fff' : 'rgba(255,255,255,.8)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(3,11,28,.35)'; c.stroke(); c.restore();
   if (close) { text(c, 'closer', x, y - STICK_R - 8, 13, { align: 'center' }); text(c, 'roll', x + STICK_R + 8, y + 4, 13); }

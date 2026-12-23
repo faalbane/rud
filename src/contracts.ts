@@ -29,8 +29,8 @@ export interface HudFrame {
   /** In a video: the place it is going to come down in, for its title. */ where?: number;
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
-  /** On the start line: time stands still until somebody touches a control, and the display says so. */
-  ready?: boolean;
+  /** The run is being counted in: figures left until GO, 3 down to 0 while time stands still, then below zero for a moment. Missing when nothing is counted. */
+  count?: number;
   /** A flight, not a film: seconds of the way to the Moon (src/render/voyage.ts) while it lasts, otherwise -1. */
   voyage?: number;
   playerName: string;
@@ -47,8 +47,6 @@ export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; r
 export interface Input {
   /** Current state; boom latches until read. */
   read(): InputFrame;
-  /** Somebody has a hand on a control, or had since the last read. */
-  readonly busy: boolean;
   readonly touch: boolean;
   /** Virtual stick/buttons state for the HUD to draw. */
   readonly pad: { stick: { active: boolean; ox: number; oy: number; x: number; y: number }; burn: boolean };
@@ -100,6 +98,8 @@ export interface AudioFrame {
   realDt: number; timeScale: number; tour: TourState | null;
   /** As in HudFrame: 0 at the end of the burn, VOYAGE.LENGTH (src/render/voyage.ts) over the Moon; the simulation stands still meanwhile. */
   voyage?: number;
+  /** As in HudFrame: figures left until GO. */
+  count?: number;
 }
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
