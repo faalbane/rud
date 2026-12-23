@@ -123,6 +123,6 @@ export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
     tDay: tex(maps.day.tex), tFacts: tex(maps.facts.tex), tCloud: tex(maps.cloud.tex), tBillow: tex(maps.billow.tex), tLand: tex(maps.ground.tex), tAir: tex(air), tMoon: tex(moon), tNear: tex(near.sheet.tex), tMid: tex(mid.sheet.tex), tWide: tex(wide.sheet.tex), tOld: tex(old.sheet.tex),
     uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
   };
-  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), mesh = new THREE.Mesh(triangle(), mat);
-  mesh.frustumCulled = false; mesh.renderOrder = 900; mesh.matrixAutoUpdate = false; mesh.name = 'earth'; return { mesh, u };
+  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, /* so that it is drawn after the sky's dome, which is in the same list */ transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), mesh = new THREE.Mesh(triangle(), mat);
+  mesh.frustumCulled = false; mesh.renderOrder = -999; mesh.matrixAutoUpdate = false; mesh.name = 'earth'; return { mesh, u };
 }
