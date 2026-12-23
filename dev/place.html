@@ -2,31 +2,47 @@
 <style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style><canvas id="gl"></canvas>
 <script type="module">
 // A place through the real engine, without the orbit half of the game.
-// ?q=high  &light=gold|crisp|bay|desert|winter|sunset|blue|dusk  &only=ground,traffic,...  &skip=structures  &v=mid  or  &eye=x,y,z&look=x,y,z&fov=55
-// view('name') | cam(px,py,pz, tx,ty,tz, fov) | fire([...events]) | run(seconds) | cost() | prof()
+// Version 3 modules (src/render/stage.ts slots) are used wherever they exist, version 2's stand in for the rest.
+// ?p=1  &q=high  &light=gold|crisp|bay|desert|winter|sunset|blue|dusk  &only=ground,traffic,...  &skip=structures  &v=mid  or  &eye=x,y,z&look=x,y,z&fov=55
+// view('name') | cam(px,py,pz, tx,ty,tz, fov) | fire([...events]) | run(seconds) | cost() | prof() | programs() | lightUp('crisp')
 // real simulation:  await fly('downtown', { at: 2, boom: false })  dive on a zone and stop `at` seconds into the approach;  more(seconds)  carry on;  wrecks()  where the heaps are
 // staged:           gallery([[type, crumple, squash, burnt, glass], ...])  a row of cars in any state;  pools()  spills of every age
 import * as THREE from 'three';
 import { Engine } from '/src/render/engine.ts';
 import { ENV_UNIFORMS } from '/src/render/env.ts';
 import { PRESETS, setLight } from '/src/render/light/index.ts';
-import { makeEnvMap, createSky } from '/src/render/space/sky.ts';
+import { makeEnvMap, createSky as createOldSky } from '/src/render/space/sky.ts';
 import { loadModels } from '/src/render/models/index.ts';
 import { layoutOf } from '/src/sim/places/index.ts'; import { VEHICLES } from '/src/sim/catalog.ts';
 
 const Q = new URLSearchParams(location.search), only = Q.get('only')?.split(','), skip = Q.get('skip')?.split(',') ?? [], T0 = performance.now();
 setLight(PRESETS[Q.get('light') ?? 'gold']);
-const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = layoutOf(1), models = await loadModels(); E.scene.environment = makeEnvMap(R);
-const mods = {}, imp = (p) => import(/* @vite-ignore */ p), C = '/src/render/city/';
-for (const [n, file, make] of [['sky', '', () => createSky(layout, quality)], ['terrain', C + 'terrain.ts', (m) => m.createTerrain(layout, quality)], ['ground', C + 'ground.ts', (m) => m.createGround(layout, quality)], ['water', C + 'water.ts', (m) => m.createWater(layout, quality)], ['structures', C + 'structures.ts', (m) => m.createStructures(layout, models, quality)],
-  ['traffic', C + 'traffic.ts', (m) => m.createTraffic(layout, models, quality)], ['props', C + 'props.ts', (m) => m.createProps(layout, models, quality)], ['fx', '/src/render/fx/index.ts', async (m) => { const f = m.createFx(layout, models, quality, R); await f.preload(); return f; }]]) {
-  if ((only && n !== 'sky' && !only.includes(n)) || skip.includes(n)) continue;
-  try { const m = await make(file && await imp(file)); mods[n] = m; E.add(m); m.object.name ||= n; } catch (e) { console.log(`[${n} missing] ${e.stack}`); }
+const E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'); E.setSize(innerWidth, innerHeight, 1); const R = E.renderer, camera = E.camera, quality = E.quality, layout = layoutOf(+(Q.get('p') ?? 1)), models = await loadModels(); E.scene.environment = makeEnvMap(R);
+const mods = {}, imp = (p) => import(/* @vite-ignore */ p), C = '/src/render/city/', slots = {};
+// slot: [new file, export, old modules standing in for it]
+const SLOTS = {
+  space: ['/src/render/space3/index.ts', 'createSpace', []],
+  sky: ['/src/render/sky/index.ts', 'createSky', [['sky', () => createOldSky(layout, quality)]]],
+  land: ['/src/render/land/index.ts', 'createLand', [['terrain', async () => (await imp(C + 'terrain.ts')).createTerrain(layout, quality)], ['ground', async () => (await imp(C + 'ground.ts')).createGround(layout, quality)], ['water', async () => (await imp(C + 'water.ts')).createWater(layout, quality)]]],
+  buildings: ['/src/render/build/index.ts', 'createBuildings', [['structures', async () => (await imp(C + 'structures.ts')).createStructures(layout, models, quality)]]],
+  cars: ['/src/render/cars/index.ts', 'createCars', [['traffic', async () => (await imp(C + 'traffic.ts')).createTraffic(layout, models, quality)]]],
+  streetside: ['/src/render/street/index.ts', 'createStreetside', [['props', async () => (await imp(C + 'props.ts')).createProps(layout, models, quality)]]],
+  fx: ['/src/render/fx3/index.ts', 'createFx', [['fx', async () => { const f = (await imp('/src/render/fx/index.ts')).createFx(layout, models, quality, R); await f.preload(); return f; }]]],
+  ship: ['/src/render/ship/index.ts', 'createShip', []],
+};
+const there = async (f) => { try { const r = await fetch(f, { method: 'HEAD' }); return r.ok && /javascript/.test(r.headers.get('content-type') ?? ''); } catch { return false; } }; // Vite answers index.html for files that do not exist
+for (const [slot, [file, name, old]] of Object.entries(SLOTS)) {
+  const wanted = (n) => (!only || n === 'sky' || only.includes(n) || only.includes(slot)) && !skip.includes(n) && !skip.includes(slot);
+  if (Q.get('old') !== '1' && (await there(file))) {
+    if (!wanted(slot)) continue;
+    try { const m = await (await imp(file))[name]({ renderer: R, quality }); const t = performance.now(); for (const _ of m.load(layout)); console.log(`[${slot}] v3, load ${Math.round(performance.now() - t)} ms`); mods[slot] = m; E.add(m); m.object.name ||= slot; slots[slot] = 3; } catch (e) { console.log(`[${slot} FAILED] ${e.stack}`); }
+  } else for (const [n, make] of old) { if (!wanted(n)) continue; try { const m = await make(); mods[n] = m; E.add(m); m.object.name ||= n; slots[slot] = 2; } catch (e) { console.log(`[${n} missing] ${e.stack}`); } }
 }
 const N = layout.vehicles.length, u8 = (n) => new Uint8Array(n);
-const stub = window.stub = { layout, step: 0, time: 0, phase: 'approach', phaseTime: 0, sinceImpact: -1, timeScale: 1, multiplier: 1, damage: 0, total: 0, ledger: new Map(), boomMeter: 0, boomReady: false, boomsUsed: 0, cellAlive: new Uint8Array(layout.totalCells).fill(1), cellCluster: new Uint16Array(layout.totalCells), clusters: [], bodies: [], vehicleAwake: u8(N), vehicleWrecked: u8(N), vehicleGlass: u8(N), propGone: u8(layout.props.length), pickupTaken: u8(64), satelliteHit: u8(64), airborneHit: u8(64), pools: [], orbital: [], doom: null, docked: false,
+const { spaceLayout } = await imp('/src/sim/places/index.ts');
+const stub = window.stub = { layout, space: spaceLayout(), spaceTaken: new Uint8Array(64), place: +(Q.get('p') ?? 1), globe: null, scale: layout.def.squeeze, world: 'city', step: 0, time: 0, phase: 'approach', phaseTime: 0, sinceImpact: -1, timeScale: 1, multiplier: 1, damage: 0, total: 0, ledger: new Map(), boomMeter: 0, boomReady: false, boomsUsed: 0, cellAlive: new Uint8Array(layout.totalCells).fill(1), cellCluster: new Uint16Array(layout.totalCells), clusters: [], bodies: [], vehicleAwake: u8(N), vehicleWrecked: u8(N), vehicleGlass: u8(N), propGone: u8(layout.props.length), pickupTaken: u8(64), satelliteHit: u8(64), airborneHit: u8(64), pools: [], orbital: [], doom: null, docked: false,
   rocket: { pos: [0, 4000, 9000], prev: [0, 4000, 9000], vel: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], wrecked: false, live: false, speed: 0, fuel: 1 } };
-let sim = window.sim = stub, pending = [], acc = 0; const focus = new THREE.Vector3(), ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: R, quality, phase: 'approach', focus }; if (mods.fx) E.post.waves = mods.fx.distortions;
+let sim = window.sim = stub, pending = [], acc = 0; const focus = new THREE.Vector3(), ctx = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera, renderer: R, quality, phase: 'approach', focus }; if (mods.fx?.distortions) E.post.waves = mods.fx.distortions;
 const update = (dt) => {
   ctx.sim = sim; ctx.phase = sim.phase; ctx.dt = ctx.realDt = dt; ctx.time += dt; ENV_UNIFORMS.uTime.value = ctx.time; if (sim === stub) { stub.time += dt; stub.step = Math.round(stub.time * 60); }
   const ev = sim.drain ? sim.drain().concat(pending) : pending; pending = []; for (const m of Object.values(mods)) { if (ev.length) m.onEvents?.(ev, ctx); m.update(ctx); } if (ev.length) E.shadowDirty = true;
@@ -71,9 +87,11 @@ window.pools = (x = 0, z = 192, r = 9) => { sim = window.sim = stub; stub.phase 
 
 /** Triangles and draws per module, shadow pass included; second number: without shadows. */
 window.cost = () => { const all = Object.entries(mods), was = all.map(([, m]) => m.object.visible), out = {}, draw = (sh) => { R.shadowMap.enabled = sh; E.shadowDirty = true; E.render({ ...ctx, realDt: 0 }); return { ...E.stats }; }; all.forEach(([, m]) => { m.object.visible = false; }); const z = draw(true), z0 = draw(false); all.forEach(([n, m], i) => { if (!was[i]) return; m.object.visible = true; const a = draw(true), b = draw(false); out[n] = [a.triangles - z.triangles, b.triangles - z0.triangles, a.calls - z.calls]; m.object.visible = false; }); all.forEach(([, m], i) => { m.object.visible = was[i]; }); R.shadowMap.enabled = true; out.sum5 = ['terrain', 'ground', 'water', 'traffic', 'props'].reduce((s, k) => s + (out[k]?.[0] ?? 0), 0); return out; };
+/** Every shader program in use: its name (three's type for old materials) and how many. */
+window.programs = () => { const n = {}; for (const p of R.info.programs) { const k = p.name || p.type || '?'; n[k] = (n[k] ?? 0) + 1; } return { total: R.info.programs.length, ...n }; };
 /** CPU cost of each module's update() in ms, and heap growth per frame. */
 window.prof = (n = 400) => { const r = {}; ctx.dt = 1 / 60; for (const [k, m] of Object.entries(mods)) { for (let i = 0; i < 60; i++) m.update(ctx); const h = performance.memory?.usedJSHeapSize ?? 0, t = performance.now(); for (let i = 0; i < n; i++) m.update(ctx); r[k] = [+((performance.now() - t) / n).toFixed(3), Math.round(((performance.memory?.usedJSHeapSize ?? 0) - h) / n)]; } return r; };
 Object.assign(window, { mods, E, ctx, THREE_: THREE, layout, camera, setBody });
-console.log('[ready] ' + Object.keys(mods).join(',') + ' in ' + Math.round(performance.now() - T0) + 'ms'); { const v3 = (n) => Q.get(n)?.split(',').map(Number), eye = v3('eye'), look = v3('look'); if (eye && look) window.cam(...eye, ...look, +(Q.get('fov') ?? 55)); else if (Q.get('v') !== 'none') window.view(Q.get('v') ?? 'mid'); }
+console.log('[ready] ' + Object.keys(mods).map((k) => k + (slots[k] === 3 ? '*' : '')).join(',') + ' in ' + Math.round(performance.now() - T0) + 'ms'); { const v3 = (n) => Q.get(n)?.split(',').map(Number), eye = v3('eye'), look = v3('look'); if (eye && look) window.cam(...eye, ...look, +(Q.get('fov') ?? 55)); else if (Q.get('v') !== 'none') window.view(Q.get('v') ?? 'mid'); }
 window.__ready = true;
 </script>
