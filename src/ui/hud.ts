@@ -15,7 +15,7 @@ import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
 import { DockScope } from './dockscope.ts';
 import { LAST, brand, endCard, verdict } from './finale.ts';
-import { Flags } from './flags.ts';
+import { Flags, wreckIn } from './flags.ts';
 import { Gauges } from './gauges.ts';
 import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
 import { pad } from './input.ts';
@@ -38,7 +38,7 @@ export function createHud(): Hud {
       said.on(f, e, now); signs.on(e, now); tally.on(e, now); if (!f.tour) tags.on(e, now);
       if (e.t === 'arrive') arriveAt = now; else if (e.t === 'impact') crashAt = now; else if (e.t === 'boomReady') stuck = pad.burn; else if (e.t === 'phase' && (e.phase === 'approach' || e.phase === 'lunar')) flags.clear();
       else if (e.t === 'dock') { if (e.state === 'start') { dock.start(now); said.clear(); } else { dock.loaded(sim.fuelMax ?? 1); dock.end(now, e.state === 'contact'); } } else if (e.t === 'moonNudge') gauges.nudge(now); else if (e.t === 'meltdown') { gauges.melt(e.pos); said.clear(); } else if (e.t === 'failsafe') gauges.failsafe(e.label, e.down, now);
-      else if (e.t === 'damage' && sim.sinceImpact >= 0 && !f.tour) flags.damage(now, e.key, e.label, e.add, e.value, e.pos, !!sim.ledger.get(e.key)?.hero);
+      else if (e.t === 'damage' && sim.sinceImpact >= 0 && !f.tour) flags.damage(now, e.key, e.label, e.add, e.value, e.pos, !!sim.ledger.get(e.key)?.hero, e.key[0] === 's' ? wreckIn(sim, +e.key.slice(1)) : null);
     }
   };
 
@@ -119,7 +119,7 @@ export function createHud(): Hud {
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
     else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
-    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), null, tour ? (tall || st.small ? 3 : 4) : 3); return at;
+    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */
   function tourDone(f: HudFrame): boolean { const t = f.tour; if (!t) return false; const done = t.counted >= f.sim.damage * 0.9995 || t.t >= t.duration; if (done && doneAt < 0) doneAt = now; if (!done) doneAt = -1; return done; }
