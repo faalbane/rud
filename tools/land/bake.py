@@ -128,8 +128,11 @@ def rock():
     for n, a in ((26, 300), (120, 130), (620, 52), (3600, 17)): e, i, q = cells(104 + n, n, w * np.sqrt(26 / n)); k = g.random((n, 4)) - 0.5; sz = N / np.sqrt(n); z += a * (k[i, 0] + 1.1 * (k[i, 1] * q[..., 0] + k[i, 2] * q[..., 1]) / sz) - a * 0.25 * np.exp(-np.maximum(e, 0) / (sz * 0.045)); t += 0.14 * k[i, 3]
     f = spec(108, 1.8, 6, 400); z += f * 14 + grit(109, 3.5, 2); t += 0.06 * f + grit(110, 0.05, 2); t *= 0.45 + 0.55 * sm(-90, 20, z - blur(z, 12)); return t, z, s
 def rubble():
-    s = 2.0; mm = 1000 * s / N; dust = spec(111, 2.0, 4, 160) * 3.0 + grit(112, 1.0, 2); H, ID, D, r = stones(113, 5200, 3, 58, 5.5, 1.7, (-8, 16), 0.55, 9.0, 0.08, 0.5, 5); z = np.maximum(dust, H * mm * 0.55); st = H * mm * 0.55 > dust; f = spec(114, 1.4, 12, 380)
-    t = np.where(st, np.nan_to_num(per(ID, 115, lambda u: 0.42 + 0.5 * u)) * (0.9 + 0.1 * sm(1, 0.85, D)), 0.60 + 0.05 * f) + 0.04 * f + grit(116, 0.05, 1.9); t *= 0.28 + 0.72 * sm(-24, 3, z - blur(z, 11)); return t, z + f * 0.5, s
+    """What a house leaves: dust and grit, chunks of every size, a few pieces of slab, most of them half buried."""
+    s = 2.4; mm = 1000 * s / N; f = spec(114, 1.4, 12, 380); dust = 7.5 * spec(111, 2.6, 2, 40) + 1.6 * spec(118, 1.8, 20, 200) + grit(112, 0.9, 2) + 3.0; z = dust; t = 0.66 + 0.045 * f + 0.03 * spec(119, 2.2, 2, 20)
+    for k, (n, r0, r1, pw, asp, dz, flat, tilt, lo, hi) in enumerate([(26, 46, 96, 1.6, 1.5, (-34, -8), 0.42, 0.22, 0.52, 0.80), (620, 9, 40, 2.8, 1.5, (-15, 1), 0.70, 0.45, 0.34, 0.86), (11000, 1.6, 9, 2.6, 1.4, (-5, 4), 0.85, 0.5, 0.30, 0.95)]):
+        H, ID, D, r = stones(113 + 20 * k, n, r0, r1, pw, asp, dz, flat, 8.0, 0.06, tilt, 5 + (k > 1)); h = H * mm * 0.62; on = h > z; z = np.maximum(z, h); t = np.where(on, np.nan_to_num(per(ID, 115 + 20 * k, lambda u: lo + (hi - lo) * u)) * (0.84 + 0.16 * sm(1.0, 0.80, D)) + 0.035 * f, t)
+    t = t + grit(116, 0.045, 1.9); t *= 0.34 + 0.66 * sm(-13, 1.5, z - blur(z, 9)); return t, z + f * 0.4, s
 def meadow():
     s = 3.0; c = spec(121, 2.4, 4, 26); H, T = blades(122, 52000, (18, 46), (0.9, 1.7), 0.9, 0.35 + 0.65 * sm(-0.9, 0.9, c)); z = H * 3.0 * 0.9; d = 0.18 + 0.05 * spec(123, 1.4, 10, 300) + grit(124, 0.05, 2); k = sm(2, 26, z); t = d * (1 - k) + (T * (0.45 + 0.65 * sm(6, 90, z))) * k; return t, z + spec(125, 2.0, 6, 100) * 3, s
 def playa():

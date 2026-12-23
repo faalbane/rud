@@ -8,7 +8,7 @@ import type { Eye } from './eye.ts';
 import type { Hardware } from './hardware.ts';
 import { SPOTS } from './places.ts';
 
-const MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
+const CENTRE: Vec3 = [0, 0, 0], MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
 /** Colours of the signs; fx3 uses the same ones at a place. */
 export const COIN_COLOR: Record<PickupType, readonly [number, number, number]> = { x2: [1.0, 0.62, 0.16], x3: [1.0, 0.42, 0.10], x4: [1.0, 0.36, 0.11], x5: [1.0, 0.30, 0.12], half: [0.8, 0.2, 0.2], heartbreaker: [0.8, 0.2, 0.2], crashbreaker: [1.0, 0.42, 0.10], fuel: [0.45, 1.0, 0.6], cash: [0.25, 0.9, 0.35] };
 const GLYPH: Record<PickupType, number> = { x2: 0, x3: 1, x4: 2, x5: 2, half: 3, heartbreaker: 3, fuel: 4, crashbreaker: 4, cash: 5 };
@@ -61,11 +61,11 @@ export class Glow {
   }
   private add(x: number, y: number, z: number, kind: number, ax: number, ay: number, az: number, size: number, r: number, g: number, b: number, a: number): void { if (this.n >= MAX) return; const A = this.buf.array as Float32Array, o = this.n++ * STRIDE; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = kind; A[o + 4] = ax; A[o + 5] = ay; A[o + 6] = az; A[o + 7] = size; A[o + 8] = r; A[o + 9] = g; A[o + 10] = b; A[o + 11] = a; }
   update(f: FrameCtx, eye: Eye, sun: THREE.Vector3, hardware: Hardware, glare: number): void {
-    const { sim, camera: c } = f, u = this.u, R = GLOBE.R, v = this.v; this.n = 0; u.uSunW.value.copy(sun); u.uView.value.set(2 * Math.tan(c.fov * Math.PI / 360) / Math.max(f.renderer.domElement.height, 1), Math.atan(Math.sqrt(eye.e * (2 + eye.e))), f.time, Math.tan(c.fov * Math.PI / 360) * 2); eye.level([0, 0, 0], u.uCentre.value);
+    const { sim, camera: c } = f, u = this.u, R = GLOBE.R, v = this.v; this.n = 0; u.uSunW.value.copy(sun); u.uView.value.set(2 * Math.tan(c.fov * Math.PI / 360) / Math.max(f.renderer.domElement.height, 1), Math.atan(Math.sqrt(eye.e * (2 + eye.e))), f.time, Math.tan(c.fov * Math.PI / 360) * 2); eye.level(CENTRE, u.uCentre.value);
     if (glare > 0) this.add(0, 0, 0, SUN, 0, 0, 0, 0.75, 1, 0.94, 0.84, glare);
     if (sim.globe) {
       const lock = sim.globe.lock?.place ?? 0, p = this.p;
-      for (const s of SPOTS) { const b = s.basis.u, on = s.n === lock, high = on ? 640 : 430; p[0] = b[0] * R; p[1] = b[1] * R; p[2] = b[2] * R; eye.level(p, v); eye.toWorld(b, this.up); const U = this.up, k = on ? 1.7 : 0.85; this.add(v.x, v.y, v.z, RING, U.x, U.y, U.z, on ? 190 : 130, 1.0, 0.70, 0.30, k); this.add(v.x, v.y, v.z, BEAM, U.x, U.y, U.z, high, 1.0, 0.72, 0.34, k); }
+      for (const s of SPOTS) { const b = s.basis.u, on = s.n === lock, high = on ? 640 : 430; p[0] = b[0] * R; p[1] = b[1] * R; p[2] = b[2] * R; eye.level(p, v, eye.seen); eye.toWorld(b, this.up, eye.seen); const U = this.up, k = on ? 1.7 : 0.85; this.add(v.x, v.y, v.z, RING, U.x, U.y, U.z, on ? 190 : 130, 1.0, 0.70, 0.30, k); this.add(v.x, v.y, v.z, BEAM, U.x, U.y, U.z, high, 1.0, 0.72, 0.34, k); }
       for (let i = 0; i < this.space.pickups.length; i++) {
         const d = this.space.pickups[i], gone = !!sim.spaceTaken[i]; if (gone && this.taken[i] < 0) this.taken[i] = f.time; if (gone) continue; p[0] = d.x; p[1] = d.y; p[2] = d.z; eye.level(p, v); const far = v.distanceTo(c.position); if (far > 5200 || !eye.above(p)) continue;
         const t = COIN_COLOR[d.type], fade = Math.min(1, (5200 - far) / 900) * Math.min(1, far / 40); this.add(v.x, v.y, v.z, COIN + GLYPH[d.type] / 16, 0, 0, 0, d.r * 0.8, t[0], t[1], t[2], fade);

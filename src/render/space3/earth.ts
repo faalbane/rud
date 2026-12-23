@@ -1,7 +1,7 @@
 /**
  * The Earth: one full-screen triangle at the far plane, a ray against a ball for every pixel. The same material is the globe under the ship, the fall, and the
  * far ground around a town; only the eye (eye.ts) differs. Nothing to clip, no horizon that ends, no patches that swap.
- * Texture reads per pixel, at worst: open sea 10, land 9, land inside the close-ups 13, sky 1 (Moon 3).
+ * Texture reads per pixel, at worst (under clouds): open sea 11, land 10, land inside the close-ups 14, sky 1 (Milky Way 3, Moon 4). From a town: 6.
  */
 import * as THREE from 'three';
 import { AIR_GLSL, LIGHT } from '../light/index.ts';
@@ -11,12 +11,12 @@ import type { Maps } from './maps.ts';
 
 /** Height of the clouds in radii of the Earth: 14 km, a little more than the truth, so that they stand off the ground. */
 export const CLOUD_H = 0.0022;
-const VERT = /* glsl */ `uniform mat4 uUnproject; varying vec3 vRay; void main() { gl_Position = vec4(position.xy, 1.0, 1.0); vec4 p = uUnproject * vec4(position.xy, 1.0, 1.0); vRay = p.xyz / p.w; }`;
+const VERT = /* glsl */ `uniform mat4 uUnproject; uniform vec2 uLid; varying vec3 vRay; void main() { gl_Position = vec4(position.xy, uLid.x, 1.0); vec4 p = uUnproject * vec4(position.xy, 1.0, 1.0); vRay = p.xyz / p.w; }`;
 
 const FRAG = /* glsl */ `${AIR_GLSL}${AIR_AT}${SUNLIGHT_GLSL}${ALBEDO_GLSL}
 varying vec3 vRay;
 uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoon, uMoonX, uMoonY; uniform vec4 uEye; // height over radius, angle down to the horizon, share of the air below the eye, game metres per radius
-uniform float uCity, uFall; uniform vec4 uAim, uOn;
+uniform float uCity, uFall, uGrain; uniform vec2 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uLid.y: how solid the lid over the town is, 2 = this is not the lid
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
 
@@ -66,21 +66,21 @@ void main() {
   float T = c < 0.0 ? e2 / (-k * c + sqrt(max(below, 0.0))) : 1.0; vec3 n = normalize(k * uUp + T * D), nx = dFdx(n), ny = dFdy(n); // way to the ground in radii, exact however low the eye is
   // the clouds are a ball of their own
   float cc = (e - ${CLOUD_H}) * (2.0 + e + ${CLOUD_H}), under = k * k * c * c - cc; bool over = c < 0.0 && under > 0.0 && e > ${CLOUD_H}; float Tc = over ? cc / (-k * c + sqrt(under)) : T; vec3 m = normalize(k * uUp + Tc * D), mx = dFdx(m), my = dFdy(m);
-  vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.03;
+  vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.10;
 
   // ── the ground: colour, shore, relief ──
   vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
-  if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); }
+  if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); seen += (1.0 - seen) * a; texel = mix(texel, uGrain, a); }
   if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.02, a); }
   float land = g.a;
-  if (cover <= 0.0) { if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
+  if (cover <= 0.0) { if (uLid.y < 1.0 || fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
 
   float mu = dot(n, uSun), cv = max(-dot(n, D), 0.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
   vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
-  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
+  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
     vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
-    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity)); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
+    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity)); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * mix(1.25, 0.62, uCity));
     if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
@@ -97,8 +97,8 @@ void main() {
     float thin = uFall + uAim.w * smoothstep(0.978, 0.9985, dot(m, uAim.xyz)); vec2 cu = globeUv(m), cx = globeD(m, mx), cy = globeD(m, my), along = vec2(dot(flat_, E) * 0.15915494 / max(sqrt(max(1.0 - n.y * n.y, 0.0)), 0.05), -dot(flat_, N) * 0.31830989);
     if (mu > -0.02) shade = smoothstep(0.04, 0.75, textureGrad(tCloud, uv + along * off, ux * 2.0, uy * 2.0).r - (uFall + uAim.w * smoothstep(0.978, 0.9985, dot(n, uAim.xyz))) * 0.9) * 0.66;
     sun *= 1.0 - shade; float day = max(mu, 0.0), nl = max(dot(relief, uSun), 0.0);
-    vec3 ground = alb * (sun * mix(day, nl, smoothstep(-0.02, 0.06, mu)) + sky) / PI + lamps, water = sea * (sun * day + sky) / PI + fres * sky * 0.62 + foil * sun; col = mix(water, ground, land);
-    vec4 air = airSeen(D, c); vec3 S = air.rgb * uSunE, thru = exp(-TAU * airMass(cv) * uEye.z); col = col * thru + S;
+    vec3 ink = max(mix(vec3(dot(alb, vec3(0.25, 0.6, 0.15))), alb, 1.30), 0.0) * 1.22, ground = ink * (sun * mix(day, nl, smoothstep(-0.02, 0.06, mu)) + sky) / PI + lamps, water = sea * (sun * day + sky) / PI + fres * sky * 0.62 + foil * sun; col = mix(water, ground, land);
+    vec4 air = airSeen(D, c); float haze = mix(0.58, 1.0, smoothstep(1.5, 9.0, 1.0 / max(cv, 0.05))); vec3 S = air.rgb * uSunE, thru = exp(-TAU * airMass(cv) * uEye.z * haze); col = col * thru + S * haze; // photographs are printed clearer than the air is, but for the last degrees before the edge
     if (over) { // ── clouds: the map says where, the tile says what they look like ──
       float map = textureGrad(tCloud, cu, cx, cy).r, v = map - thin, z; if (v > 0.012) {
         vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.52) * 1.05 * thinly, body = smoothstep(0.05, 0.70, r); // a thin deck comes apart into lumps, a thick one stays whole
@@ -114,16 +114,27 @@ void main() {
     vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, min(uLid.y, 1.0));
 }`;
 
+/** Metres: whatever is closer than this belongs to the ship. */
+const LID = 260;
 export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
   const v3 = () => ({ value: new THREE.Vector3() }), v4 = () => ({ value: new THREE.Vector4() }), m3 = () => ({ value: new THREE.Matrix3() }), v2 = () => ({ value: new THREE.Vector2(0.6, 0.8) }), tex = (t: THREE.Texture) => ({ value: t }), [near, mid, wide, old] = [maps.close[2], maps.close[1], maps.close[0], maps.close[3]];
   const u = {
-    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uFall: { value: 0 }, uAim: v4(), uOn: v4(),
+    ...LIGHT, uUnproject: { value: new THREE.Matrix4() }, uToBall: m3(), uUp: v3(), uSun: v3(), uSunFlat: v3(), uSunE: { value: new THREE.Vector3(5.2, 5.0, 4.7) }, uSkyUp: v3(), uMoon: v3(), uMoonX: v3(), uMoonY: v3(), uEye: v4(), uCity: { value: 0 }, uGrain: { value: 0.8 }, uFall: { value: 0 }, uAim: v4(), uOn: v4(),
     tDay: tex(maps.day.tex), tFacts: tex(maps.facts.tex), tCloud: tex(maps.cloud.tex), tBillow: tex(maps.billow.tex), tLand: tex(maps.ground.tex), tAir: tex(air), tMoon: tex(moon), tNear: tex(near.sheet.tex), tMid: tex(mid.sheet.tex), tWide: tex(wide.sheet.tex), tOld: tex(old.sheet.tex),
     uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
   };
-  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, /* so that it is drawn after the sky's dome, which is in the same list */ transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), mesh = new THREE.Mesh(triangle(), mat);
-  mesh.frustumCulled = false; mesh.renderOrder = -999; mesh.matrixAutoUpdate = false; mesh.name = 'earth'; return { mesh, u };
+  const make = (lid: THREE.Vector2, o: THREE.ShaderMaterialParameters): THREE.Mesh => {
+    const m = new THREE.Mesh(triangle(), new THREE.ShaderMaterial({ name: 'earth', uniforms: { ...u, uLid: { value: lid } }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false, ...o })); m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
+  };
+  // drawn after the sky's dome, which is in the list of transparent things too; the lid after everything
+  const far = new THREE.Vector2(1, 2), lid = new THREE.Vector2(1, 1), mesh = make(far, { blending: THREE.NoBlending }), over = make(lid, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  mesh.renderOrder = -999; mesh.name = 'earth'; over.renderOrder = 999; over.name = 'earth over the town'; over.visible = false;
+  /** How much of the town shows, 0..1. A town is thousands of times larger than its place on the globe when the fall begins, so until both have the same size the ground lies over it like a lid, everything nearer than LID metres (the ship) excepted. */
+  const uncover = (show: number, camera: THREE.PerspectiveCamera): void => {
+    const P = camera.projectionMatrix.elements, z = Math.min(1, P[14] / LID - P[10]); far.x = show <= 0 ? z : 1; mesh.renderOrder = show <= 0 ? 999 : -999; over.visible = show > 0 && show < 1; lid.set(z, 1 - show);
+  };
+  return { mesh, over, u, uncover };
 }

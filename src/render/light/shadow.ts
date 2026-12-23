@@ -72,8 +72,8 @@ export class Shadows {
       const r = pick(b.r, this.half[i]), texel = (2 * r) / this.size, step = texel * Math.max(1, Math.round((r * 0.08) / texel)), x = Math.round(b.at.dot(X) / step) * step, y = Math.round(b.at.dot(Y) / step) * step, z = b.at.dot(Z), a = this.at[i], out = Math.max(Math.abs(x - a.x), Math.abs(y - a.y), Math.abs(z - a.z) * 0.25) > r * 0.1;
       this.age[i]++; if (!(this.age[i] >= (i ? everyFar : everyNear) || out || r !== this.half[i] || (moved && this.age[i] >= (i ? 3 : 1)))) return;
       this.age[i] = 0; this.half[i] = r; a.set(x, y, z);
-      // Up-sun as far as the tallest tower can throw a shadow, down-sun as far as the ground can fall away.
-      const top = z + r * 1.5 + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - r * 1.5 - 60, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
+      // Up-sun as far as the tallest tower can throw a shadow, both ways as far as level ground runs through the box: the lower the sun, the further.
+      const deep = Math.min(1600, r * Math.hypot(Z.x, Z.z) / Z.y) + 60, top = z + deep + Math.min(2600, 380 / Math.max(0.12, Z.y)), low = z - deep, cam = this.cam[i]; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0; cam.far = top - low; cam.updateProjectionMatrix();
       cam.matrixWorld.makeBasis(X, Y, Z).setPosition(t.set(0, 0, 0).addScaledVector(X, x).addScaledVector(Y, y).addScaledVector(Z, top)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       C.set(x, y, 1 / texel, this.size / 2); D.set(top, 1 / (top - low), 1, texel); todo.push(i);
     });

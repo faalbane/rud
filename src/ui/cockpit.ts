@@ -3,7 +3,7 @@ import { ENTRY, GLOBE } from '../config.ts';
 import type { HudFrame } from '../contracts.ts';
 import type { SimView } from '../types.ts';
 import { commas } from './format.ts';
-import { GOLD, RED, clamp, easeOut, lerp, text, type Ctx, type Stage } from './ink.ts';
+import { GOLD, RED, clamp, lerp, text, type Ctx, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
 /** Degrees the ship still falls round the Earth after the tank is dry: the pale start of the bar. */
@@ -43,14 +43,12 @@ export class Cockpit {
     if (end > at(fall)) { if (this.hot > 0.02) { const q = c.createLinearGradient(at(fall), 0, end, 0); q.addColorStop(0, '#fff'); q.addColorStop(clamp(1 - 0.6 * this.hot, 0, 0.99), '#ffe9b4'); q.addColorStop(1, '#ff7a1c'); c.fillStyle = q; } else c.fillStyle = low ? (blink ? RED : '#ffb7a4') : '#fff'; c.fillRect(at(fall), 0, end - at(fall), h); if (this.hot > 0.02) { c.fillStyle = `rgba(255,150,40,${0.75 * this.hot})`; c.fillRect(end, -h * 0.22, h * (0.5 + 0.2 * Math.sin(now * 60)), h * 1.44); } }
     if (tanks > 1) { c.fillStyle = 'rgba(3,11,28,.8)'; for (let i = 1; i < tanks; i++) c.fillRect((w * i) / tanks - 1, 0, 2, h); }
     if (g.lock) { const q = at(g.lock.angle), ok = g.lock.reach; c.fillStyle = 'rgba(3,11,28,.85)'; c.fillRect(q - 3, -7, 6, h + 10); c.fillStyle = ok ? GOLD : RED; c.fillRect(q - 1.5, -6, 3, h + 8); c.beginPath(); c.moveTo(q - 6, -12); c.lineTo(q + 6, -12); c.lineTo(q, -4); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fill(); } c.restore(); st.take(x - 8, y - 16, w + 16, h + 40); if (!words) return;
-    const z = Math.max(13, h * 1.04), ty = y + h + z * 1.22; slam(c, dpr, g.falling ? 'TANK EMPTY' : tanks > 1 ? `${r.fuel.toFixed(1)} TANKS` : 'FUEL', x, ty, z * 1.12, g.falling || low ? 'alarm' : 'sign', { weight: 700 }); text(c, this.words(f), x + w, ty, z, { align: 'right' });
+    const z = Math.max(13, h * 1.04), ty = y + h + z * 1.22; slam(c, dpr, g.falling ? 'TANK EMPTY' : tanks > 1 ? `${r.fuel.toFixed(1)} TANKS` : 'FUEL', x, ty, z * 1.12, g.falling || low ? 'alarm' : 'sign', { weight: 700 }); text(c, this.words(), x + w, ty, z, { align: 'right' });
   }
   /** How far that is, in the size of the real Earth. */
-  words(f: HudFrame): string { return `${commas(Math.round((this.shown * DEGREE_KM) / 100) * 100)} km left`; }
+  words(): string { return `${commas(Math.round((this.shown * DEGREE_KM) / 100) * 100)} km left`; }
   /** Round the button under the right thumb. */
   arc(c: Ctx, st: Stage, f: HudFrame, x: number, y: number, r: number): void {
     const { rocket, fuelMax } = f.sim, v = clamp(rocket.fuel / (fuelMax || 1)), low = v < 0.15; c.lineWidth = 6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,.3)'; c.stroke(); if (v > 0.004) { c.strokeStyle = low ? (st.now % 0.6 < 0.36 ? RED : '#ffb7a4') : this.hot > 0.4 ? '#ffb33a' : '#fff'; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * v); c.stroke(); }
   }
-  /** Digits that have just begun to matter come in with a small jump. */
-  static pop(age: number): number { return lerp(1.35, 1, easeOut(age / 0.25)); }
 }

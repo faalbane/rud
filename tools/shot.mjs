@@ -13,7 +13,7 @@ let pw; try { pw = require('playwright'); } catch { pw = createRequire('/opt/nod
 const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf('--' + n); return i < 0 ? d : a[i + 1]; };
 const [page, out] = a; const evals = []; a.forEach((x, i) => { if (x === '--eval') evals.push(a[i + 1]); });
 const slotDir = '/tmp/rud-slots'; mkdirSync(slotDir, { recursive: true });
-let slot; for (;;) { for (let i = 0; i < 2 && !slot; i++) { const f = `${slotDir}/${i}`; try { closeSync(openSync(f, 'wx')); slot = f; } catch { try { if (Date.now() - statSync(f).mtimeMs > 240e3) unlinkSync(f); } catch {} } } if (slot) break; await new Promise((r) => setTimeout(r, 400)); }
+const since = +(process.env.RUD_SINCE ?? Date.now()); let slot; for (;;) { for (let i = 0; i < 2 && !slot; i++) { const f = `${slotDir}/${i}`; try { closeSync(openSync(f, 'wx')); slot = f; } catch { try { if (Date.now() - statSync(f).mtimeMs > 240e3) unlinkSync(f); } catch {} } } if (slot) break; await new Promise((r) => setTimeout(r, Date.now() - since > 60e3 ? 60 : 400)); } // whoever has waited longest looks most often
 const release = () => { try { if (slot && existsSync(slot)) unlinkSync(slot); } catch {} slot = null; };
 process.on('exit', release); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { release(); process.exit(1); });
 const limit = +opt('timeout', 90) * 1000; const killer = setTimeout(() => { console.error('TIMEOUT after', limit, 'ms'); release(); process.exit(2); }, limit);
