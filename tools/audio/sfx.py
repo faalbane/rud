@@ -10,53 +10,6 @@ def sfx(name, db=0.0, loop=False, stereo=False, pack=None):
 
 
 # ───────────────────────────── loops ─────────────────────────────
-@sfx('engine', loop=True)
-def engine():
-    n = secs(3.0)
-    x = noise(n, 1, curve((18, -22), (50, -4), (95, 0), (220, -3), (600, -10), (2000, -19), (9000, -34)))
-    # Rocket crackle: pressure waves steepen on the way to you, so the waveform leans: sudden rise, slow fall.
-    lean = np.exp(np.clip(x * 0.75, -3, 2.2)); lean -= lean.mean()
-    def shock(r):
-        k = secs(r.uniform(0.004, 0.011)); t = tline(k); p = np.exp(-t / r.uniform(0.0007, 0.0022)) - 0.35 * np.exp(-t / 0.005)
-        return p, r.lognormal(-0.2, 0.75)
-    pops = circ(grains(n, 2, 210, shock), curve((120, -30), (350, -4), (1200, 0), (6000, -3), (14000, -14)))
-    flutter = 1 + 0.2 * noise(n, 3, curve((1, 0), (9, 0), (14, -30))) + 0.13 * noise(n, 4, curve((15, -20), (24, 0), (44, 0), (70, -24)))
-    burst = 1 + 0.5 * np.clip(noise(n, 5, curve((1, -10), (5, 0), (16, 0), (30, -20))), -1, 2)
-    return np.tanh((lean / lean.std() * flutter + 0.8 * pops / pops.std() * burst) * 0.36)
-
-
-@sfx('entry', loop=True)
-def entry():
-    n = secs(3.4)
-    low = noise(n, 11, curve((20, -10), (48, 0), (110, -2), (300, -9), (900, -20), (4000, -40)))
-    mid = noise(n, 12, curve((200, -24), (500, -3), (900, 0), (2000, -5), (6000, -18)))
-    hiss = noise(n, 13, curve((1200, -30), (3200, -2), (5200, 0), (9000, -7), (15000, -20)))
-    flap = lambda s, a, b: np.clip(1 + 0.75 * noise(n, s, curve((a * 0.5, -20), (a, 0), (b, 0), (b * 2, -24))), 0.05, 3)
-    return np.tanh((low * flap(14, 5, 13) + 0.42 * mid * flap(15, 11, 27) ** 1.4 + 0.2 * hiss * flap(16, 18, 40) ** 1.6) * 0.42)
-
-
-@sfx('rattle', loop=True, db=-3)
-def rattle():
-    n = secs(2.7); P = [([420, 963, 1571, 2210, 3480], 0.03), ([1240, 2810, 4377, 6120], 0.018), ([212, 508, 877, 1433, 2204], 0.045), ([2600, 4120, 7300], 0.012)]
-    def hit(r):
-        f, t = P[r.integers(4)]; k = secs(t * 6); e = r.standard_normal(k) * exp_env(k, 0.0011); return modes(e, np.array(f) * r.uniform(0.97, 1.03), t, 1 / (1 + np.arange(len(f)) * 0.5)), r.lognormal(-0.5, 0.7)
-    # loose panels hit in quick flams, not evenly
-    def flam(r):
-        out = np.zeros(secs(0.42)); t = 0.0
-        for _ in range(r.integers(3, 9)): g, a = hit(r); add(out, g, t, a); t += r.uniform(0.018, 0.045)
-        return out, r.uniform(0.4, 1)
-    x = grains(n, 21, 6.5, flam) + 0.6 * grains(n, 22, 26, hit); return np.tanh(x / x.std() * 0.45)
-
-
-@sfx('wind', loop=True)
-def wind():
-    n = secs(3.6); t = tline(n); T = n / SR
-    slow = lambda k, ph: 0.5 + 0.5 * np.sin(TAU * k * t / T + ph)
-    x = noise(n, 31, curve((40, -14), (160, -2), (420, 0), (1100, -6), (3000, -15), (12000, -30))) * (0.75 + 0.5 * slow(3, 1) * slow(5, 2))
-    hiss = noise(n, 32)
-    for f0, f1, k, ph, g in [(520, 760, 2, 0, 0.5), (980, 1350, 3, 2, 0.28), (1900, 2700, 4, 4, 0.12)]:
-        c = f0 + (f1 - f0) * slow(k, ph); y = lap(hiss, lambda h: svf(h, np.concatenate([c, c]), 9, 'bp')); x += y / y.std() * g * (0.3 + 0.9 * slow(k + 1, ph + 1) ** 2)
-    return np.tanh(x * 0.5)
 
 
 @sfx('rumble', loop=True, db=1)
@@ -69,16 +22,6 @@ def rumble():
     rocks = grains(n, 43, 75, rock); return np.tanh((low * lump + 0.75 * rocks / rocks.std()) * 0.45)
 
 
-@sfx('debris', loop=True, db=-1)
-def debris():
-    n = secs(2.9)
-    def bit(r):
-        if r.random() < 0.72: f = np.exp(r.uniform(np.log(380), np.log(3400))); return grit(f, r.uniform(0.005, 0.017), r), r.lognormal(-0.7, 0.8)
-        k = secs(0.14); f = r.uniform(700, 2600); return modes(r.standard_normal(k) * exp_env(k, 0.001), [f, f * 1.51, f * 2.37, f * 3.1], 0.03, [1, 0.7, 0.5, 0.3]), r.lognormal(-1.4, 0.6)
-    x = grains(n, 51, 85, bit); bed = noise(n, 52, curve((150, -20), (500, 0), (1600, -4), (5000, -16)))
-    return np.tanh(x / x.std() * 0.42 + bed * 0.1)
-
-
 def shard(r):
     f = np.exp(r.uniform(np.log(2300), np.log(9500))); t = r.uniform(0.008, 0.055) * (4000 / f) ** 0.5; k = secs(min(0.3, t * 6)); e = np.zeros(k); e[:14] = r.standard_normal(14)
     return modes(e, [f, f * r.uniform(1.18, 1.4), f * r.uniform(1.6, 2.1)], [t, t * 0.8, t * 0.5], [1, 0.7, 0.4]), r.lognormal(-0.9, 0.8)
@@ -87,13 +30,6 @@ def shard(r):
 @sfx('glass', loop=True, db=-2)
 def glass_loop():
     n = secs(2.6); x = grains(n, 61, 130, shard); return np.tanh(x / x.std() * 0.4)
-
-
-@sfx('fire', loop=True, db=-4)
-def fire():
-    n = secs(3.6); bed = noise(n, 71, curve((40, -8), (110, 0), (300, -6), (900, -16), (4000, -32))) * np.clip(1 + 0.5 * noise(n, 72, curve((1, 0), (7, 0), (14, -20))), 0.2, 2)
-    def snap(r): f = np.exp(r.uniform(np.log(900), np.log(5200))); return grit(f, r.uniform(0.0015, 0.006), r), r.lognormal(-1.2, 1.1)
-    s = grains(n, 73, 16, snap); return np.tanh(bed * 0.2 + 0.9 * s / np.max(np.abs(s)))
 
 
 @sfx('donut', loop=True, db=-1)
@@ -109,12 +45,6 @@ def donut():
 
 
 # ───────────────────────────── flight ─────────────────────────────
-@sfx('cutoff', db=-3)
-def cutoff():
-    n = secs(0.95); x = noise(n, 111, curve((40, -4), (120, 0), (700, -10), (6000, -26))); y = svf(x, expseg(n, [(0, 4500), (0.3, 420), (0.95, 90)]), 1.0) * exp_env(n, 0.2)
-    r = rng(112)
-    for t in [0.1, 0.17, 0.27, 0.41]: k = secs(0.08); add(y, lp(r.standard_normal(k) * exp_env(k, 0.009), 1500), t, 1.4 * np.exp(-t * 3))
-    return np.tanh(y * 1.1) + 0.5 * sub(n, 80, 34, 0.12, 0.1)
 
 
 @sfx('punch', stereo=True)
@@ -171,20 +101,6 @@ def gasp():
     n = secs(0.27); u = tline(n) / tline(n)[-1]; return fade(svf(noise(n, 195), 300 + 3800 * u ** 2, 1.2, 'bp') * u ** 2.6 + 0.35 * np.sin(TAU * np.cumsum(70 + 130 * u ** 2) / SR) * u ** 2, 0.01, 0.006)
 
 
-def screech(seed, f0):
-    n = secs(0.95); r = rng(seed); j = 1 + 0.018 * noise(n, seed + 1, curve((2, 0), (40, 0), (90, -20))); c = f0 * expseg(n, [(0, 0.93), (0.12, 1.03), (0.6, 0.97), (0.95, 0.86)]) * j
-    x = np.tanh(2 * (osc(c, 'saw') + 0.8 * osc(c * 1.347, 'saw', 0.3) + 0.5 * osc(c * 1.92, 'saw', 0.7))) + 0.5 * r.standard_normal(n)
-    y = svf(x, c * 1.02, 6, 'bp') + 0.7 * svf(x, c * 1.35, 7, 'bp') + 0.35 * svf(x, c * 2.6, 4, 'bp'); return np.tanh(norm(y) * 1.5) * np.clip(0.8 + 0.3 * noise(n, seed + 2, curve((6, 0), (30, 0), (60, -20))), 0.2, 1.3) * seg(n, [(0, 0), (0.03, 1), (0.6, 0.8), (0.95, 0)])
-
-
-@sfx('screech1', db=-6)
-def screech1(): return screech(951, 1080)
-
-
-@sfx('screech2', db=-6)
-def screech2(): return screech(963, 830)
-
-
 @sfx('whistle1', db=-6)
 def whistle1(s=971, a=1500, b=3900):
     n = secs(1.05); f = expseg(n, [(0, a), (0.55, b), (1.05, b * 0.82)]) * (1 + 0.012 * np.sin(TAU * 31 * tline(n))); return (np.sin(TAU * np.cumsum(f) / SR) + 0.25 * np.sin(TAU * 2 * np.cumsum(f) / SR) + 0.45 * svf(rng(s).standard_normal(n), f, 7, 'bp')) * seg(n, [(0, 0), (0.05, 0.8), (0.6, 1), (1.05, 0)]) * (0.85 + 0.15 * np.sin(TAU * 58 * tline(n)))
@@ -192,24 +108,6 @@ def whistle1(s=971, a=1500, b=3900):
 
 @sfx('whistle2', db=-6)
 def whistle2(): return whistle1(977, 3400, 1900)
-
-
-def mortar(seed):
-    n = secs(1.0); return np.tanh(echoes(0.9 * crack(n, seed, 0.007, 6) + 0.8 * boom(n, seed + 1, 3000, 170, 0.07, 0.15, 3) + 0.6 * sub(n, 120, 48, 0.07, 0.14), [(0.12, 0.3, 1800), (0.27, 0.22, 1000), (0.44, 0.13, 700)]))
-
-
-@sfx('bang1', db=-2)
-def bang1(): return mortar(981)
-
-
-@sfx('bang2', db=-2)
-def bang2(): return mortar(991)
-
-
-@sfx('crackle', db=-5)
-def crackle():
-    n = secs(1.5); x = grains(n, 1001, 210, lambda q: (grit(np.exp(q.uniform(np.log(1800), np.log(7000))), q.uniform(0.0008, 0.0035), q), q.lognormal(-0.5, 0.7)), False, lambda s: min(1, s / 0.12) * np.exp(-max(0, s - 0.35) / 0.4))
-    sz = bp(rng(1002).standard_normal(n), 3000, 9000) * seg(n, [(0, 0), (0.15, 0.5), (1.5, 0)]); return np.tanh(norm(x) * 1.7 + 0.16 * sz)
 
 
 def zap(seed):
@@ -281,13 +179,6 @@ def alarm1():  # the classic two-tone
 @sfx('alarm2', loop=True, db=-3)
 def alarm2():  # fast yelp
     n = secs(1.0); f = 750 + 1150 * ((tline(n) * 5) % 1); f *= round(f.mean()) / f.mean(); return cone(np.tanh(2 * osc(f, 'saw')))
-
-
-@sfx('alarm3', loop=True, db=-2)
-def alarm3():  # honk. honk. honk.
-    n = secs(1.24); x = np.zeros(n); k = secs(0.34)
-    for at in (0, 0.62): add(x, fade(horn(405, k), 0.012, 0.03), at + 0.02)
-    return bp(x, 260, 4200)
 
 
 @sfx('alarm4', loop=True, db=-3)

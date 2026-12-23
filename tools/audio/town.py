@@ -1,9 +1,9 @@
 """What passes by on the way down, a different thing in every place, and who is talking on the radio meanwhile. Nobody, in fact: the words are missing."""
 import numpy as np
-from dsp import SR, TAU, addc, bp, circ, crack, curve, db, echoes, exp_env, expseg, fade, hp, lap, lp, modes, noise, osc, rng, secs, seg, sub, svf, tline
-from crash import takes, warm
-from real import air, body, pile, rec, shape
-from sfx import SFX, sfx
+from dsp import SR, TAU, addc, bp, curve, db, fade, hp, lp, modes, noise, osc, rng, secs, seg, svf, tline
+from crash import takes
+from real import rec
+from sfx import sfx
 
 
 # ───────────────────────────── passing ─────────────────────────────
@@ -14,22 +14,7 @@ def whoosh(seed, d, dark):
     return fade(np.tanh(x / x.std() * 0.5 * near ** 1.3 * flap) + 0.5 * np.sin(TAU * np.cumsum(70 * bend) / SR) * near ** 2, 0.03, 0.1)
 
 
-takes('whoosh', [lambda: whoosh(7001, 0.55, 1.0), lambda: whoosh(7011, 0.7, 0.75), lambda: whoosh(7021, 0.42, 1.35)], db=-1)
 takes('gull', [lambda: fade(hp(rec('seagull_ambient_6', 1.0, 0.0, 1.0), 900), 0.02, 0.2), lambda: fade(hp(rec('seagull_ambient_7', 0.94, 0.0, 0.9), 900), 0.02, 0.2)], db=-5)
-
-
-@sfx('foghorn', db=-2)
-def foghorn():
-    """Something with forty thousand tonnes and the right of way."""
-    n = secs(2.1); x = rec('foghorn_kinda_gross', 0.94, 0, 1.75); x = np.pad(x, (0, max(0, n - len(x))))[:n]; return fade(echoes(np.tanh(x * 1.8) + 0.7 * bp(np.tanh(x * 6), 420, 1800), [(0.21, 0.35, 900), (0.47, 0.22, 600)])[:n], 0.06, 0.5)
-
-
-@sfx('church', db=-3)
-def church():
-    """It strikes the hour. Which one, nobody is there to ask."""
-    n = secs(2.4); e = np.zeros(n); k = secs(0.004); e[:k] = rng(7101).standard_normal(k); f0 = 233.0
-    x = modes(e, f0 * np.array([0.5, 1.0, 1.19, 1.5, 2.0, 2.52, 2.67, 3.01, 4.15, 5.43, 6.79]), [2.2, 1.5, 1.1, 0.8, 0.9, 0.5, 0.45, 0.4, 0.25, 0.16, 0.1], [0.5, 0.8, 0.9, 0.5, 1.0, 0.5, 0.45, 0.5, 0.4, 0.3, 0.22]); clap = rec('bfh1_metal_hit_03', 0.7, tau=0.03)
-    y = x / np.abs(x).max(); y[:len(clap)] += clap[:n] * 0.5; return fade(y, 0, 0.7)
 
 
 @sfx('cowbells', db=-6)
@@ -50,15 +35,6 @@ def crossing():
     for i in range(5):
         k = secs(0.5); t = tline(k); f = 698.5 if i % 2 == 0 else 659.3; y = sum(np.sin(TAU * f * m * t) * np.exp(-t / q) * g for m, q, g in ((1, 0.16, 1), (1.012, 0.16, 0.5), (2.74, 0.05, 0.5), (5.1, 0.02, 0.35))) * (1 - np.exp(-t / 0.001)); j = secs(i * 0.36); m = min(k, n - j); out[j:j + m] += y[:m]
     return fade(np.tanh(bp(out, 380, 5200, 1) * 1.6), 0, 0.2)
-
-
-@sfx('train', db=-2)
-def train():
-    """The elevated line, empty, on time: two axles and two axles, over every joint."""
-    n = secs(2.3); r = rng(7301); L = []; bed = noise(n, 7302, curve((40, -8), (90, 0), (240, -3), (700, -8), (2600, -14), (8000, -30))) * seg(n, [(0, 0), (0.4, 0.7), (1.0, 1), (1.7, 0.8), (2.3, 0)])
-    for i in range(5):
-        for a in (0.0, 0.085, 0.24, 0.325): t = 0.1 + i * 0.44 + a; q = 1.08 - 0.09 * t; g = -2 - 9 * abs(t - 1.05); L += [(rec('metal_hit_03' if a in (0.0, 0.24) else 'metal_hit_01', 0.55 * q, tau=0.05, hold=0.01), t, g), (rec('slam_01', 0.6 * q, tau=0.05, hold=0.01), t, g + 1)]
-    sing = svf(noise(n, 7303), 2900 - 500 * tline(n) / 2.3, 18, 'bp'); return fade(warm(pile(n, *L) * 0.9 + bed * 0.22 + sing / sing.std() * 0.03 * seg(n, [(0, 0), (0.9, 1), (2.3, 0)]), 1.4), 0.05, 0.4)
 
 
 @sfx('surf', loop=True, db=-3)

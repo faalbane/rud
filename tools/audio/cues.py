@@ -1,6 +1,6 @@
 """What version 3 says out loud: a place in reach, the way down, a dry tank, traffic that is late, medals, the last five seconds, and a town with nobody in it."""
 from dsp import *
-from sfx import sfx, bell
+from sfx import sfx
 
 
 @sfx('lock', db=-4)
@@ -46,8 +46,6 @@ def horn(fs, blasts, seed):
 def horn1(): return horn([233.1, 277.2, 349.2], [(0, 0.2), (0.32, 0.85)], 3040)
 @sfx('horn2', db=-3)
 def horn2(): return horn([415.3, 523.3], [(0, 0.1), (0.19, 0.42)], 3041)
-@sfx('horn3', db=-2)
-def horn3(): return horn([185.0, 220.0, 277.2, 370.0], [(0, 1.0)], 3042)
 
 
 def medal(k):
@@ -76,9 +74,3 @@ def tock():
     n = secs(0.5); r = rng(3060); return np.tanh(1.15 * norm(modes(r.standard_normal(n) * exp_env(n, 0.0012), [392, 1046, 1870, 3120], [0.09, 0.06, 0.035, 0.018])) + 0.55 * sub(n, 140, 62, 0.03, 0.08, 2.2))
 
 
-@sfx('city', loop=True, db=-4)
-def city():
-    """A town that runs by itself: ventilation, and traffic a few streets away. No sirens, nobody is left to call them."""
-    n = secs(5.2); base = noise(n, 3070, curve((40, -10), (90, 0), (260, -4), (700, -13), (2500, -30))); wash = noise(n, 3071, curve((150, -14), (420, 0), (900, -4), (2600, -20))); e = np.zeros(n); r = rng(3072); t = tline(n)
-    for i in range(9): c, w, g = r.uniform(0, n / SR), r.uniform(0.28, 0.6), r.uniform(0.3, 1); d = (t - c + n / SR / 2) % (n / SR) - n / SR / 2; e += g * np.exp(-0.5 * (d / w) ** 2)
-    return np.tanh((0.7 * base + 0.6 * wash * e) * 0.5)

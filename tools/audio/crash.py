@@ -1,6 +1,6 @@
 """The crash. Recordings (real.py) carry the grain of steel, glass, stone and wood, synthesis the weight under it. Two rules: the loudest moment is the first one, and a third of a second later there is room for the next."""
 import numpy as np
-from dsp import SR, bp, crack, curve, db, echoes, exp_env, fade, hp, lp, noise, norm, rng, secs, seg, sub, tline
+from dsp import SR, crack, curve, db, echoes, exp_env, fade, hp, lp, noise, rng, secs, seg
 from real import air, body, pile, rec, shape
 from sfx import SFX, sfx
 
@@ -84,14 +84,8 @@ def truck(seed, a, b, c):
     return fade(shape(warm(x, 1.5), (0, 0), (0.16, 0), (0.45, -8), (1.05, -22)), 0, 0.2)
 
 
-takes('truck', [lambda: truck(4201, 'metal_08', 'metal_sheet_06', 'bfh1_metal_falling_02'), lambda: truck(4202, 'metal_09', 'metal_slam_01', 'metal_falling_01'), lambda: truck(4203, 'slam_03', 'metal_sheet_03', 'bfh1_metal_falling_01')], db=1)
-
-
 def thud(seed, a, f):
     n = secs(0.45); x = pile(n, (body(f, f * 0.42, 0.03, 0.04, 0.2, 2.4), 0, -2), (air(0.4, 0.07, seed, 80, 300), 0, 0), (rec(a, 0.6, tau=0.07, hold=0.02), 0, 3), (rec('bfh1_hit_03', 0.6, tau=0.05), 0, 0)); return fade(warm(x, 1.4), 0, 0.12)
-
-
-takes('thud', [lambda: thud(4301, 'slam_02', 150), lambda: thud(4302, 'slam_04', 135), lambda: thud(4303, 'door_close_04', 165)], db=0)
 
 
 # ───────────────────────────── steel, stone, wood, glass ─────────────────────────────
@@ -103,7 +97,6 @@ def beam(seed, a, b, q):
     n = secs(1.15); x = pile(n, (body(130, 58, 0.03, 0.04, 0.2, 2.2), 0, -5), (air(0.4, 0.07, seed, 85, 300), 0, -6), (rec(a, q, tau=0.3, hold=0.05), 0, 3), (rec(b, q * 1.2, tau=0.18, hold=0.03), 0.002, 0), (rec('bfh1_metal_hit_04', 0.7, tau=0.05), 0, -1)); return fade(warm(x, 1.3), 0, 0.3)
 
 
-takes('beam', [lambda: beam(4401, 'metal_05', 'metal_07', 0.5), lambda: beam(4402, 'metal_04', 'metal_03', 0.46), lambda: beam(4403, 'metal_10', 'metal_09', 0.55)], db=-1)
 takes('knock', [lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_02', 0.85, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_08', 0.75, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_hit_01', 0.7, tau=0.06), 0, 0), (rec('bfh1_hit_05', 0.8, tau=0.03), 0, -3)), 0, 0.08)], db=-3)
 
 
@@ -123,12 +116,6 @@ def slab(seed, a, b, c, f):
 takes('slab', [lambda: slab(4601, 'boulder_drop_0', 'bfh1_falling_04', 'bfh1_rock_falling_03', 110), lambda: slab(4602, 'rock_break_0', 'bfh1_breaking_01', 'bfh1_falling_01', 98), lambda: slab(4603, 'slam_03', 'bfh1_falling_05', 'bfh1_rock_falling_01', 120)], db=1)
 
 
-def pour(seed, a, b, q):
-    """Rubble that has not finished yet."""
-    n = secs(1.9); x = pile(n, (rec(a, q, tau=0.8, hold=0.4), 0, 0), (rec(b, q * 0.9, tau=0.7, hold=0.3), 0.15, 0), (rec('cave_in___starninjas_0', 0.9 * q, 0.8, tau=0.7, hold=0.3), 0, -4)); return fade(x, 0.02, 0.5)
-
-
-takes('pour', [lambda: pour(4701, 'bfh1_falling_04', 'bfh1_falling_01', 0.6), lambda: pour(4702, 'bfh1_falling_05', 'bfh1_breaking_01', 0.55)], db=-1)
 takes('brick', [lambda: fade(pile(secs(0.75), (rec('bfh1_rock_falling_01', 0.8, tau=0.3), 0, 0), (rec('bfh1_hit_08', 0.7, tau=0.05), 0, 2), (body(170, 80, 0.02, 0.04, 0.2, 2), 0, -4)), 0, 0.2), lambda: fade(pile(secs(0.75), (rec('bfh1_falling_06', 0.75, tau=0.2), 0, 1), (rec('bfh1_rock_falling_09', 0.8, tau=0.25), 0.02, -2), (body(155, 76, 0.02, 0.04, 0.2, 2), 0, -4)), 0, 0.2)], db=-1)
 
 
@@ -170,13 +157,6 @@ takes('far', [lambda: distant(5401, 'bang_03', 0.7), lambda: distant(5402, 'cann
 
 
 # ───────────────────────────── what holds a house up ─────────────────────────────
-def moan(seed, a, q, d, top):
-    """Steel that has carried forty floors for forty years, and is telling somebody. (Two doors that nobody oiled, a long way down.)"""
-    n = secs(d); x = rec(a, q, lp=top, hp=45); x = np.pad(x, (0, max(0, n - len(x))))[:n]; low = rec(a, q * 0.5, lp=top * 0.6); low = np.pad(low, (0, max(0, n - len(low))))[:n]
-    return fade(np.tanh(echoes(x + 0.5 * low, [(0.13, 0.3, 1200), (0.27, 0.2, 700)]) * 1.6)[:n], 0.05, 0.5)
-
-
-for _k, _a in enumerate([('door_01', 0.62, 2.4, 1900), ('door_02', 0.7, 2.1, 2300), ('iron_door_0', 0.5, 1.5, 2600)]): SFX[f'moan{_k + 1}'] = dict(fn=(lambda k=_k, a=_a: moan(5500 + k, *a)), loop=False, stereo=False, db=-2, pack=None)
 
 
 @sfx('grind', db=-3)
@@ -194,15 +174,3 @@ def smash(seed, a, b, c):
 takes('smash', [lambda: smash(5601, 'metal_sheet_01', 'bfh1_metal_falling_02', 'bfh1_glass_falling_02'), lambda: smash(5611, 'metal_sheet_04', 'metal_falling_01', 'bfh1_glass_breaking_06')], db=0, pack='fx')
 
 
-@sfx('splash', db=0)
-def splash():
-    """A column of water goes up, and comes down again."""
-    n = secs(2.3); r = rng(5700); L = [(body(120, 50, 0.04, 0.06, 0.4, 2.2), 0, 0), (air(0.8, 0.15, 5701, 70, 260), 0, 0), (rec('sfx100v2_air_01', 0.6, tau=0.5, hold=0.1), 0, 1), (rec('splash_08', 0.5, tau=0.5, hold=0.3), 0, 2), (rec('splash_13', 0.42, tau=0.6, hold=0.3), 0.02, 2)]
-    for i in range(14): t = 0.45 + r.exponential(0.4); L.append((rec(['splash_01', 'splash_07', 'splash_08', 'splash_02', 'splash_14'][i % 5], r.uniform(0.6, 1.0), tau=0.4), min(t, 1.7), -5 - 3 * t + r.uniform(-3, 2)))
-    return fade(warm(pile(n, *L), 1.2), 0, 0.5)
-
-
-def spit(seed, a): n = secs(0.6); return fade(pile(n, (rec(a, 0.85, tau=0.2, hold=0.1), 0, 0), (body(230, 120, 0.02, 0.03, 0.1, 1.6), 0, -8)), 0, 0.2)
-
-
-takes('splish', [lambda: spit(5801, 'splash_13'), lambda: spit(5802, 'splash_08')], db=-3)
