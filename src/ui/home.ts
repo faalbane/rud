@@ -32,7 +32,7 @@ const TIERS: (QualityTier | 'auto')[] = ['auto', 'low', 'medium', 'high', 'ultra
 /** Rows index.html has room for; its styles show fewer on small screens. */
 const ROWS = 5;
 /** New crashes turn up by themselves while the screen is open: soon after the first look, then now and then, ms. */
-const SOON = 4000, AGAIN = 21_000;
+const SOON = 4000, AGAIN = 21_000, /** Nobody has answered by then: the own best and the goals are known without him. */ PATIENCE = 1100;
 
 export function createHome(d: Deps): Home {
   const root = document.getElementById('home') as HTMLFormElement, q = <E extends HTMLElement>(s: string) => root.querySelector<E>(s)!, flags = window as unknown as { __home?: boolean; __go?: number }; flags.__home = true;
@@ -61,16 +61,17 @@ export function createHome(d: Deps): Home {
 
   // ── The most expensive so far ──
   const draw = () => {
-    const own = prefs.own('top'), shown = rows.slice(0, ROWS), listed = own && shown.some((e) => e.mine && e.score === own.score);
+    const own = prefs.own('top'), shown = rows.slice(0, ROWS), listed = own && shown.some((e) => e.mine && e.score === own.score), me = own && !listed ? { ...own, name: d.host.name() || 'You', mine: true } : null;
+    const at = me ? shown.findIndex((e) => e.score < me.score) : -1; if (me && at >= 0) { shown.splice(at, 0, me); shown.length = Math.min(shown.length, ROWS); } // not filed, but it belongs here
     const line = (n: string, e: Watchable & { mine?: boolean }, cls = '') => { const b = el('button', { type: 'button', 'aria-label': `${n}. ${safeName(e.name)}, ${tally(e.score)}. Watch the replay` }, el('span', { class: 'r' }, n), el('span', { class: 'n' }, safeName(e.name)), el('b', {}, tally(e.score))); press(b, () => d.watch({ code: e.code, name: safeName(e.name), score: e.score })); return el('li', { class: cls || (e.mine ? 'mine' : undefined) }, b); };
-    const out = shown.map((e, i) => line(String(i + 1), e)), p = placeInfo(place()), best = prefs.best(place())?.score ?? 0; title.textContent = shown.length || own ? 'Most expensive so far' : known ? 'No claims yet' : 'What there is to win';
-    if (own && !listed) { out.length = Math.min(out.length, ROWS - 1); out.push(line(ranked === own.score && rank ? (rank > 100 ? '+' : commas(rank)) : '-', { ...own, name: d.host.name() || 'You', mine: true }, 'mine you')); }
+    const out = shown.map((e, i) => line(String(i + 1), e, e === me ? 'mine you' : '')), p = placeInfo(place()), best = prefs.best(place())?.score ?? 0; title.textContent = shown.length || own ? 'Most expensive so far' : known ? 'No claims yet' : 'What there is to win';
+    if (me && at < 0) { out.length = Math.min(out.length, ROWS - 1); out.push(line(ranked === me.score && rank ? (rank > 100 ? '+' : commas(rank)) : '-', me, 'mine you')); }
     if (p && out.length < 3) p.medals.forEach((m, i) => out.push(el('li', { class: 'goal' }, el('p', { class: best >= m ? 'won' : undefined }, el('i', { class: 'bsg'[i] }), el('span', { class: 'n' }, `${['Bronze', 'Silver', 'Gold'][i]}${i ? '' : ` in ${p.name}`}`), el('b', {}, insured(m)))))); // a young season: what there is to win, instead of empty rows
     list.replaceChildren(...out); if (out.length && (known || shown.length || asked)) board.classList.remove('blank');
     if (own && ranked !== own.score && known) { const s = own.score; d.host.board.rank(s).then((n) => { rank = n; ranked = s; draw(); }, () => undefined); }
   };
   const refresh = (force = false) => { if (!force && Date.now() - asked < 15_000) return; void d.host.board.top(ROWS).then((r) => { rows = r.slice(0, ROWS); asked = Date.now(); known = true; prefs.see('top', r); draw(); }, () => { asked ||= 1; draw(); }); };
-  const again = () => { if (!root.classList.contains('away') && !document.hidden) refresh(true); setTimeout(again, AGAIN); }; setTimeout(again, SOON);
+  const again = () => { if (!root.classList.contains('away') && !document.hidden) refresh(true); setTimeout(again, AGAIN); }; setTimeout(again, SOON); setTimeout(() => { asked ||= 1; draw(); }, PATIENCE);
 
   const home: Home = {
     el: root,
