@@ -87,7 +87,7 @@ vec4 hurtLevel(vec2 p, int i) { return textureLod(tHurt, vec3((p - uHurt[i].xy) 
 float hurtEdge(vec2 p, int i) { vec2 q = abs(p - uHurt[i].xy) * uHurt[i].z * 2.0; return max(q.x, q.y); }
 /** f: metres per pixel. The finest map that reaches this point and is not finer than the picture; i = which. */
 vec4 hurtAt(vec2 p, float f, out int i) {
-  for (i = 0; i < 3; i++) if (hurtEdge(p, i) < 0.97 && uHurt[i].w > f * 0.45) break;
+  i = 3; for (int k = 0; k < 3; k++) if (hurtEdge(p, k) < 0.97 && uHurt[k].w > f * 0.45) { i = k; break; }
   if (hurtEdge(p, i) > 0.99) return vec4(0.0);
   vec4 h = hurtLevel(p, i); if (i < 3) { float k = max(smoothstep(0.78, 0.96, hurtEdge(p, i)), smoothstep(0.9, 2.0, f / uHurt[i].w)); if (k > 0.01) h = mix(h, hurtLevel(p, i + 1), k); }
   return h;
@@ -132,7 +132,7 @@ float lit(vec2 p, vec4 nB) { return smoothstep(1080.0, 560.0, max(abs(p.x), abs(
 export const MATERIAL_GLSL = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray tMat; uniform sampler2D tNoise; uniform vec4 uLay[16]; uniform vec3 uLo[16], uHi[16]; uniform vec2 uAvg[16];
-uniform ivec3 uTimes; // 2, 4, 8: how often loops run. From outside, so that no driver writes them out: the program stays a fifth shorter and is ready that much sooner
+uniform int uTwo, uFour, uEight; // how often loops run. From outside, so that no driver writes them out: the program stays a fifth shorter and is ready that much sooner. Always "i < a whole uniform" or "i < number", with a counter of the loop's own: into every other loop the browsers' translator for Apple's cards puts a write to memory, and a program with a single one of them is slower by a third
 struct Mat { float tone; vec2 slope; float h; };
 /** Where a pixel covers a fifth of a tile and more only the mean is left: from the air nothing is read, and no tile shows. */
 Mat mat(int l, vec2 p, vec2 dx, vec2 dy) {
@@ -150,7 +150,7 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   Mat r = mat(M_rubble, P, dx, dy), k = mat(M_plates, P * 1.31, dx * 1.31, dy * 1.31); float fine = clamp(1.4 - f * 9.0, 0.0, 1.0);
   // broken ground: plates along the rim, stones and earth in the hollow
   float e = d.a, torn = smoothstep(0.10, 0.34, e + (k.h - 0.5) * 0.22 * fine), pit = smoothstep(0.50, 0.66, e + (r.h - 0.5) * 0.25);
-  if (e > 0.01) { float h = 0.6 * max(uHurt[at].w, f); vec2 g = vec2(0.0), d1 = vec2(1.0, 0.0); for (int i = 0; i < uTimes.y; i++) { g += d1 * dent(hurtLevel(P + h * d1, at).a); d1 = vec2(-d1.y, d1.x); }
+  if (e > 0.01) { float h = 0.6 * max(uHurt[at].w, f); vec2 g = vec2(0.0), d1 = vec2(1.0, 0.0); for (int i = 0; i < uFour; i++) { g += d1 * dent(hurtLevel(P + h * d1, at).a); d1 = vec2(-d1.y, d1.x); }
     vec3 broken = mix(uLo[M_plates], uHi[M_plates], k.tone) * 1.15, earth = mix(uLo[M_dirt], uHi[M_dirt], r.tone * 0.8 + 0.1 * nA.r);
     s.albedo = mix(mix(s.albedo, broken, torn), earth, pit); s.rough = mix(s.rough, 0.93, torn); sl = mix(sl, k.slope * 1.4, torn); sl = mix(sl, r.slope, pit); sl += g / (2.0 * h) * 0.9; s.ao *= mix(1.0, 0.45 + 0.55 * k.h, torn) * mix(1.0, 0.75, smoothstep(0.55, 1.0, e)); }
   // dust lies where it is low, rubble where there is much of it
@@ -160,7 +160,7 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   float so = clamp(d.r * (0.78 + 0.5 * nA.g + 0.35 * (r.tone - 0.5) * fine), 0.0, 1.0), ash = smoothstep(0.50, 0.86, nA.r * 0.62 + r.tone * 0.40); so = smoothstep(0.05, 0.98, so) * (1.0 - 0.45 * grit); // ash on it, and the dust of a house that fell later
   s.albedo = mix(s.albedo, vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * ash, so * 0.95); s.rough = mix(s.rough, 0.88, so * 0.7);
   // glass: crumbs the size of a fingernail, thickest in heaps, a few larger pieces between them
-  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < uTimes.x; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); vec4 dice = h24(id + float(i) * 37.0); float n = dice.x, a = n * 40.0; vec2 c = fract(g) - 0.5 - (dice.yz - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(dice.w, fract(n * 91.7)) - 0.5; } }
+  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < uTwo; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); vec4 dice = h24(id + float(i) * 37.0); float n = dice.x, a = n * 40.0; vec2 c = fract(g) - 0.5 - (dice.yz - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(dice.w, fract(n * 91.7)) - 0.5; } }
     float far = d.b * (0.35 + 0.9 * nA.g) * 0.42 * smoothstep(0.008, 0.03, f); s.albedo = mix(s.albedo, vec3(0.32, 0.36, 0.355), gl * 0.45 + far * 0.28); s.rough = mix(mix(s.rough, 0.40, far), 0.07, gl); sl = mix(sl, tip * 0.5, gl); }
   return (1.0 - du * 0.85) * (1.0 - torn) * (1.0 - grit);
 }
@@ -175,7 +175,7 @@ uniform vec3 uFire; // all that burns: middle x, z, how far it reaches (0 = noth
 vec4 flames(vec2 P, float heat, float inside_, vec2 way, float up, float fine) {
   bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = smoothstep(0.30, 0.68, textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r), lod = max(3.7, levelOf(fine / 3.6)); sl = dir * max(abs(sl), 0.05);
   vec4 n = textureLod(tNoise, (P + vec2(0.4, -0.9) * t) / 5.2, 4.0); float low = 0.9 * smoothstep(0.52, 0.82, n.r * 0.6 + n.g * 0.4) * smoothstep(0.0, 0.9, inside_) * heat * (0.30 + 0.70 * smoothstep(0.45, 0.9, up)), first = dir * ceil((dir * c0 - 0.36)); vec4 c = vec4(mix(vec3(1.2, 0.20, 0.012), vec3(2.4, 0.80, 0.10), low) * low, low); // seen from above: burning vapour close to the ground
-  for (int i = 0; i < uTimes.z; i++) {
+  for (int i = 0; i < uEight; i++) {
     float k = first + dir * float(i), y = (k + 0.30 * sin(la * 0.8 + k * 2.1 + t * 0.7) + 0.05 * sin(la * 2.9 - k * 1.3 - t * 1.9) - c0) / sl; if (y < 0.0 || y > 3.4) continue;
     vec3 q = poolAt(P + way * y); float r = fract(k * 0.618), top = (0.25 + 3.4 * big) * smoothstep(-0.2, 2.2, q.x) * q.y * (0.75 + 0.5 * r); if (top < 0.25) continue;
     n = textureLod(tNoise, vec2(la + ls * y + 0.10 * y * sin(t * 5.0 + r * 40.0 + y * 2.2 + la * 0.9), y * 0.42 - t * 1.5) / 3.6 + r * vec2(8.6, 4.7), lod); float v = y / top, d = n.r * 0.55 + n.g * 0.45 - 0.335 - 0.40 * v, a = 0.80 * smoothstep(0.0, 0.20, d) * smoothstep(0.25, 0.75, top) * smoothstep(0.0, 0.5, y + 0.25 * (n.r - 0.5));
