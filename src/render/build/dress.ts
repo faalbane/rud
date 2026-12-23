@@ -1,6 +1,6 @@
 /** What makes an ordinary building out of walls: corners, parapets, cornices, roofs full of machines, awnings, signs, fire escapes, air conditioners. Every part belongs to a cell and goes when it goes. */
 import type { StructureDef, Vec3 } from '../../types.ts';
-import { MERGED } from './glsl.ts';
+import { MERGED, MODE } from './glsl.ts';
 import { HERO_SIGN, SHOPS } from './signs.ts';
 import { d0, d1, d2, dice } from './styles.ts';
 import { colour, type Extra, FACES, gridOf, has, local, pack, type Pen, planeOf, SIDES } from './town.ts';
@@ -111,8 +111,12 @@ function houseRoof(p: Pen): void {
   p.part((k & 4 && !clay ? 'gable_' : 'hip_') + kind, cell, 0, y - 0.05, 0, L + 1.1, rise, B + 1.1, { yaw: along ? 0 : Math.PI / 2, tint: colour(c) }); if (!clay) p.part('chimney', cell, W * 0.22, y + rise * 0.45, D * 0.1, 0.9, 1.1, 0.9, { group: 1 });
   if (s.style === 'house') p.part('gutter', cell, 0, y - 0.03, 0, L + 1.2, 1, B + 1.2, { yaw: along ? 0 : Math.PI / 2, group: 2 });
 }
-function name(p: Pen, hero: number): void { // landmarks carry their name along the top
-  const { s } = p.b; if (hero < 0) return; const f = s.nx * s.sx >= s.nz * s.sz ? 4 : 0; for (const side of [f, f + 1]) { const w = (side < 2 ? s.nz * s.sz : s.nx * s.sx) * 0.62, plane = side < 2 ? s.nx / 2 : s.nz / 2, [x, z] = onFace(s, side, plane, 0, 0.9), n = FACES[side].n, ix = n[0] > 0 ? s.nx - 1 : n[0] < 0 ? 0 : s.nx >> 1, iz = n[2] > 0 ? s.nz - 1 : n[2] < 0 ? 0 : s.nz >> 1; if (!has(s, ix, s.ny - 1, iz)) continue; p.part('letters', s.cell0 + local(s, ix, s.ny - 1, iz), x, s.ny * s.sy - 1.6, z, w, w / 8 * 1.0, 0.2, { yaw: FACES[side].q, extra: HERO_SIGN + hero, group: 1 }); }
+function name(p: Pen, hero: number): void { // landmarks carry their name along the top, in pieces that go with the wall behind them
+  const { s } = p.b; if (hero < 0) return; const first = s.nx * s.sx >= s.nz * s.sz ? 4 : 0;
+  for (const f of [first, first + 1]) {
+    const { nu, nv, at, du, dv } = gridOf(s, f), cw = f < 2 ? s.sz : s.sx, w = nu * cw * 0.62, n = Math.min(15, Math.ceil(nu * 0.62)), plane = planeOf(s, f, 0);
+    for (let i = 0; i < n; i++) { const along = ((i + 0.5) / n - 0.5) * w, c = at + Math.floor(along / cw + nu / 2) * du + (nv - 1) * dv, [x, z] = onFace(s, f, plane, along, 0.9); if (!s.mask || s.mask[c]) p.part('letters', s.cell0 + c, x, s.ny * s.sy - 1.6, z, w / n, w / 8, 0.2, { yaw: FACES[f].q, extra: HERO_SIGN + hero, group: 1, mode: MODE.part, seed: i | (n << 8) | (1 << 12) }); }
+  }
 }
 export function dress(p: Pen, hero: number): void {
   const { s, look } = p.b; if (s.look === 'mansard') { rim(p); mansard(p); } else { rim(p); if (s.style === 'house' || s.look === 'mission') houseRoof(p); else if (look.plan !== 'blank') { roofPlant(p); crown(p); } }
