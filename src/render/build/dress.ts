@@ -67,7 +67,7 @@ function onWalls(p: Pen): void {
 function mansard(p: Pen): void {
   const { s, look } = p.b, h = 4.2, inset = 2.0, zinc = pack(0.24, 0.265, 0.29); // the grey roofs of Paris: steep below, dormers in every bay, chimneys on the party walls
   edges(s, (f, plane, top, u0, n, cell) => { const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, y = top * s.sy, yaw = FACES[f].q, mid = (u0 + n / 2) * w - half, [x, z] = onFace(s, f, plane, mid, 0.1); p.part('slope_seam', cell, x, y + 0.1, z, n * w, h, inset, { yaw, tint: zinc, flags: MERGED });
-    const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = 0; k < n * bays; k++) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, 0.05 - 0.15); p.part('dormer', cell + 0, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: zinc, group: 1, flags: MERGED }); } });
+    const bays = p.b.bays[f < 2 ? 1 : 3], bw = w / bays; for (let k = (u0 * bays) & 1; k < n * bays; k += 2) { const [dx, dz] = onFace(s, f, plane, (u0 * bays + k + 0.5) * bw - half, -0.1); p.part('dormer', cell, dx, y + 0.55, dz, 1, 1, 1, { yaw, tint: zinc, group: 1, flags: MERGED }); } });
   for (const r of roofs(s)) { const x = (r.ix + 0.5 - s.nx / 2) * s.sx, z = (r.iz + 0.5 - s.nz / 2) * s.sz, y = (r.iy + 1) * s.sy, hh = dice(r.ix, r.iz, s.id); p.part('box_seam', r.cell, x, y + h - 0.1, z, s.sx, 0.35, s.sz, { tint: zinc }); if (d0(hh) < 0.55) p.part('pots', r.cell, x, y + h - 0.6, z, 1, 1.1, 1, { yaw: d1(hh) < 0.5 ? 0 : Math.PI / 2, tint: colour(look.wall), group: 1 }); }
 }
 function houseRoof(p: Pen): void {
