@@ -1,6 +1,7 @@
 /** First chunk: put up the opening screen, then fetch the game behind it. index.html has painted the city already. */
 import { secondChance } from './boot/net.ts';
 import { openLobby } from './boot/lobby.ts';
+import { settings } from './boot/settings.ts';
 import { detectTier, lowerTier } from './render/quality.ts';
 
 const flags = window as unknown as { __menu?: boolean }, get = (id: string) => document.getElementById(id)!;
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts').catch(() => reload()); code.catch(() => {});
     const { createGame } = await code; try { sessionStorage.removeItem('rud.again'); } catch { /* no storage */ }
-    await still; performance.mark('rud:still'); let tier = detectTier(); // first touch of the graphics card
+    await still; performance.mark('rud:still'); let tier = settings.tier === 'auto' && !new URLSearchParams(location.search).get('q') ? detectTier() : 'medium'; // whoever has chosen need not be examined. First touch of the graphics card
     try { if (sessionStorage.getItem('rud.lost')) { tier = lowerTier(tier); sessionStorage.removeItem('rud.lost'); } } catch { /* no storage */ }
     await createGame(get('app'), get('view') as HTMLCanvasElement, get('hud') as HTMLCanvasElement, lobby, tier);
   } catch (e) {
