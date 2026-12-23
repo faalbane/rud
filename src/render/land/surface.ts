@@ -46,9 +46,9 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
 }
 /** How the clouds of the two noises push the border of each cover about. */
 const vec4 WAY[6] = vec4[6](vec4(1.1, -0.6, 0.6, 0.3), vec4(-1.0, 0.9, -0.5, 0.6), vec4(0.5, 1.1, 0.6, -0.6), vec4(0.2, -0.2, 0.1, 0.1), vec4(-0.8, -1.0, 0.6, 0.5), vec4(0.9, 0.3, -0.8, 0.6));
-/** l = landAt, steep = rise over run. */
-Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
-  vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
+/** l = landAt, steep = rise over run. nB comes back without its pattern. */
+Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
+  vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp(mix((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, nC * 0.9 + nB * 0.12 - 0.01, smoothstep(0.5, 2.5, f)), 0.0, 1.0); // slow clouds on top of the quick ones, and from the air almost alone: nothing repeats within sight
   bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0, w[6] = float[6](l.b, c.r, c.g - scrub, c.b, c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
   for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + dot(vec4(nB.rg, nA.rg) - 0.5, WAY[i]) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
   Wild r; for (int i = 0; i < uTimes.x; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0;

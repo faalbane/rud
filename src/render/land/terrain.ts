@@ -95,7 +95,7 @@ export class Terrain {
       }
       if (j % 6 === 5) yield;
     }
-    yield; yield* this.quays(l); this.runway(l); this.beyond(l);
+    yield; yield* this.quays(l); this.runway(l); P.on.forEach((r, i) => this.uRoad.value[i].set(r.axis === 0 ? 0 : 1, r.line, r.from, r.dir)); this.uRoads.value = P.on.length;
     this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();
   }
   private readonly sort = new Uint8Array(20000); private readonly node = new Int32Array(20000);
@@ -123,15 +123,6 @@ export class Terrain {
       }
       if (j % 8 === 7) yield;
     }
-  }
-  /** Country roads that end in the open are carried on to the rim, if the way is dry. */
-  private beyond(l: PlaceLayout): void {
-    const g = l.grid, P = Plots.of(l), R = l.roads.filter((r) => r.kind === 'bridge' && r.y === 0 && r.width < 18); let n = 0;
-    for (const r of R) for (const [end, dir] of [[r.lo, -1], [r.hi, 1]]) {
-      const at = (t: number): [number, number] => (r.axis === 0 ? [t, r.line] : [r.line, t]), [x, z] = at(end + dir * 48), c = Math.round((x - g.x0) / g.pitch - 0.5) - P.c0, q = Math.round((z - g.z0) / g.pitch - 0.5) - P.r0, bit = r.axis === 0 ? 12 : 3; if (n >= 6 || (P.sides[c + P.nc * q] ?? 0) & bit) continue;
-      let dry = true; for (let t = 0; t < 700; t += 40) { const [a, b] = at(end + dir * t); dry &&= shoreAt(l.land, a, b) > 12 && heightAt(l.land, a, b) < 60; } if (dry) this.uRoad.value[n++].set(r.axis === 0 ? 0 : 1, r.line, end + dir * 10, dir);
-    }
-    this.uRoads.value = n;
   }
   /** Strips for aircraft: RoadUse 'runway' and the one of the desert base. */
   private runway(l: PlaceLayout): void {
