@@ -244,7 +244,7 @@ async function watchMemory() {
 let was0 = '';
 const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
-async function follow(done, shoot) { let was = ''; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.label !== was) { was0 = `${s.run} ${s.label}`; say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
+async function follow(done, shoot) { let was = '', top = 0; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.run < top) throw new Error('the page started over: the browser threw it away, or the game reloaded itself'); top = s.run; if (s.label !== was) { was0 = `${s.run} ${s.label}`; if (opt.browser !== 'chrome') await collect(); say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
 
 const untrace = async () => { const t = D?.trace; if (!t) return; D.trace = null; await within(t.stop(), 60000, 'trace').then(() => say('trace.json written'), (e) => note(e.message)); };
 async function visit() {
