@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { GAME, INPUT_EVERY, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
-import { initPhysics, rehearsePhysics } from './sim/sim.ts';
+import { initPhysics, prepare as prepareSim } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
-import { advance, EARLY_PHYSICS, MAX_TICKS, newSim, parse, prepareSim, session, settled, tick, type Session } from './session.ts';
+import { advance, EARLY_PHYSICS, MAX_TICKS, newSim, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
@@ -83,7 +83,7 @@ export class Game implements GameHost, ReplayHost {
   /** This place is probably next: its layout and its physics, then its streets and houses. The newest call wins. */
   private prepare(place: number): void {
     if (place < 1 || place === this.wanted) return; this.wanted = place; const g = prepareSim(place), me = this;
-    if (g) void this.stage.work.add(`place ${place}`, 2.5, (function* () { yield me.loadPhysics().catch(() => {}); for (;;) { if (me.wanted !== place || g.next().done) return; yield; } })()).catch((e: unknown) => console.warn('[game] prepare', e));
+    void this.stage.work.add(`place ${place}`, 2.5, (function* () { yield me.loadPhysics().catch(() => {}); for (;;) { if (me.wanted !== place || g.next().done) return; yield; } })()).catch((e: unknown) => console.warn('[game] prepare', e));
     this.stage.prepare(place);
   }
   private wanted = -1;
@@ -300,4 +300,4 @@ type RecordingSim_ = Session['sim'];
 const V = new THREE.Vector3();
 export interface ClipRig { s: Session; film: Film; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; sheet: HTMLCanvasElement; ink: CanvasRenderingContext2D; hud: Hud; audio: AudioEngine | null; dir: Director; k: number; keep: { s: Session | null; state: State } }
 
-export async function createGame(root: HTMLElement, view: HTMLCanvasElement, hud: HTMLCanvasElement, lobby: Lobby, tier: QualityTier): Promise<void> { const g = new Game(root, view, hud, lobby); expose(g); lobby.attach(g); void rehearsePhysics; await g.load(tier); }
+export async function createGame(root: HTMLElement, view: HTMLCanvasElement, hud: HTMLCanvasElement, lobby: Lobby, tier: QualityTier): Promise<void> { const g = new Game(root, view, hud, lobby); expose(g); lobby.attach(g); await g.load(tier); }
