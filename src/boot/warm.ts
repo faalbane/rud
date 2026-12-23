@@ -38,6 +38,8 @@ export class Backlog {
   private fence: WebGLSync | null = null; private fenced = 0; private drew = -1e9;
   /** Milliseconds the last slice took: the frame it was in says nothing about the graphics card. */
   spent = 0;
+  /** What was done in it, for whoever wonders why a frame came late. */
+  did = '';
   constructor(private gl: WebGL2RenderingContext) {}
 
   get pace(): Pace { return this.pace_; }
@@ -52,7 +54,7 @@ export class Backlog {
     this.jobs.sort((a, b) => a.rank - b.rank || a.seq - b.seq); this.kick(); return done;
   }
   /** Once per frame, after it has been drawn. */
-  tick(): void { this.spent = 0; if (this.pace_ !== 'blank' && this.jobs.length) { const t = performance.now(); this.slice(); this.spent = performance.now() - t; } }
+  tick(): void { this.spent = 0; this.did = ''; if (this.pace_ !== 'blank' && this.jobs.length) { const t = performance.now(); this.slice(); this.spent = performance.now() - t; } }
 
   /** Nobody draws frames: turn by turn, as fast as the page allows. */
   private kick(): void { if (!this.pumping && this.pace_ === 'blank') { this.pumping = true; void this.pump(); } }
@@ -65,7 +67,7 @@ export class Backlog {
   }
   private may(s: Step, gap: number): boolean { return typeof s !== 'string' || (!this.fence && (s === 'card' || performance.now() - this.drew >= gap)); }
   private step(j: Job): void {
-    const heavy = j.next; j.next = undefined; let r: IteratorResult<Step, void>;
+    const heavy = j.next, what = typeof heavy === 'string' ? `${j.name} (${heavy})` : j.name; j.next = undefined; let r: IteratorResult<Step, void>; if (this.pace_ !== 'blank' && !this.did.includes(what)) this.did += `${this.did && ', '}${what}`;
     try { const e = j.oops; j.oops = null; r = e ? j.work.throw(e) : j.work.next(); } catch (e) { this.drop(j); j.bad(e); return; }
     if (typeof heavy === 'string') { this.fence ??= this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.gl.flush(); this.fenced = performance.now(); if (heavy === 'program') this.drew = this.fenced; }
     if (r.done) { this.drop(j); j.ok(); return; }

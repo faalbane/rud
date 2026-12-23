@@ -5,8 +5,8 @@ export const TIER_ORDER: readonly QualityTier[] = ['low', 'medium', 'high', 'ult
 
 export const TIERS: Record<QualityTier, Quality> = {
   low:    { tier: 'low',    maxPixelRatio: 1.5,  shadow: 1024, bloom: true, ssao: false, ssr: false, motionBlur: false, particles: 0.4,  lod: 0.6,  interiorMapping: false },
-  medium: { tier: 'medium', maxPixelRatio: 1.5,  shadow: 2048, bloom: true, ssao: false, ssr: false, motionBlur: true,  particles: 0.75, lod: 0.85, interiorMapping: true },
-  high:   { tier: 'high',   maxPixelRatio: 2,    shadow: 4096, bloom: true, ssao: true,  ssr: true,  motionBlur: true,  particles: 1,    lod: 1,    interiorMapping: true },
+  medium: { tier: 'medium', maxPixelRatio: 1.5,  shadow: 2048, bloom: true, ssao: true,  ssr: false, motionBlur: true,  particles: 0.75, lod: 0.85, interiorMapping: true },
+  high:   { tier: 'high',   maxPixelRatio: 2,    shadow: 2048, bloom: true, ssao: true,  ssr: true,  motionBlur: true,  particles: 1,    lod: 1,    interiorMapping: true },
   ultra:  { tier: 'ultra',  maxPixelRatio: 2,    shadow: 4096, bloom: true, ssao: true,  ssr: true,  motionBlur: true,  particles: 1.4,  lod: 1.35, interiorMapping: true },
 };
 
@@ -19,15 +19,16 @@ export interface PipelineSpec {
   msaa: number;
   /** FX buffer size relative to the scene buffer. */
   fxScale: number;
-  /** Refresh the shadow map every N frames when only small things move. */
-  shadowEvery: number;
-  godRays: boolean;
+  /** Draw the crisp shadow map every N frames, the wide one every M. */
+  shadowNear: number; shadowFar: number;
+  /** Edge of the reflection cubes, and of the map of the town's far shadows. */
+  mirror: number; town: number;
 }
 export const PIPELINE: Record<QualityTier, PipelineSpec> = {
-  low:    { megapixels: 1.25, output: 5.2, msaa: 0, fxScale: 0.5, shadowEvery: 4, godRays: false },
-  medium: { megapixels: 1.75, output: 5.2, msaa: 4, fxScale: 0.5, shadowEvery: 2, godRays: true },
-  high:   { megapixels: 3.4,  output: 8.3, msaa: 4, fxScale: 0.5, shadowEvery: 1, godRays: true },
-  ultra:  { megapixels: 8.3,  output: 8.3, msaa: 4, fxScale: 1,   shadowEvery: 1, godRays: true },
+  low:    { megapixels: 1.25, output: 5.2, msaa: 0, fxScale: 0.5, shadowNear: 2, shadowFar: 8, mirror: 64,  town: 512 },
+  medium: { megapixels: 1.75, output: 5.2, msaa: 4, fxScale: 0.5, shadowNear: 1, shadowFar: 4, mirror: 128, town: 768 },
+  high:   { megapixels: 3.4,  output: 8.3, msaa: 4, fxScale: 0.5, shadowNear: 1, shadowFar: 3, mirror: 128, town: 1024 },
+  ultra:  { megapixels: 8.3,  output: 8.3, msaa: 4, fxScale: 1,   shadowNear: 1, shadowFar: 2, mirror: 256, town: 1024 },
 };
 
 export const lowerTier = (t: QualityTier): QualityTier => TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(t) - 1)];

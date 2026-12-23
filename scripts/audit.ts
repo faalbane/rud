@@ -1,0 +1,38 @@
+/** What can be wrong with a place. Used by scripts/map.ts and tests/places.test.ts. */
+import { LIMITS } from '../src/config.ts';
+import { VEHICLES } from '../src/sim/catalog.ts';
+import type { PlaceLayout, StructureDef } from '../src/types.ts';
+import { shoreAt } from '../src/sim/places/land.ts';
+
+type Box2 = { x: number; z: number; c: number; s: number; w: number; d: number };
+const boxOf = (s: StructureDef): Box2 => ({ x: s.x, z: s.z, c: Math.cos(s.yaw), s: Math.sin(s.yaw), w: (s.nx * s.sx) / 2, d: (s.nz * s.sz) / 2 });
+/** Two turned rectangles overlap by more than `slack` metres (separating axes). */
+function meet(a: Box2, b: Box2, slack: number): boolean {
+  for (const q of [a, b]) for (const [ax, az] of [[q.c, -q.s], [q.s, q.c]]) { const r = (p: Box2) => p.w * Math.abs(p.c * ax - p.s * az) + p.d * Math.abs(p.s * ax + p.c * az); if (Math.abs((a.x - b.x) * ax + (a.z - b.z) * az) > r(a) + r(b) - slack) return false; }
+  return true;
+}
+export function audit(L: PlaceLayout): string[] {
+  const out: string[] = [], S = L.structures, at = (x: number, z: number) => `(${Math.round(x)}, ${Math.round(z)})`, name = (s: StructureDef) => `${s.name} ${at(s.x, s.z)}`;
+  const over = (what: string, n: number, max: number) => { if (n > max) out.push(`${what}: ${n} of ${max}`); };
+  over('blocks', L.grid.cols * L.grid.rows, LIMITS.BLOCKS); over('structures', S.length, LIMITS.STRUCTURES); over('cells', L.totalCells, LIMITS.CELLS); over('vehicles', L.vehicles.length, LIMITS.VEHICLES - 60); over('props', L.props.length, LIMITS.PROPS);
+  for (const s of S) over(`${name(s)} height`, s.y + s.ny * s.sy, LIMITS.HEIGHT);
+  const boxes = S.map(boxOf);
+  for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) { const a = S[i], b = S[j]; if ((a.style === 'deck' && b.look === 'pylon') || (b.style === 'deck' && a.look === 'pylon')) continue; if (a.y + a.ny * a.sy < b.y + 0.5 || b.y + b.ny * b.sy < a.y + 0.5 || (a.style === 'stadium' && b.style === 'stadium')) continue; if (meet(boxes[i], boxes[j], 0.3)) out.push(`overlap: ${name(a)} / ${name(b)}`); }
+  for (const [i, s] of S.entries()) {
+    const b = boxes[i], floats = s.style === 'ship' || s.style === 'deck' || s.y > 2 || (s.look === 'pylon'); if (floats) continue;
+    for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const x = s.x + u * b.w * b.c + v * b.d * b.s, z = s.z - u * b.w * b.s + v * b.d * b.c, m = shoreAt(L.land, x, z); if (m < (s.style === 'crane' ? 0 : 3)) { out.push(`wet feet (${m.toFixed(0)} m): ${name(s)}`); break; } }
+  }
+  for (const s of S) if (s.style === 'ship' && shoreAt(L.land, s.x, s.z) > -4) out.push(`aground: ${name(s)}`);
+  // everything must hang together from the ground up, or it comes down at the first look
+  for (const s of S) { if (s.ny < 2 || !s.mask) continue; const seen = new Uint8Array(s.cells), todo: number[] = [], row = s.nx, lvl = s.nx * s.nz; for (let k = 0; k < lvl; k++) if (s.mask[k]) { seen[k] = 1; todo.push(k); }
+    while (todo.length) { const k = todo.pop()!, ix = k % row, iz = Math.floor(k / row) % s.nz, iy = Math.floor(k / lvl); for (const [ok, q] of [[ix > 0, k - 1], [ix < s.nx - 1, k + 1], [iz > 0, k - row], [iz < s.nz - 1, k + row], [iy > 0, k - lvl], [iy < s.ny - 1, k + lvl]] as const) if (ok && s.mask[q] && !seen[q]) { seen[q] = 1; todo.push(q); } }
+    let loose = 0; for (let k = 0; k < s.cells; k++) if (s.mask[k] && !seen[k]) loose++; if (loose) out.push(`${loose} loose cells: ${name(s)}`); }
+  let inside = 0; for (const v of L.vehicles) { if (v.mode !== 0 || v.y > 3) continue; const q = VEHICLES[v.type], c: Box2 = { x: v.x, z: v.z, c: Math.cos(v.yaw), s: Math.sin(v.yaw), w: q.w / 2, d: q.l / 2 }; if (S.some((s, i) => s.y < 3 && s.y > -2 && s.style !== 'canopy' && Math.abs(s.x - v.x) < 90 && Math.abs(s.z - v.z) < 90 && meet(boxes[i], c, 0.1))) inside++; }
+  if (inside) out.push(`${inside} cars inside buildings`);
+  const still = L.vehicles.filter((v) => v.mode === 0).map((v) => ({ x: v.x, z: v.z, c: Math.cos(v.yaw), s: Math.sin(v.yaw), w: VEHICLES[v.type].w / 2, d: VEHICLES[v.type].l / 2, y: v.y })); let touching = 0, where = '';
+  for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) if (Math.abs(still[i].x - still[j].x) < 18 && Math.abs(still[i].z - still[j].z) < 18 && Math.abs(still[i].y - still[j].y) < 1 && meet(still[i], still[j], 0.05)) { touching++; where ||= at(still[i].x, still[i].z); }
+  if (touching) out.push(`${touching} standing cars inside each other, first at ${where}`);
+  for (const p of L.pickups) if (p.stage === 'crash' && S.some((s) => Math.abs(p.x - s.x) < (s.nx * s.sx) / 2 + 5 && Math.abs(p.z - s.z) < (s.nz * s.sz) / 2 + 5 && p.y - 5 < s.y + s.ny * s.sy && p.y + 5 > s.y && s.yaw === 0 && !s.mask)) out.push(`sign ${p.type} inside something ${at(p.x, p.z)}`);
+  for (const z of L.zones) if (z.heat >= 0.6) { const near = Math.max(100, z.r + 40), n = L.vehicles.filter((v) => (v.x - z.x) * (v.x - z.x) + (v.z - z.z) * (v.z - z.z) < near * near).length; if (n < 30) out.push(`only ${n} vehicles within ${near} m of ${z.name}`); }
+  return out;
+}
