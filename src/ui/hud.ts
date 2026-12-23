@@ -14,16 +14,18 @@ import { Coach, keepThumbs, startLine, thumbs } from './coach.ts';
 import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
 import { DockScope } from './dockscope.ts';
-import { LAST, brand, endCard, verdict } from './finale.ts';
+import { LAST, brand, endCard, replayTag, title, verdict } from './finale.ts';
 import { Flags, wreckIn } from './flags.ts';
 import { Gauges } from './gauges.ts';
 import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
 import { pad } from './input.ts';
 import { Messages } from './messages.ts';
+import './remarks.ts';
 import { Signs } from './signs.ts';
 import { slam, slamWidth, warmSlam, warmSome } from './slam.ts';
 import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
+import { voyage } from './voyage.ts';
 import { WorldMap } from './worldmap.ts';
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', FIGURES = '0123456789', SUM = `$${FIGURES},`;
@@ -77,28 +79,29 @@ export function createHud(): Hud {
       if (over) { if (overAt < 0) { overAt = now; said.clear(); const S = sim.layout.structures.find((s) => s.style === 'silo'), D = sim.bodies.find((b) => b.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else events(f);
       quiet = over ? Math.min(1, quiet + dt * 4) : 0; if ((doomed || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9)))) && silentAt < 0) silentAt = now;
       const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
-      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = clamp(globeA + (orbit ? dt * 4 : -dt * 5));
+      cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
 
-      const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, cut = sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - LUNAR.TRANSFER * 0.8) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
+      const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, far = (f.voyage ?? -1) >= 0, cut = far ? 0 : sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - (f.voyage === undefined ? LUNAR.TRANSFER * 0.8 : 0.3)) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
-        let line = H * 0.62, left = false; const claim = (y: number, beside: boolean) => { line = y; left = beside; if (said.busy) st.take(left ? 0 : W / 2 - 26 * q, y - q, left && !tall ? W * 0.41 : 52 * q, 14 * q); };
-        if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(tall ? clamp(signs.bottom + 2 * q, H * 0.3, H * 0.42) : H * 0.33, !tall); globe(c, f, globeA * (1 - docking), up, quit, hands); }
-        if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; left = false; }
+        let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, 14 * q); };
+        if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); globe(c, f, globeA * (1 - docking), up, quit, hands); }
+        if (f.clip && !crashed && sim.world === 'orbit') { title(c, st, f, 1 - docking); line = H * 0.36; side = null; } // the first picture of a video is its cover
+        if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; side = null; }
         if (sim.world === 'city' && !crashed) { // entry and dive
-          const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, true);
+          const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, 'left');
           if (sim.phase === 'approach' || t > 0.6) { const d = sim.phase === 'approach' ? clamp(sim.phaseTime * 3) : 0; dive.predict(f); dive.mark(c, st, f, d); dive.signs(c, st, Math.max(d, clamp((t - 0.6) * 2.5))); dive.visitors(c, st, f, d); }
         }
         if (sim.world === 'moon') { if (!crashed) tags.moon(c, st, f); gauges.moon(c, st, sim, W - st.mr - (quit && !tall ? quit.w + 10 : 0), tall && quit ? quit.y + quit.h + 6 : st.mt, 1 - tourA, 0); if (!crashed) { const z = Math.max(17, 3.6 * q); cockpit.figures(c, st, f, st.ml, st.mt + z, z, tall); } line = H * 0.3; }
-        if (crashed) { line = crash(c, f, hands, watching); left = false; }
+        if (crashed) { line = crash(c, f, hands, watching); side = null; }
         if (crashed && !tour) gauges.countdown(c, st, sim); if (!tour) gauges.notices(c, st, st.ml, H * (tall ? 0.36 : 0.42));
         const hint = f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q, low = f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? 9 : 3) * q; // what was picked up stands above the hint, if there is one
-        if (!settled) said.draw(c, st, now, line, 1 - gauges.alarm, crashed, H - st.mb - (hands && coach.on && !said.busy ? Math.max(low, hint + Math.max(19, 4 * q) * 1.75) : low), left);
-        if (hands && !settled) { if (f.touch) { if (!over) thumbs(c, st, f, cockpit, stuck); } if (f.ready) startLine(c, st, f, now); else if (!said.busy) coach.draw(c, st, f.touch, W / 2, H - st.mb - hint); }
+        if (!settled) said.draw(c, st, now, line, 1 - gauges.alarm, crashed, H - st.mb - (hands && coach.on && !said.busy ? Math.max(low, hint + Math.max(19, 4 * q) * 1.75) : low), side);
+        if (hands && !settled) { if (f.touch) { if (!over) thumbs(c, st, f, cockpit, stuck, coach.show()); } if (f.ready) startLine(c, st, f, now); else if (!said.busy || sim.phase === 'orbit') coach.draw(c, st, f, W / 2, H - st.mb - hint); }
         c.restore();
       }
-      if (cut < 1) gauges.cut(c, st, sim.phaseTime / LUNAR.TRANSFER);
+      if (far) voyage(c, st, f.voyage!, f.touch); else if (cut < 1 && f.voyage === undefined) gauges.cut(c, st, sim.phaseTime / LUNAR.TRANSFER);
       if (over && !tour) { const t = now - overAt - 1.3, a = smooth(t / 0.7) * (1 - smooth((t - 3) / 0.8)) * (silentAt < 0 ? 1 : 1 - clamp((now - silentAt) * 5)); if (a > 0) text(c, LAST[sim.doom?.cause ?? last], W / 2, H * (tall ? 0.72 : 0.9), Math.max(18, 3.4 * q), { align: 'center', a }); } // silence, one line, more silence
       if (silentAt >= 0 && ended < 1) { c.save(); c.globalAlpha = 1 - ended; verdict(c, st, tour?.final ?? sim.total, now - silentAt - (tour ? 0.3 : 0)); c.restore(); }
       if (f.clip) { if (endAt < 0 && ((tour && tourDone(f) && now - doneAt > 1.8) || (silentAt >= 0 && now - silentAt > 2.4) || (!tour && sim.phase === 'settled' && sim.phaseTime > 1))) endAt = now; if (ended < 1) brand(c, st, 1 - ended); if (endAt >= 0) endCard(c, st, f, tour?.final ?? sim.total, now - endAt); }
@@ -122,10 +125,10 @@ export function createHud(): Hud {
   function crash(c: Ctx, f: HudFrame, hands: boolean, watching: boolean): number {
     const { sim, tour } = f, { W, H, q, tall } = st, inn = easeOut((now - crashAt) / 0.3), side = tall ? 'center' as const : watching ? 'right' as const : 'left' as const, tag = watching && tall ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), st.mt) : st.mt, floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb, run = inn * (1 - tourA);
     let y = st.mt + 12 * q; if (run > 0.01) y = tally.running(c, st, f, run, side, tag); else if (hands && !f.clip) st.take(W * 0.3, 0, W * 0.4, 1);
-    if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active);
+    if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active); if (f.clip) { if (tall) { replayTag(c, st, run, st.ml, y - 1.1 * q); replayTag(c, st, tourA, st.ml, st.mt + 3 * q); } else replayTag(c, st, inn, W - st.mr, st.mt + 3.8 * q, true); }
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
-    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
+    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.wreck(c, st, f); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
     if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */

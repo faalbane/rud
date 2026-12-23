@@ -5,7 +5,7 @@
 interface Ref { v: number; gdp?: string; thing?: string; }
 const REFS: Ref[] = [
   { v: 1.5e3, thing: 'a very nice sofa' },
-  { v: 5e6, thing: '30 seconds of Super Bowl airtime' },
+  { v: 5e6, thing: 'a TV spot during the big game' },
   { v: 62e6, gdp: 'Tuvalu' }, { v: 160e6, gdp: 'Nauru' }, { v: 282e6, gdp: 'Palau' }, { v: 308e6, gdp: 'Kiribati' },
   { v: 1.16e9, gdp: 'Vanuatu' }, { v: 1.5e9, thing: 'the tallest building on Earth' }, { v: 2.4e9, gdp: 'Seychelles' },
   { v: 4.7e9, thing: 'the Large Hadron Collider' }, { v: 6.2e9, gdp: 'Fiji' }, { v: 8e9, gdp: 'Barbados' }, { v: 8.9e9, gdp: 'Liechtenstein' },

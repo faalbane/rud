@@ -3,7 +3,7 @@ import { formatDoom, isDoom } from '../sim/score.ts';
 import { COND, PAINT, SANS, loadFonts } from './fonts.ts';
 import { inPlace, isNowhere, placeInfo } from './atlas.ts';
 import { SITE, commas, money, moneyShort, moneyWords, onlyTheShip, rankFor, tally, tidyName } from './format.ts';
-import { invoiceModel, paintInvoice, paintSeal, scaleOf } from './invoice.ts';
+import { invoiceModel, paintInvoice, paintSeal, scaleOf, seedOf } from './invoice.ts';
 import { slam, slamWidth } from './slam.ts';
 
 /** Challenge link: the whole run lives in the hash, so it works on any static host and never reaches a server log. */
@@ -11,10 +11,10 @@ export const shareUrl = (code: string): string => `${location.origin}${location.
 /** `#r=<code>` from the current address, if any. */
 export const codeFromUrl = (): string | null => /[#&]r=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1] ?? null;
 
-/** Short, varied, always with the number and the place in it. `n` cycles so a second post of the same run reads differently. */
+/** Short, varied, always with the number and the place in it. n: another one of them, for whoever asks for other words. */
 export function shareText(s: RunSummary, n = 0): string {
   const $ = money(s.total), r = rankFor(s.total), v = s.stats.vehicles, scale = scaleOf(s), town = placeInfo(s.place), at = inPlace(s.place), wild = isNowhere(s.place), lines: string[] = [], who = tidyName(s.name) || 'Somebody';
-  let h = 0; for (const c of s.code) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const h = seedOf(s) >>> 7;
   if (isDoom(s.total)) {
     const t = formatDoom(s.total);
     if (!s.mine) return `${who} ended the world in ${t} with one rocket. I would like to see their insurance.`;
@@ -41,16 +41,24 @@ export function shareText(s: RunSummary, n = 0): string {
   return lines[(h + n) % lines.length];
 }
 
+/** The browser inside another app, which is where most people from X are: no new window opens there, nothing can be downloaded, and there may be no share sheet. */
+export const boxed = (ua = navigator.userAgent): boolean => /\b(Twitter|FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly|Bytedance\w*|Pinterest|LinkedInApp|MicroMessenger)\b|\bLine\/|; wv\)/i.test(ua) || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua));
 export const intentUrl = (text: string, url: string): string => `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
-let posts = 0;
-/** Must run inside a click handler, or the popup blocker eats it. */
-export const postToX = (s: RunSummary): void => { window.open(intentUrl(shareText(s, posts++), shareUrl(s.code)), '_blank', 'noopener'); };
+/** Must run inside a click handler, or the popup blocker eats it. Where no window opens the page itself goes to X; its address holds the run by then, so that the way back leads to the crash and not to an empty screen. */
+export function postToX(s: RunSummary, text: string): void {
+  const to = intentUrl(text, shareUrl(s.code)); let w: Window | null = null; if (!boxed()) try { w = open(to, '_blank'); } catch { /* same as null */ }
+  if (w) { try { w.opener = null; } catch { /* it has gone there already */ } return; } history.replaceState(null, '', `#r=${s.code}`); location.href = to;
+}
+/** The picture onto the clipboard, to be pasted into the post. Call it inside a click; the picture may take its time. False where browsers do not do that. */
+export async function copyPicture(b: Blob | Promise<Blob>): Promise<boolean> { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); return true; } catch { return false; } }
 
 export const canShareFiles = (f: File): boolean => { try { return !!navigator.canShare?.({ files: [f] }); } catch { return false; } };
+/** Would a file of this kind get through the share sheet of this device? */
+export const sendable = (type: 'image/png' | 'video/mp4'): boolean => matchMedia('(pointer: coarse)').matches && canShareFiles(new File([new Uint8Array(8)], type === 'image/png' ? 'a.png' : 'a.mp4', { type }));
 /** Native share sheet with the file attached. Resolves false when it could not be shown (true if the person just closed it). */
-export async function shareFile(f: File, s: RunSummary): Promise<boolean> {
+export async function shareFile(f: File, s: RunSummary, text: string): Promise<boolean> {
   if (!canShareFiles(f)) return false;
-  try { await navigator.share({ files: [f], text: `${shareText(s, posts++)} ${shareUrl(s.code)}` }); return true; } catch (e) { return (e as Error).name === 'AbortError'; }
+  try { await navigator.share({ files: [f], text: `${text} ${shareUrl(s.code)}` }); return true; } catch (e) { return (e as Error).name === 'AbortError'; }
 }
 export function download(b: Blob, name: string): void {
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
@@ -80,7 +88,7 @@ export async function renderShareImage(s: RunSummary): Promise<Blob> {
   c.save(); c.translate(W - pw * k - 58, (H - ph * k) / 2 + 6); c.rotate(0.034); c.scale(k, k);
   c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 40; c.shadowOffsetY = 18; c.fillStyle = '#f3eee2'; c.fillRect(0, 0, pw, ph); c.shadowColor = 'transparent';
   g = c.createLinearGradient(0, 0, pw, ph); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(120,100,70,.16)'); c.fillStyle = g; c.fillRect(0, 0, pw, ph);
-  paintInvoice(c, m, pw); const town = placeInfo(s.place); if (town && s.medal) { c.save(); c.translate(pw * 0.842, pw * 0.236); c.rotate(0.16); paintSeal(c, { tier: s.medal, place: town.name }, pw * 0.096); c.restore(); } c.restore();
+  paintInvoice(c, m, pw); const town = placeInfo(s.place); if (town && s.medal) { c.save(); c.translate(pw * 0.852, pw * 0.226); c.rotate(0.16); paintSeal(c, { tier: s.medal, place: town.name }, pw * 0.088); c.restore(); } c.restore();
 
   const max = W - pw * k - 58 - 44 - 46, num = tally(s.total), size = Math.min(128, max / slamWidth(num, { tabular: true })), title = m.rank.title.toUpperCase(), ts = Math.min(50, max / slamWidth(title));
   const y = H - (m.scale ? 162 : 128); slam(c, 1, num, 40, y, size, 'gold', { tabular: true, exact: true }); slam(c, 1, title, 44, y + ts * 1.12, ts, 'white', { exact: true });

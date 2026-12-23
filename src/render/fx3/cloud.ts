@@ -3,6 +3,7 @@
  * Every sprite takes the sun, the sky and the nearest fires through its six baked light directions; big ones shade the ones behind them.
  */
 import * as THREE from 'three';
+import { hero as HERO } from '../director/haze.ts';
 import { AIR_GLSL, LIGHT } from '../light/index.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending } from '../passes.ts';
 import { BOOKS, FRAMES, GLOW, MOTION, ROW, type Book } from './books.ts';
@@ -27,8 +28,9 @@ export class Sprite {
   alpha = 1; fadeIn = 0.02; fadeOut = 0.6; r = 0.1; g = 0.1; b = 0.1; dark = 0; /** 0 = crisp lobes, 1 = mist */ soft = 0; erode = 0.8; prio = 1; seed = 0; hug = false; hue = 0; /** Share of real time in slow motion: flashes must not hang in the air. */ real = 0;
   /** A finger instead of a ball: half width / half length (0 = round), lying along (ax, ay, az); size is then half its length. */ slim = 0; ax = 0; ay = 1; az = 0; wide = 1;
   size = 1; opac = 0; depth = 1e6; sun = -1; sky = 1; fire = 0; fx = 0; fy = 1; fz = 0; at = 0; next = 0; mix = 0; glow = 0;
+  /** How much further away it is drawn than it is (as large as before in the picture), and what is left of it because it stands in the way. */ push = 1; thin = 1;
 }
-const N = 28, TW = 32, TH = 18, CAST = 40, BURN = 20;
+const N = 28, TW = 32, TH = 18, CAST = 40, BURN = 20, /** Metres behind the subject. */ BEHIND = 7, ramp01 = (t: number): number => { const x = t < 0 ? 0 : t > 1 ? 1 : t; return x * x * (3 - 2 * x); };
 
 const VERT = /* glsl */ `
 attribute vec4 a0, a1, a2, a3, a4, a5, a6; uniform sampler2D tF; uniform vec3 uSH[9]; uniform vec4 uBlastPos[${LAMPS}]; uniform vec3 uBlastCol[${LAMPS}];
@@ -191,9 +193,9 @@ export class Cloud {
     for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look > 4 || p.opac < 0.15) continue; const w = p.opac * p.size, lift = p.look ? p.size * 0.5 : 0;
       if (w > 4 && (this.nc < CAST || w > cw)) { const k = (this.nc < CAST ? this.nc++ : (this.tick + i) % CAST) * 5; C[k] = p.x; C[k + 1] = p.y + lift; C[k + 2] = p.z; C[k + 3] = p.size * 0.8; C[k + 4] = Math.min(0.85, p.opac * (1 - p.soft * 0.5) * (1 - Math.max(0, p.age / p.life - 0.5) * p.erode)); cw = Math.max(cw * 0.98, w * 0.5); }
       const h = p.glow * p.size * p.size * p.opac; if (h > 0.4 && (this.nb < BURN || h > bw)) { const k = (this.nb < BURN ? this.nb++ : (this.tick + i) % BURN) * 5; F[k] = p.x; F[k + 1] = p.y + lift * 0.6; F[k + 2] = p.z; F[k + 3] = h * 8.5; F[k + 4] = p.size * p.size * 0.35; bw = Math.max(bw * 0.98, h * 0.5); } }
-    this.tick++;
+    this.tick++; const sx = HERO.x - cx, sy = HERO.y - cy, sz = HERO.z - cz, sd = sx * fx + sy * fy + sz * fz, hero = sd > 4 ? HERO.k : 0;
     for (let i = 0; i < n; i++) {
-      const p = i < this.n ? this.all[i] : this.temps[i - this.n], s = p.size, x = p.x - cx, y = p.y - cy, z = p.z - cz, dep = x * fx + y * fy + z * fz; p.depth = dep;
+      const p = i < this.n ? this.all[i] : this.temps[i - this.n], s = p.size, x = p.x - cx, y = p.y - cy, z = p.z - cz, dep = x * fx + y * fy + z * fz; p.depth = dep; p.push = p.thin = 1;
       if (p.slim > 0) { const a = p.ax * rx + p.ay * ry + p.az * rz, b = p.ax * ux + p.ay * uy + p.az * uz; p.rot = Math.atan2(b, a); p.wide = Math.max(p.slim, Math.sqrt(a * a + b * b)); p.aspect = p.slim / p.wide; }
       if (p.look < 5 && p.opac > 0 && (p.sun < 0 || (i + this.tick) % 3 === 0)) {
         const Y = p.y + (p.look ? s * 0.45 : 0), first = p.sun < 0, sun = this.ground.sun(p.x, Y + s * 0.3, p.z) * this.shade(p, Y, L.x, L.y, L.z), sky = 0.35 + 0.65 * this.shade(p, Y, 0, 1, 0); let q = 0, gx = 0, gy = 0, gz = 0;
@@ -202,7 +204,15 @@ export class Cloud {
       }
       if (p.opac < 0.003 || dep < s * 0.12 || dep < 1) continue; const ext = s * 1.9;
       if (Math.abs(x * rx + y * ry + z * rz) > dep * tw + ext * 1.3 || Math.abs(x * ux + y * uy + z * uz) > dep * th + ext * 1.8 || (s * s) / (dep * dep * th * tw) < 6e-7) continue;
-      keys[i] = 65535 - Math.min(65535, Math.sqrt(p.look > 4 ? Math.max(1, dep - s * 0.2) : dep) * 800); ia[m++] = i;
+      if (p.look < 5) {
+        if (S.gain > 0) p.thin = this.between(p, cx, cy, cz);
+        // The one thing a player must never lose is himself. What rolls round the wreck, or between it and the lens, keeps its place and size in the picture but is drawn BEHIND the wreck: a dark ship before its own fire instead of a fire with a ship somewhere in it.
+        if (hero > 0 && s > 2.2 && dep < sd + BEHIND) {
+          const q = sd / dep, X = x * q - sx, Y = (y + (p.look ? s * 0.4 : 0)) * q - sy, Z = z * q - sz, r = s * q, over = 1 - ramp01((Math.sqrt(X * X + Y * Y + Z * Z) - r * 0.85) / (r * 0.4 + 7)), w = hero * over * ramp01((dep / sd - 0.28) / 0.3) * Math.min(1, (s - 2.2) / 1.6);
+          if (w > 0) { p.push = 1 + ((sd + BEHIND) / dep - 1) * w; p.thin += (1 - p.thin) * w * Math.min(1, p.glow * 2.5); }
+        }
+      }
+      keys[i] = 65535 - Math.min(65535, Math.sqrt(p.look > 4 ? Math.max(1, dep - s * 0.2) : dep * p.push) * 800); ia[m++] = i;
     }
     for (let pass = 0; pass < 2; pass++) { const src = pass ? ib : ia, dst = pass ? ia : ib, sh = pass * 8; hist.fill(0); for (let i = 0; i < m; i++) hist[(keys[src[i]] >> sh) & 255]++; let sum = 0; for (let i = 0; i < 256; i++) { const t = hist[i]; hist[i] = sum; sum += t; } for (let i = 0; i < m; i++) { const k = src[i]; dst[hist[(keys[k] >> sh) & 255]++] = k; } } // far to near
     // Near to far over a coarse screen: what is behind solid smoke is never drawn, which is what keeps a close-up affordable.
@@ -215,7 +225,7 @@ export class Cloud {
       if (!open) continue;
       if (book) {
         drawn += (0.85 * Math.max(0, Math.min(TW, X + hx) - Math.max(0, X - hx)) * Math.max(0, Math.min(TH, Y + hy) - Math.max(0, Y - hy))) / (TW * TH);
-        const u = Math.max(0, p.age / p.life), solid = p.opac * (S.gain > 0 ? this.between(p, cx, cy, cz) : 1) * Math.max(0, 1 - p.erode * u * u * 1.4) * (1 - p.soft * 0.6) * Math.min(1, Math.max(0, p.depth / (p.size * 2.2) - 0.35)), t = 1 - 0.96 * solid;
+        const u = Math.max(0, p.age / p.life), solid = p.opac * p.thin * Math.max(0, 1 - p.erode * u * u * 1.4) * (1 - p.soft * 0.6) * Math.min(1, Math.max(0, p.depth / (p.size * 2.2) - 0.35)), t = 1 - 0.96 * solid;
         for (let b = Math.ceil(Y - hy * 0.5), b1 = Math.floor(Y + hy * 0.5) - 1; b <= b1; b++) for (let a = Math.ceil(X - hx * 0.5), a1 = Math.floor(X + hx * 0.5) - 1; a <= a1; a++) if (a >= 0 && b >= 0 && a < TW && b < TH) veil[a + b * TW] *= t;
       }
       ia[--w] = ia[j];
@@ -225,8 +235,8 @@ export class Cloud {
       const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], u = Math.max(0, p.age / p.life), book = p.look < 5, roll = !SHELF[p.look]?.floor, dk = 1 - p.dark * u;
       // A large fire is white for its first few frames only, then the eye wants orange, black and structure; and nothing close to the lens may blind it.
       const near = Math.min(1, Math.max(0, p.depth / (p.size * 1.6) - 0.2)), big = Math.min(1, Math.max(0, p.size / 7 - 0.6)), hot = (1 - big * (1 - (0.42 + 0.58 * Math.exp(-8 * Math.max(0, p.age))))) * (0.4 + 0.6 * near), size = book ? (p.size * p.wide) / SHELF[p.look].ext : Math.min(p.size, Math.max(1, p.depth) * th * (p.look === 6 ? 1.1 : 1.7));
-      out[q] = p.x; out[q + 1] = p.y; out[q + 2] = p.z; out[q + 3] = size; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
-      out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * (S.gain > 0 ? this.between(p, cx, cy, cz) : 1) : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
+      out[q] = cx + (p.x - cx) * p.push; out[q + 1] = cy + (p.y - cy) * p.push; out[q + 2] = cz + (p.z - cz) * p.push; out[q + 3] = size * p.push; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
+      out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * p.thin : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
       out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = Math.min(255, Math.floor(p.glow * (p.look === 0 ? 215 : 90) * hot * hot)) + p.seed * 0.99; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
       out[q + 24] = p.heat * Math.max(0, 1 - p.cool * u) * hot; out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? (p.slim > 0 ? 1.05 : Math.min(5, 1.6 + p.size * 0.035)) : 1;
     }
