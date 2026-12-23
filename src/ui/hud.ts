@@ -14,7 +14,7 @@ import { Coach, keepThumbs, thumbs } from './coach.ts';
 import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
 import { DockScope } from './dockscope.ts';
-import { LAST, brand, endCard, verdict } from './finale.ts';
+import { LAST, brand, endCard, replayTag, verdict } from './finale.ts';
 import { Flags, wreckIn } from './flags.ts';
 import { Gauges } from './gauges.ts';
 import { CALM, Stage, clamp, easeOut, keycap, smooth, text, type Ctx } from './ink.ts';
@@ -123,7 +123,7 @@ export function createHud(): Hud {
   function crash(c: Ctx, f: HudFrame, hands: boolean, watching: boolean): number {
     const { sim, tour } = f, { W, H, q, tall } = st, inn = easeOut((now - crashAt) / 0.3), side = tall ? 'center' as const : watching ? 'right' as const : 'left' as const, tag = watching && tall ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), st.mt) : st.mt, floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb, run = inn * (1 - tourA);
     let y = st.mt + 12 * q; if (run > 0.01) y = tally.running(c, st, f, run, side, tag); else if (hands && !f.clip) st.take(W * 0.3, 0, W * 0.4, 1);
-    if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active);
+    if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active); if (f.clip) { if (tall) { replayTag(c, st, run, st.ml, y - 1.1 * q); replayTag(c, st, tourA, st.ml, st.mt + 3 * q); } else replayTag(c, st, inn, W - st.mr, st.mt + 3.8 * q, true); }
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
     else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }

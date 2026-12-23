@@ -2,9 +2,9 @@
 import type { HudFrame } from '../contracts.ts';
 import type { DoomCause } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
-import { isNowhere, placeInfo } from './atlas.ts';
+import { inPlace, isNowhere, placeInfo } from './atlas.ts';
 import { COND } from './fonts.ts';
-import { SITE, rankFor, tally } from './format.ts';
+import { SITE, moneyWords, rankFor, tally } from './format.ts';
 import { CALM, clamp, easeOut, lerp, smooth, text, type Ctx, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -28,3 +28,13 @@ export function endCard(c: Ctx, st: Stage, f: HudFrame, total: number, t: number
 }
 /** Whose game this is, in the corner of every video. */
 export function brand(c: Ctx, st: Stage, a: number): void { const { W, H, q, dpr, tall } = st; c.save(); c.globalAlpha *= clamp(a); const z = (tall ? 6.2 : 5) * q; if (tall) { const y = H - st.mb * 0.9, w = slamWidth('R.U.D.') * z; slam(c, dpr, 'R.U.D.', st.ml, y, z, 'white'); text(c, SITE, st.ml + w + z * 0.5, y, z * 0.55); } else { slam(c, dpr, 'R.U.D.', W - st.mr, H - st.mb - z * 0.7, z, 'white', { align: 'right' }); text(c, SITE, W - st.mr, H - st.mb, z * 0.5, { align: 'right' }); } c.restore(); }
+/** The opening of every video, and its cover, because the first picture is what people see before they press play. Whoever sees it knows neither the game nor the pilot: what is about to be shown, where, and what that is insured for. Returns the y below. */
+export function title(c: Ctx, st: Stage, f: HudFrame, a: number): number {
+  const { W, q, dpr, tall } = st, p = placeInfo(f.sim.place), lines = tall ? ['HOW TO LAND', 'A ROCKET'] : ['HOW TO LAND A ROCKET'], max = W - st.ml - st.mr, z = Math.min((tall ? 11 : 8.4) * q, max / slamWidth(lines[0])), at = inPlace(f.sim.place).toUpperCase(), head = p ? `${at}, INSURED FOR ` : at, sum = p ? moneyWords(p.worth).toUpperCase() : '', thin = { weight: 700 as const }, s = Math.min(z * 0.5, max / (slamWidth(head, thin) + slamWidth(sum))); let y = st.mt + z * 0.72;
+  c.save(); c.globalAlpha *= clamp(a); for (const l of lines) { slam(c, dpr, l, st.ml, y, z, 'white'); y += z * 0.9; } y += s * 0.86 - z * 0.62; const w = slam(c, dpr, head, st.ml, y, s, 'sign', thin); if (sum) slam(c, dpr, sum, st.ml + w, y, s, 'cash'); c.restore(); st.take(0, 0, Math.max(slamWidth(lines[0]) * z, (slamWidth(head, thin) + slamWidth(sum)) * s) + st.ml + 12, y + 8); return y;
+}
+/** As on television: this has happened already. (x, y): where the line begins, or ends with `right`. */
+export function replayTag(c: Ctx, st: Stage, a: number, x: number, y: number, right = false): void {
+  if (a <= 0.01) return; const z = Math.max(18, (st.tall ? 3.5 : 5) * st.q), r = z * 0.24, w = slamWidth('REPLAY') * z + r * 3.2, x0 = right ? x - w : x; c.save(); c.globalAlpha *= clamp(a);
+  if (st.now % 1.1 < 0.68) { c.beginPath(); c.arc(x0 + r, y - z * 0.35, r, 0, 7); c.fillStyle = '#f03a1c'; c.fill(); c.lineWidth = Math.max(1.6, z * 0.07); c.strokeStyle = '#fff'; c.stroke(); } slam(c, st.dpr, 'REPLAY', x0 + r * 3.2, y, z, 'white'); c.restore(); st.take(x0 - 4, y - z, w + 8, z * 1.25);
+}

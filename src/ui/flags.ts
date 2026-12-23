@@ -75,7 +75,7 @@ export class Flags {
         else { l.goal = goal; l.off = Number.isNaN(l.off) || l.alpha < 0.05 ? goal : l.off + (goal - l.off) * Math.min(1, dt * 9); if (!fits(l.off)) l.off = goal; st.take(l.bx - 4, ground - l.off - 3, l.tw + 9, bh + 7); st.take(ax - 3, ground - l.off + bh, 6, ay - ground + l.off - bh); n++; }
       }
       if (newest && !want && l.alpha < 0.05 && now - l.born > 0.1) { l.docked = true; l.side = 1; l.bx = st.ml; l.top = Math.max(st.mt, H * 0.115); while (l.top < H * 0.4 && !st.free(l.bx - 4, l.top - 3, l.tw + 9, bh + 7)) l.top += 8; l.alpha = 0; l.born = now; continue; }
-      const out = clamp((l.life + 0.35 - (now - l.touched)) / 0.35), lost = !want && (ground - l.off < 4 || !st.free(l.bx, ground - l.off, l.tw, bh, first)); // whoever lost its spot, or would be cut off by the edge, leaves at once
+      const out = clamp((l.life + 0.35 - (now - l.touched)) / 0.35), lost = !want && (ground - l.off < Math.max(4, roof - 2) /* under the total */ || !st.free(l.bx, ground - l.off, l.tw, bh, first)); // whoever lost its spot, or would be cut off by the edge, leaves at once
       l.alpha = want ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : lost ? 0 : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) { l.alpha = 0; continue; }
       l.top = ground - l.off; const from = l.top + (ax >= l.bx && ax <= l.bx + l.tw ? bh + 2 : 2), y = lerp(ay, from, easeOut((now - l.born) / 0.16));
       c.save(); c.globalAlpha *= l.alpha; c.strokeStyle = 'rgba(4,8,18,.55)'; c.lineWidth = 4; c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax, y); c.stroke(); c.strokeStyle = l.again ? '#ff9a6b' : '#fff'; c.lineWidth = newest ? 2.4 : 1.7; c.stroke();
