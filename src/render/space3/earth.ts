@@ -111,7 +111,7 @@ void main() {
   }
   if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
     vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
-    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
+    vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
   gl_FragColor = vec4(col, 1.0);

@@ -19,18 +19,20 @@ import { LAYER_FX } from '../render/passes.ts';
 
 export type Step = void | Promise<unknown> | 'card' | 'program';
 export type Work = Generator<Step, void, unknown>;
-/** blank: nobody sees a picture yet, or nobody is looking. menu, flight, dive, crash: what the player is doing. still: tour and invoice. */
-export type Pace = 'blank' | 'menu' | 'flight' | 'dive' | 'crash' | 'still';
+/** blank: nobody sees a picture yet, or nobody is looking. held: the picture waits for this very work. menu, flight, dive, crash, tour: what the player is doing. still: he reads his invoice. */
+export type Pace = 'blank' | 'held' | 'menu' | 'flight' | 'dive' | 'crash' | 'tour' | 'still';
 /**
  * least, most: ms of the main thread per frame; in between, whatever the game itself leaves free of a sixtieth of a second. gap: pause between two first draws, ms.
  * rank: what may be worked on, up to this one; first: and of those, what may be drawn for the first time (nobody flies through a hitch for a Moon he may never see).
  */
 const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number; first: number }> = {
-  blank: { least: 10, most: 10, gap: 0, rank: 99, first: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99, first: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 99, first: 9 },
-  dive: { least: 3, most: 8, gap: 100, rank: 9, first: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9, first: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99, first: 99 },
+  blank: { least: 10, most: 10, gap: 0, rank: 99, first: 99 }, held: { least: 10, most: 12, gap: 0, rank: 99, first: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99, first: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 99, first: 9 },
+  dive: { least: 3, most: 8, gap: 100, rank: 9, first: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9, first: 9 }, tour: { least: 2, most: 5, gap: 200, rank: 99, first: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99, first: 99 },
 };
 /** What a frame may cost the main thread, all in all: the browser wants a few of the 16.7 ms for itself. */
 const FRAME = 11;
+/** From this rank on nothing is urgent, unless the picture waits for it: pause between two first draws, ms. */
+const IDLE = 20, CALM = 350;
 /** Seconds before the ship arrives by which everything should have been drawn once. */
 const SPARE = 0.8;
 /** A wedged driver must not strand the player. */
@@ -74,7 +76,7 @@ export class Backlog {
   private slice(ms: number): boolean {
     const { rank, first } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
     if (this.pace_ === 'flight' && this.due < 60) gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left())));
-    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= (x.next === 'program' ? first : rank) && this.may(x.next, gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
+    do { const j = this.jobs.find((x) => !x.asleep && x.rank <= (x.next === 'program' ? first : rank) && this.may(x.next, gap && x.rank >= IDLE ? Math.max(gap, CALM) : gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
     return did;
   }
   private may(s: Step, gap: number): boolean { return typeof s !== 'string' || (!this.fence && (s === 'card' || performance.now() - this.drew >= gap)); }
@@ -104,23 +106,33 @@ export class Warmer {
   readonly built: Built[] = [];
   private sent = new WeakMap<THREE.Texture, number>(); private seen = new Set<string>(); private asked = new Map<Program, Built>(); private open: Built[] = [];
 
-  /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. */
-  constructor(private E: Engine, private work: Backlog, private off = false) { work.onDry = (now) => { for (const b of this.open) b.cost = Math.round((now - b.drawn) * 10) / 10; this.open.length = 0; }; }
+  /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. later: names of materials that the very first picture can do without. */
+  constructor(private E: Engine, private work: Backlog, private off = false, private later: RegExp | null = null) { work.onDry = (now) => { for (const b of this.open) b.cost = Math.round((now - b.drawn) * 10) / 10; this.open.length = 0; }; }
   /** Programs that have been asked for and not been drawn yet. */
   get pending(): number { let n = 0; for (const b of this.asked.values()) if (!b.drawn) n++; return n; }
 
   /** Hand the programs of these meshes to the driver. Needs neither pictures nor numbers, so do it as early as possible. */
-  *ask(o: THREE.Object3D, of: string): Work { if (this.off) return; shareLight(o); for (const m of drawables(o)) { this.compile(m, of); yield; } }
+  *ask(o: THREE.Object3D, of: string): Work { if (this.off) return; shareLight(o); for (const m of this.veil(drawables(o))) { yield this.one; this.compile(m, of); } }
+  /** The driver translates a shader on the very thread that shows the frames: one per frame, once there are frames. */
+  private get one(): Step { return this.work.pace === 'blank' ? undefined : 'card'; }
 
-  /** Everything about `o` that would make a frame wait: pictures up, programs built and drawn once, geometry up. Costs nothing where nothing is new, so call it after every load. */
-  *ready(o: THREE.Object3D, of: string): Work {
-    if (this.off) return; shareLight(o); const list = drawables(o);
+  /** What the first picture can do without stays out of it until it is ready, whatever its module says, and the driver does not even hear of it before the rest is done. */
+  private veiled = new Map<Drawable, number>();
+  private veil(list: Drawable[]): Drawable[] {
+    return list.filter((m) => { if (this.veiled.has(m)) return false; if (!this.later || !materials(m).some((x) => this.later!.test(x.name))) return true; this.veiled.set(m, m.layers.mask); m.layers.mask = 0; return false; });
+  }
+  private mask(m: Drawable): number { return this.veiled.get(m) ?? m.layers.mask; }
+
+  /** Everything about `o` that would make a frame wait: pictures up, programs built and drawn once, geometry up. Costs nothing where nothing is new, so call it after every load. late: what the first picture did without. */
+  *ready(o: THREE.Object3D, of: string, late = false): Work {
+    if (this.off) return; shareLight(o); if (late) this.later = null; const list = late ? drawables(o).filter((m) => this.veiled.has(m)) : this.veil(drawables(o));
     for (const x of new Set(list.flatMap((m) => this.pictures(m)))) if (this.sent.get(x) !== x.version && x.version) { yield 'card'; this.sent.set(x, x.version); this.E.renderer.initTexture(x); }
-    for (const m of list) { this.compile(m, of); yield; }
+    for (const m of list) if (!this.met.has(m)) { yield this.one; this.compile(m, of); }
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
     for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
+    if (late) for (const m of list) { m.layers.mask = this.mask(m); this.veiled.delete(m); }
   }
 
   /** Work of the same kind that somebody else does himself (light and lens, shadows), written down like our own. */
@@ -144,18 +156,21 @@ export class Warmer {
   private get programs(): Program[] { return this.E.renderer.info.programs as unknown as Program[]; }
   /** Draws with programs that may never have been used, and writes down when that was. */
   private first(draw: () => void, of: string, mats: readonly THREE.Material[] = []): void {
-    const t = performance.now(), gl = this.E.renderer.getContext(); draw(); const now = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null, last = this.programs.find((p) => p.program === now);
+    const t = performance.now(), gl = this.E.renderer.getContext(), which = () => gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null, was = which(); draw(); const now = which(), last = now === was ? undefined : this.programs.find((p) => p.program === now);
     for (const p of new Set([...mats.map((m) => this.program(m)), last])) { if (!p) continue; const b = this.write(p, of, t); if (b.drawn) continue; b.drawn = t; b.linked ||= t; this.built.push(b); this.open.push(b); }
   }
   /** Same pipeline, same key: program, what it draws into, and the shape of the numbers it is fed. */
   private key(m: Drawable): string {
     const G = m.geometry.attributes, a = Object.keys(G).sort().map((k) => { const x = G[k] as THREE.BufferAttribute; return `${k}${x.itemSize}${x.normalized ? 'n' : ''}${(x.array ?? (x as unknown as THREE.InterleavedBufferAttribute).data?.array)?.constructor.name}`; }).join();
-    return `${materials(m).map((x) => x.uuid).join()}|${m.layers.mask & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
+    return `${materials(m).map((x) => x.uuid).join()}|${this.mask(m) & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
   }
 
+  /** Meshes the driver has heard of. */
+  private met = new WeakSet<Drawable>();
   private compile(m: Drawable, of: string): void {
+    this.met.add(m);
     const { renderer: r, scene, camera } = this.E, had = new Set(this.programs), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
-    if (m.layers.mask & 1) materials(m).forEach(encodeOutput); r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
+    if (this.mask(m) & 1) materials(m).forEach(encodeOutput); r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
     try { r.compile(alias(m), camera, scene); } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; } for (const p of this.programs) if (!had.has(p)) this.write(p, of, t);
   }
 
@@ -168,11 +183,11 @@ export class Warmer {
 
   /** One mesh, alone in the world, a few pixels big, whatever is hidden or empty right now. */
   private dab(m: Drawable): void {
-    const { renderer: r, scene, camera } = this.E, T = this.E.twins, undo: (() => void)[] = [], fx = !(m.layers.mask & 1), on = new Set<THREE.Object3D>(), root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); }
+    const { renderer: r, scene, camera } = this.E, T = this.E.twins, undo: (() => void)[] = [], fx = !(this.mask(m) & 1), on = new Set<THREE.Object3D>(), root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); }
     const put = putter(undo); for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) on.add(p);
     const strip = (o: THREE.Object3D) => { for (const c of o.children) if (!(c as THREE.Light).isLight) { put(c, 'visible', on.has(c)); if (on.has(c)) strip(c); } }; strip(scene);
     for (const o of on) if (isDrawable(o) && o !== m) put(o.layers, 'mask', 0); // a parent that is not meant
-    some(m, put); for (const x of materials(m)) put(x, 'visible', true); const was = r.getRenderTarget(), layers = camera.layers.mask;
+    some(m, put); put(m.layers, 'mask', this.mask(m)); for (const x of materials(m)) put(x, 'visible', true); const was = r.getRenderTarget(), layers = camera.layers.mask;
     try { r.setRenderTarget(fx ? T.fx : T.hdr); camera.layers.set(fx ? LAYER_FX : 0); r.render(scene, camera); } finally { for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
   /** three sends the buffers of whatever is in sight before it looks at the material, and draws nothing if that is invisible. */
@@ -181,7 +196,7 @@ export class Warmer {
     const undo: (() => void)[] = [], put = putter(undo), on = new Set<THREE.Object3D>(list);
     for (const m of list) for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) { on.add(p); put(p, 'visible', true); }
     for (const c of scene.children) if (!(c as THREE.Light).isLight && !on.has(c)) put(c, 'visible', false);
-    for (const m of list) { put(m, 'frustumCulled', false); for (const x of materials(m)) put(x, 'visible', false); } root.traverse((o) => { if (isDrawable(o) && !on.has(o)) put(o.layers, 'mask', 0); });
+    for (const m of list) { put(m, 'frustumCulled', false); put(m.layers, 'mask', this.mask(m)); for (const x of materials(m)) put(x, 'visible', false); } root.traverse((o) => { if (isDrawable(o) && !on.has(o)) put(o.layers, 'mask', 0); });
     const was = r.getRenderTarget(), layers = camera.layers.mask; camera.layers.enableAll();
     try { r.setRenderTarget(this.E.twins.hdr); r.render(scene, camera); } finally { for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }

@@ -29,6 +29,6 @@ export class GlobeLight {
       const up = g[0] * U[0] + g[1] * U[1] + g[2] * U[2], low = 0.14; if (up < low) { const h = Math.sqrt(Math.max(1 - up * up, 1e-6)), c = Math.sqrt(1 - low * low) / h; for (let i = 0; i < 3; i++) g[i] = (g[i] - U[i] * up) * c + U[i] * low; }
     }
     const s = this.sun, k = this.fresh ? 1 : 1 - Math.exp(-f.realDt * (here ? 4 : 1.2)); this.fresh = false; for (let i = 0; i < 3; i++) s[i] += (g[i] - s[i]) * k; const l = Math.hypot(s[0], s[1], s[2]) || 1; for (let i = 0; i < 3; i++) s[i] /= l;
-    eye.toWorld(s, this.out.sun); const city = f.sim.globe ? 0 : smooth(0.25, 1, eye.k); this.out.preset = city <= 0 ? SPACE : city >= 1 ? PRESETS[f.sim.layout.def.light] : mixPreset(SPACE, PRESETS[f.sim.layout.def.light], city);
+    eye.toWorld(s, this.out.sun); const city = f.sim.globe ? 0 : smooth(0, 0.2, eye.k); /* the town lies at the bottom of the air: hard light under a black sky is only for the ship above it */ this.out.preset = city <= 0 ? SPACE : city >= 1 ? PRESETS[f.sim.layout.def.light] : mixPreset(SPACE, PRESETS[f.sim.layout.def.light], city);
   }
 }

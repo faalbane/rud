@@ -174,12 +174,12 @@ export class Orbit implements GlobeView {
   // ───────────── where to ─────────────
   spot(n: number): Vec3 | null { for (let k = 0; k < this.places.length; k++) if (this.places[k].n === n) return (this.centres[k] ??= ballOf(this.places[k].lat, this.places[k].lon)); return null; }
   private readonly centres: Vec3[] = [];
-  /** The place the nose is on: sideways as long as the flight is level, exactly where it points in a dive. The nearer of two in the same direction, and the present one unless another is clearly better. */
+  /** The place the nose is on: sideways as long as the flight is level, exactly where it points in a dive. The nearer of two in the same direction, and the present one unless another is clearly better; on its way down to a place the ship keeps to it until somebody steers. */
   private find(quiet: boolean): void {
     const was = this.lock ? this.lock.place : 0, dive = smooth(26 * DEG, 40 * DEG, -this.pitch); let best = 1e9, to = 0;
     for (let k = 0; k < this.places.length; k++) {
       const n = this.places[k].n, c = this.spot(n)!, a = angleOf(this.up, c), b = Math.abs(bearingOf(this.up, this.ahead, c)); if (b > PI / 2 && a > 2 * DEG) continue;
-      const flat = b * clamp(a / (10 * DEG), 0.2, 1), off = lerp(flat, dive > 0 ? this.sees(c, false, R) : 0, dive) / DEG, mine = n === was ? n === this.nodding ? 40 : LOYAL : 0; if (off - mine > GLOBE.LOCK) continue;
+      const flat = b * clamp(a / (10 * DEG), 0.2, 1), off = lerp(flat, dive > 0 ? this.sees(c, false, R) : 0, dive) / DEG, mine = n === was ? n === this.nodding && this.helm.idleX > 0.25 ? 40 : LOYAL : 0; if (off - mine > GLOBE.LOCK) continue;
       const s = off - mine + a / DEG * FAR * (1 - dive) + (n === this.waved ? WAVED : 0) - (n === this.chosen ? CHOSEN : 0); if (s < best) { best = s; to = n; }
     }
     if (this.waved && angleOf(this.up, this.spot(this.waved)!) > 40 * DEG) this.waved = 0;
