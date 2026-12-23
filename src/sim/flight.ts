@@ -100,11 +100,12 @@ export class Flight {
   private level(y: number): void { const h = this.helm; h.helpY += ((h.idleY > 0.1 ? y : 0) - h.helpY) * HOLD * 2; }
   /** True while there is a street under the nose that runs its way. */
   private street = false;
-  /** Low, shallow and roughly along a street, hands off (or already steering there): the ship finds the middle of it and keeps to it. Whoever comes steeply is aiming at something and is left alone, unless he has pulled up. */
+  /** Low, shallow and roughly along a street, hands off (or already steering there): the ship finds the middle of it and keeps to it. Whoever comes steeply, or across, is aiming at something and is left alone, unless he has pulled up. */
   private lane(): void {
-    const { rocket: { pos: p }, layout: L, land } = this.sim, h = this.helm; this.street = false; let x = 0; const wish = this.armed ? 1 : smooth(40 * DEG, 29 * DEG, -this.pitch);
+    const { rocket: { pos: p }, layout: L, land } = this.sim, h = this.helm; this.street = false; let x = 0;
+    const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), down = -this.pitch, wish = this.armed ? 1 : Math.max(smooth(31 * DEG, 20 * DEG, down), smooth(40 * DEG, 29 * DEG, down) * smooth(22 * DEG, 12 * DEG, Math.abs(off)));
     if (p[1] < LANE_FROM && wish > 0 && land.streets(p[0], p[2])) {
-      const q = Math.round(this.yaw / (PI / 2)), off = wrap(this.yaw - q * PI / 2), axis = q % 2 ? 0 : 2, way = ((q % 4) + 4) % 4 < 2 ? -1 : 1, side = axis ? p[0] : p[2], along = axis ? p[2] : p[0], next = along + way * this.speed * 0.5; let e = 1e9; // e: metres to the right of the middle
+      const axis = q % 2 ? 0 : 2, way = ((q % 4) + 4) % 4 < 2 ? -1 : 1, side = axis ? p[0] : p[2], along = axis ? p[2] : p[0], next = along + way * this.speed * 0.5; let e = 1e9; // e: metres to the right of the middle
       if (Math.abs(off) < 24 * DEG) { const S = streetsOf(L); for (let k = 0; k < S.length; k++) { const s = S[k], d = side - s.line; if (s.axis === axis && Math.abs(d) < Math.abs(e) && Math.abs(d) < 48 && next > s.lo && next < s.hi) e = d; } }
       if (e < 1e8) {
         if ((axis === 2) === (way > 0)) e = -e; // right is +x going north, +z going east, and the other way round
