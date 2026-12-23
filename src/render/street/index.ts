@@ -6,7 +6,7 @@ import { GROW } from '../land/grow.ts';
 import { groundY } from '../land/height.ts';
 import { LIGHT, standIns } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
-import { planted } from '../director/trees.ts';
+import { learn, planted } from '../director/trees.ts';
 import { loadStore } from './data.ts';
 import { Draw } from './draw.ts';
 import { BODIES, JETS, Loose, STUMPS, SWARMS, Walls } from './loose.ts';
@@ -53,7 +53,7 @@ export async function createStreetside({ renderer, quality, early, files }: Stag
     *load(l) {
       place = null; draw.clear(); reset(); for (const m of draw.movers) if (m) m.on = false; const p = yield* plan(l, store); yield; still.set(p.field.data); whole = true; tObj.clearUpdateRanges(); tObj.needsUpdate = true; yield; yield* draw.take(p.field); yield* walls.load(l); grid = new Map(); for (const i of p.loose) { const k = key(p.field.data[i * 16], p.field.data[i * 16 + 2]), g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); }
       yield; tall = new Map(); for (let i = 0; i < p.field.n; i++) { const k = i * 16, x = p.field.data[k], z = p.field.data[k + 2]; if (Math.abs(x) > 560 || Math.abs(z) > 560 || !(p.field.flag[i] & 1 || p.field.data[k + 14] > 0)) continue; const q = key(x, z), g = tall.get(q); if (g) g.push(i); else tall.set(q, [i]); if (i % 4096 === 4095) yield; }
-      yield; place = l; P = p; field = p.field; U.uName.value = (Math.max(0, ['paris', 'cern', 'tokyo'].indexOf(l.def.id) + 1) * 81) / 512; /* the names on the street signs: tools/street/surf.py */ planted.of = l; planted.field = field; odd.load(l); dirty = true;
+      yield; place = l; P = p; field = p.field; U.uName.value = (Math.max(0, ['paris', 'cern', 'tokyo'].indexOf(l.def.id) + 1) * 81) / 512; /* the names on the street signs: tools/street/surf.py */ planted.of = l; planted.field = field; odd.load(l); dirty = true; yield; learn(field);
     },
     onEvents(events) {
       if (!P) return; for (const e of events as readonly SimEvent[]) switch (e.t) {

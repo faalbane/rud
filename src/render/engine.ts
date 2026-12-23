@@ -31,7 +31,7 @@ export class Engine {
   readonly governor = new ResolutionGovernor(17); private readonly clock: CardClock;
   quality: Quality; spec: PipelineSpec;
   /** Draw statistics of the last frame. */
-  readonly stats = { calls: 0, triangles: 0, scale: 1, w: 0, h: 0 };
+  readonly stats = { calls: 0, triangles: 0, scale: 1, w: 0, h: 0 }; /** ms of the page the last picture needed to be told to the card. */ took = 0; /** The smallest share of the resolution so far. */ lowest = 1;
   /** Set when lots of geometry moved this frame, to force a shadow refresh. */
   shadowDirty = true;
   /** Something is being loaded or compiled behind the picture: slow frames say nothing about the graphics card now, the picture keeps its size. */
@@ -97,7 +97,7 @@ export class Engine {
     const { quality: q, spec, renderer: r } = this; this.shadows.configure(q.shadow);
     if (this.mirrors?.size !== spec.mirror) { this.mirrors?.dispose(); this.mirrors = new Mirrors(r, spec.mirror); this.mirrors.shoot = (eye) => this.shoot(eye); drop(this.shot); this.shot = null; }
     if (this.town?.size !== spec.town) { this.town?.dispose(); this.town = new TownLight(r, this.shadows, spec.town); }
-    this.relit = true; this.governor.reset(q.tier === 'low' ? 24 : 17); this.chain.configure(q, spec); this.shadowDirty = true; this.allocate();
+    this.relit = true; this.governor.reset(q.tier === 'low' && !isMobile() ? 24 : 17); this.chain.configure(q, spec); this.shadowDirty = true; this.allocate();
   }
 
   setSize(cssW: number, cssH: number, dpr: number): void {
@@ -116,15 +116,18 @@ export class Engine {
       this.governor.limit(px > 1 ? Math.max(0.7, 1 / px) : 0.8);
       w = Math.round(this.cssW * out); h = Math.round(this.cssH * out); scale = (px / out) * this.governor.scale;
     }
-    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)); if (spec.direct) { w = iw; h = ih; } r.setPixelRatio(1); r.setSize(w, h, false); const fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale));
+    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)), fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale)); if (spec.direct) { w = iw; h = ih; }
+    r.setPixelRatio(1); if (this.canvas.width !== w || this.canvas.height !== h) r.setSize(w, h, false);
     drop(this.hdr); drop(this.fx); this.hdr = sceneTarget(iw, ih, spec.msaa); this.fx = fxTarget(fw, fh);
     DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = this.hdr.depthTexture;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h); { const M = this.chain.mats; this.chain.ask(M.small, M.final, M[this.chain.last], this.mirrors.material); }
-    Object.assign(this.stats, { scale, w: iw, h: ih }); SIGHT.rows = ih;
+    Object.assign(this.stats, { scale, w: iw, h: ih }); if (!this.fixed && scale < this.lowest) this.lowest = scale; SIGHT.rows = ih;
   }
 
-  /** Call with raw frame intervals, and the share of them our own code took. Only a run is judged (`playing`); the quiet screens before it tell how fast the display is. */
-  adapt(frameMs: number, ownMs: number, playing = true, /** From one picture of the display to the next, where not all of them are drawn. */ beatMs = frameMs): void { display.playing = true; display.tick(beatMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
+  /** Call at the beginning of every picture with the time since the last one, and what of it our own code took. Only a run is judged (`playing`). */
+  adapt(frameMs: number, ownMs: number, playing = true, /** ms it should have been (boot/pacer.ts). */ goalMs = 0): void {
+    display.playing = true; this.clock.glance(); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (this.fixed) return; if (this.governor.sample(frameMs, ownMs, this.clock.take(), goalMs)) this.allocate();
+  }
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {
@@ -150,10 +153,10 @@ export class Engine {
   private lighting(f: FrameCtx): void {
     const { shadows, mirrors, town: T, spec } = this, city = f.sim.world === 'city', dt = f.realDt;
     if (this.relit) { this.relit = false; this.sun.color.copy(SUN_COLOR); this.sun.intensity = SUN_INTENSITY; this.hemi.color.copy(SKY_AMBIENT); this.hemi.groundColor.copy(GROUND_AMBIENT); this.hemi.intensity = AMBIENT_INTENSITY; this.sun.position.copy(SUN_DIR).multiplyScalar(1000); mirrors.renewSky(); if (city) T.renew(); this.spotAt.x = 1e9; }
-    this.boxes(f); shadows.patient = !this.eager; shadows.update(this.near, this.far, spec.shadowNear, spec.shadowFar, this.shadowDirty);
+    this.boxes(f); shadows.patient = !this.eager; const { strain } = this.governor; shadows.update(this.near, this.far, spec.shadowNear + strain, spec.shadowFar * (1 + strain / 2), this.shadowDirty);
     // Fallen towers let the light in, but nobody counts the seconds until they do.
     this.sinceTown += dt; this.sinceSpot += dt; if (this.shadowDirty) this.fallen = Math.max(this.fallen, 0.001); this.shadowDirty = false; if (this.fallen > 0 && (this.fallen += dt) > 0.5 && this.sinceTown > 2) { this.fallen = 0; this.sinceTown = 0; if (city) { T.renew(); this.spotAt.x = 1e9; } }
-    const c = this.camera.position; if (city && c.y < 90) { const d = c.distanceTo(f.focus), s = this.spot.copy(c).lerp(f.focus, Math.min(0.5, 9 / Math.max(d, 1))); s.y = Math.max(2.2, Math.min(s.y, 40)); if (s.distanceToSquared(this.spotAt) > 36 && this.sinceSpot > 0.7) { this.spotAt.copy(s); this.sinceSpot = 0; mirrors.renewStreet(s); } } else { mirrors.noStreet(); this.spotAt.x = 1e9; }
+    const c = this.camera.position; if (city && c.y < 90) { const d = c.distanceTo(f.focus), s = this.spot.copy(c).lerp(f.focus, Math.min(0.5, 9 / Math.max(d, 1))); s.y = Math.max(2.2, Math.min(s.y, 40)); if (s.distanceToSquared(this.spotAt) > 36 && this.sinceSpot > 0.7 + strain) { this.spotAt.copy(s); this.sinceSpot = 0; mirrors.renewStreet(s); } } else { mirrors.noStreet(); this.spotAt.x = 1e9; }
     if (this.eager) { if (city) while (T.step()); while (mirrors.step()); } else if (this.turn++ & 1 || !city || !T.step()) mirrors.step();
   }
   /** Finish everything the light has to work out for a place, a small piece per next(). Call it when all modules have loaded it and before anybody sees it. */
@@ -166,14 +169,14 @@ export class Engine {
 
   /** Render everything. Modules must have been updated already. */
   render(f: FrameCtx, target: THREE.WebGLRenderTarget | null = null): void {
-    const { renderer: r, scene, camera } = this; r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
+    const { renderer: r, scene, camera } = this, from = performance.now(); r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
     if (f.sim.world === 'orbit') { const k = GLOBE.R / (GLOBE.R + Math.max(200, camera.position.y)); setPlanet(Math.sqrt(1 - k * k)); } else setPlanet(null);
     scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; this.lighting(f);
     camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
     camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera); camera.layers.set(0);
     this.stats.calls = r.info.render.calls; this.stats.triangles = r.info.render.triangles;
-    this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target); if (!target && !this.eager) this.clock.end();
+    this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target); if (!target && !this.eager) this.clock.end(); this.took = performance.now() - from;
   }
 
   /**

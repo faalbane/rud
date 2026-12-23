@@ -12,7 +12,7 @@ import { LIGHT } from '../light/index.ts';
 import type { Haze } from './haze.ts';
 import { clamp, ease, headTo, lerp, newRig, rad, type Rig, smooth, wrap } from './math.ts';
 import { foresee } from '../rubble.ts';
-import { PlaceProbe, type Probe, walled } from './probe.ts';
+import { type Probe, walled } from './probe.ts';
 import { Street } from './street.ts';
 
 /** Length of the closing shot of a clip: total, rank and end card. */
@@ -83,7 +83,7 @@ export class Tour {
         // First what costs nothing: the sun, the height, how much of the pile-up lies ahead. Then the promising ones, best first, until none can beat what we have: a tenth of all the looking through walls.
         const tries: { v: number; h: number; s: number; k: number; e: number }[] = []; for (const h of HIGH) for (const s of [16, 24, 10, 34]) for (let k = 0; k < DIRS; k++) for (const e of [1, -1]) { const th = (k * 2 * Math.PI) / DIRS; line(h, s, k, e); tries.push({ v: 0.5 - 0.8 * this.sea(sim, this.ride(L, 0.35, eye), g.c) - Math.abs(s - 16) * 0.012 - Math.abs(h - 8) * 0.025 + (Math.sin(th) * sun.x + Math.cos(th) * sun.z) * -0.18 - (open ? (Math.sin(th) * open.ox + Math.cos(th) * open.oz) * 0.35 : 0) + Math.min(1, crowd(L) / 8) * 1.1, h, s, k, e }); } tries.sort((x, y) => y.v - x.v); yield false;
         for (const { v, h, s, k, e } of tries) {
-          if (v + 1.4 <= best) break; if (probe instanceof PlaceProbe) probe.focus(g.c.x, g.c.z); if (++n % 6 === 0) { yield false; if (this.late()) break; } line(h, s, k, e); let free = true, score = v;
+          if (v + 1.4 <= best) break; if (++n % 6 === 0) { yield false; if (this.late()) break; } line(h, s, k, e); let free = true, score = v;
           for (let q = 0; q <= 7 && free; q++) { const u = q / 7, x = lerp(L.a.x, L.b.x, u), y = lerp(L.a.y, L.b.y, u), z = lerp(L.a.z, L.b.z, u); if (probe.roof(sim, x, y, z, 2.2) > -Infinity || street.top(x, y, z, 1.5) > -Infinity) free = false; } if (!free) continue;
           let vis = 0; for (const i of g.items) vis += sees(L, 0.35, i) ? 1 : sees(L, 0.6, i) ? 0.7 : sees(L, 0.06, i) ? 0.6 : 0;
           score += (vis / g.items.length) * 1.4; if (score <= best) continue; for (let q = 0; q < 16 && free; q++) { const p = this.ride(L, q / 15, this.c); if (street.top(p.x, p.y, p.z, 1.2) > -Infinity) free = false; for (let i = 0; i < lying.length && free; i += 4) if ((lying[i] - p.x) ** 2 + (lying[i + 1] - p.y) ** 2 + (lying[i + 2] - p.z) ** 2 < lying[i + 3] ** 2) free = false; } if (!free) continue; // not through a tree or a bus on its nose
