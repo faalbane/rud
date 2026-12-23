@@ -3,8 +3,7 @@ import { INPUT_EVERY, SIM_DT } from './config.ts';
 import type { InputFrame, Replay, SimView, Start } from './types.ts';
 import type { Film } from './clip/film.ts';
 import { decodeReplay, replayInput } from './sim/replay.ts';
-import * as SIM from './sim/sim.ts';
-import type { RecordingSim } from './sim/sim.ts';
+import { createSim, type RecordingSim } from './sim/sim.ts';
 
 export const NEUTRAL: InputFrame = { sx: 0, sy: 0, burn: false, boom: false };
 /** Longest stretch of simulated time one frame may owe before the game slows down instead of spiralling. */
@@ -36,9 +35,6 @@ export function advance(s: Session, seconds: number, read: (() => InputFrame) | 
 /** A malformed or foreign code is an ordinary event (links get truncated), not an exception. */
 export const parse = (code: string): Replay | null => { try { return decodeReplay(code); } catch { return null; } };
 
-type Sim3 = typeof SIM & { prepare?(place: number): Generator<void, void, void> }; const NEW: Sim3 = { ...SIM };
 /** Until the globe is there a run needs its city, and with it the physics engine, from the first step on. */
-export const EARLY_PHYSICS = !NEW.prepare;
-export const newSim = (start: Start): RecordingSim => (SIM.createSim as unknown as (s?: Start) => RecordingSim)(EARLY_PHYSICS ? undefined : start);
-/** Fills the simulation's caches for a place, 2 ms at a time. */
-export const prepareSim = (place: number): Generator<void, void, void> | null => NEW.prepare?.(place) ?? null;
+export const EARLY_PHYSICS = !Object.keys(import.meta.glob('./sim/orbit.ts')).length;
+export const newSim = (start: Start): RecordingSim => createSim(start);
