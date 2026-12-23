@@ -1,10 +1,10 @@
 """Sounds that have to be taken for what they are. Nobody who made this game could listen to it, so a classifier did (YAMNet, 521 kinds of sound, hear.py): the engine
    was a motorboat, the wind a waterfall, steel groaned like a trombone, every splash was a broken window and braking tyres were sheep. The numbers here are what it took to convince it."""
 import numpy as np
-from dsp import SR, TAU, add, crack, curve, echoes, expseg, fade, grains, hp, lap, lp, noise, osc, rng, secs, seg, svf, tline
+from dsp import SR, TAU, add, addc, crack, curve, echoes, expseg, fade, grains, hp, lap, lp, noise, osc, rng, secs, seg, sub, svf, tline
 from crash import takes, warm
 from real import air, body, pile, rec, shape
-from sfx import sfx
+from sfx import cone, sfx
 
 
 def st(x): return x / (np.std(x) + 1e-9)
@@ -59,6 +59,12 @@ def rattle():
         for _ in range(r.integers(3, 9)): g, k = hit(r); add(out, g[:max(0, len(out) - secs(t))], t, k); t += r.uniform(0.02, 0.05)
         return out, r.uniform(0.4, 1)
     return np.tanh(st(grains(n, 21, 3.5, flam) + 0.6 * grains(n, 22, 45, hit)) * 0.45)
+@sfx('dry')
+def dry():
+    """The last of the fuel goes through a pump that was built for liquids. Then a valve gives up, and what is left is pressure."""
+    n = secs(2.7); r = rng(3020); e = np.zeros(n); t = 0.0
+    for i in range(6): d = 0.17 - 0.02 * i; k = secs(d + 0.08); add(e, seg(k, [(0, 0), (0.008, 1), (d, 0.6), (d + 0.08, 0)]), t, 0.85 ** i); t += d + 0.069 * (1 + 0.35 * i) + r.uniform(0, 0.03)
+    out = np.tanh((ring('ambient_02', n, 1.2) + 0.8 * ring('rocket_engine_001', n, 0.8, 0.2)) * e * 0.5); a = rec('sfx100v2_air_01', 1.0, tau=0.5, hold=0.2)[:secs(1.4)]; add(out, a / np.abs(a).max(), 1.05, 0.96); c = rec('metal_10', 0.6, tau=0.08); add(out, c / np.abs(c).max(), 1.05, 0.71); return fade(out, 0.002, 0.4)
 @sfx('clamps', stereo=True, db=0)
 def clamps():
     """Twelve latches and one very large one."""
@@ -105,6 +111,38 @@ def groan(low, *pulls):
     n = secs(2.2); return fade(np.tanh(echoes(pile(n, (rec('iron_door_0', 0.2, 0, d=2.0), 0, low), *((rec(a, q, 0, lp=3600), at, g) for a, q, at, g in pulls)), [(0.13, 0.25, 1200), (0.27, 0.15, 700)]) * 1.6), 0.01, 0.5)
 OAK, ASH = 'wood_squeak_01', 'wood_squeak_02'
 takes('moan', [lambda: groan(-7, (ASH, 0.5, 0, 0), (OAK, 0.62, 0.55, -3), (ASH, 0.42, 1.1, -2)), lambda: groan(-7, (ASH, 0.52, 0.05, 0), (OAK, 0.6, 0.4, 0), (ASH, 0.47, 1.0, -3)), lambda: groan(-16, (ASH, 0.56, 0, 0), (OAK, 0.66, 0.7, -3), (ASH, 0.5, 1.0, -2))], db=-2)
+DULL = 'dull_metal_collision_14_44k_32bit_stereo'
+def panel(a, b, m, qa, qb, qm, mass, gb, gm, t, top):
+    """The second and third time: no glass left, only sheet. What rings is glass to the ear; what is heavy and stops is a car."""
+    return fade(lp(warm(pile(secs(0.5), (body(190, 85, 0.02, 0.03, 0.15, 2), 0, mass), (rec(a, qa, tau=t, hold=0.04), 0, 2), (rec(b, qb, tau=t * 0.8, hold=0.03), 0.03, gb), (rec(m, qm, tau=0.07, hold=0.03), 0, gm)), 1.4), top, 1), 0, 0.13)
+takes('fold', [lambda: panel('bfh1_metal_hit_01', 'metal_sheet_05', 'cannon_hit_0', 0.513, 0.73, 0.842, -1.6, -3.8, 3.2, 0.097, 12000), lambda: panel('metal_close_01', 'bfh1_metal_falling_01', 'slam_01', 0.565, 0.924, 0.748, -2.4, -3.9, -2.1, 0.132, 9400), lambda: panel('qubodup_crash', 'metal_slam_01', 'slam_01', 0.537, 0.815, 0.707, -4.8, -3.5, 4, 0.057, 7800), lambda: panel('impactcrunch05', 'metal_open_01', 'slam_03', 0.989, 0.986, 0.752, -3.5, 1, -3.3, 0.145, 9200)], db=-1)
+def block(a, b, c, qa, qb, qc, mass, air_, gb, gc, top):
+    """A piece of wall the size of a wardrobe. It is crushed where it lands, and that is the loud part."""
+    return fade(lp(warm(pile(secs(0.7), (body(140, 59, 0.025, 0.035, 0.2, 2.2), 0, mass), (air(0.4, 0.07, 45, 85, 320), 0, air_), (rec(a, qa, tau=0.09, hold=0.03), 0, 3), (rec(b, qb, tau=0.14), 0.012, gb), (rec(c, qc, tau=0.14), 0.1, gc)), 1.4), top, 1), 0, 0.15)
+takes('block', [lambda: block('boulder_drop_0', 'bfh1_rock_falling_03', 'bfh1_rock_falling_01', 0.45, 0.808, 0.932, -6.6, -11, 0.2, -10.9, 9600), lambda: block('boulder_drop_0', 'rock_break_0', 'bfh1_falling_01', 0.933, 0.747, 0.979, -3.4, -3.4, 2.6, -3.8, 5000), lambda: block('bfh1_falling_06', 'bfh1_rock_falling_08', 'bfh1_rock_falling_03', 0.862, 0.734, 0.758, -12, -4.7, -0.3, -11.7, 9000), lambda: block('bfh1_falling_04', 'bfh1_falling_04', 'bfh1_falling_01', 0.648, 0.7, 0.802, -9.8, -9.7, -2.6, -5.5, 8200)], db=-1)
+def clang(b, q, g, op): return fade(warm(pile(secs(0.6), (body(190, 95, 0.02, 0.03, 0.12, 2), 0, -10), (rec('metal_05', q, tau=0.2, hold=0.05), 0, 3), (rec(b, q * 1.05, tau=0.16, hold=0.03), 0.002, g), (rec('metal_open_01', q, tau=0.12), 0.03, op)), 1.15), 0, 0.15)
+takes('clang', [lambda: clang('metal_sheet_01', 0.95, 1, -40), lambda: clang('metal_sheet_02', 0.85, 1, -6), lambda: clang('metal_sheet_04', 1.05, 0, -10)], db=-3)
+@sfx('bong', db=1)
+def bong():
+    """A rocket against a grain silo that is, on closer inspection, not a grain silo."""
+    n = secs(2.0); return fade(warm(pile(n, (rec('metal_05', 0.435, tau=0.62, hold=0.1), 0, 3), (rec('bfh1_metal_falling_03', 0.453, tau=0.435, hold=0.05), 0, 2.3), (sub(n, 120, 48, 0.04, 0.12, 2.4), 0, 2), (rec(DULL, 0.39, tau=0.62), 0.003, 0)), 1.3), 0, 0.3)
+@sfx('roll', loop=True, db=0)
+def roll():
+    """Eighty metres of space station, on its rim, downtown."""
+    n = secs(2.2); r = rng(1901); L = np.zeros(n); low = noise(n, 1902, curve((20, -6), (45, 0), (120, -3), (500, -14), (2000, -34)))
+    for i in range(6): addc(L, rec('metal_10', 0.33, tau=0.09)[:secs(0.5)], secs(i * 2.2 / 6 + r.uniform(0, 0.03)), r.uniform(0.5, 1))
+    return np.tanh((0.83 * st(low) * (1 + 0.46 * np.sin(TAU * tline(n) * 3 / 2.2)) + 0.67 * ring('cave_in___starninjas_0', n, 0.363, 0.2) + 0.8 * st(L)) * 0.4)
+def glassfall(a, b, qa, qb, g, seed):
+    """What windows do afterwards."""
+    names = ['bfh1_glass_falling_01', 'bfh1_glass_falling_02', 'bfh1_glass_falling_03', 'bfh1_glass_falling_04', 'bfh1_glass_breaking_01', 'bfh1_glass_breaking_03', 'bfh1_glass_breaking_05', 'bfh1_glass_breaking_06', 'glass_breaking', 'ledasluzta5']; r = rng(seed)
+    return fade(pile(secs(1.2), (rec(a, qa), 0, 0), (rec(b, qb), 0.15, g), *[(rec(names[int(10 * r.random())], r.uniform(0.9, 1.4), tau=0.12), min(0.9, 0.1 + r.exponential(0.3)), -6 + r.uniform(-6, 0)) for _ in range(6)]), 0.002, 0.3)
+takes('rain', [lambda: glassfall('glass_breaking', 'bfh1_glass_falling_01', 1.057, 0.808, 1.5, 540), lambda: glassfall('bfh1_glass_breaking_05', 'bfh1_glass_falling_04', 0.768, 1.061, -2.7, 276)], db=-4, pack='fx')
+def zap(seed, hpf, crackle, gap, tau):
+    """Four thousand volts, looking for the shortest way."""
+    n = secs(0.9); r = rng(seed); arc = np.zeros(n); q = 0.0
+    while q < 0.75: k = secs(r.uniform(0.01, 0.06)); add(arc, r.standard_normal(k) * (np.abs(np.sin(TAU * 60 * tline(k) + r.uniform(0, 3))) > 0.55) * seg(k, [(0, 1), (k / SR, 0.3)]), q, r.uniform(0.3, 1)); q += r.uniform(0.02, gap)
+    c = rec('torchburning', 1.6, 25, 0.9, hp=1500)[:n]; c = np.pad(c, (0, n - len(c))); return fade(np.tanh((st(hp(arc, hpf)) + crackle * c / np.abs(c).max() * 4) * 0.74 + 0.7 * crack(n, seed + 1, 0.006, 5)) * np.exp(-tline(n) / tau), 0, 0.15)
+takes('zap', [lambda: zap(1021, 896, 1.063, 0.096, 0.42), lambda: zap(1021, 2619, 0.782, 0.069, 0.73)], db=-4)
 def pour(seed, a, b, q, lo, hi):
     """Rubble that has not finished yet."""
     n = secs(1.9); r = rng(seed); L = [(rec(a, q, tau=0.8, hold=0.4), 0, 0), (rec(b, q * 0.9, tau=0.7, hold=0.3), 0.15, 0), (rec('cave_in___starninjas_0', 0.9 * q, 0.8, tau=0.7, hold=0.3), 0, -14)]
@@ -156,6 +194,18 @@ takes('slosh', [lambda: slosh('splash_07', 'splash_11', 1.0), lambda: slosh('spl
 def city():
     """Forty thousand ventilators, none of them asked to stop."""
     n = secs(4.0); T = n / SR; t = tline(n); hum = sum(g * np.sin(TAU * round(f * T) / T * t + f) for f, g in ((100, 1), (200, 0.7), (300, 0.3), (400, 0.2))); return np.tanh((ring('airvent_large_loop', n, 0.62) + 0.4 * ring('loop_generator_1', n, 0.8) + 0.25 * st(hum)) * 0.3)
+@sfx('surf', loop=True, db=-3)
+def surf():
+    """Water, as far as anybody can see."""
+    n = secs(4.6); w = rec('wave_02_cc0_18363__jasinski__alkaibeach', 1.1); w = fade(w[:min(len(w), n)], 0.35, 0.7); y = np.zeros(n); [addc(y, w, secs(at), g) for at, g in ((0.0, 1), (1.7, 0.7), (3.2, 0.85))]
+    return np.tanh((st(y) + 0.06 * st(noise(n, 7401, curve((40, -9), (110, 0), (300, -12), (1500, -9), (5000, -22), (12000, -38))))) * 0.42)
+@sfx('cowbells', db=-6)
+def cowbells():
+    """Left on a fence. In August even the cows have somewhere better to be."""
+    n = secs(2.2); r = rng(7201); L = []
+    for k, t in ((1, 0.0), (1.22, 0.13), (0.83, 0.31)):
+        while t < 1.8: L += [(rec('metal_05', 0.804 * k, tau=0.091), t, r.uniform(-9, 0)), (rec('bfh1_metal_hit_01', 0.804 * k, tau=0.055), t + 0.001, -10.3 + r.uniform(-9, 0))]; t += r.uniform(0.3, 0.617)
+    return fade(pile(n, *L), 0.002, 0.3)
 @sfx('train', db=-2)
 def train():
     """The elevated line, empty, on time."""
@@ -171,6 +221,18 @@ def horn(fs, d, seed, drive=0.7, cut=2600, mid=0.6):
     return (svf(y, cut, 0.9) + mid * svf(y, 1100, 2.4, 'bp')) * seg(k, [(0, 0), (0.03, 1), (d, 0.92), (d + 0.16, 0)])
 @sfx('horn3', db=-2)
 def horn3(): return echoes(np.pad(horn([311, 370, 466], 1.1, 3042), (0, secs(0.15))), [(0.09, 0.25, 2000), (0.21, 0.14, 1300)])[:secs(1.4)]
+def complaint(f, r, per, duty, drive, saw, sweep):
+    """A parked car with an opinion: two tones that slide, through the cheapest loudspeaker there is."""
+    n = secs(per * 2 * max(1, round(0.6 / per))); u = (tline(n) / per) % 2; f = np.where(u < 1, f, f * r) * 2 ** (sweep * (u % 1)); T = n / SR; f = f * round(f.mean() * T) / (f.mean() * T)
+    return cone(np.tanh(drive * osc(f, 'saw' if saw else 'square')) * np.clip(lap(np.where((u % 1) < duty, 1.0, 0.0), lambda y: lp(y, 120, 1)), 0, 1))
+@sfx('alarm1', loop=True, db=-3)
+def alarm1(): return complaint(1469, 1.171, 0.353, 0.993, 1.5, True, 0.8)
+@sfx('alarm2', loop=True, db=-3)
+def alarm2(): return complaint(1856, 0.904, 0.267, 0.881, 1.7, True, 0.514)
+@sfx('alarm5', loop=True, db=-4)
+def alarm5(): return complaint(1015, 1.041, 0.35, 0.896, 1.07, True, 0.608)
+@sfx('alarm6', loop=True, db=-3)
+def alarm6(): return complaint(1587, 1.009, 0.431, 0.946, 0.88, True, -0.6)
 @sfx('alarm3', loop=True, db=-2)
 def alarm3():
     """Honk. Honk. Honk."""

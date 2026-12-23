@@ -110,20 +110,6 @@ def whistle1(s=971, a=1500, b=3900):
 def whistle2(): return whistle1(977, 3400, 1900)
 
 
-def zap(seed):
-    n = secs(0.9); r = rng(seed); t = tline(n); hum = np.sign(np.sin(TAU * 120 * t)) + 0.6 * np.sin(TAU * 240 * t); arc = np.zeros(n); q = 0.0
-    while q < 0.75: k = secs(r.uniform(0.012, 0.07)); add(arc, r.standard_normal(k) * (np.sin(TAU * 120 * tline(k) + r.uniform(0, 6)) > 0.2) * seg(k, [(0, 1), (k / SR, 0.3)]), q, r.uniform(0.4, 1)); q += r.uniform(0.02, 0.11)
-    y = 0.75 * hp(arc, 1100) + 0.4 * lp(hum, 2600) * np.clip(np.abs(lp(arc, 25)) * 14, 0, 1); return np.tanh(y * 1.5 + 0.7 * crack(n, seed + 1, 0.006, 5) + 0.4 * sub(n, 110, 50, 0.05, 0.1)) * seg(n, [(0, 1), (0.5, 0.6), (0.9, 0)])
-
-
-@sfx('zap1', db=-4)
-def zap1(): return zap(1021)
-
-
-@sfx('zap2', db=-4)
-def zap2(): return zap(1033)
-
-
 @sfx('charge', db=-3)
 def charge():
     """Crashbreaker armed: capacitors, then a latch."""
@@ -171,35 +157,9 @@ def horn(f, n, buzz=1.0): t = np.full(n, 1.0); return np.tanh(1.6 * (osc(f * t, 
 def cone(x): return lap(x, lambda y: bp(y, 420, 5200, 2) + 0.6 * bp(y, 1700, 3100, 1))  # a cheap siren speaker
 
 
-@sfx('alarm1', loop=True, db=-3)
-def alarm1():  # the classic two-tone
-    n = secs(1.2); f = np.where((tline(n) % 0.6) < 0.3, 1180.0, 890.0); return cone(np.tanh(2 * osc(lap(f, lambda y: lp(y, 400, 1)), 'square')))
-
-
-@sfx('alarm2', loop=True, db=-3)
-def alarm2():  # fast yelp
-    n = secs(1.0); f = 750 + 1150 * ((tline(n) * 5) % 1); f *= round(f.mean()) / f.mean(); return cone(np.tanh(2 * osc(f, 'saw')))
-
-
 @sfx('alarm4', loop=True, db=-3)
 def alarm4():  # slow wail with a flat battery
     n = secs(2.4); u = tline(n) / 2.4; f = 640 + 620 * np.sin(np.pi * u) ** 1.2; f = f * (round(f.mean() * 2.4) / (f.mean() * 2.4)); return cone(np.tanh(2.2 * osc(f, 'saw')))
-
-
-@sfx('alarm5', loop=True, db=-4)
-def alarm5():  # tiny hatchback, enormous feelings
-    n = secs(0.9); x = np.zeros(n); k = secs(0.055)
-    for i in range(6): add(x, fade(np.sin(TAU * (2650 if i % 2 else 2210) * tline(k)) * 1.0, 0.003, 0.006), 0.01 + i * 0.075)
-    return np.tanh(x * 1.6)
-
-
-@sfx('alarm6', loop=True, db=-3)
-def alarm6():  # chirp siren that changes its mind
-    n = secs(1.6); x = np.zeros(n)
-    for i in range(4): k = secs(0.17); add(x, fade(osc(expseg(k, [(0, 700), (0.17, 2100)]), 'square'), 0.004, 0.01), i * 0.2)
-    k = secs(0.36)
-    for i in range(2): add(x, fade(osc(expseg(k, [(0, 1500), (0.36, 520)]), 'square'), 0.004, 0.01), 0.82 + i * 0.38)
-    return cone(np.tanh(x * 1.5))
 
 
 @sfx('haircut', db=-2)

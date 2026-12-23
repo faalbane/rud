@@ -106,13 +106,6 @@ def huff():
     return fade(np.tanh(sum(g * (svf(v, q * w, k, 'bp') * 1.5 + svf(air, q * w, k * 0.6, 'bp') * a) for q, k, g, a in ((270, 4, 1, 0.25), (560, 5, 0.75, 0.4), (1250, 5, 0.3, 0.7), (2300, 4, 0.12, 0.9))) * e * 2.4), 0.004, 0.2)
 
 
-@sfx('bong', db=1)
-def bong():
-    """A rocket against a grain silo that is, on closer inspection, not a grain silo."""
-    n = secs(2.0); e = rng(1871).standard_normal(n) * exp_env(n, 0.003); f = 61 * np.array([1, 2.0, 2.41, 3.02, 4.14, 5.43, 6.8, 9.2, 12.1]); x = norm(modes(e, f, [1.1, 0.95, 0.8, 0.62, 0.45, 0.3, 0.2, 0.12, 0.07], [0.8, 1, 0.9, 0.8, 0.65, 0.5, 0.35, 0.25, 0.2]))
-    return fade(np.tanh((x * (1 + 0.15 * np.sin(TAU * 3.1 * tline(n))) + 0.5 * sub(n, 120, 48, 0.04, 0.12, 2.4) + 0.35 * lp(e, 5000)) * 1.3), 0, 0.3)
-
-
 @sfx('offline', db=-3)
 def offline():
     """A system reporting that it will not be reporting."""
@@ -121,10 +114,3 @@ def offline():
     return x
 
 
-@sfx('roll', loop=True, db=0)
-def roll():
-    """Eighty metres of space station, on its rim, downtown."""
-    n = secs(2.2); e = np.zeros(n); r = rng(1901)
-    for i in range(6): k = secs(0.5); addc(e, r.standard_normal(k) * exp_env(k, 0.004), secs(i * 2.2 / 6 + r.uniform(-0.02, 0.02)), r.uniform(0.6, 1))
-    f = 66 * np.array([1, 1.9, 2.8, 4.2, 6.1, 8.9]); clunk = lap(e, lambda y: modes(y, f, [0.16, 0.13, 0.1, 0.07, 0.05, 0.03])); low = noise(n, 1902, curve((20, -8), (45, 0), (120, -3), (500, -18), (2000, -40)))
-    groan = whole(88 * (1 + 0.14 * np.sin(TAU * tline(n) / 2.2) + 0.03 * noise(n, 1903, curve((2, 0), (9, 0), (20, -20))))); groan = lap(np.tanh(2 * osc(groan, 'saw')), lambda y: bp(y, 180, 900, 1)); return np.tanh((0.55 * clunk / clunk.std() + 0.5 * low + 0.22 * groan) * 0.62)

@@ -22,17 +22,6 @@ def arrive():
     return np.array(out) * seg(n, [(0, 0), (0.008, 1), (1.2, 1), (1.32, 0)])
 
 
-@sfx('dry')
-def dry():
-    """The last of the fuel goes through a pump that was built for liquids. Then pressure leaves, a valve gives up, and a turbine has nothing left to do."""
-    n = secs(2.7); x = np.zeros(n); r = rng(3020)
-    for i, (at, g, d) in enumerate([(0, 1, 0.16), (0.23, 0.8, 0.13), (0.41, 0.9, 0.1), (0.62, 0.55, 0.12), (0.92, 0.34, 0.09)]):
-        k = secs(d + 0.12); add(x, (boom(k, 3021 + i, 1500, 140, 0.05, 0.2, 3) + 0.5 * sub(k, 120, 48, 0.03, 0.06)) * seg(k, [(0, 0), (0.006, 1), (d, 0.5), (d + 0.12, 0)]), at, g)
-    k = secs(1.55); u = np.linspace(0, 1, k); add(x, norm(svf(noise(k, 3030), 3000 * 2 ** (-u * 2.6), 1.5, 'bp')) * (1 - u) ** 1.6 * np.minimum(1, u * 30), 1.02, 0.5)
-    k = secs(0.45); add(x, norm(modes(r.standard_normal(k) * exp_env(k, 0.0015), [310, 742, 1190, 1933], [0.09, 0.06, 0.04, 0.02])), 1.05, 0.6)
-    k = secs(2.1); u = np.linspace(0, 1, k); f = 330 * 2 ** (-u ** 0.7 * 2.4); add(x, svf(osc(f, 'saw') + 0.5 * osc(f * 1.5, 'tri'), f * 3 + 80, 1.4) * (1 - u) ** 1.3, 0.08, 0.3); return np.tanh(x * 1.1)
-
-
 def horn(fs, blasts, seed):
     """Reeds in a metal throat, heard down a street."""
     n = secs(blasts[-1][0] + blasts[-1][1] + 0.3); out = np.zeros(n); r = rng(seed)

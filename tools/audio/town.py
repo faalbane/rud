@@ -1,6 +1,6 @@
 """What passes by on the way down, a different thing in every place, and who is talking on the radio meanwhile. Nobody, in fact: the words are missing."""
 import numpy as np
-from dsp import SR, TAU, addc, bp, curve, db, fade, hp, lp, modes, noise, osc, rng, secs, seg, svf, tline
+from dsp import SR, TAU, bp, curve, db, fade, hp, lp, noise, osc, rng, secs, seg, svf, tline
 from crash import takes
 from real import rec
 from sfx import sfx
@@ -17,17 +17,6 @@ def whoosh(seed, d, dark):
 takes('gull', [lambda: fade(hp(rec('seagull_ambient_6', 1.0, 0.0, 1.0), 900), 0.02, 0.2), lambda: fade(hp(rec('seagull_ambient_7', 0.94, 0.0, 0.9), 900), 0.02, 0.2)], db=-5)
 
 
-@sfx('cowbells', db=-6)
-def cowbells():
-    """Left on a fence. In August even the cows have somewhere better to be."""
-    n = secs(2.2); r = rng(7201); out = np.zeros(n)
-    for f0, t0 in ((610, 0.0), (742, 0.13), (505, 0.31)):
-        t = t0
-        while t < 1.8:
-            k = secs(0.35); e = np.zeros(k); e[:40] = r.standard_normal(40); g = r.uniform(0.3, 1); y = modes(e, f0 * np.array([1, 1.51, 2.37, 3.4, 4.6]), [0.09, 0.07, 0.05, 0.03, 0.02], [1, 0.8, 0.6, 0.45, 0.3]); y = np.tanh(y / np.abs(y).max() * 1.6); i = secs(t); m = min(k, n - i); out[i:i + m] += y[:m] * g; t += r.uniform(0.16, 0.5)
-    return fade(out, 0.002, 0.3)
-
-
 @sfx('crossing', db=-5)
 def crossing():
     """A level crossing that stays closed: two bells, always the same two."""
@@ -35,13 +24,6 @@ def crossing():
     for i in range(5):
         k = secs(0.5); t = tline(k); f = 698.5 if i % 2 == 0 else 659.3; y = sum(np.sin(TAU * f * m * t) * np.exp(-t / q) * g for m, q, g in ((1, 0.16, 1), (1.012, 0.16, 0.5), (2.74, 0.05, 0.5), (5.1, 0.02, 0.35))) * (1 - np.exp(-t / 0.001)); j = secs(i * 0.36); m = min(k, n - j); out[j:j + m] += y[:m]
     return fade(np.tanh(bp(out, 380, 5200, 1) * 1.6), 0, 0.2)
-
-
-@sfx('surf', loop=True, db=-3)
-def surf():
-    """Water, as far as anybody can see."""
-    n = secs(4.6); T = n / SR; t = tline(n); x = noise(n, 7401, curve((40, -9), (110, 0), (420, -2), (1500, -7), (5000, -15), (12000, -26))) * (0.55 + 0.45 * np.sin(TAU * 2 * t / T) ** 2 * (0.6 + 0.4 * np.sin(TAU * t / T + 1)))
-    w = rec('wave_02_cc0_18363__jasinski__alkaibeach', 1.0); k = min(len(w), n); w = fade(w[:k], 0.3, 0.6); addc(x, w / (w.std() + 1e-9), secs(0.4), 0.55); addc(x, w / (w.std() + 1e-9), secs(2.7), 0.4); return np.tanh(x * 0.42)
 
 
 # ───────────────────────────── somebody else's evening ─────────────────────────────

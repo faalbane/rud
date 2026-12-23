@@ -99,11 +99,11 @@ export class Wreckage {
   cluster(e: Ev<'cluster'>, now: number): void { if (e.cells < 6) return; this.focus(e.pos, 4); if (this.d.every('moan', 1.1, now)) this.d.spot(e.cells > 90 ? 'moan1' : e.cells > 30 ? 'moan2' : 'moan3', e.pos, now, clamp(0.26 + e.cells / 420, 0.26, 0.6), { ref: 200, prio: 4, rate: this.d.rnd(0.86, 1.1), tag: 'moan' }); }
   clusterHit(e: Ev<'clusterHit'>, now: number): void {
     const { d } = this, k = clamp(e.crushed / 14); this.rubble = Math.min(1.5, this.rubble + 0.03 * Math.sqrt(e.crushed + 1)); this.focus(e.pos, Math.sqrt(e.crushed));
-    if (d.every('floor', 0.24, now) && d.v.playing('floor') < 3) { const v = d.spot(d.pick('slab'), e.pos, now, 0.45 + 0.75 * k, { ref: 170, rate: d.rnd(0.62, 0.9), prio: 3, tag: 'floor', big: k > 0.35 }); if (v && k > 0.35) d.mix.duck(now, 0.45 * k, 0.12, 0.25); }
-    if (e.crushed > 5 && d.every('pour', 0.9, now)) d.spot(d.pick('pour'), e.pos, now, 0.4, { ref: 190, rate: d.rnd(0.8, 1.1), prio: 2, tag: 'pour' });
+    const wet = d.sea && e.pos[1] < 8; if (d.every('floor', wet ? 0.45 : 0.24, now) && d.v.playing('floor') < 3) { const v = d.spot(wet ? 'splash' : d.pick('slab'), e.pos, now, 0.45 + 0.75 * k, { ref: 170, rate: d.rnd(0.62, 0.9), prio: 3, tag: 'floor', big: k > 0.35 }); if (v && k > 0.35) d.mix.duck(now, 0.45 * k, 0.12, 0.25); }
+    if (e.crushed > 5 && d.every('pour', 0.9, now)) d.spot(wet ? 'gush' : d.pick('pour'), e.pos, now, 0.4, { ref: 190, rate: d.rnd(0.8, 1.1), prio: 2, tag: 'pour' });
   }
   /** The top of a building arrives in the street. */
-  clusterEnd(e: Ev<'clusterEnd'>, now: number): void { const { d } = this; if (!d.every('land', 0.7, now)) return; const l = d.locate(e.pos, 260).gain; d.spot(d.pick('far'), e.pos, now, 0.78, { ref: 260, rate: d.rnd(0.9, 1.2), prio: 4, tag: 'land', big: true }); d.spot(d.pick('pour'), e.pos, now, 0.5, { ref: 200, rate: d.rnd(0.72, 1), delay: 0.12, prio: 2, tag: 'pour' }); d.mix.duck(now, 0.6 * l, 0.25, 0.4); }
+  clusterEnd(e: Ev<'clusterEnd'>, now: number): void { const { d } = this; if (!d.every('land', 0.7, now)) return; const l = d.locate(e.pos, 260).gain; d.spot(d.pick('far'), e.pos, now, d.sea ? 0.6 : 0.78, { ref: 260, rate: d.rnd(0.9, 1.2), prio: 4, tag: 'land', big: true }); d.spot(d.sea ? 'splash' : d.pick('pour'), e.pos, now, d.sea ? 0.95 : 0.5, { ref: 200, rate: d.rnd(0.72, 1), delay: 0.12, prio: d.sea ? 4 : 2, tag: 'pour' }); d.mix.duck(now, 0.6 * l, 0.25, 0.4); }
 
   // ───────────────────────────── bangs ─────────────────────────────
   explode(e: Ev<'explosion'>, now: number): void {
@@ -133,7 +133,7 @@ export class Wreckage {
   meltdown(now: number): void { const { d } = this; d.hero('chime', now, 0.6, { prio: 7 }); d.hero('offline', now, 0.3, { rate: 0.8, delay: 0.02 }); d.mix.duck(now, 0.45, 1.2, 0.4); }
   private reactor(p: Vec3, now: number): void {
     const { d } = this; d.v.clear(now, 0.01, 9); this.loops.siren.stop(now, 0.006); d.mix.duck(now, 0.96, 1.9, 1.1); this.hushed = true; this.hush = false; this.dark = now + 4.2;
-    d.hero('reactor', now, 1.7, { prio: 10, delay: 0.1 }); d.one('quake', now, { gain: 1, bus: 'mid', delay: 1.2, prio: 6 }); d.one('rain1', now, { gain: 0.7, bus: 'mid', delay: 1.35, prio: 5 }); d.one('far1', now, { gain: 0.9, bus: 'far', delay: 2.1, prio: 5 }); this.blaze = 1; this.rubble = this.shards = 1.2; this.focus(p, 30);
+    d.hero('reactor', now, 1.48, { prio: 10, delay: 0.1 }); d.one('quake', now, { gain: 1, bus: 'mid', delay: 1.2, prio: 6 }); d.one('rain1', now, { gain: 0.7, bus: 'mid', delay: 1.35, prio: 5 }); d.one('far1', now, { gain: 0.9, bus: 'far', delay: 2.1, prio: 5 }); this.blaze = 1; this.rubble = this.shards = 1.2; this.focus(p, 30);
   }
 
   // ───────────────────────────── continuous ─────────────────────────────

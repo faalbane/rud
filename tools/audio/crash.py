@@ -70,14 +70,6 @@ takes('crunch', [lambda: car(4001, 'car_hood_close', ('metal_sheet_01', 'qubodup
                  lambda: car(4003, 'door_close_01', ('metal_hit_03', 'bfh1_metal_hit_06', 'metal_sheet_02'), 'bfh1_glass_breaking_02'), lambda: car(4004, 'slam_07', ('qubodup_crash', 'metal_sheet_06', 'metal_06'), 'bfh1_glass_falling_04'), lambda: car(4005, 'car_door_close', ('metal_slam_01', 'bfh1_metal_hit_03', 'metal_hit_01'), 'bfh1_glass_breaking_05')], db=0)
 
 
-def panel(seed, a, b):
-    """The second and third time: no glass left, no mass behind it, only sheet."""
-    n = secs(0.42); r = rng(seed); x = pile(n, (rec(a, r.uniform(0.72, 0.9), tau=0.07, hold=0.03), 0, 2), (rec(b, r.uniform(0.65, 0.85), tau=0.06, hold=0.02), r.uniform(0.02, 0.05), 0), (body(210, 95, 0.02, 0.03, 0.15, 2), 0, -7)); return fade(warm(x, 1.4), 0, 0.12)
-
-
-takes('fold', [lambda: panel(4101, 'metal_sheet_02', 'metal_hit_01'), lambda: panel(4102, 'metal_sheet_05', 'bfh1_metal_falling_03'), lambda: panel(4103, 'bfh1_metal_hit_03', 'metal_sheet_04'), lambda: panel(4104, 'metal_hit_03', 'misc_13')], db=-1)
-
-
 def truck(seed, a, b, c):
     """Buses, tankers, anything with an axle too many: an octave lower, and hollow."""
     n = secs(1.05); r = rng(seed); x = pile(n, (body(120, 44, 0.04, 0.06, 0.3, 2.6), 0, -3), (air(0.8, 0.14, seed, 66, 260), 0, -2), (rec(a, r.uniform(0.42, 0.52), tau=0.16, hold=0.06), 0, 3), (rec(b, r.uniform(0.44, 0.55), tau=0.2, hold=0.08), 0.004, 2), (rec(c, r.uniform(0.5, 0.62), tau=0.2, hold=0.1), 0.07, 0), (rec('metal_sheet_01', 0.7, tau=0.07), 0, 0), (crack(secs(0.03), seed, 0.005, 5), 0, -9))
@@ -89,7 +81,6 @@ def thud(seed, a, f):
 
 
 # ───────────────────────────── steel, stone, wood, glass ─────────────────────────────
-takes('clang', [lambda: fade(pile(secs(0.6), (rec('metal_05', 1.0, tau=0.16), 0, 2), (rec('bfh1_metal_hit_05', 0.9, tau=0.05), 0, 0)), 0, 0.15), lambda: fade(pile(secs(0.55), (rec('metal_06', 0.9, tau=0.14), 0, 2), (rec('metal_hit_04', 0.8, tau=0.1), 0, 0)), 0, 0.15), lambda: fade(pile(secs(0.6), (rec('metal_04', 1.1, tau=0.16), 0, 2), (rec('bfh1_metal_hit_01', 0.7, tau=0.06), 0, 0)), 0, 0.15)], db=-3)
 
 
 def beam(seed, a, b, q):
@@ -98,14 +89,6 @@ def beam(seed, a, b, q):
 
 
 takes('knock', [lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_02', 0.85, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_falling_08', 0.75, tau=0.06), 0, 0)), 0, 0.08), lambda: fade(pile(secs(0.3), (rec('bfh1_rock_hit_01', 0.7, tau=0.06), 0, 0), (rec('bfh1_hit_05', 0.8, tau=0.03), 0, -3)), 0, 0.08)], db=-3)
-
-
-def block(seed, a, b, f):
-    """A piece of wall the size of a wardrobe."""
-    n = secs(0.62); r = rng(seed); x = pile(n, (body(f, f * 0.42, 0.025, 0.035, 0.2, 2.2), 0, -4), (air(0.4, 0.07, seed, 85, 320), 0, -3), (rec(a, r.uniform(0.55, 0.7), tau=0.09, hold=0.02), 0, 3), (rec(b, r.uniform(0.5, 0.66), tau=0.14), 0.012, 0), (rec('bfh1_rock_falling_05', 0.8, tau=0.12), 0.1, -8)); return fade(warm(x, 1.4), 0, 0.15)
-
-
-takes('block', [lambda: block(4501, 'rock_break_0', 'bfh1_rock_breaking_01', 140), lambda: block(4502, 'bfh1_rock_breaking_01', 'bfh1_breaking_02', 155), lambda: block(4503, 'boulder_drop_0', 'bfh1_rock_falling_02', 125), lambda: block(4504, 'bfh1_hit_12', 'rock_break_0', 148)], db=-1)
 
 
 def slab(seed, a, b, c, f):
@@ -132,7 +115,6 @@ def pane(seed, a, b, c):
 
 
 takes('glass', [lambda: pane(4901, 'bfh1_glass_breaking_02', 'bfh1_glass_breaking_01', 'bfh1_glass_falling_02'), lambda: pane(4902, 'bfh1_glass_breaking_03', 'glass_breaking', 'bfh1_glass_falling_03'), lambda: pane(4903, 'bfh1_glass_breaking_05', 'ledasluzta33', 'bfh1_glass_falling_04')], db=-1, pack='fx')
-takes('rain', [lambda: fade(pile(secs(1.2), (rec('bfh1_glass_falling_02', 0.9), 0, 0), (rec('bfh1_glass_breaking_06', 0.85), 0.2, 0)), 0.002, 0.3), lambda: fade(pile(secs(1.1), (rec('bfh1_glass_breaking_06', 1.0), 0, 0), (rec('bfh1_glass_falling_03', 0.8), 0.3, 0)), 0.002, 0.3)], db=-4, pack='fx')
 
 
 # ───────────────────────────── bangs ─────────────────────────────

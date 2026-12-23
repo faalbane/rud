@@ -58,7 +58,7 @@ class Engine {
   update(f: AudioFrame, now: number): void {
     const { sim, realDt: dt } = f, { d, mix } = this; d.look(f.cam); const moon = sim.world === 'moon';
     const billed = f.screen === 'invoice' || f.screen === 'clip' || (f.screen === 'board' && f.mode === 'tour'), scene = f.mode === 'menu' ? 'menu' : sim.doom ? 'doom' : billed ? 'bill' : f.tour ? 'tour' : sim.phase === 'settled' ? 'crash' : sim.phase;
-    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim); if (scene === 'approach') this.street.arrive(sim.place); }
+    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim); if (scene === 'approach') { this.street.arrive(sim.place); d.sea = sim.place === 240; } }
     if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
@@ -137,7 +137,7 @@ class Engine {
       case 'lunarHit': trip.lunarHit(e, sim, now); break;
       case 'moonNudge': trip.nudge(e, now); break;
       case 'prop': this.prop(sim.layout.props[e.id].type, e, now); break;
-      case 'splash': if (d.every('splash', 0.14, now)) d.spot(e.strength > 0.55 ? 'splash' : d.pick('splish'), e.pos, now, clamp(0.2 + e.strength * 0.7, 0.2, 1), { rate: d.rnd(0.85, 1.2), prio: 2 }); break;
+      case 'splash': if (d.every('splash', 0.14, now)) d.spot(e.strength > 0.55 ? 'splash' : d.pick('splish'), e.pos, now, clamp(0.25 + e.strength * 0.7, 0.25, 1.1), { ref: d.sea ? 220 : 120, rate: d.rnd(0.85, 1.2) * (e.strength > 1.5 ? 0.8 : 1), prio: e.strength > 0.55 ? 4 : 2 }); break;
       case 'firework': this.firework(e, f, now); break;
       case 'damage': if (!moon && e.first && this.crashT > 0.6 && e.value >= 2e6 && d.every('till', 0.45, now)) d.one(d.pick('coin'), now, { gain: 0.16 + 0.14 * smooth(Math.log10(e.value), 6, 8.5), bus: 'ui', rate: d.rnd(0.94, 1.1), pan: d.locate(e.pos).pan * 0.7, prio: 1 }); break; // every new kind of damage has a price, and it can be heard dropping
     }
