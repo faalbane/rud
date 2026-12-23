@@ -2,7 +2,7 @@
  * From files to finished texture levels, away from the main thread: several grey or coloured pictures become the channels of one RGBA texture (each
  * compressed on its own, so that a coastline never leaks into a cloud), mipmaps included. Runs in maps.worker.ts, or on the page where there are no workers.
  */
-import { know, pixels, scaled, type Pixels } from '../../boot/webp/read.ts';
+import { bytes, fitted, know } from '../../boot/webp/read.ts';
 
 export interface Part {
   url: string; /** Channels it fills: 'rgb', or one of them from the picture's red. */ to: 'rgb' | 'r' | 'g' | 'b' | 'a';
@@ -11,20 +11,17 @@ export interface Part {
 export interface Job { id: number; w: number; h: number; channels: 1 | 4; parts: readonly Part[]; /** The red channel is a height: fill green and blue with its slopes (it repeats in both directions). */ slopes?: number; /** Files the page has fetched already, and the decoder. */ files?: readonly (readonly [string, ArrayBuffer])[]; code?: WebAssembly.Module | null }
 export interface Made { id: number; levels: Uint8Array[]; error?: string; }
 
-const pictures = new Map<string, Promise<Pixels>>();
-/** Bands of one file are asked for one after the other: fetch and decode it once. */
-function picture(url: string, last: boolean): Promise<Pixels> {
-  let p = pictures.get(url);
-  if (!p) pictures.set(url, (p = pixels(url)));
-  if (last) pictures.delete(url); return p;
-}
 export async function compose(j: Job): Promise<Made> {
-  know(j.code); for (const [url, file] of j.files ?? []) pictures.set(url, pixels(file));
-  const { w, h, channels: n } = j, base = new Uint8Array(w * h * n), wide = n === 4 ? new Uint32Array(base.buffer) : null; if (n === 4) base.fill(255);
-  for (let i = 0; i < j.parts.length; i++) {
-    const p = j.parts[i], pic = await picture(p.url, !j.parts.slice(i + 1).some((q) => q.url === p.url)), [k, of] = p.band ?? [0, 1], bh = pic.height / of, fits = pic.width === w && bh === h, all = fits ? pic.data : scaled(pic, k * bh, bh, w, h), from = fits ? k * w * h * 4 : 0;
-    if (p.to === 'rgb') { const d = new Uint32Array(all.buffer, all.byteOffset + from, w * h); for (let q = 0; q < d.length; q++) wide![q] = (wide![q] & 0xff000000) | (d[q] & 0xffffff); }
-    else for (let q = from, o = n === 1 ? 0 : 'rgba'.indexOf(p.to), end = base.length; o < end; q += 4, o += n) base[o] = all[q];
+  know(j.code); const { w, h, channels: n } = j, base = new Uint8Array(w * h * n), wide = n === 4 ? new Uint32Array(base.buffer) : null, here = new Map(j.files ?? []); if (n === 4) base.fill(255);
+  for (const url of new Set(j.parts.map((p) => p.url))) { // every file once, whatever is taken from it, and straight to where it belongs
+    const parts = j.parts.filter((p) => p.url === url), of = parts[0].band?.[1] ?? 1, colour = parts[0].to === 'rgb', to = Array.from({ length: of }, (_, k) => parts.find((p) => (p.band?.[0] ?? 0) === k)?.to), file = here.get(url) ?? (await bytes(url)); here.delete(url);
+    await fitted(file, !colour, w, h * of, (rows, y0, count) => {
+      for (let r = 0; r < count; r++) {
+        const y = y0 + r, t = to[Math.floor(y / h)]; if (!t) continue; let o = (y % h) * w;
+        if (colour) { const d = new Uint32Array(rows.buffer, rows.byteOffset + r * w * 4, w); for (let x = 0; x < w; x++, o++) wide![o] = (wide![o] & 0xff000000) | (d[x] & 0xffffff); }
+        else { o = o * n + (n === 1 ? 0 : 'rgba'.indexOf(t)); for (let q = r * w, e = q + w; q < e; q++, o += n) base[o] = rows[q]; }
+      }
+    }, of);
   }
   if (j.slopes) for (let y = 0, o = 0; y < h; y++) {
     const row = y * w * 4, up = ((y + h - 1) % h) * w * 4, down = ((y + 1) % h) * w * 4;
