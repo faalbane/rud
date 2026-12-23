@@ -55,7 +55,7 @@ void main() {
   vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
-  vCol.a *= smoothstep(0.16, 0.62, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  float hot = min(1.0, vTop.w * 2.0 + vAnim.y); vCol.a *= smoothstep(0.16 + 0.30 * hot, 0.62 + 0.70 * hot, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
@@ -206,7 +206,7 @@ export class Cloud {
       if (p.opac < 0.003 || dep < s * 0.12 || dep < 1) continue; const ext = s * 1.9;
       if (Math.abs(x * rx + y * ry + z * rz) > dep * tw + ext * 1.3 || Math.abs(x * ux + y * uy + z * uz) > dep * th + ext * 1.8 || (s * s) / (dep * dep * th * tw) < 6e-7) continue;
       if (p.look < 5) {
-        if (S.gain > 0) p.thin = this.between(p, cx, cy, cz);
+        if (S.gain > 0) { p.thin = this.between(p, cx, cy, cz); if (p.glow > 0.12 && p.thin < 1) p.thin = Math.max(0, (p.thin - 0.36) / 0.64); } // smoke may stay as a veil; flames between the lens and the wreck go altogether, rags of them are worse than none
         // The one thing a player must never lose is himself. What rolls round the wreck, or between it and the lens, keeps its place and size in the picture but is drawn BEHIND the wreck: a dark ship before its own fire instead of a fire with a ship somewhere in it.
         if (hero > 0 && s > 2.2 && dep < sd + BEHIND) {
           const q = sd / dep, X = x * q - sx, Y = (y + (p.look ? s * 0.4 : 0)) * q - sy, Z = z * q - sz, r = s * q, over = 1 - ramp01((Math.sqrt(X * X + Y * Y + Z * Z) - r * 0.85) / (r * 0.4 + 7)), w = hero * over * ramp01((dep / sd - 0.28) / 0.3) * Math.min(1, (s - 2.2) / 1.6);
