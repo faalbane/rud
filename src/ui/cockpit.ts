@@ -1,5 +1,5 @@
 /** Fuel, speed and height. The gauge does not count litres: it shows how far you will still get, with a tick where the place you are heading for lies. */
-import { ENTRY, GLOBE } from '../config.ts';
+import { DIVE, ENTRY, GLOBE } from '../config.ts';
 import type { HudFrame } from '../contracts.ts';
 import type { SimView } from '../types.ts';
 import { commas } from './format.ts';
@@ -16,6 +16,8 @@ const globeKmh = (v: number) => (ORBIT + Math.max(-2, (v - GLOBE.SPEED) / (GLOBE
 let last = ORBIT * 3600;
 /** km/h that somebody with a stopwatch on the real Earth would measure. During the entry it runs down from orbital speed to that of a falling rocket. */
 export function kmh(sim: SimView): number { const v = sim.rocket.speed; if (sim.globe) return (last = globeKmh(v)); if (sim.phase !== 'entry') return v * 3.6; const t = clamp(sim.phaseTime / ENTRY.DURATION); return Math.exp(lerp(Math.log(last), Math.log(Math.max(30, v * 3.6)), t)); }
+/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. */
+const above = (sim: SimView): number => (sim.phase === 'entry' ? (sim.rocket.altKm * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
 const height = (km: number): [string, string] => (km >= 100 ? [commas(Math.round(km)), 'km'] : km >= 10 ? [km.toFixed(1), 'km'] : [commas(Math.max(0, Math.round((km * 1000) / 10) * 10)), 'm']);
 
 export class Cockpit {
@@ -33,7 +35,7 @@ export class Cockpit {
   }
   /** Speed and height side by side, on the baseline y. Returns the width. */
   figures(c: Ctx, st: Stage, f: HudFrame, x: number, y: number, z: number, stacked = false): number {
-    const v = kmh(f.sim), s = commas(Math.round(v / (v > 9999 ? 20 : 10)) * (v > 9999 ? 20 : 10)), [h, u] = height(f.sim.rocket.altKm), w = this.figure(c, st, s, 'km/h', x, y, z); if (stacked) return Math.max(w, this.figure(c, st, h, `${u} up`, x, y + z * 1.02, z)); return w + z * 0.62 + this.figure(c, st, h, `${u} up`, x + w + z * 0.62, y, z);
+    const v = kmh(f.sim), s = commas(Math.round(v / (v > 9999 ? 20 : 10)) * (v > 9999 ? 20 : 10)), [h, u] = height(above(f.sim)), w = this.figure(c, st, s, 'km/h', x, y, z); if (stacked) return Math.max(w, this.figure(c, st, h, `${u} up`, x, y + z * 1.02, z)); return w + z * 0.62 + this.figure(c, st, h, `${u} up`, x + w + z * 0.62, y, z);
   }
 
   /** The bar with its words underneath. (x, y) = its top left corner. */

@@ -142,13 +142,18 @@ jobs:
         run: cd pw && npx playwright install webkit
       - name: Fly
         if: env.WANTED == 'yes'
-        env: { PROBE_COMMIT: '${{ needs.build.outputs.sha }}', LEG: '${{ matrix.leg }}', BROWSER: '${{ matrix.browser }}', QUERY: '${{ inputs.query }}', ZONE: '${{ inputs.zone }}' }
+        env: { PROBE_COMMIT: '${{ needs.build.outputs.sha }}', LEG: '${{ matrix.leg }}', BROWSER: '${{ matrix.browser }}', QUERY: '${{ inputs.query }}', ZONE: '${{ inputs.zone }}', EXTRA: '${{ inputs.extra }}' }
         run: |
           mkdir -p out; (sleep 75; screencapture -x out/desktop.png) &
-          caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser "$BROWSER" --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures
+          # shellcheck disable=SC2086
+          caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser "$BROWSER" --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures $EXTRA
       - name: What Safari said
         if: always() && matrix.browser == 'safari' && env.WANTED == 'yes'
-        run: log show --predicate 'process == "safaridriver" OR process BEGINSWITH "com.apple.WebKit"' --last 15m --style compact 2>/dev/null | grep -iE 'IOSurface|error|fail|crash' | sort -k4 | uniq -c -f3 | sort -rn | head -40 || true
+        run: |
+          log show --predicate 'process IN {"Safari", "safaridriver", "kernel", "runningboardd", "ReportCrash", "WindowServer"} OR process BEGINSWITH "com.apple.WebKit"' --last 15m --style compact 2>/dev/null > said.txt || true
+          grep -E 'RemoteLayerBuffers|returned error|failed, name|RemoteGraphicsContextGL|WebGL' said.txt | cut -c1-330 | tail -60 || true
+          grep -iE 'gpuProcess|GPUProcessProxy|WebProcessProxy.*(terminat|crash|exit)|unresponsive|jetsam|memorystatus|exceeded|SIGKILL|Insufficient|OutOfMemory|corpse|context.?lost|command buffer' said.txt | cut -c1-300 | tail -70 || true
+          for f in "$HOME"/Library/Logs/DiagnosticReports/*WebKit*.ips /Library/Logs/DiagnosticReports/*WebKit*.ips; do [ -f "$f" ] && node probe/tools/ips.mjs "$f"; done || true
       - *keep
 
   # No graphics card here. Chrome translates every shader to HLSL and has it built by Microsoft's own compiler, as on any Windows PC: good for

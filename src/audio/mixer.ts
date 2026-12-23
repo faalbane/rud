@@ -21,13 +21,13 @@ function ceiling(): Float32Array<ArrayBuffer> {
   return c;
 }
 const irs = new Map<number, AudioBuffer>();
-/** Streets between tall buildings: a few hard slaps, then a short dark wash. */
-function canyon(ctx: BaseAudioContext): AudioBuffer {
+/** Streets between tall buildings: a few hard slaps, then a short dark wash. In slices: a tenth of a second of arithmetic. */
+function* canyon(ctx: BaseAudioContext): Generator<void, AudioBuffer, void> {
   const sr = ctx.sampleRate, had = irs.get(sr); if (had) return had;
   const n = Math.floor(sr * 1.5), b = ctx.createBuffer(2, n, sr); let seed = 1; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x3fffffff) - 1;
   for (let c = 0; c < 2; c++) {
     const d = b.getChannelData(c); let y = 0;
-    for (let i = 0; i < n; i++) { const t = i / sr, k = 0.06 + 0.5 * Math.exp(-t * 9); y += (rnd() - y) * k; d[i] = t < 0.018 ? 0 : (y / Math.sqrt(k)) * Math.exp(-t * 5.2) * 0.05; }
+    for (let i = 0; i < n; i++) { if (i % 2048 === 2047) yield; const t = i / sr, k = 0.06 + 0.5 * Math.exp(-t * 9); y += (rnd() - y) * k; d[i] = t < 0.018 ? 0 : (y / Math.sqrt(k)) * Math.exp(-t * 5.2) * 0.05; }
     for (const [t, g] of [[0.061, 0.5], [0.097, 0.42], [0.149, 0.34], [0.213, 0.26], [0.302, 0.18]]) { const at = Math.floor((t + c * 0.011) * sr); for (let i = 0; i < sr * 0.004; i++) d[at + i] += rnd() * g * 0.22 * (1 - i / (sr * 0.004)); }
   }
   irs.set(sr, b); return b;
@@ -53,10 +53,15 @@ export class Mixer {
     this.out = gain(1); master.connect(glue).connect(gain(0.72)).connect(limit).connect(gain(0.94 / 2)).connect(shaper).connect(this.out);
     const worldGain = gain(1, master), world = low(20000, worldGain); this.worldGain = new Knob(worldGain.gain, 0.05); this.worldCut = new Knob(world.frequency, 0.035);
     const duckBeds = gain(1, world), duckMusic = gain(1, master); this.duckers = [duckBeds, duckMusic];
-    const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; verb.buffer = canyon(ctx); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
+    const verb = ctx.createConvolver(), wet = gain(1, world); verb.normalize = false; this.echo(verb); verb.connect(wet); this.wet = new Knob(wet.gain, 0.1);
     const near = gain(1, world), mid = low(4600, world), far = low(850, world); near.connect(gain(0.22, verb)); mid.connect(gain(0.42, verb)); far.connect(gain(0.6, verb));
     this.bus = { near, mid, far, hero: gain(1, master), ui: gain(1, master) };
     this.beds = gain(1, duckBeds); const mc = low(20000, duckMusic); this.musicCut = new Knob(mc.frequency, 0.12); this.music = gain(1, mc);
+  }
+  /** A film needs its echo from the first sample. Live there is none in orbit, where all of this begins: it is worked out bit by bit, long before the first street. */
+  private echo(verb: ConvolverNode): void {
+    const work = canyon(this.ctx), step = (ms: number): boolean => { const end = performance.now() + ms; for (;;) { const r = work.next(); if (r.done) { verb.buffer = r.value; return true; } if (performance.now() > end) return false; } };
+    if (this.ctx instanceof OfflineAudioContext) step(Infinity); else { const go = () => { if (!step(1.5)) setTimeout(go, 24); }; setTimeout(go, 600); }
   }
   /** Blasts push music and beds out of the way; a deeper dip in progress wins. */
   duck(now: number, depth: number, hold: number, release = 0.3): void {
