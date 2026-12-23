@@ -118,7 +118,7 @@ export class Director {
       case 'meltdown': C.notice(e.pos[0], e.pos[1], e.pos[2], 1, e.in + 1.5, 60); break;
       case 'silo': if (e.state === 'launch') { C.notice(e.pos[0], e.pos[1] + 20, e.pos[2], 1, 3, 60); this.offer(e.pos, 60, -1, 0.1); } break;
       case 'spill': C.notice(e.pos[0], e.pos[1], e.pos[2], 0.3, 2.5, e.radius); break;
-      case 'damage': if (sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
+      case 'damage': if (sim.sinceImpact >= 0 && e.add > 0) { /* the discount for goodwill is negative and has no place in town */ const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
     }
   }
   /** Something worth two seconds from far away. It gets them if the wreck is not in the middle of something itself and there is a place to stand. */
@@ -145,7 +145,7 @@ export class Director {
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last); if (!this.film) this.soften(5.5);
+    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
   }
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
@@ -179,7 +179,7 @@ export class Director {
   skipTour(): void { this.round.skip(); }
   /** Settle straight into the closing view over an already finished crash. */
   restOver(sim: SimView): void {
-    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.kind === 'structure' || i.kind === 'vehicle') { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
+    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
   }
 
   // ── Output ──

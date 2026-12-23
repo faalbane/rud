@@ -33,7 +33,7 @@ export function* wild(kind: Kind): Generator<void, LandField, void> {
 const BARE: Record<string, Recipe> = {}, open = (c: string) => Array.from({ length: 8 }, () => c.repeat(8));
 /** Course 250: anybody can come from anywhere, so the two signs in the sky are a suggestion. */
 const at = (n: number, id: 'sea' | 'plain' | 'desert' | 'ice', name: string, hint: string, light: Place['def']['light'], more: Partial<Place['def']>, rest: Omit<Place, 'def' | 'x0' | 'z0'>): Place => ({
-  def: { id, n, name, hint, lat: 0, lon: 0, turn: 0, squeeze: 8, seed: n * 101, light, blocks: open(id === 'sea' ? '~' : '.'), legend: BARE, kits: [], roads: [], prices: 0.12, traffic: { density: 0.9, left: false, mix: {} }, medals: [90e6, 160e6, 400e6], ...more }, x0: -384, z0: -384, ...rest });
+  def: { id, n, name, hint, lat: 0, lon: 0, turn: 0, squeeze: 8, seed: n * 101, light, blocks: open(id === 'sea' ? '~' : '.'), legend: BARE, kits: [], roads: [], prices: 0.12, traffic: { density: 0.9, left: false, mix: {} }, medals: [90e6, 200e6, 400e6], ...more }, x0: -384, z0: -384, ...rest });
 
 const SEA = at(240, 'sea', 'SOMEWHERE AT SEA', 'Technically a landing.', 'bay', {}, {
   flow: { 0: [], 2: [] }, queues: [], signs: { course: 250, cash: [[40, 40, 30], [150, 34, -70]], x2: [-60, 9, 30], x4: [0, 7, 2], heartbreaker: [0, 7, 22], crashbreaker: [120, 30, -80] },
@@ -46,8 +46,8 @@ const SEA = at(240, 'sea', 'SOMEWHERE AT SEA', 'Technically a landing.', 'bay', 
     b.at(150, -80); b.add('ship', 0, 0, 20, 5, 5, 8, 6, 6.4, { name: 'Car Carrier', note: 'Roll-on, roll-off, roll over', hero: true, y: -3, yaw: 0.3, tint: [0.75, 0.76, 0.72], worth: 0.7, mask: (ix, iy, iz) => iy > 0 || (ix > 0 && ix < 19 && iz > 0 && iz < 4) });
     const c = dcos(0.3), s = dsin(0.3); for (let i = 0; i < 26; i++) for (const w of [-12, -6, 0, 6, 12]) if (b.rng.chance(0.94)) { const u = -72 + i * 5.7; b.car(b.rng.weighted([['sedan', 4], ['hatch', 4], ['suv', 2]]), u * c + w * s, -u * s + w * c, 0.3 + PI / 2, 27); }
     b.zone('roro', 'CAR CARRIER', 'Roll-on, roll-off, roll over', 0, 0, 80, 0.8, 'car');
-    b.at(0, 0); for (let i = 0; i < 14; i++) b.add('container', -170 + (i % 5) * 34 + b.rng.range(-9, 9), -120 + Math.floor(i / 5) * 40 + b.rng.range(-9, 9), 1, 1, 1, 6.1, 2.6, 12.2, { name: '28,800 Rubber Ducks', note: i % 3 ? undefined : 'Lost since 1992. Lost again', y: -1.6, yaw: b.rng.range(0, 3), tint: [0.95, 0.75, 0.05] });
-    b.zone('ducks', 'RUBBER DUCKS', '28,800 per container', -100, -80, 60, 0.4, 'donut'); b.air('blimp', -160, 260, 60, 1); b.air('weatherballoon', 260, 420, -120);
+    b.at(-100, -80); for (let i = 0; i < 18; i++) b.add('container', ((i % 6) - 2.5) * 15.5 + b.rng.range(-1, 1), (Math.floor(i / 6) - 1) * 16 + b.rng.range(-1, 1), 1, 1, 1, 6.1, 2.6, 12.2, { name: '28,800 Rubber Ducks', note: i % 3 ? undefined : 'Lost since 1992. Lost again', y: -1.6, yaw: b.rng.range(0, 3), tint: [0.95, 0.75, 0.05] });
+    b.zone('ducks', 'RUBBER DUCKS', '28,800 per container', 0, 0, 60, 0.4, 'donut'); b.at(0, 0); b.air('blimp', -160, 260, 60, 1); b.air('weatherballoon', 260, 420, -120);
   },
 });
 const PLAIN = at(241, 'plain', 'SOMEWHERE FLAT', 'One intersection in forty miles. Everybody is at it.', 'gold', {
@@ -62,7 +62,7 @@ const PLAIN = at(241, 'plain', 'SOMEWHERE FLAT', 'One intersection in forty mile
     for (let k = 0; k < 40; k++) b.prop('tree', -120 + b.rng.range(-26, 26), 60 + b.rng.range(-26, 60), 0, b.rng.range(0.9, 1.6)); for (let k = -4; k < 5; k++) { if (k) b.prop('billboardpost', k * 90, -14, 0); } b.air('banner', 180, 170, -90, 2, { note: 'YOU ARE HERE. SORRY.' });
   },
 });
-const DESERT = at(242, 'desert', 'SOMEWHERE DRY', 'It was going to burn anyway.', 'desert', { traffic: { density: 0.9, left: false, mix: {} } }, {
+const DESERT = at(242, 'desert', 'SOMEWHERE DRY', 'It was going to burn anyway.', 'desert', { medals: [120e6, 400e6, 800e6], traffic: { density: 0.9, left: false, mix: {} } }, {
   flow: { 0: [], 2: [] }, queues: [], signs: { course: 250, cash: [[0, 10, 34], [-250, 9, 60]], x2: [44, 8, -40], x4: [0, 7, 0], heartbreaker: [0, 7, 14], crashbreaker: [-60, 8, 0] },
   dress(b) {
     b.luck(1, 1); b.at(0, 0); lattice(b, 0, 0, 6, 6.4, [[2, 3, 'legs'], [1, 3, 'ring'], [3, 2, 'legs'], [1, 2, 'full'], [3, 1, 'full'], [2, 1, 'cross'], [2, 1, 'one']], { name: 'Large Wooden Thing', note: 'Was going to burn anyway', hero: true, tint: [0.5, 0.34, 0.18], cell: 500_000, hp: 0.4 });
@@ -74,7 +74,7 @@ const DESERT = at(242, 'desert', 'SOMEWHERE DRY', 'It was going to burn anyway.'
   },
 });
 const ICE = at(243, 'ice', 'SOMEWHERE COLD', 'Frozen assets.', 'winter', {
-  roads: [{ kind: 'bridge', axis: 0, line: 96, lo: -480, hi: 480, y: 0, width: 14, lanes: 4, name: 'Ice Road' }], traffic: { density: 0.9, left: false, mix: { taxi: 0, limo: 0, semi: 20, tanker: 8, boxtruck: 12, suv: 10, sedan: 3, hatch: 2, schoolbus: 0, sports: 0.4, bus: 0 } } }, {
+  roads: [{ kind: 'bridge', axis: 0, line: 96, lo: -480, hi: 480, y: 0, width: 14, lanes: 4, name: 'Ice Road' }], medals: [120e6, 400e6, 800e6], traffic: { density: 0.9, left: false, mix: { taxi: 0, limo: 0, semi: 20, tanker: 8, boxtruck: 12, suv: 10, sedan: 3, hatch: 2, schoolbus: 0, sports: 0.4, bus: 0 } } }, {
   flow: { 0: [], 2: [] }, queues: [[0, 5, 2, 5, 0.94], [0, 5, 1, 1, 0.6]], signs: { course: 250, cash: [[60, 7, 96], [-100, 9, -40]], x2: [20, 7, 60], x4: [-34, 7, 0], heartbreaker: [-34, 7, 22], crashbreaker: [0, 8, 96] },
   dress(b) {
     b.luck(1, 1); b.at(0, 0); b.add('brutalist', 0, 0, 6, 4, 5, 8, 6.4, 8, { name: 'Frozen Assets Depository', note: 'Liquidated', hero: true, tint: [0.56, 0.6, 0.64], worth: 4, mask: (ix, iy, iz) => iy < 3 || (ix > 0 && ix < 5 && iz > 0 && iz < 4) }); b.zone('vault', 'FROZEN ASSETS', 'Liquidated', 0, 0, 70, 1, 'star');

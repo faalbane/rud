@@ -26,8 +26,8 @@ function dress(b: Builder): void {
   const ring: StructureDef[] = [];
   for (const [i, [c, r, name, note]] of POINTS.entries()) {
     const main = i % 4 === 0; b.claim(c, r, 'lot');
-    ring.push(main ? b.bldg('warehouse', -4, -8, 59, 42, 34, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3.4, explosive: { kind: 'transformer', power: 4, radius: 50, delay: 0.25 } }, 8.4)
-      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3, explosive: { kind: 'transformer', power: 2.2, radius: 30, delay: 0.25 } }, 8.4));
+    ring.push(main ? b.bldg('warehouse', -4, -8, 59, 42, 34, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 14, explosive: { kind: 'transformer', power: 4, radius: 50, delay: 0.25 } }, 8.4)
+      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 9, explosive: { kind: 'transformer', power: 2.2, radius: 30, delay: 0.25 } }, 8.4));
     sphere(b, 33, -24, 12, main ? 2.2 : 1.5, { name: 'Liquid Helium', note: i === 2 ? 'Everybody sounds funny now' : undefined, tint: [0.8, 0.82, 0.84] }); if (main) sphere(b, 33, -8, 12, 2.2, { name: 'Liquid Helium', tint: [0.8, 0.82, 0.84] });
     b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 27 : 21, 15, main ? 1 : 3, 4.3, 10.5, main ? 0.95 : 0.7);
     b.zone(i ? `p${i}` : 'hall1', name.toUpperCase().replace(/^POINT \d: /, ''), i ? 'One of eight' : 'One of eight. They are connected', 0, 0, i ? 48 : 70, i ? 0.6 : 1, i ? 'atom' : 'star');
@@ -80,7 +80,7 @@ export const CERN: Place = {
       '....hM##TTTTM.',
       '......MMTTTTT.',
     ],
-    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [800e6, 3000e6, 5000e6], kits: [],
+    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [1000e6, 3000e6, 6000e6], kits: [],
     roads: [
       { kind: 'bridge', axis: 2, line: -240, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route du Boson' }, { kind: 'bridge', axis: 0, line: -912, lo: -240, hi: 240, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' }, { kind: 'bridge', axis: 0, line: -816, lo: 144, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' },
       { kind: 'bridge', axis: 2, line: 528, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' }, { kind: 'bridge', axis: 0, line: -48, lo: -240, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de Meyrin' }, { kind: 'bridge', axis: 0, line: -336, lo: -240, hi: -144, y: 0, width: 14, lanes: 4, name: 'Chemin Vert' }, { kind: 'bridge', axis: 0, line: -240, lo: 528, hi: 624, y: 0, width: 14, lanes: 4, name: 'Chemin du Lac' }, { kind: 'bridge', axis: 0, line: 144, lo: 528, hi: 816, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' },
