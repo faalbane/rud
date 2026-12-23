@@ -192,6 +192,6 @@ def main():
         y, x = divmod(i, 4); tone[y * H:y * H + H, x * H:x * H + H] = t; high[y * H:y * H + H, x * H:x * H + H] = z; info.append({'name': n, 'size': s, 'relief': round((hi - lo) / 1000, 5), 'mean': round(float(np.clip(t, 0, 1).mean()), 3)}); print(info[-1], flush=True)
         if pv: # as a low sun would show it
             gy, gx = [(np.roll(z, -1, a) - np.roll(z, 1, a)) * (hi - lo) / 1000 / (2 * s / H) for a in (0, 1)]; nz = 1 / np.sqrt(1 + gx * gx + gy * gy); l = np.clip((-gx * 0.55 - gy * 0.35 + 0.75) * nz, 0, 1); k = np.clip(t, 0, 1) * (0.25 + 0.95 * l); Image.fromarray(np.uint8(np.clip(np.tile(k, (1, 1)) ** 0.6, 0, 1) * 255)).save(os.path.join(pv, f'{i:02d}_{n}.png'))
-    save('tone', tone, 30); save('height', high, 40); a, b, c, s = [half(x) for x in noises()]; save('noise', np.block([[a, b], [c, s]]), 40)
+    save('tone', tone, 29); save('height', high, 40); a, b, c, s = [half(x) for x in noises()]; save('noise', np.block([[a, b], [c, s]]), 38)
     g = glyphs(); im = Image.fromarray(g, 'L'); f = os.path.join(OUT, 'glyph.webp'); im.save(f, quality=86, method=6); print('glyph', os.path.getsize(f) // 1024, 'KB'); json.dump(info, open(os.path.join(OUT, '../../../src/render/land/layers.json'), 'w'), indent=0)
 if __name__ == '__main__': main()
