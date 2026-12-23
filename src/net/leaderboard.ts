@@ -88,7 +88,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): FullBoard {
   const entry = (s: Submission, verified: boolean, place?: string): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified, place, where: landed(s), pub: s.pub });
   const merge = (lists: BoardEntry[][]): BoardEntry[] => {
     const mine = new Set(own().map((e) => e.id)), by = new Map<string, BoardEntry>(), codes = new Set<string>();
-    for (const l of lists) for (const e of l) { if (by.has(e.id) || codes.has(e.code)) continue; codes.add(e.code); by.set(e.id, { ...e, name: cleanName(e.name), mine: e.mine || mine.has(e.id) }); }
+    for (const l of lists) for (const e of l) { if (by.has(e.id) || codes.has(e.code)) continue; if (e.code) codes.add(e.code); by.set(e.id, { ...e, name: cleanName(e.name), mine: e.mine || mine.has(e.id) }); }
     return [...by.values()];
   };
 
@@ -96,7 +96,7 @@ export function createLeaderboard(o: LeaderboardOptions = {}): FullBoard {
   const ranked = async (doom: boolean, limit: number, at = 0): Promise<BoardEntry[]> => {
     const here = (e: { code: string; score: number; where?: number }) => isDoom(e.score) === doom && (!at || landed(e) === at);
     const [f, p] = await Promise.all([snapshot(), pending()]), list = at ? f.places?.[at] ?? f.top.filter(here) : doom ? f.doom : f.top;
-    const cut = list.length >= limit ? list[limit - 1].score : 0, good: BoardEntry[] = [], bold: Submission[] = [], fair = (s: Submission) => { const c = checked.get(s.id); if (c?.ok && !finder.source(s, [...list, ...p])) good.push(entry(s, true, c.place)); };
+    const cut = list.length >= limit ? list[limit - 1].score : 0, good: BoardEntry[] = [], bold: Submission[] = [], fair = (s: Submission) => { const c = checked.get(s.id); if (c?.ok && !finder.source(s, [...list.filter((e) => e.code), ...p])) good.push(entry(s, true, c.place)); };
     // Only a run that would make the list is worth flying here; the rest wait for the referee. In turns the boldest claim and the oldest one, so that fakes cannot crowd out the honest.
     for (const s of p) if (here(s) && s.score > cut) { if (checked.has(s.id)) fair(s); else bold.push(s); }
     const old = [...bold], turns = new Set<Submission>(); bold.sort((a, b) => b.score - a.score); old.forEach((s, i) => { turns.add(bold[i]); turns.add(s); });

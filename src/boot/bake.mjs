@@ -2,9 +2,11 @@
 /**
  * Writes into index.html what has to be there before there is a game.
  *   node src/boot/bake.mjs --atlas                     -> the strip of places in index.html and the table in src/ui/atlas.ts, out of src/sim/places (two seconds)
- *   node src/boot/bake.mjs [quality=high]              -> public/assets/poster.webp, poster-tall.webp, og.jpg and the thumbnail inside index.html: the first live picture of the opening screen
- *   node src/boot/bake.mjs --from wide.png tall.png    -> the same out of two pictures taken elsewhere (1600 x 1000 and 1000 x 1600, or larger), for instance on a machine with a real graphics card
- * Run the first whenever a place, its name or its prices change, the second or third whenever the Earth, the ship or the first camera does.
+ *   node src/boot/bake.mjs wide.png tall.png           -> public/assets/poster.webp, poster-tall.webp, og.jpg and the thumbnail inside index.html, out of two pictures of the opening scene
+ * Run the first whenever a place, its name or its prices change, the second whenever the Earth, the ship or the first camera does. The two pictures (1600 x 1000 and 1000 x 1600, or
+ * larger) come from the running game, best from a machine with a real graphics card; anywhere:
+ *   bare="for (const id of ['home', 'hud', 'poster', 'ui']) document.getElementById(id)?.style.setProperty('display', 'none', 'important'); __rud.step(1e-3, 8)"
+ *   node tools/shot.mjs "/?q=high&freeze" wide.png --w 1600 --h 1000 --timeout 600 --eval "$bare"      node tools/shot.mjs "/?q=high&freeze" tall.png --w 1000 --h 1600 --timeout 600 --eval "$bare"
  * The camera is homePose() of the director: whatever a window crops from the still, the live view crops as well.
  */
 import { createRequire } from 'node:module';
@@ -12,7 +14,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 let pw; try { pw = createRequire(import.meta.url)('playwright'); } catch { pw = createRequire('/opt/node22/lib/node_modules/')('playwright'); }
-const root = fileURLToPath(new URL('../../', import.meta.url)), args = process.argv.slice(2), given = args.indexOf('--from') >= 0 ? args.slice(args.indexOf('--from') + 1) : null, tier = given || !args[0] ? 'high' : args[0];
+const root = fileURLToPath(new URL('../../', import.meta.url)), given = process.argv.slice(2).filter((a) => !a.startsWith('--')); if (given.length !== 2 && !process.argv.includes('--atlas')) { console.log('usage: bake.mjs --atlas | wide.png tall.png'); process.exit(1); }
 const SHEETS = [{ file: 'poster', w: 1600, h: 1000, kb: 118 }, { file: 'poster-tall', w: 1000, h: 1600, kb: 108 }];
 /** Chromium wraps an sRGB profile around every picture; browsers assume sRGB anyway. */
 const bare = (b) => { if (b.toString('latin1', 12, 16) !== 'VP8X') return b; const keep = []; for (let i = 12; i + 8 <= b.length; ) { const id = b.toString('latin1', i, i + 4), n = b.readUInt32LE(i + 4), end = i + 8 + n + (n & 1); if (id !== 'ICCP' && id !== 'VP8X') keep.push(b.subarray(i, end)); i = end; } const body = Buffer.concat(keep), head = Buffer.from('RIFF....WEBP', 'latin1'); head.writeUInt32LE(body.length + 4, 4); return Buffer.concat([head, body]); };
@@ -25,16 +27,13 @@ if (process.argv.includes('--atlas')) {
   const strip = rows.map((p) => `<label><input type="radio" name="to" value="${p.n}"${p.n === FIRST ? ' checked' : ''}><span class="n">${p.name}</span><span class="w">Insured for ${insured(p.worth)}</span><span class="m"><i></i><i></i><i></i></span></label>`).join('\n');
   writeFileSync(page, readFileSync(page, 'utf8').replace(/<!--places-->[^]*?<!--\/places-->/, `<!--places-->\n${strip}\n<!--/places-->`)); console.log(rows.length, 'places,', P?.PLACES ? 'from src/sim/places' : 'from the table as it is (no src/sim/places yet)'); await done();
 }
-const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const page = await (await browser.newContext({ viewport: { width: 480, height: 200 } })).newPage(); page.on('pageerror', (e) => console.log('PAGEERROR', e.message)); page.setDefaultTimeout(900_000);
-await page.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort()); // no leaderboard needed
-const home = `http://127.0.0.1:${server.httpServer.address().port}/`; if (given) { await page.goto(`${home}dev/ui.html?s=none`); } else { await page.goto(`${home}?q=${tier}&freeze`); await page.waitForFunction('window.__ready === true', null, { timeout: 280_000, polling: 500 }); }
+const browser = await pw.chromium.launch();
+const page = await (await browser.newContext({ viewport: { width: 480, height: 200 } })).newPage(); page.on('pageerror', (e) => console.log('PAGEERROR', e.message)); await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev/ui.html?s=none`); await page.waitForFunction('window.__ready === true');
 for (const [i, s] of SHEETS.entries()) {
-  const url = given ? `data:image/png;base64,${readFileSync(given[i]).toString('base64')}` : '';
+  const url = `data:image/png;base64,${readFileSync(given[i]).toString('base64')}`;
   const r = await page.evaluate(async ({ w, h, kb, url, og }) => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
-    if (url) { const p = new Image(); p.src = url; await p.decode(); const k = Math.max(w / p.width, h / p.height); x.drawImage(p, (w - p.width * k) / 2, (h - p.height * k) / 2, p.width * k, p.height * k); }
-    else { const R = window.__rud, E = R.game.engine; E.setFixed({ w, h }); for (let n = 0; n < 6; n++) { R.step(1e-3, 1); await new Promise((ok) => setTimeout(ok, 60)); } R.step(1e-3, 1); x.drawImage(E.canvas, 0, 0, w, h); }
+    const p = new Image(); p.src = url; await p.decode(); const k = Math.max(w / p.width, h / p.height); x.drawImage(p, (w - p.width * k) / 2, (h - p.height * k) / 2, p.width * k, p.height * k);
     const pack = async (q) => new Promise((ok) => c.toBlob(ok, 'image/webp', q)), b64 = (b) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(b); });
     let lo = 0.3, hi = 0.95, best = await pack(lo); for (let n = 0; n < 7; n++) { const q = (lo + hi) / 2, b = await pack(q); if (b.size <= kb * 1000) { lo = q; best = b; } else hi = q; }
     const t = Object.assign(document.createElement('canvas'), { width: 24, height: Math.round(24 * h / w) }), y = t.getContext('2d'); y.imageSmoothingQuality = 'high'; let from = c; for (let k = w / 2; k > 48; k /= 2) { const n = Object.assign(document.createElement('canvas'), { width: k, height: k * h / w }); n.getContext('2d').drawImage(from, 0, 0, n.width, n.height); from = n; } y.drawImage(from, 0, 0, t.width, t.height);

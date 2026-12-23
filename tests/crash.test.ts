@@ -14,8 +14,10 @@ import { collector, dives, hunter, idle, type Hand } from '../scripts/measure.ts
 await initPhysics();
 const none: InputFrame = { sx: 0, sy: 0, burn: false, boom: false }, NY = 2;
 type Of<T extends SimEvent['t']> = Extract<SimEvent, { t: T }>;
+/** Nobody holds on to a body the engine has forgotten, and nobody talks about half a lorry. */
+function sound(s: RudSim): void { const all = new Set(s.bodies); for (const f of (s as unknown as { fuses: { body: Body | null }[] }).fuses) assert.ok(!f.body || all.has(f.body), 'a fuse in something that is not in the list'); for (const b of s.bodies) for (const o of [b, b.cab]) if (o?.rb) assert.ok(s.phys.world.bodies.contains(o.rb.handle)); }
 /** Plays a crash to the end, or for so many steps, and keeps what it said. */
-function play(s: RudSim, hand: Hand, steps = 1e9, each?: () => void) { const log: SimEvent[] = []; for (let n = 0; n < steps && s.settledStep < 0 && s.phase !== 'doom'; n++) { s.tick(hand(s)); log.push(...s.drain()); each?.(); } return <T extends SimEvent['t']>(t: T) => log.filter((e): e is Of<T> => e.t === t); }
+function play(s: RudSim, hand: Hand, steps = 1e9, each?: () => void) { const log: SimEvent[] = []; for (let n = 0; n < steps && s.settledStep < 0 && s.phase !== 'doom'; n++) { s.tick(hand(s)); log.push(...s.drain()); each?.(); if (n % 30 === 0) sound(s); } return <T extends SimEvent['t']>(t: T) => log.filter((e): e is Of<T> => e.t === t); }
 /** A quiet place where nothing has happened yet, and a vehicle of some type that stands on open ground in it. */
 function quiet(type: VehicleType, z = 0): { s: RudSim; b: Body } {
   const s = dive({ place: 1, at: [0, 30, 0] }), v = s.layout.vehicles.find((q) => q.type === type && q.y < 1)!; for (const q of s.phys.bodies) if (q.driver) q.driver = null;
@@ -33,6 +35,11 @@ test('tyres: a car rolls on, a locked one skids, sideways it scrubs its speed of
 test('vehicles weigh what they weigh: a car bounces off a bus, the bus hardly notices', () => {
   const { s, b } = quiet('bus'), v = s.layout.vehicles.find((q) => q.type === 'hatch' && q.y < 1)!, c = s.phys.make(v.id, 0, 0, 0, 0); c.pos[0] = b.pos[0]; c.pos[2] = b.pos[2] + 14; s.phys.solid(c); s.phys.push(c, 0, 0, -20); roll(s, 45);
   assert.ok(c.dmg > 0.9, String(c.dmg)); assert.ok(b.dmg < 0.6, String(b.dmg)); assert.ok(Math.hypot(b.vel[0], b.vel[2]) < 5); assert.ok(c.dents.length > 0 && c.dents.every((d) => d.depth <= 1)); assert.ok(c.dents.some((d) => d.z < -VEHICLES.hatch.l * 0.2), 'the dent is at the front, where it hit'); assert.ok(c.lost & 64, 'and the bumper is gone'); s.free();
+});
+test('what hits the tractor hits the lorry: fire at the front burns the whole of it, and it sinks as a whole', () => {
+  const { s, b } = quiet('semi'), cab = b.cab!, v = s.layout.vehicles.filter((q) => q.type === 'sedan' && q.y < 1); let k = 0;
+  while (!b.burning && k < 12) { const c = s.phys.make(v[k++].id, 0, 0, 0, 0); c.pos[0] = cab.pos[0] + 9; c.pos[2] = cab.pos[2]; s.phys.solid(c); c.burning = true; s.phys.push(c, -17, 0, 0); roll(s, 45, () => sound(s)); s.phys.setVel(c, 0, 0, 30); roll(s, 30); }
+  assert.ok(b.burning, `after ${k} burning cars`); assert.equal(cab.burning, false); s.free();
 });
 test('a lorry is two vehicles with a hinge, and folds up', () => {
   const { s, b } = quiet('semi'); assert.ok(b.cab, 'a tractor of its own'); let most = 0; s.phys.push(b, 0, 0, -20); roll(s, 20); assert.ok(Math.abs(b.bend) < 0.1, 'straight on it stays straight'); s.phys.push(b.cab!, 14, 0, 6); roll(s, 90, () => (most = Math.max(most, Math.abs(b.bend)))); assert.ok(most > 0.5 && most < 1.8, `${most} rad`); assert.equal(s.bodies.filter((q) => q.kind === 'vehicle' && q.ref === b.ref).length, 1, 'but one entry in the list'); s.free();
