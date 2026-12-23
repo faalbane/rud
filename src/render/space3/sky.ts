@@ -18,6 +18,8 @@ export class GlobeLight {
   /** Ball space. */ readonly sun: Vec3 = [...START_SUN]; readonly out: { preset: LightPreset; sun: THREE.Vector3 } = { preset: SPACE, sun: new THREE.Vector3(0, 1, 0) };
   /** Sine of the sun's height below which the lamps are on. */ dusk = DUSK; private goal: Vec3 = [...START_SUN]; private fresh = true;
   reset(): void { this.fresh = true; }
+  /** On the way to the Moon it is where the trip wants it (voyage.ts). */
+  hold(sun: THREE.Vector3, eye: Eye): void { const s = this.sun, { x, y, z } = eye; for (let i = 0; i < 3; i++) s[i] = x[i] * sun.x + y[i] * sun.y + z[i] * sun.z; this.dusk = DUSK; this.out.sun.copy(sun); this.out.preset = SPACE; }
   update(f: FrameCtx, eye: Eye): void {
     const g = this.goal, U = eye.up, here = spotOf(f.sim.place); let w = 0, dusk = here?.dusk ?? 0;
     if (here) { g[0] = here.sun[0]; g[1] = here.sun[1]; g[2] = here.sun[2]; }

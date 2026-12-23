@@ -6,6 +6,7 @@ import type { HudFrame } from '../contracts.ts';
 import { visitorAt } from '../sim/visitors.ts';
 import type { PlaceLayout, StructureDef, Vec3, VisitorDef, Zone } from '../types.ts';
 import { isNowhere, placeInfo } from './atlas.ts';
+import { title } from './finale.ts';
 import { insured, moneyWords } from './format.ts';
 import { GOLD, TAU, cased, clamp, corners, easeOut, lerp, smooth, text, type Ctx, type Stage } from './ink.ts';
 import { prefs } from './prefs.ts';
@@ -55,6 +56,7 @@ export class Dive {
 
   /** "NEW YORK, GOLD $5.9 BILLION": large for a moment, then the same line keeps still in its corner. Returns the y below. age: seconds since the arrival. */
   header(c: Ctx, st: Stage, f: HudFrame, age: number, a: number): number {
+    if (f.clip) return title(c, st, f, a);
     const def = f.sim.layout.def, lost = isNowhere(f.sim.place), info = placeInfo(f.sim.place), { W, q, dpr, tall } = st; if (!def || a <= 0.01) return st.mt; const name = (info?.name ?? def.name).toUpperCase(), inn = easeOut(age / 0.3), hold = 1 - smooth((age - 1.7) / 0.5), max = W * (tall ? 0.78 : 0.42), z = Math.min((tall ? 7.4 : 7.6) * q * lerp(0.72, 1, hold), max / slamWidth(name)), s = z * 0.56, y = st.mt + z * 0.74, x = st.ml - (1 - inn) * 60;
     c.save(); c.globalAlpha *= a * Math.min(1, age * 6); slam(c, dpr, name, x, y, z, 'sign'); let y1 = y + s * 1.08; const t2 = easeOut((age - 0.12) / 0.25); c.globalAlpha *= t2; const gold = def.medals[2] ?? 0, best = prefs.best(f.sim.place);
     if (!lost && gold > 0) { const w = slam(c, dpr, 'GOLD ', x, y1, s, 'sign', { weight: 700 }); slam(c, dpr, moneyWords(gold).toUpperCase(), x + w, y1, s, 'cash'); if (best && !f.clip && !f.replay) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + 2, y1, t); } } else { const t = Math.max(14, s * 0.6); text(c, def.hint, x + 2, y1 - s * 0.7 + t * 0.78, t); }

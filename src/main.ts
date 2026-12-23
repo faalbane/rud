@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   try {
     if (!('WebGL2RenderingContext' in window)) throw new NoGpu();
     const code = import('./game.ts'); code.catch(() => {});
-    const q = new URLSearchParams(location.search).get('q'), wish = (q ?? (settings.tier === 'auto' ? undefined : settings.tier)) as QualityTier | undefined; // the pictures of the Earth are put together by workers: they need not wait for the engine
+    const wish = quality.tierAsked() ?? (settings.tier === 'auto' ? undefined : settings.tier); // the pictures of the Earth are put together by workers: they need not wait for the engine
     void sure('render/space3/head.ts', () => import('./render/space3/head.ts')).then((m) => m.headStartMaps()).catch(() => {});
     const { createGame } = await code;
     await still; performance.mark('rud:still'); let tier = wish ?? examine(); // whoever has chosen need not be examined. First touch of the graphics card

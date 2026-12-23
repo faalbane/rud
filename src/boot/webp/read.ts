@@ -6,8 +6,12 @@
 import file from './webp.wasm?url';
 import { stubborn } from '../stubborn.ts';
 
-export interface Pixels { /** Red, green, blue, alpha (not multiplied in), row by row from the top, or from the bottom if asked. */ data: Uint8Array<ArrayBuffer>; width: number; height: number }
-interface Decoder { memory: WebAssembly.Memory; room(bytes: number): number; decode(at: number, bytes: number, flip: number): number; width(): number; height(): number }
+export interface Pixels { /** Row by row from the top, or from the bottom if asked: red, green, blue, alpha (not multiplied in), or one byte if grey. */ data: Uint8Array<ArrayBuffer>; width: number; height: number; /** Bytes per pixel, 4 if not said. */ channels?: 1 | 4 }
+export interface Way { /** One byte per pixel, the picture's red. A third less work, and a quarter of the room. */ grey?: boolean; /** Half as wide and high: the mean of four pixels. */ half?: boolean }
+/** Gets rows y to y + n of a picture. They lie where the next ones will be, so take them now. */
+export type Put = (rows: Uint8Array, y: number, n: number, width: number, height: number) => void;
+type From = string | ArrayBuffer | Promise<ArrayBuffer>;
+interface Decoder { memory: WebAssembly.Memory; room(bytes: number): number; decode(at: number, bytes: number, how: number): number; width(): number; height(): number }
 
 const SIMD = typeof WebAssembly === 'object' && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 /** Can a worker read pictures here? If not, the page has to. */ export const inWorker = SIMD || typeof OffscreenCanvas !== 'undefined';
@@ -20,14 +24,33 @@ export const know = (m: WebAssembly.Module | null | undefined): void => { if (m)
 export async function bytes(url: string, how: RequestInit = {}): Promise<ArrayBuffer> {
   const r = await (typeof window === 'undefined' ? stubborn(url, how) : fetch(url, how)); if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`); return r.arrayBuffer();
 }
-export async function pixels(from: string | ArrayBuffer | Promise<ArrayBuffer>, flip = false): Promise<Pixels> {
-  const [b, m] = await Promise.all([typeof from === 'string' ? bytes(from) : from, decoder()]); if (!m) return theirs(b, flip);
-  const d = idle ?? ((await WebAssembly.instantiate(m, {})).exports as unknown as Decoder); idle = null; const at = d.room(b.byteLength); if (!at) return theirs(b, flip);
-  new Uint8Array(d.memory.buffer, at, b.byteLength).set(new Uint8Array(b)); const p = d.decode(at, b.byteLength, +flip); if (!p) return theirs(b, flip);
-  const width = d.width(), height = d.height(), data = new Uint8Array(d.memory.buffer, p, width * height * 4).slice(); if (d.memory.buffer.byteLength < 24e6) idle = d; return { data, width, height }; // its memory never shrinks: after a large picture a fresh one
+const none = (): void => {}; let take: (at: number, y: number, n: number) => void = none; const PAGE = { page: { strip: (at: number, y: number, n: number) => take(at, y, n) } };
+/** Decodes a picture that is never there as a whole: put gets its rows as soon as they are finished, sixteen or so at a time. */
+export async function strips(from: From, { grey = false, half = false }: Way, put: Put): Promise<void> {
+  const [b, m] = await Promise.all([typeof from === 'string' ? bytes(from) : from, decoder()]);
+  if (m) {
+    const d = idle ?? ((await WebAssembly.instantiate(m, PAGE)).exports as unknown as Decoder); idle = null; const at = d.room(b.byteLength); let ok = 0;
+    if (at) { new Uint8Array(d.memory.buffer, at, b.byteLength).set(new Uint8Array(b)); take = (p, y, n) => { const w = d.width(); put(new Uint8Array(d.memory.buffer, p, n * w * (grey ? 1 : 4)), y, n, w, d.height()); }; ok = d.decode(at, b.byteLength, +grey + 2 * +half); take = none; }
+    if (d.memory.buffer.byteLength < 8e6) idle = d; if (ok) return; // its memory never shrinks: after a picture without loss, which it has to hold as a whole, a fresh one
+  }
+  const { data, width, height } = await theirs(b), w = half ? width >> 1 : width, h = half ? height >> 1 : height, small = half ? scaled({ data, width, height }, 0, height, w, h) : data; if (!grey) { put(small, 0, h, w, h); return; }
+  const red = new Uint8Array(w * h); for (let i = 0, q = 0; i < red.length; i++, q += 4) red[i] = small[q]; put(red, 0, h, w, h);
 }
-async function theirs(b: ArrayBuffer, flip: boolean): Promise<Pixels> {
-  const i = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: flip ? 'flipY' : 'from-image' }), { width, height } = i;
+/** A whole picture. */
+export async function pixels(from: From, way: Way & { flip?: boolean } = {}): Promise<Pixels> {
+  const c = way.grey ? 1 : 4; let data = new Uint8Array(0), width = 0, height = 0;
+  await strips(from, way, (rows, y, n, w, h) => { if (!y) { data = new Uint8Array(w * h * c); width = w; height = h; } if (!way.flip) data.set(rows, y * w * c); else for (let r = 0, l = w * c; r < n; r++) data.set(rows.subarray(r * l, (r + 1) * l), (h - 1 - y - r) * l); });
+  return { data, width, height, channels: c };
+}
+/** Width and height, as the file says. */
+export function size(b: ArrayBuffer): [number, number] { const v = new DataView(b), k = v.getUint8(15), x = v.getUint32(21, true); return k === 0x58 ? [1 + (v.getUint32(24, true) & 0xffffff), 1 + (v.getUint32(26, true) >>> 8)] : k === 0x4c ? [1 + (x & 0x3fff), 1 + (x >>> 14 & 0x3fff)] : [v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff]; }
+/** A picture at the size wanted, in strips: as it is or halved, and only if neither fits reckoned from the whole. A stack of pictures (bands) keeps their edges apart. */
+export async function fitted(file: ArrayBuffer, grey: boolean, w: number, h: number, put: Put, bands = 1): Promise<void> {
+  const [W, H] = size(file); if ((W === w && H === h) || (W === 2 * w && H === 2 * h)) return strips(file, { grey, half: W !== w }, put);
+  const p = await pixels(file, { grey }), one = H / bands, to = h / bands; for (let k = 0; k < bands; k++) put(scaled(p, k * one, one, w, to), k * to, to, w, h);
+}
+async function theirs(b: ArrayBuffer): Promise<Pixels> {
+  const i = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), { width, height } = i;
   const c = typeof OffscreenCanvas === 'undefined' ? Object.assign(document.createElement('canvas'), { width, height }) : new OffscreenCanvas(width, height), g = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
   g.drawImage(i, 0, 0); i.close(); return { data: new Uint8Array(g.getImageData(0, 0, width, height).data.buffer as ArrayBuffer), width, height };
 }
@@ -41,17 +64,17 @@ function axis(from: number, to: number): { n: number; at: Int32Array; share: Flo
 }
 /** Rows y0 to y0 + rows of a picture, at another size. */
 export function scaled(p: Pixels, y0: number, rows: number, w: number, h: number): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(w * h * 4), W = p.width, from = p.data.subarray(y0 * W * 4, (y0 + rows) * W * 4);
-  if (W === 2 * w && rows === 2 * h && !(from.byteOffset & 3)) { // half as large, the usual case: four pixels at once, two channels in one number
+  const n = p.channels ?? 4, out = new Uint8Array(w * h * n), W = p.width, from = p.data.subarray(y0 * W * n, (y0 + rows) * W * n);
+  if (n === 4 && W === 2 * w && rows === 2 * h && !(from.byteOffset & 3)) { // half as large, the usual case: four pixels at once, two channels in one number
     const S = new Uint32Array(from.buffer, from.byteOffset, W * rows), T = new Uint32Array(out.buffer), M = 0x00ff00ff;
     for (let y = 0, o = 0; y < h; y++) for (let x = 0, q = y * 2 * W; x < w; x++, q += 2, o++) { const a = S[q], b = S[q + 1], c = S[q + W], d = S[q + W + 1]; T[o] = (((a & M) + (b & M) + (c & M) + (d & M) + 0x00020002) >>> 2 & M) | ((((a >>> 8 & M) + (b >>> 8 & M) + (c >>> 8 & M) + (d >>> 8 & M) + 0x00020002) >>> 2 & M) << 8); }
     return out;
   }
-  const X = axis(W, w), Y = axis(rows, h), lines = new Map<number, Float32Array>();
+  const X = axis(W, w), Y = axis(rows, h), lines = new Map<number, Float32Array>(), sum = new Float32Array(w * n);
   const line = (r: number): Float32Array => { // one old row at its new width
-    let l = lines.get(r); if (l) return l; l = new Float32Array(w * 4); const b = r * W * 4; for (let x = 0, o = 0; x < w; x++, o += 4) { let r0 = 0, g = 0, b0 = 0, a = 0; for (let j = x * X.n, e = j + X.n; j < e; j++) { const s = X.share[j], q = b + X.at[j] * 4; r0 += from[q] * s; g += from[q + 1] * s; b0 += from[q + 2] * s; a += from[q + 3] * s; } l[o] = r0; l[o + 1] = g; l[o + 2] = b0; l[o + 3] = a; }
+    let l = lines.get(r); if (l) return l; l = new Float32Array(w * n); const b = r * W * n; for (let x = 0; x < w; x++) for (let j = x * X.n, e = j + X.n; j < e; j++) { const s = X.share[j], q = b + X.at[j] * n; for (let c = 0; c < n; c++) l[x * n + c] += from[q + c] * s; }
     lines.set(r, l); if (lines.size > Y.n + 1) lines.delete(lines.keys().next().value!); return l;
   };
-  for (let y = 0; y < h; y++) { const sum = new Float32Array(w * 4); for (let j = y * Y.n, e = j + Y.n; j < e; j++) { const s = Y.share[j]; if (s > 0) { const l = line(Y.at[j]); for (let i = 0; i < sum.length; i++) sum[i] += l[i] * s; } } for (let i = 0, o = y * w * 4; i < sum.length; i++, o++) out[o] = sum[i] + 0.5; }
+  for (let y = 0; y < h; y++) { sum.fill(0); for (let j = y * Y.n, e = j + Y.n; j < e; j++) { const s = Y.share[j]; if (s > 0) { const l = line(Y.at[j]); for (let i = 0; i < sum.length; i++) sum[i] += l[i] * s; } } for (let i = 0, o = y * w * n; i < sum.length; i++, o++) out[o] = sum[i] + 0.5; }
   return out;
 }

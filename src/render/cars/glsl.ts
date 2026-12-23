@@ -43,7 +43,7 @@ void hinge(int part, out vec3 h, out vec3 g) {
 }
 void main() {
   uint who = texelFetch(tWho, ivec2(uFirst + gl_InstanceID, 0), 0).r; int row = int(who & 2047u), slot = int((who >> 11) & 2047u) - 1, loose = int((who >> 22) & 63u) - 1;
-  vec4 c0 = carAt(row, 0), c1 = carAt(row, 1), c2 = carAt(row, 2), c3 = carAt(row, 3), b0 = vec4(0.0), b1 = vec4(0.0, 0.0, 0.0, 1.0); int type = int(c2.x), part = int(aInfo.y), mat = int(aInfo.x), wi = int(aInfo.w); float seed = c2.y;
+  vec4 c0 = carAt(row, 0), c1 = carAt(row, 1), c2 = carAt(row, 2), c3 = carAt(row, 3), b0 = vec4(0.0), b1 = vec4(0.0, 0.0, 0.0, 1.0); int type = int(c2.x), part = int(aInfo.y * 255.0 + 0.5), mat = int(aInfo.x * 255.0 + 0.5), wi = int(aInfo.w * 255.0 + 0.5); float seed = c2.y;
   tA = texelFetch(tType, ivec2(0, type), 0); tB = texelFetch(tType, ivec2(1, type), 0); tC = texelFetch(tType, ivec2(2, type), 0);
   bS = vec4(0.0, 1.0, 0.0, 0.0); bF = vec4(0.0, 0.0, 0.0, seed); bP = bQ = bR = bX = vec4(0.0); gHurt = false; for (int i = 0; i < 4; i++) { gD[i] = vec4(0.0); gN[i] = vec4(0.0, 0.0, 1.0, 1.0); }
   if (slot >= 0) { b0 = bodyAt(slot, 0); b1 = bodyAt(slot, 1); bS = bodyAt(slot, 2); bF = bodyAt(slot, 3); bP = bodyAt(slot, 4); bQ = bodyAt(slot, 5); bR = bodyAt(slot, 6); bX = bodyAt(slot, 7); gHurt = bS.x > 0.01 || bS.y < 0.995; if (gHurt) for (int i = 0; i < 4; i++) { gD[i] = bodyAt(slot, 8 + i); gN[i] = bodyAt(slot, 12 + i); } }
@@ -109,7 +109,7 @@ void main() {
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
   if (slot >= 0) { brake = bR.x; blink = bR.y; on *= bR.z; } else { if (mode == 2) brake = sin(t * (0.25 + 0.3 * seed) + seed * 60.0) > -0.35 ? 1.0 : 0.0; if (mode == 0) on = 0.0; if (mode == 1 && fract(seed * 17.0) < 0.05) blink = right == (fract(seed * 31.0) < 0.5) && fract(t * 1.4 + seed) < 0.5 ? 1.0 : 0.0; if (c3.x > 0.5) blink = max(blink, c3.x > 1.5 ? 1.0 : 0.0); }
-  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, shade ? (tB.z > 0.42 ? 0.65 : 1.0) : aInfo.z / 255.0, gHit, along); // under a lorry, which stands higher, there is more light if (burnt > 0.4) vC.z = 1.0; else if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
+  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, shade ? (tB.z > 0.42 ? 0.65 : 1.0) : aInfo.z, gHit, along); /* under a lorry, which stands higher, there is more light */ if (burnt > 0.4) vC.z = 1.0; else if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
   #endif
 }`;
 

@@ -120,8 +120,10 @@ varying vec3 vW, vN, vL, vO; varying vec4 vU; flat varying vec4 vC, vM, vT, vS; 
 `;
 const LEAF_ALPHA = /* glsl */ `
 uniform sampler2D tLeaf; uniform float uHard;
+/** Phones have the atlas at half its size: everything lies one level higher there. */
+float leafLess() { return log2(2048.0 / float(textureSize(tLeaf, 0).x)); }
 /** The atlas at the right sharpness. Its own level of detail: at most 3 or 4 steps down, or neighbours run into each other; slanted cards take the middle between their two scales. */
-vec4 leafAt(vec2 at, vec2 way, float top) { vec2 a = dFdx(way), b = dFdy(way); float l = clamp(0.25 * log2(max(dot(a, a), 1e-7) * max(dot(b, b), 1e-7)) - 0.35, 0.0, top); vec4 t = textureLod(tLeaf, at / vec2(2048.0, 1024.0), l); t.a *= 1.0 + 0.24 * l; return t; } // smaller pictures of leaves are thinner than they should be: give that back
+vec4 leafAt(vec2 at, vec2 way, float top) { vec2 a = dFdx(way), b = dFdy(way); float l = clamp(0.25 * log2(max(dot(a, a), 1e-7) * max(dot(b, b), 1e-7)) - 0.35, 0.0, top); vec4 t = textureLod(tLeaf, at / vec2(2048.0, 1024.0), l - leafLess()); t.a *= 1.0 + 0.24 * l; return t; } // smaller pictures of leaves are thinner than they should be: give that back
 /** What a card shows. The far version of a tree has fewer cards of twice the size: they show the cluster four times, turned over, so that a leaf stays as large as it was. */
 vec4 card() {
   bool pic = vM.w > 4.0; vec2 at = pic ? vU.xy : vU.xy * vec2(256.0, 128.0), way = at;
@@ -163,7 +165,7 @@ void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); float a = 1.0; vec4 t = vec4(1.0); Surf s;
   if (KIND(${K.wire})) { s = rudSurf(vec3(0.03), N); s.rough = 0.6; a = vU.w; }
   else if (KIND(${K.glass})) { s = rudSurf(vec3(0.02, 0.026, 0.026), faceforward(N, -V, N)); s.rough = 0.05; s.coat = 0.0; float f = pow(1.0 - abs(dot(N, V)), 5.0); a = 0.20 + 0.75 * f; }
-  else if (KIND(${K.mesh})) { vec2 q = vU.xy * 2.0, gx = dFdx(q) * 256.0, gy = dFdy(q) * 256.0; float l = clamp(0.25 * log2(max(dot(gx, gx), 1e-7) * max(dot(gy, gy), 1e-7)), 0.0, 5.0); t = textureLod(tLeaf, (vec2(256.0, 768.0) + clamp(fract(q), 0.004, 0.996) * 256.0) / vec2(2048.0, 1024.0), min(l, 4.0)); a = l > 2.0 ? mix(t.a, 0.24, clamp(l - 2.0, 0.0, 1.0)) : t.a; s = rudSurf(t.rgb, faceforward(N, -V, N)); s.rough = 0.45; s.metal = 0.5; }
+  else if (KIND(${K.mesh})) { vec2 q = vU.xy * 2.0, gx = dFdx(q) * 256.0, gy = dFdy(q) * 256.0; float l = clamp(0.25 * log2(max(dot(gx, gx), 1e-7) * max(dot(gy, gy), 1e-7)), 0.0, 5.0); t = textureLod(tLeaf, (vec2(256.0, 768.0) + clamp(fract(q), 0.004, 0.996) * 256.0) / vec2(2048.0, 1024.0), min(l, 4.0) - leafLess()); a = l > 2.0 ? mix(t.a, 0.24, clamp(l - 2.0, 0.0, 1.0)) : t.a; s = rudSurf(t.rgb, faceforward(N, -V, N)); s.rough = 0.45; s.metal = 0.5; }
   else if (KIND(${K.water})) { // threads and drops with nothing between them, thick in the middle and torn at the edges. vL: is it the rain?, across, down
     vec2 e = vL.yz * 2.0 - 1.0; bool rain = vL.x > 0.5; vec2 g = rain ? vec2(vL.y * 11.0 + floor(vV.z), vL.z * 4.5 + vV.z) : vec2(vL.y * 8.0, vL.z * 9.0 + vV.z * 2.0);
     float thread = 0.6 * spots(g) + 0.4 * spots(g * vec2(2.7, 2.3) + 5.0), thick = rain ? 0.86 * sqrt(max(1.0 - dot(e, e), 0.0)) : (1.0 - e.x * e.x) * (0.62 + 0.75 * vL.z) * smoothstep(0.0, 0.22, vL.z);

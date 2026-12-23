@@ -10,8 +10,8 @@ export const mixf = (a: number, b: number, t: number) => a * (b / a) ** t;
 export interface Place { gain: number; pan: number; bus: Bus; delay: number; d: number }
 export type SpotOpts = PlayOpts & { ref?: number; tag?: string };
 /** Families of takes: base name -> number of variants in the sprites. */
-export type Family = 'slab' | 'glass' | 'crunch' | 'clang' | 'knock' | 'brick' | 'wood' | 'beam' | 'block' | 'slosh' | 'pour' | 'thud' | 'fold' | 'trim' | 'rain' | 'whoomph' | 'tnt' | 'valve' | 'alien' | 'far' | 'zap' | 'bang' | 'whistle' | 'screech' | 'smash' | 'boomS' | 'boomM' | 'boomL';
-const TAKES: Record<Family, number> = { slab: 2, glass: 3, crunch: 5, clang: 2, knock: 3, brick: 2, wood: 3, beam: 3, block: 4, slosh: 2, pour: 2, thud: 3, fold: 4, trim: 3, rain: 3, whoomph: 2, tnt: 4, valve: 3, alien: 2, far: 2, zap: 2, bang: 2, whistle: 2, screech: 2, smash: 2, boomS: 3, boomM: 3, boomL: 3 };
+export type Family = 'slab' | 'glass' | 'crunch' | 'clang' | 'knock' | 'brick' | 'wood' | 'beam' | 'block' | 'slosh' | 'pour' | 'thud' | 'fold' | 'truck' | 'rain' | 'splish' | 'rend' | 'whoomph' | 'tnt' | 'valve' | 'alien' | 'far' | 'zap' | 'bang' | 'whistle' | 'screech' | 'smash' | 'boomS' | 'boomM' | 'boomL';
+const TAKES: Record<Family, number> = { slab: 3, glass: 3, crunch: 5, clang: 3, knock: 3, brick: 2, wood: 3, beam: 3, block: 4, slosh: 2, pour: 2, thud: 3, fold: 4, truck: 3, rain: 2, splish: 2, rend: 2, whoomph: 2, tnt: 4, valve: 3, alien: 2, far: 3, zap: 2, bang: 2, whistle: 2, screech: 2, smash: 2, boomS: 3, boomM: 3, boomL: 3 };
 
 export class Desk {
   readonly v: Voices; readonly cam = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
@@ -25,7 +25,13 @@ export class Desk {
   /** Next take of a family: never the same one twice in a row. */
   pick(base: Family): Sound { const n = TAKES[base], k = (this.turn[base] = ((this.turn[base] ?? Math.floor(this.rnd(0, n))) + 1 + (n > 2 ? Math.floor(this.rnd(0, n - 1)) : 0)) % n); return `${base}${k + 1}` as Sound; }
   loop(s: Sound, o?: LoopOpts): Loop { const l = new Loop(this.mix, this.a.sounds[s], o); this.loops.push(l); return l; }
-  one(s: Sound, now: number, o: PlayOpts = {}, tag: string = s): Voice | null { return this.v.play(this.a.sounds[s], now, o, tag); }
+  /** What the ear still has in it from the loudest thing of the last moments, and how crowded those moments were. A sound that starts far below that is only mud; in a crowd it has to be louder than what is there to be let in. That is the whole difference between a crash and a waterfall. */
+  private top = 0; private topAt = -9; private crowd = 0; private crowdAt = -9;
+  one(s: Sound, now: number, o: PlayOpts = {}, tag: string = s): Voice | null {
+    const S = this.a.sounds[s], level = (o.gain ?? 1) * S.gain, left = this.top * Math.exp(-Math.max(0, now - this.topAt) / 0.26), late = (o.delay ?? 0) > 0.15, free = o.bus === 'ui' || o.bus === 'hero' || (o.prio ?? 1) > 5;
+    if (!free) { this.crowd *= Math.exp(-(now - this.crowdAt) / 0.4); this.crowdAt = now; if (!late && level < left * (0.28 + 0.24 * Math.max(0, this.crowd - 0.6))) return null; this.crowd++; }
+    if (level > left && !late && o.bus !== 'ui') { this.top = level; this.topAt = now; } return this.v.play(S, now, o, tag);
+  }
   /** Straight to the front row: not muffled by slow motion or vacuum, not pushed down by explosions. */
   hero(s: Sound, now: number, gain: number, o: PlayOpts = {}): Voice | null { return this.one(s, now, { gain, bus: 'hero', prio: 6, ...o }); }
 
@@ -38,5 +44,5 @@ export class Desk {
   spot(s: Sound, p: Vec3, now: number, gain: number, o: SpotOpts = {}): Voice | null { const l = this.locate(p, o.ref); return this.one(s, now, { ...o, gain: gain * l.gain, pan: l.pan, bus: l.bus, delay: l.delay + (o.delay ?? 0) }, o.tag ?? s); }
   /** Everything off. */
   silence(now: number, tau = 0.02): void { this.v.clear(now, tau); for (const l of this.loops) l.stop(now, tau); }
-  reset(now: number): void { this.silence(now); this.last = {}; }
+  reset(now: number): void { this.silence(now); this.last = {}; this.top = this.crowd = 0; this.topAt = this.crowdAt = -9; }
 }

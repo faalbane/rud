@@ -1,0 +1,16 @@
+[
+  { "say": "LAUNCH works", "wait": "window.__ready === true", "ms": 150000 },
+  { "say": "the phone", "js": "({ gl: (() => { const g = document.getElementById('view').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)) : null; })(), card: window.__card, state: window.__rud.state(), inner: [innerWidth, innerHeight, devicePixelRatio], visual: [visualViewport.width, visualViewport.height], ua: navigator.userAgent, marks: performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', '), errs: window.__errs })" },
+  { "shot": "home", "mem": "home" },
+  { "say": "everything built", "wait": "performance.getEntriesByName('rud:ready').length > 0", "ms": 200000 },
+  { "shot": "home2", "regions": "home" },
+  { "say": "flight", "js": "window.__rud.autopilot('downtown', { place: 2 }).state", "pause": 6000 },
+  { "shot": "flight", "wait": "window.__rud.state().phase === 'approach'", "ms": 120000, "say": "dive" },
+  { "shot": "dive", "wait": "window.__rud.state().state === 'crash'", "ms": 60000, "say": "crash" },
+  { "pause": 2500, "shot": "crash", "mem": "crash" },
+  { "say": "tour", "wait": "/tour|invoice/.test(window.__rud.state().state)", "ms": 90000 },
+  { "shot": "tour" },
+  { "say": "invoice", "wait": "window.__rud.state().state === 'invoice'", "ms": 90000 },
+  { "pause": 1500, "shot": "invoice", "regions": "invoice" },
+  { "say": "frames", "js": "(() => { const b = window.__beat, s = [...b.at].sort((x, y) => x - y); return { frames: b.n, median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)], longest: b.longest }; })()" }
+]

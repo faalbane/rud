@@ -86,7 +86,7 @@ export class Hardware {
 
   /** Everything where it is right now. daylight = sun on the ground below, 0..1. */
   update(f: FrameCtx, eye: Eye, daylight: number): void {
-    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, moon = sim.world === 'moon', U = this.shared; U.uPlace.value.set(moon ? 0.02 : Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); if (moon) U.uEarth.value.set(0.30, 0.29, 0.27); else U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
+    this.jobs.shift()?.(); const { sim } = f, on = !!sim.globe, moon = sim.world === 'moon' && !((f.voyage ?? -1) >= 0), U = this.shared; U.uPlace.value.set(moon ? 0.02 : Math.sqrt(Math.max(0, 1 - 1 / ((1 + eye.e) * (1 + eye.e)))), sim.world === 'city' ? 1 : 0, f.time); if (moon) U.uEarth.value.set(0.30, 0.29, 0.27); else U.uEarth.value.set(0.36, 0.48, 0.66).multiplyScalar(0.06 + 0.94 * daylight); const T = sim.time - SIM_DT * (1 - f.alpha), c = f.camera.position; this.time = f.time;
     for (const t of this.things) {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
       const loose = ring && !on ? torn(sim) : null, nose = !!ring && sim.docked && !sim.rocket.wrecked; // `docked` stays true for the rest of the run, also when the ring has long gone its own way

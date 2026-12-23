@@ -1,6 +1,7 @@
 /** Price tags on leader lines: Burnout's best idea, applied to real estate. No two ever overlap, and none hangs off the edge of the screen. */
 import type { LedgerItem, SimView, Vec3 } from '../types.ts';
 import { money } from './format.ts';
+import { adjuster } from './invoice.ts';
 import { TAU, clamp, easeOut, lerp, text, type Ctx, type Rect, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -47,7 +48,7 @@ export class Flags {
   }
   tour(now: number, it: LedgerItem): void {
     const key = 't' + it.key; if (this.owner.has(key)) return;
-    this.add(key, now, { name: it.label, note: it.note ?? '', value: it.value, pos: [...it.pos], life: 5.5, hero: true, tour: true });
+    this.add(key, now, { name: it.label, note: adjuster.remark(it, 0) ?? '', value: it.value, pos: [...it.pos], life: 5.5, hero: true, tour: true });
     for (const o of this.list) if (!o.tour) o.touched = Math.min(o.touched, now - o.life);
   }
 
@@ -77,7 +78,7 @@ export class Flags {
         else { l.goal = goal; l.off = Number.isNaN(l.off) || l.alpha < 0.05 ? goal : l.off + (goal - l.off) * Math.min(1, dt * 9); if (!fits(l.off)) l.off = goal; st.take(l.bx - 4, ground - l.off - 3, l.tw + 9, bh + 7); st.take(ax - 3, ground - l.off + bh, 6, ay - ground + l.off - bh); n++; }
       }
       if (newest && !want && l.alpha < 0.05 && now - l.born > 0.1) { l.docked = true; l.side = 1; l.bx = st.ml; l.top = Math.max(st.mt, H * 0.115); while (l.top < H * 0.4 && !st.free(l.bx - 4, l.top - 3, l.tw + 9, bh + 7)) l.top += 8; l.alpha = 0; l.born = now; continue; }
-      const out = clamp((l.life + 0.35 - (now - l.touched)) / 0.35), lost = !want && (ground - l.off < 4 || !st.free(l.bx, ground - l.off, l.tw, bh, first)); // whoever lost its spot, or would be cut off by the edge, leaves at once
+      const out = clamp((l.life + 0.35 - (now - l.touched)) / 0.35), lost = !want && (ground - l.off < Math.max(4, roof - 2) /* under the total */ || !st.free(l.bx, ground - l.off, l.tw, bh, first)); // whoever lost its spot, or would be cut off by the edge, leaves at once
       l.alpha = want ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : lost ? 0 : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) { l.alpha = 0; continue; }
       l.top = ground - l.off; const from = l.top + (ax >= l.bx && ax <= l.bx + l.tw ? bh + 2 : 2), y = lerp(ay, from, easeOut((now - l.born) / 0.16));
       c.save(); c.globalAlpha *= l.alpha; c.strokeStyle = 'rgba(4,8,18,.55)'; c.lineWidth = 4; c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax, y); c.stroke(); c.strokeStyle = l.again ? '#ff9a6b' : '#fff'; c.lineWidth = newest ? 2.4 : 1.7; c.stroke();

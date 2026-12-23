@@ -63,32 +63,6 @@ def fall():
 def crumbs(n, seed, rate, lo, hi, tau, fall_, lift=0.0): return norm(grains(n, seed, rate, lambda q: (grit(np.exp(q.uniform(np.log(lo), np.log(hi))), q.uniform(*tau), q), q.lognormal(-0.6, 0.8)), False, lambda s: (min(1, s / lift) if lift else 1) * np.exp(-s / fall_)))
 
 
-def brick(seed):
-    """A wall reverting to its constituents: thump, then a lot of fired clay."""
-    n = secs(1.15); r = rng(seed); return fade(np.tanh(0.5 * sub(n, 130, 62, 0.03, 0.07, 2) + 0.55 * boom(n, seed, 2600, 260, 0.05, 0.09, 3) + 0.95 * crumbs(n, seed + 1, 95, 850, 3400, (0.004, 0.012), 0.26) + 0.6 * crumbs(n, seed + 2, 26, 300, 800, (0.01, 0.022), 0.3)), 0, 0.1)
-
-
-def wood(seed):
-    """Two-by-fours letting go one fibre at a time."""
-    n = secs(0.85); r = rng(seed); x = 0.45 * sub(n, 150, 78, 0.02, 0.05, 2); t = 0.0
-    for i in range(r.integers(5, 9)):
-        k = secs(0.16); f = r.uniform(230, 640); e = crack(k, int(r.integers(1e6)), r.uniform(0.0008, 0.0025), 6); g = r.uniform(0.55, 1) * 0.88 ** i
-        add(x, norm(modes(e, f * np.array([1, 1.63, 2.71, 4.05, 5.8]), [0.017, 0.013, 0.009, 0.006, 0.004], [1, 0.9, 0.7, 0.5, 0.35])) + 0.35 * e, t, g); t += r.uniform(0.012, 0.085)
-    return np.tanh((x + 0.5 * crumbs(n, seed + 1, 230, 1500, 6000, (0.0006, 0.002), 0.13)) * 1.15)
-
-
-def beam(seed):
-    """Structural steel, dropped."""
-    n = secs(1.3); r = rng(seed); e = np.zeros(n); t = 0.0
-    for g in (1, 0.5, 0.32, 0.2): k = secs(0.2); add(e, r.standard_normal(k) * exp_env(k, 0.0022), t, g); t += r.uniform(0.09, 0.2) * (0.6 + 0.4 * g)
-    f = r.uniform(96, 148) * np.array([1, 1.83, 2.71, 3.64, 5.2, 6.93, 9.1, 12.2, 16.4]); x = norm(modes(e, f, 0.4 / (1 + 0.32 * np.arange(9)), 1 / (1 + 0.16 * np.arange(9)))); return fade(np.tanh((x + 0.45 * sub(n, 140, 60, 0.03, 0.08, 2.2) + 0.3 * lp(e, 4500)) * 1.35), 0, 0.15)
-
-
-def block(seed):
-    """Reinforced concrete giving way: a dry crack and grit."""
-    n = secs(0.62); return np.tanh(0.8 * lp(crack(n, seed, 0.0032, 6), 6500, 2) + 0.75 * boom(n, seed + 1, 3800, 280, 0.045, 0.075, 3.5) + 0.4 * sub(n, 125, 62, 0.025, 0.05, 2) + 0.55 * crumbs(n, seed + 2, 130, 420, 2900, (0.003, 0.011), 0.13))
-
-
 def slosh(seed):
     """A tank that is not empty: hollow drum, then the contents changing their mind."""
     n = secs(1.0); r = rng(seed); e = r.standard_normal(n) * exp_env(n, 0.004); f = r.uniform(88, 118) * np.array([1, 1.51, 2.2, 3.1, 4.4, 6.3]); drum = norm(modes(e, f, [0.13, 0.1, 0.08, 0.055, 0.035, 0.02], [1, 0.9, 0.7, 0.55, 0.4, 0.25], bend=1 + 0.05 * np.sin(TAU * 5.5 * tline(n)) * np.clip(tline(n) * 6, 0, 1)))
@@ -108,50 +82,7 @@ def gush():
 def dough(): n = secs(0.42); return np.tanh(0.9 * sub(n, 140, 62, 0.03, 0.07, 1.6) + 0.6 * svf(noise(n, 1311), expseg(n, [(0, 900), (0.05, 260), (0.16, 620), (0.42, 180)]), 2.5) * seg(n, [(0, 1), (0.08, 0.35), (0.15, 0.7), (0.42, 0)]))
 
 
-def pour(seed):
-    """Forty floors' worth of rubble finding its angle of repose."""
-    n = secs(2.4); e = expseg(n, [(0, 0.05), (0.22, 1), (0.8, 0.55), (2.4, 0.01)]); low = noise(n, seed + 3, curve((24, -8), (52, 0), (130, -2), (420, -12), (2000, -34))) * flutter(n, seed + 4, 4, 13, 0.7, 0.1)
-    return fade(np.tanh(0.42 * low * e + 0.85 * crumbs(n, seed, 170, 130, 1500, (0.006, 0.024), 0.62, 0.2) + 0.4 * crumbs(n, seed + 1, 120, 1200, 4200, (0.002, 0.007), 0.8, 0.3) + 0.05 * noise(n, seed + 2, curve((800, -10), (3000, 0), (8000, -8))) * e), 0.004, 0.3)
-
-
-takes('brick', brick, (1321, 1331), db=-1); takes('wood', wood, (1341, 1352, 1363), db=-2); takes('beam', beam, (1371, 1382, 1399), db=-2); takes('block', block, (1391, 1402, 1407, 1418), db=-1); takes('slosh', slosh, (1411, 1423), db=-2); takes('pour', pour, (1431, 1447))
-
-
-# ───────────────────────────── cars into cars ─────────────────────────────
-# Three layers with several takes each, thrown together fresh every time: mass, metal, trim. The game never plays the same pile-up twice.
-def thud(seed):
-    n = secs(0.5); r = rng(seed); e = r.standard_normal(n) * exp_env(n, 0.006); f = r.uniform(74, 112) * np.array([1, 1.7, 2.6, 3.9, 5.6]); return np.tanh((0.75 * sub(n, r.uniform(150, 200), r.uniform(52, 68), 0.03, 0.075, 2.8) + 0.7 * boom(n, seed + 1, 2100, 190, 0.035, 0.07, 4) + 0.7 * norm(modes(e, f, [0.06, 0.05, 0.035, 0.025, 0.018]))) * 1.2)
-
-
-def fold(seed):
-    """Sheet steel past its yield point: buckles in stages, then tears along the seam."""
-    r = rng(seed); n = secs(0.78); f = np.sort(np.exp(r.uniform(np.log(230), np.log(3600), 26))); t = 0.0; e = np.zeros(n); snap = np.zeros(n)
-    for i in range(r.integers(7, 14)): k = secs(0.1); g = r.uniform(0.5, 1) * 0.9 ** i; add(e, r.standard_normal(k) * exp_env(k, r.uniform(0.002, 0.016)), t, g); add(snap, crack(k, int(r.integers(1e6)), r.uniform(0.001, 0.005), 5), t, g); t += r.uniform(0.008, 0.062)
-    sheet = norm(modes(e, f, r.uniform(0.01, 0.055, 26) * (600 / f) ** 0.25, r.uniform(0.3, 1, 26), bend=expseg(n, [(0, r.uniform(1.05, 1.25)), (0.3, 0.86), (0.78, 0.78)]))); q = r.uniform(48, 92) * expseg(n, [(0, 1.6), (0.35, 0.8), (0.78, 0.55)])
-    rip = np.clip(osc(q, 'saw') + 0.15, 0, 2) ** 2 * r.standard_normal(n) * seg(n, [(0, 0), (r.uniform(0.03, 0.12), 1), (0.35, 0.5), (0.7, 0)]); rip = norm(sum(svf(rip, c * expseg(n, [(0, 1.25), (0.6, 0.7)]), 5, 'bp') for c in (r.uniform(420, 720), r.uniform(1000, 1700), r.uniform(2100, 3100))))
-    return np.tanh((0.85 * sheet + 0.5 * hp(snap, 350, 2) + 0.6 * rip) * 1.25)
-
-
-def trim(seed):
-    """Headlights, bumpers, one hubcap."""
-    n = secs(0.8); r = rng(seed); plastic = norm(grains(n, seed, 60, lambda q: (grit(np.exp(q.uniform(np.log(650), np.log(2400))), q.uniform(0.003, 0.009), q), q.lognormal(-0.5, 0.7)), False, lambda s: np.exp(-s / 0.12)))
-    x = 0.7 * norm(grains(n, seed + 1, 260, shard, False, lambda s: np.exp(-s / 0.14) + 0.2 * np.exp(-((s - 0.4) / 0.12) ** 2))) + 0.6 * plastic + 0.35 * hp(r.standard_normal(n) * exp_env(n, 0.008), 1600)
-    k = secs(0.45); w = r.uniform(900, 1500); hub = sum(np.sin(TAU * w * m * tline(k)) * g for m, g in ((1, 1), (1.52, 0.6), (2.31, 0.4))) * exp_env(k, 0.12) * (0.55 + 0.45 * np.sin(TAU * np.cumsum(np.linspace(11, 26, k)) / SR)); add(x, hub, r.uniform(0.18, 0.3), 0.16); return np.tanh(x * 1.1)
-
-
-takes('thud', thud, (1501, 1512, 1523), db=0); takes('fold', fold, (1531, 1542, 1553, 1564), db=-1); takes('trim', trim, (1571, 1582, 1593), db=-3, pack='fx')
-
-
-def rain(seed):
-    """Window by window: whole sheets first, then what is left of them."""
-    n = secs(1.7); r = rng(seed); x = np.zeros(n); t = 0.0
-    for i in range(r.integers(4, 7)):
-        k = secs(0.5); e = r.standard_normal(k) * exp_env(k, 0.0012); f = r.uniform(620, 980) * np.array([1, 1.59, 2.43, 3.2, 4.6, 6.1]); g = r.uniform(0.5, 1)
-        add(x, 0.55 * norm(modes(e, f, 0.045 / (1 + 0.3 * np.arange(6)))) + 0.5 * hp(r.standard_normal(k) * exp_env(k, 0.007), 2200) + 0.95 * norm(grains(k, seed + 10 + i, 380, shard, False, lambda s: np.exp(-s / 0.075))), t, g); t += r.uniform(0.07, 0.24)
-    return fade(np.tanh(x + 0.5 * norm(grains(n, seed + 1, 130, shard, False, lambda s: min(1, s / 0.3) * np.exp(-max(0, s - 0.6) / 0.35)))), 0, 0.2)
-
-
-takes('rain', rain, (1601, 1622, 1643), db=-3, pack='fx')
+takes('slosh', slosh, (1411, 1423), db=-2)
 
 
 # ───────────────────────────── things that go off ─────────────────────────────

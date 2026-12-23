@@ -14,10 +14,10 @@ const s16 = (x: number): number => Math.round(Math.max(-1, Math.min(1, x)) * 327
 
 export class Store {
   readonly u: Uint32Array; readonly f: Float32Array; readonly buf: THREE.InstancedInterleavedBuffer; n = 0; readonly start: Uint32Array[] = []; readonly count: Uint16Array[] = []; readonly groupN = [0, 0, 0, 0];
-  private tmp: Uint32Array; private tf: Float32Array; private tg: Uint8Array; private tu: Uint16Array; private pagesUsed = 0; private head: Int32Array; private tail: Int32Array; private next: Int32Array; private fill: Uint8Array; private lo = 1e9; private hi = 0; readonly viewAt: number; readonly backAt: number; /** In view, the first `cast` of them near the crisp shadow map; behind the camera, the first `backCast` near it. */ seen = 0; cast = 0; back = 0; backCast = 0; lost = 0;
+  /** What was added and is not sorted yet: only there while a place is being loaded. */ private tmp = new Uint32Array(0); private tf = new Float32Array(0); private tg = new Uint8Array(0); private tu = new Uint16Array(0); private pagesUsed = 0; private head: Int32Array; private tail: Int32Array; private next: Int32Array; private fill: Uint8Array; private lo = 1e9; private hi = 0; readonly viewAt: number; readonly backAt: number; /** In view, the first `cast` of them near the crisp shadow map; behind the camera, the first `backCast` near it. */ seen = 0; cast = 0; back = 0; backCast = 0; lost = 0;
   constructor(readonly quads: number, readonly fixed: number, readonly pages: number, readonly view: number, readonly behind = 0) {
     const total = fixed + pages * PAGE + view + behind; this.u = new Uint32Array(total * W); this.f = new Float32Array(this.u.buffer); this.viewAt = fixed + pages * PAGE; this.backAt = this.viewAt + view; this.buf = new THREE.InstancedInterleavedBuffer(this.u, W); this.buf.setUsage(THREE.DynamicDrawUsage);
-    this.tmp = new Uint32Array(fixed * W); this.tf = new Float32Array(this.tmp.buffer); this.tg = new Uint8Array(fixed); this.tu = new Uint16Array(fixed); for (let g = 0; g < GROUPS; g++) { this.start.push(new Uint32Array(UNITS)); this.count.push(new Uint16Array(UNITS)); }
+    for (let g = 0; g < GROUPS; g++) { this.start.push(new Uint32Array(UNITS)); this.count.push(new Uint16Array(UNITS)); }
     this.head = new Int32Array(UNITS).fill(-1); this.tail = new Int32Array(UNITS).fill(-1); this.next = new Int32Array(pages).fill(-1); this.fill = new Uint8Array(pages);
   }
   /** Geometry whose first instance is number `at` of the buffer. */
@@ -27,7 +27,7 @@ export class Store {
   }
 
   // ── filling ──
-  begin(): void { this.n = 0; this.seen = this.cast = this.back = this.backCast = this.lost = 0; }
+  begin(): void { if (!this.tmp.length) { this.tmp = new Uint32Array(this.fixed * W); this.tf = new Float32Array(this.tmp.buffer); this.tg = new Uint8Array(this.fixed); this.tu = new Uint16Array(this.fixed); } this.n = 0; this.seen = this.cast = this.back = this.backCast = this.lost = 0; }
   private static write(u: Uint32Array, f: Float32Array, o: number, a0: number, a1: number, a2: number, a3: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, qx: number, qy: number, qz: number, qw: number): void {
     u[o] = a0; u[o + 1] = a1; u[o + 2] = a2; u[o + 3] = a3; f[o + 4] = x; f[o + 5] = y; f[o + 6] = z; f[o + 7] = sx; f[o + 8] = sy; f[o + 9] = sz; u[o + 10] = s16(qx) | (s16(qy) << 16); u[o + 11] = s16(qz) | (s16(qw) << 16);
   }
@@ -41,7 +41,7 @@ export class Store {
       const st = this.start[g], ct = this.count[g]; st.fill(0); ct.fill(0); const o0 = o; let last = -1;
       for (let i = 0; i < n; i++) { if (tg[i] !== g) continue; const k = tu[i]; if (k !== last) { st[k] = o; last = k; } ct[k]++; const a = i * W, b = o * W; for (let j = 0; j < W; j++) u[b + j] = tmp[a + j]; o++; } this.groupN[g] = o - o0; yield;
     }
-    this.reset(); this.buf.addUpdateRange(0, n * W); this.buf.needsUpdate = true;
+    this.tmp = new Uint32Array(0); this.tf = new Float32Array(0); this.tg = new Uint8Array(0); this.tu = new Uint16Array(0); this.reset(); this.buf.addUpdateRange(0, n * W); this.buf.needsUpdate = true;
   }
 
   // ── what the crash adds ──
