@@ -9,9 +9,9 @@ import { slam, slamWidth, type SlamStyle } from './slam.ts';
 
 const name = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
 interface Thing { x: number; y: number; z: number; r: number; d: number; name: string; price: string; style: SlamStyle; }
-interface Goal { id: number; x: number; y: number; z: number; r: number; label: string; }
+interface Goal { id: number; x: number; y: number; z: number; r: number; label: string; /** Beside the arrow, where a phone has no room. */ short: string; }
 /** What it is worth to go there for it, and what it says over it. */
-const WORTH: Partial<Record<PickupType, readonly [number, string]>> = { x4: [5, 'EVERYTHING ×4'], x2: [4, 'EVERYTHING ×2'], crashbreaker: [4, 'FREE CRASHBREAKER'], cash: [3, 'CASH'] };
+const WORTH: Partial<Record<PickupType, readonly [number, string, string]>> = { x4: [5, 'EVERYTHING ×4', '×4'], x2: [4, 'EVERYTHING ×2', '×2'], crashbreaker: [4, 'FREE CRASHBREAKER', 'BLAST'], cash: [3, 'CASH', 'CASH'] };
 interface Hoop { x: number; y: number; r: number }
 interface Wave { lead: number; n: number; at: number; label: string; pos: Vec3; }
 /** Seconds a warning stays. */
@@ -61,31 +61,37 @@ export class Tags {
     c.restore();
   }
   private hand = [0, 0];
-  private goal: Goal | null = null; private look = 0; private goalA = 0;
+  private goal: Goal | null = null; private look = 0; private goalA = 0; private behind = false;
   /** Where to with it? The best thing within reach: a multiplier, a crashbreaker, cash, a tank that has not gone up yet. Its name over it, or an arrow at the border that points there, in white: gold is what belongs to the wreck. One at a time, and never while something louder is going on. */
   goals(c: Ctx, st: Stage, f: HudFrame, now: number): void {
     const { sim } = f, P = f.push, on = !!P && sim.rocket.live && sim.world !== 'moon' && sim.crashLeft < 12.6 && sim.crashLeft > 1.2; if (!on) { this.goal = null; this.goalA = 0; return; }
     const { x: X, z: Z } = P.at, h = sim.aim ?? 0, C = Math.cos(h), S = Math.sin(h), hx = C * this.hand[0] - S * this.hand[1], hz = -S * this.hand[0] - C * this.hand[1];
     if (now > this.look || now < this.look - 1) { // four times a second is enough
-      this.look = now + 0.25; let best: Goal | null = null, top = 0; const see = (id: number, x: number, y: number, z: number, r: number, w: number, reach: number, label: string): void => { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz); if (d > reach || d < 7) return; let v = (w / (d + 30)) * (1 + 0.7 * ((dx * hx + dz * hz) / d)); if (this.goal?.id === id) v *= 1.45; if (v > top) { top = v; best = { id, x, y, z, r, label }; } };
-      for (const p of sim.layout.pickups) if (p.stage === 'crash' && !sim.pickupTaken[p.id] && p.type !== 'heartbreaker' && WORTH[p.type]) see(p.id, p.x, p.y, p.z, 5, WORTH[p.type]![0], 135, WORTH[p.type]![1]);
+      this.look = now + 0.25; let best: Goal | null = null, top = 0; const E = f.camera.matrixWorld.elements, ex = E[12], ey = E[13], ez = E[14];
+      const bait = (x: number, y: number, z: number): boolean => sim.layout.pickups.some((h) => { if (h.type !== 'heartbreaker' || h.stage !== 'crash' || sim.pickupTaken[h.id]) return false; const ax = x - ex, ay = y - ey, az = z - ez, t = ((h.x - ex) * ax + (h.y - ey) * ay + (h.z - ez) * az) / (ax * ax + ay * ay + az * az + 1); return t > 0.05 && t < 0.98 && Math.hypot(ex + ax * t - h.x, ey + ay * t - h.y, ez + az * t - h.z) < 5; }); // nobody is sent through the one that takes half
+      const see = (id: number, x: number, y: number, z: number, r: number, w: number, reach: number, label: string, short = label): void => { const dx = x - X, dz = z - Z, d = Math.hypot(dx, dz); if (d > reach || d < 7 || bait(x, y, z)) return; let v = (w / (d + 30)) * (1 + 0.7 * ((dx * hx + dz * hz) / d)); if (this.goal?.id === id) v *= 1.45; if (v > top) { top = v; best = { id, x, y, z, r, label, short }; } };
+      for (const p of sim.layout.pickups) if (p.stage === 'crash' && !sim.pickupTaken[p.id] && p.type !== 'heartbreaker' && WORTH[p.type]) see(p.id, p.x, p.y, p.z, 5, WORTH[p.type]![0], 135, WORTH[p.type]![1], WORTH[p.type]![2]);
       for (const s of sim.layout.structures) if (s.explosive && (s.explosive.radius >= 18 || s.explosive.power >= 1) && sim.cellAlive[s.cell0]) see(-1 - s.id, s.x, s.y + s.ny * s.sy * 0.5, s.z, Math.max(3, Math.min(9, s.nx * s.sx * 0.5)), 1.5, 95, name(s.name));
-      if ((best as Goal | null)?.id !== this.goal?.id) this.goalA = 0; this.goal = best;
+      if ((best as Goal | null)?.id !== this.goal?.id) this.goalA = 0; this.goal = best; const B = best as Goal | null; this.behind = !!B && !P.sees(B.x, B.y, B.z);
     }
     const g = this.goal; if (!g) return; this.goalA = Math.min(1, this.goalA + st.dt * 5); const a = this.goalA * clamp((sim.crashLeft - 1.2) * 2), { W, H, q, dpr } = st, z = Math.max(16, 2.9 * q), w = slamWidth(g.label, { weight: 700 }) * z, V = f.camera.matrixWorldInverse.elements, vx = V[0] * g.x + V[4] * g.y + V[8] * g.z + V[12], vz = V[2] * g.x + V[6] * g.y + V[10] * g.z + V[14], front = st.project(g.x, g.y, g.z), beat = CALM ? 0.5 : 0.5 + 0.5 * Math.sin(now * 6);
     if (front && st.x > W * 0.06 && st.x < W * 0.94 && st.y > H * 0.06 && st.y < H * 0.86) {
       const px = st.x, py = st.y, b = clamp((g.r * 1.2 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, 11, H * 0.12) * (1 + 0.6 * (1 - easeOut(this.goalA)) + 0.06 * beat), y = py - b - z * 0.45, x = clamp(px, st.ml + w / 2, W - st.mr - w / 2);
+      if (this.behind) { // behind a house: its name and an arrow that says "there", no frame round a wall
+        if (!st.free(x - w / 2, py - z * 1.5, w, z * 1.8)) return; c.save(); c.globalAlpha *= a * 0.9; slam(c, dpr, g.label, x, py - z * 0.5, z, 'sign', { align: 'center', weight: 700 }); c.beginPath(); const t = z * 0.3, v = py - z * 0.1 + beat * z * 0.12; c.moveTo(px - t, v); c.lineTo(px + t, v); c.lineTo(px, v + t * 1.1); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); c.restore(); st.take(x - w / 2, py - z * 1.5, w, z * 1.9); return;
+      }
       c.save(); c.globalAlpha *= a; c.beginPath(); corners(c, px, py, b, b * 0.4); cased(c, '#fff', 2.4, 'rgba(3,11,28,.6)'); if (y - z > st.mt && st.free(x - w / 2, y - z, w, z * 1.2)) { slam(c, dpr, g.label, x, y, z, 'sign', { align: 'center', weight: 700 }); st.take(x - w / 2, y - z, w, z * 1.25); } c.restore(); st.take(px - b, py - b, b * 2, b * 2); return;
     }
     // not in the picture: an arrow at the side it lies on
-    const right = vx > 0, y = H * (st.tall ? 0.42 : 0.5) + (vz > 0 ? H * 0.12 : 0), s = z * 0.62, x = right ? W - st.mr - s : st.ml + s, tx = right ? x - s * 1.5 : x + s * 1.5; if (!st.free(right ? tx - w : x - s, y - z, w + s * 2.5, z * 2)) return;
-    c.save(); c.globalAlpha *= a * (0.65 + 0.35 * beat); c.beginPath(); const e = right ? 1 : -1; c.moveTo(x + e * s * 0.7, y); c.lineTo(x - e * s * 0.45, y - s); c.lineTo(x - e * s * 0.1, y); c.lineTo(x - e * s * 0.45, y + s); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); slam(c, dpr, g.label, tx, y + z * 0.36, z, 'sign', { align: right ? 'right' : 'left', weight: 700 }); c.restore(); st.take(right ? tx - w : x - s, y - z, w + s * 2.5, z * 2);
+    const word = st.tall ? g.short : g.label, long = slamWidth(word, { weight: 700 }) * z, right = vx > 0, y = H * (st.tall ? 0.42 : 0.5) + (vz > 0 ? H * 0.12 : 0), s = z * 0.62, x = right ? W - st.mr - s : st.ml + s, tx = right ? x - s * 1.5 : x + s * 1.5; if (!st.free(right ? tx - long : x - s, y - z, long + s * 2.5, z * 2)) return;
+    c.save(); c.globalAlpha *= a * (0.8 + 0.2 * beat); c.beginPath(); const e = right ? 1 : -1; c.moveTo(x + e * s * 0.7, y); c.lineTo(x - e * s * 0.45, y - s); c.lineTo(x - e * s * 0.1, y); c.lineTo(x - e * s * 0.45, y + s); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); slam(c, dpr, word, tx, y + z * 0.36, z, 'sign', { align: right ? 'right' : 'left', weight: 700 }); c.restore(); st.take(right ? tx - long : x - s, y - z, long + s * 2.5, z * 2);
   }
-  /** "40 CARS": over the one in front, until it is there. */
+  /** "40 CARS": over the one in front, until it is there; at the border with an arrow while they are not in the picture. */
   traffic(c: Ctx, st: Stage, f: HudFrame, now: number): void {
     const { W, H, q, dpr } = st, z = Math.max(17, 3.3 * q); for (const w of this.waves) { // only the warning: once they are in the picture they speak for themselves
-      const age = now - w.at; if (age > WARN) continue; const body = f.sim.bodies.find((b) => b.kind === 'vehicle' && b.ref === w.lead); if (body) { w.pos[0] = body.pos[0]; w.pos[1] = body.pos[1]; w.pos[2] = body.pos[2]; } const front = st.project(w.pos[0], w.pos[1] + 4.5, w.pos[2]), label = (w.label || `${w.n} vehicles`).toUpperCase(), sz = Math.min(z, (W * 0.5) / slamWidth(label)), tw = slamWidth(label) * sz, x = clamp(front ? st.x : W / 2, st.ml + tw / 2, W - st.mr - tw / 2), y = clamp(front ? st.y - sz * 0.8 : H * 0.62, H * 0.3, H * 0.74), a = Math.min(1, age * 7) * clamp((WARN - age) / 0.3); if (!st.free(x - tw / 2, y - sz, tw, sz * 1.5)) continue; st.take(x - tw / 2, y - sz, tw, sz * 1.8);
-      c.save(); c.globalAlpha *= a; const pop = 1 + 0.4 * (1 - easeOut(age / 0.18)); slam(c, dpr, label, x, y, sz * pop, 'sign', { align: 'center' }); c.beginPath(); const s = sz * 0.3, dy = y + sz * 0.32 + (CALM ? 0 : Math.abs(Math.sin(now * 7)) * sz * 0.14); c.moveTo(x - s, dy); c.lineTo(x + s, dy); c.lineTo(x, dy + s * 1.1); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = GOLD; c.fill(); c.restore();
+      const age = now - w.at; if (age > WARN) continue; const body = f.sim.bodies.find((b) => b.kind === 'vehicle' && b.ref === w.lead); if (body) { w.pos[0] = body.pos[0]; w.pos[1] = body.pos[1]; w.pos[2] = body.pos[2]; } const front = st.project(w.pos[0], w.pos[1] + 4.5, w.pos[2]), label = (w.label || `${w.n} vehicles`).toUpperCase(), sz = Math.min(z, (W * 0.5) / slamWidth(label)), tw = slamWidth(label) * sz, V = f.camera.matrixWorldInverse.elements, P = w.pos, vx = V[0] * P[0] + V[4] * P[1] + V[8] * P[2] + V[12], vz = V[2] * P[0] + V[6] * P[1] + V[10] * P[2] + V[14], side = (front && st.x > W * 0.05 && st.x < W * 0.95) || (!front && Math.abs(vx) < vz * 0.6) ? 0 : vx > 0 ? 1 : -1; /* where they come from: 0 = in the picture, or from behind the lens */ if (side && !f.push) continue; // in a film nobody can go there
+      const x = side ? (side > 0 ? W - st.mr - tw / 2 - sz * 0.9 : st.ml + tw / 2 + sz * 0.9) : clamp(front ? st.x : W / 2, st.ml + tw / 2, W - st.mr - tw / 2), y = side ? H * 0.56 : clamp(front ? st.y - sz * 0.8 : H * 0.62, H * 0.3, H * 0.74), a = Math.min(1, age * 7) * clamp((WARN - age) / 0.3); if (!st.free(x - tw / 2, y - sz, tw, sz * 1.5)) continue; st.take(x - tw / 2, y - sz, tw, sz * 1.8);
+      c.save(); c.globalAlpha *= a; const pop = 1 + 0.4 * (1 - easeOut(age / 0.18)); slam(c, dpr, label, x, y, sz * pop, 'sign', { align: 'center' }); c.beginPath(); const s = sz * 0.3, hop = CALM ? 0 : Math.abs(Math.sin(now * 7)) * sz * 0.14; if (side) { const ax = x + side * (tw / 2 + sz * 0.3 + hop), ay = y - sz * 0.36, S = s * 1.35; c.moveTo(ax, ay - S); c.lineTo(ax, ay + S); c.lineTo(ax + side * S * 1.1, ay); } else { const dy = y + sz * 0.32 + hop; c.moveTo(x - s, dy); c.lineTo(x + s, dy); c.lineTo(x, dy + s * 1.1); } c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = GOLD; c.fill(); c.restore();
     }
   }
 }
