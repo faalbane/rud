@@ -25,7 +25,7 @@ export function createAudio(ctx: BaseAudioContext, assets?: Assets, tap?: (mix: 
   return {
     output: hush,
     update(f, now) { e.update(f, now); },
-    ui(s) { e.ui(s, ctx.currentTime); },
+    ui(s, now = ctx.currentTime) { e.ui(s, now); },
     setMuted(m) { if (m === muted) return; muted = m; hush.gain.cancelScheduledValues(ctx.currentTime); hush.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.02); },
     reset(now) { e.reset(now); },
   };
@@ -70,7 +70,7 @@ class Engine {
     if (scene === 'doom') { this.trip.doom(f, now); return; } // nothing else matters now
     for (const e of f.events) this.on(e, f, now, moon); this.wreck.settle(sim, now, dt, this.slow);
     this.flight(f, now, dt, scene); this.wreck.update(f, now, dt, scene, this.slow, moon ? -1 : this.crashT, scene === 'approach' || scene === 'crash'); if (!moon) this.chorus(f, now, scene);
-    if (scene === 'docking') this.trip.docking(sim, now, dt); else if (moon && (scene === 'lunar' || scene === 'crash')) this.trip.lunar(sim, now, dt, scene === 'crash'); else { this.trip.rest(now, scene); if (scene === 'approach' || scene === 'crash') this.trip.flyby(sim, now, dt); }
+    if (scene === 'docking') this.trip.docking(sim, now, dt); else if (moon && (scene === 'lunar' || scene === 'crash')) this.trip.lunar(sim, now, dt, scene === 'crash'); else { this.trip.rest(now, scene, dt); if (scene === 'approach' || scene === 'crash') this.trip.flyby(sim, now, dt); }
     if (scene === 'orbit' || scene === 'entry' || scene === 'approach') this.trip.towing(sim, now, dt, scene === 'orbit'); if (scene === 'orbit') this.trip.leaving(sim, now);
     if (this.music > 0 && (this.music -= dt) <= 0 && scene === 'orbit') this.launch(now, 0.35);
     if (this.award && now >= this.awardAt) { d.hero(`medal${this.award}` as Sound, now, 0.6 + 0.08 * this.award, { prio: 8 }); mix.duck(now, 0.3 + 0.08 * this.award, 0.45, 0.5); this.award = 0; this.awardAt = now + 0.9; }
@@ -82,7 +82,7 @@ class Engine {
   private enter(scene: string, now: number, moon: boolean, sim: SimView): void {
     const was = this.scene, S = this.score, G = sim.globe; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece
     if (scene === 'docking' || scene === 'lunar' || scene === 'doom' || (scene === 'approach' && this.special)) void this.a.want('pads').catch(() => {});
-    if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9); this.mix.musicCut.jump(900, now); }
+    if (scene === 'menu') { S.hit(now, 0.36, 0, 0.9); this.mix.musicCut.jump(1300, now); }
     else if (scene === 'orbit') { if (was === 'docking') this.music = 3.4; else { this.launch(now, 0.35); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } } } // who starts above the roofs has no countdown
     else if (scene === 'approach') { S.hit(now, 0.26, 0.3); this.mix.musicCut.jump(20000, now); }
     else if (scene === 'docking') { S.stop(now, 0.1); this.mix.musicCut.jump(420, now); }

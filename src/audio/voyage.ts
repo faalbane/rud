@@ -111,6 +111,9 @@ export class Voyage {
     this.cue('worldhit', T.hit, t, now, 1.15); this.cue('worldend', T.brk, t, now, 1.85); this.cue('ding', T.floor, t, now, 0.5);
     if (t > T.floor + 0.75) { if (!this.lift) { this.lift = true; mix.musicCut.jump(2300, now); } this.score.hold(now, 0.27); } // the smallest loudspeaker in the universe
   }
-  /** Position of the organ and pads outside their own scenes: off. */
-  rest(now: number, scene: string): void { const L = this.loops; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, 0); } L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0); }
+  /** Organ and pads outside their own scenes: off. On the opening screen somebody has left the ship's door open. */
+  rest(now: number, scene: string, dt: number): void {
+    const L = this.loops, home = scene === 'menu'; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, home ? 0.11 : 0, 1, 1200); } if (home && (this.call -= dt) <= 0) { this.call = this.d.rnd(13, 24); this.d.one(this.d.pick('radio'), now, { gain: 0.13, bus: 'hero', prio: 1, pan: 0.35 }); }
+    L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0);
+  }
 }

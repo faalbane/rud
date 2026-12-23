@@ -103,7 +103,7 @@ export interface AudioFrame {
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
   update(f: AudioFrame, now: number): void;
-  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print'): void;
+  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now?: number): void;
   setMuted(m: boolean): void;
   reset(now: number): void;
   readonly output: AudioNode;
