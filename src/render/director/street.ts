@@ -6,7 +6,7 @@ import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
 
 /** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
-const W = 9, MOST = 420;
+const W = 9, MOST = 1400;
 export class Street {
   private a = new Float64Array(W * MOST); /** Boxes in the list. */ n = 0;
   private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number, tree = 0): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; A[k + 8] = tree; }
@@ -26,6 +26,8 @@ export class Street {
     for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m || y < A[k + 6] - m) continue; const dx = x - A[k], dz = z - A[k + 1], c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
     return top;
   }
+  /** Length of the longest thing on wheels (or in pieces) that has its middle within r metres of the point; 5 if there is none. */
+  longest(x: number, z: number, r: number): number { const A = this.a; let l = 5; for (let i = 0, k = 0; i < this.n; i++, k += W) if (!A[k + 8] && A[k + 5] > 1 && Math.hypot(A[k] - x, A[k + 1] - z) < r + A[k + 5]) l = Math.max(l, A[k + 5] * 2); return l; }
   /** Is the point in the crown of a tree? */
   leaves(x: number, y: number, z: number, m: number): boolean {
     const A = this.a; for (let i = 0, k = 0; i < this.n; i++, k += W) if (A[k + 8] && y < A[k + 7] + m && y > A[k + 6] - m && Math.abs(x - A[k]) < A[k + 4] + m && Math.abs(z - A[k + 1]) < A[k + 5] + m) return true; return false;
@@ -48,10 +50,10 @@ export class Street {
     }
     return Math.min(1.5, sum);
   }
-  /** Large things in the first metres, beside the line of sight too: a hedge in the corner of the frame is a black blob. half = tangent of half the horizontal angle of view. */
+  /** Things in the first metres, beside the line of sight too: a hedge in the corner of the frame is a black blob, a lamp post in the middle cuts it in two. half = tangent of half the horizontal angle of view. */
   corner(p: THREE.Vector3, to: THREE.Vector3, half: number): number {
     const A = this.a, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l; let sum = 0;
-    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; if (Math.abs(x * dz - z * dx) < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5; }
+    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; const a = Math.abs(x * dz - z * dx); if (a < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5 + (a < f * 0.16 + r ? 0.9 : 0); }
     return Math.min(1.5, sum);
   }
 }

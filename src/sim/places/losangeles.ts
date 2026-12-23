@@ -38,6 +38,8 @@ function dress(b: Builder): void {
   const quay = CITY.SHORE_Z - b.centre(0, 7)[1]; for (let i = 0; i < 3; i++) b.add('crane', -20 + i * 64, quay - 12, 1, 7, 2, 7, 8, 9, { name: 'Gantry Crane', note: 'Lead time: 4 years', hero: i === 1 });
   b.add('ship', 40, quay + 30, 22, 3, 4, 8, 6.5, 7, { name: 'Container Ship', note: 'Still faster than the canal', hero: true, y: -3, mask: (ix, iy) => iy < 2 || ix > 18 }); for (let i = 0; i < 6; i++) b.car('forklift', -26 + i * 24, 26, b.rng.range(0, 6)); b.zone('port', 'PORT', 'Free shipping', 0, 0, 70, 0.55, 'port');
   b.at(0, 0).zone('freeway', 'FREEWAY', 'Rush hour', 40, CITY.FREEWAY_Z, 60, 0.7, 'car'); for (let k = 0; k < 46; k++) b.prop('palm', -540 + k * 24, CITY.SHORE_Z - 13, 0, 0.9 + 0.3 * ((k * 7) % 5) / 5);
+  // somebody lives in the wooded hills west of town and would like to be left alone
+  b.at(0, 0); b.biped = { x: -1168, y: b.ground(-1168, -446), z: -446, yaw: 0.7, r: 60, value: 1_250, label: 'Blurry Photograph, Sold to Tabloid', note: 'Unconfirmed large biped. Annoyed.' };
   // up in the air, on the way in from the desert
   b.air('weatherballoon', 1010, 860, -330); b.air('weatherballoon', 760, 660, -180); b.air('blimp', 330, 400, -40, 0.5); b.air('banner', 470, 330, -210, 1.2); for (let k = 0; k < 9; k++) b.air('drone', 420 - (k % 2) * 40, 230 + (k % 3) * 18, -200 + k * 36);
 }
@@ -54,6 +56,6 @@ export const LOS_ANGELES: Place = {
     roads: [{ kind: 'elevated', axis: 0, line: CITY.FREEWAY_Z, lo: -560, hi: 560, y: CITY.FREEWAY_Y, width: CITY.FREEWAY_W, lanes: 6, name: 'Elevated Freeway' }],
   },
   x0: CITY.X0, z0: CITY.Z0, palms: true, flow: { 0: 'all', 2: 'all' }, queues: [[0, 4, 3, 6, 0.9], [2, 9, 1, 6, 0.62], [2, 6, 2, 4, 0.6], [2, 3, 2, 3, 0.5]],
-  signs: { course: 246, cash: [[-96, 9, 0], [240, 20, 96]], x2: [96, 14, -48], x4: [-144, 26, -96], heartbreaker: [-144, 9, -48], crashbreaker: [48, 9, 96] },
+  signs: { course: 246, cash: [[0, 8, 0], [240, 20, 96]], x2: [-96, 8, 0], x4: [96, 8, -128], heartbreaker: [96, 8, -98], crashbreaker: [144, 8, 0] },
   dress,
 };

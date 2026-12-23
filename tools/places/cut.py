@@ -21,13 +21,13 @@ from scipy import ndimage as nd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 N, CELL, FINE = 128, 25.0, 5.0            # samples, metres apart, metres per pixel while working
-# dry, wet: circles (x, z, r) on top of the block map. rivers: width and course, for those that are too narrow for samples 25 m apart once they are squeezed. lift: how much of the real relief is left (1 = as steep as in nature, squeezed like everything else). rugged: hills where the picture is rugged, metres.
+# dry, wet: circles (x, z, r) on top of the block map. rivers: width and course, for those that are too narrow for samples 25 m apart once they are squeezed. rings: a wood in a circle (x, z, r, width) with nothing but fields inside. lift: how much of the real relief is left (1 = as steep as in nature, squeezed like everything else). rugged: hills where the picture is rugged, metres.
 SHAPE = {
     'losangeles': dict(lift=1.6, rugged=0, flat=[(-1587, 456, 1587, 1700, 'sea')], hills=[(1215, -330, 460, 70), (-1230, -520, 420, 60)]),
     'newyork': dict(dry=[(-143, 1020, 40), (356, 520, 32), (124, 536, 32)], lift=1.0),
     'sandiego': dict(lift=1.6),
     'nevada': dict(lift=1.0, rugged=150),
-    'cern': dict(lift=1.0),
+    'cern': dict(lift=1.0, rings=[(92, -458, 467, 60)]),
     'paris': dict(lift=1.0, rivers=[(74, [(-430, 590), (-582, 582), (-700, 473), (-736, 273), (-727, 91), (-655, -182), (-509, -327), (-400, -491), (-309, -582), (-182, -690), (91, -836), (382, -1000), (700, -1600)]), (74, [(770, 260), (818, 330), (982, 491), (1200, 640), (1700, 900)])]),
     'tokyo': dict(lift=0.5),
 }
@@ -42,7 +42,7 @@ def place(name):
 
 def main(data, name, picture=None):
     d, x0, z0 = place(name)
-    s = {'dry': [], 'wet': [], 'rivers': [], 'lift': 1.0, 'rugged': 0, 'flat': [], 'hills': [], **SHAPE.get(name, {})}
+    s = {'dry': [], 'wet': [], 'rivers': [], 'rings': [], 'lift': 1.0, 'rugged': 0, 'flat': [], 'hills': [], **SHAPE.get(name, {})}
     z = np.load(f'{data}/{name}_41.npz')
     a, c, (w, so, e, n) = z['a'], z['c'], z['b']
     M = int(2 * 1600 / FINE)
@@ -121,6 +121,10 @@ def main(data, name, picture=None):
     kinds[..., 0] = np.where(land, 0, 9)
     cov = kinds.argmax(-1)
     cov = np.where(land & (cov == 0), 1, cov)
+    for (cx, cz, r, width) in s['rings']:
+        away = np.hypot(X - cx, Z - cz) - r
+        cov = np.where(land & (away < 60) & (cov == 2), 4, cov)
+        cov = np.where(land & (np.abs(away) < width / 2), 2, cov)
     legend = d['legend']
     for j, r in enumerate(rows):
         for i, ch in enumerate(r):

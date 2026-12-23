@@ -43,6 +43,16 @@ function fill(b: Builder, r: Recipe, col: number, row: number): void {
   }
 }
 
+/** What people put along the water, on whatever is dry of a ',' block: a car park, a row of sheds, or a promenade. */
+function quay(b: Builder, col: number, row: number): void {
+  const rng = b.luck(col + 1, row + 1), [x, z] = b.centre(col, row), dry: [number, number][] = [], all = (dx: number, dz: number, m: number) => [[0, 0], [8, 8], [8, -8], [-8, 8], [-8, -8]].every(([u, v]) => !b.wet(x + dx + u, z + dz + v, m)); b.at(x, z);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const dx = -25.5 + i * 17, dz = -25.5 + j * 17; if (all(dx, dz, 7)) dry.push([dx, dz]); }
+  const what = b.def.traffic.mix.rv && b.def.light === 'desert' ? 2 : rng.next() < 0.45 ? 0 : rng.chance(0.55) ? 1 : 2;
+  const free = (cx: number, cz: number, w: number) => { for (let i = -2; i <= 2; i++) for (const dz of [-12, 0, 12]) { const [px, pz] = b.to(cx + (i * w) / 4, cz + dz); if (b.taken(px, pz, 7)) return false; } return true; };
+  if (what === 1 && b.structures.length < 285) for (const j of [0, 2]) { const row_ = dry.filter(([, dz]) => Math.abs(dz + 25.5 - j * 17) < 1), below = dry.filter(([, dz]) => Math.abs(dz + 25.5 - (j + 1) * 17) < 1); if (row_.length > 2 && below.length > 2) { const x0 = Math.max(row_[0][0], below[0][0]) - 8, x1 = Math.min(row_[row_.length - 1][0], below[below.length - 1][0]) + 8; if (x1 - x0 > 32 && b.cells < 16_800 && free((x0 + x1) / 2, -17 + j * 17, x1 - x0)) b.bldg('warehouse', (x0 + x1) / 2, -17 + j * 17, x1 - x0, 24, rng.range(8, 12), {}, 9); } }
+  for (const [dx, dz] of dry) if (what === 2) { for (let k = 0; k < 2; k++) b.prop(b.place.palms ? 'palm' : 'tree', dx + rng.range(-7, 7), dz + rng.range(-7, 7), rng.range(0, 6), rng.range(0.9, 1.5)); if (rng.chance(0.3)) b.prop(rng.chance(0.6) ? 'bench' : 'umbrella', dx + rng.range(-6, 6), dz + rng.range(-6, 6), rng.range(0, 6)); } else b.lot(what ? YARD : COMMUTER, dx, dz, what ? 2 : 5, what ? 1 : 2, what ? 7 : 3.1, 8, what ? 0.35 : 0.42);
+}
+
 export function* generate(p: Place, land: LandField): Generator<void, PlaceLayout, void> {
   const b = new Builder(p, land), d = p.def, g = b.grid; let work = 0;
   p.dress(b); yield;
@@ -61,7 +71,8 @@ export function* generate(p: Place, land: LandField): Generator<void, PlaceLayou
     const o = s.axis === 0 ? g.x0 : g.z0, end = o + (s.axis === 0 ? g.cols : g.rows) * 96; for (const e of [s.lo, s.hi]) if (e > o - 90 && e < end + 90) b.tunnels.push(e === s.lo ? { axis: s.axis, line: s.line, lo: e - 10, hi: e + 26 } : { axis: s.axis, line: s.line, lo: e - 26, hi: e + 10 });
     b.luck(400 + s.axis * 40 + s.i, Math.round(s.lo)); let near = 0; for (let q = s.lo + 48; q < s.hi; q += 96) near = Math.max(near, busy(s.axis === 0 ? q : s.line, s.axis === 0 ? s.line : q)); lanes(b, s, d.traffic.density * (0.1 + 0.24 * near));
   }
-  yield; furnish(b, busy); yield;
+  yield; for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) if (b.letter(c, r) === ',' && !b.claimed.has(c + g.cols * r)) quay(b, c, r);
+  yield; yield* furnish(b, busy); yield;
   // the eight signs: always these, always there
   const w = p.signs, a = d.medals[2], line = (h: number): [number, number, number] => { const k = h / 0.78, r = (w.course * PI) / 180, s = dsin(r), c = dcos(r); return [-s * k, h, c * k]; };
   b.sign('approach', 'fuel', line(880), '+50% FUEL', 0.5); b.sign('approach', 'cash', line(480), 'DEDUCTIBLE WAIVED', Math.round(a * 0.01));

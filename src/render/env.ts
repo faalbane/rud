@@ -4,7 +4,7 @@
  * New materials do not need any of this: use rudMaterial() from ./light/index.ts.
  */
 import * as THREE from 'three';
-import { AIR_GLSL, CODE_GLSL, LIGHT_GLSL } from './light/glsl.ts';
+import { AIR_GLSL, CODE_GLSL, PARTS_GLSL } from './light/glsl.ts';
 import { LIGHT, onLight } from './light/state.ts';
 
 /** Direction towards the sun, its colour and strength. Live: they change with setLight(). */
@@ -28,8 +28,8 @@ C.fog_pars_fragment = `#ifdef USE_FOG\n uniform vec3 fogColor; uniform float fog
 C.fog_fragment = `#ifdef USE_FOG\n { vec3 rudW = cameraPosition + (vec4(vRudView, 0.0) * viewMatrix).xyz; gl_FragColor.rgb = rudFog(gl_FragColor.rgb, rudW, cameraPosition, fogDensity); }\n#endif\n#ifdef RUD_CODE_ON\n gl_FragColor.rgb = rudEncode(gl_FragColor.rgb);\n#endif`;
 {
   const patch = (k: 'lights_pars_begin' | 'lights_fragment_begin', from: string, to: string): void => { if (!C[k].includes(from)) console.warn(`[env] three's ${k} changed; its materials stand in the sun without shadows`); else C[k] = C[k].replace(from, to); };
-  // Only for materials share() has handed our uniforms to (RUD_LIT): other people's scenes keep three's own light. (Surf is a name others use too.)
-  C.lights_pars_begin = `#ifdef RUD_LIT\n${LIGHT_GLSL.replace(/\bSurf\b/g, 'RudSurface')}\n#endif\n${C.lights_pars_begin}`;
+  // Only for materials share() has handed our uniforms to (RUD_LIT): other people's scenes keep three's own light.
+  C.lights_pars_begin = `#ifdef RUD_LIT\n${PARTS_GLSL}\n#endif\n${C.lights_pars_begin}`;
   patch('lights_fragment_begin', 'getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
 		#ifdef RUD_LIT
 		directLight.color *= rudShadow(cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz, (vec4(geometryNormal, 0.0) * viewMatrix).xyz);

@@ -74,17 +74,19 @@ export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.
 }
 
 /** Cars at the kerb, lamps, signals, trees and the small stuff along every stretch between two blocks. `busy`: 0..1, how close to where things happen. */
-export function furnish(b: Builder, busy: (x: number, z: number) => number): void {
+export function* furnish(b: Builder, busy: (x: number, z: number) => number): Generator<void, void, void> {
   const all = streetsOf(b), g = b.grid, stretches = all.reduce((a, s) => a + (s.hi - s.lo) / P, 0), thin = Math.min(1, 165 / stretches);
   const SMALL: readonly (readonly [PropType, number])[] = [['trash', 3], ['bench', 2.4], ['meter', 3], ['mailbox', 1], ['hotdog', 1.3], ['planter', 2], ['scooter', 2.6], ['umbrella', 1.2], ['portapotty', 0.4]];
   const legend = b.def.legend;
   // what is left of the fleet decides how full the kerbs are, so that no quarter goes without
   const kerb = (letter: string, B: number) => (legend[letter]?.parked ?? 0.13) * (0.55 + 0.9 * B); let wish = 0;
   for (const s of all) for (let a = s.lo; a < s.hi - 1; a += P) for (const side of [-1, 1]) { const k = Math.round((a - (s.axis === 0 ? g.x0 : g.z0)) / P), n = side < 0 ? s.i - 1 : s.i, letter = b.letter(s.axis === 0 ? k : n, s.axis === 0 ? n : k); if (lettered(letter)) wish += 7.4 * kerb(letter, busy(s.axis === 0 ? a + P / 2 : s.line, s.axis === 0 ? s.line : a + P / 2)); }
-  const share = Math.min(1, (FLEET - b.vehicles.length) / wish); b.at(0, 0);
+  const share = Math.min(1, (FLEET - b.vehicles.length) / wish); b.at(0, 0); yield; let done = 0;
   for (const s of all) for (let a = s.lo; a < s.hi - 1; a += P) {
+    if (++done % 40 === 0) yield;
     const out = a < (s.axis === 0 ? g.x0 : g.z0) - 1 || a > (s.axis === 0 ? g.x0 + g.cols * P : g.z0 + g.rows * P) - 1; if (out) continue; const k = Math.round((a - (s.axis === 0 ? g.x0 : g.z0)) / P); b.luck(300 + s.axis * 40 + s.i, k);
-    const mid = a + P / 2, B = busy(s.axis === 0 ? mid : s.line, s.axis === 0 ? s.line : mid), put = (type: PropType, off: number, along: number, yaw: number, scale = 1) => b.prop(type, s.axis === 0 ? a + along : s.line + off, s.axis === 0 ? s.line + off : a + along, yaw, scale);
+    const mid = a + P / 2, kindAt = (n: number) => b.blocks[(s.axis === 0 ? k : n) + g.cols * (s.axis === 0 ? n : k)]; if (kindAt(s.i - 1) === 'stadium' && kindAt(s.i) === 'stadium') continue; // that is the pitch
+    const B = busy(s.axis === 0 ? mid : s.line, s.axis === 0 ? s.line : mid), put = (type: PropType, off: number, along: number, yaw: number, scale = 1) => b.prop(type, s.axis === 0 ? a + along : s.line + off, s.axis === 0 ? s.line + off : a + along, yaw, scale);
     for (const side of [-1, 1] as const) {
       const c = s.axis === 0 ? k : side < 0 ? s.i - 1 : s.i, r = s.axis === 0 ? (side < 0 ? s.i - 1 : s.i) : k, letter = b.letter(c, r); if (!lettered(letter)) continue;
       const full = kerb(letter, B) * share;
@@ -95,10 +97,9 @@ export function furnish(b: Builder, busy: (x: number, z: number) => number): voi
       const n = b.rng.chance(thin) ? b.rng.int(0, 2) + (B > 0.6 ? 1 : 0) : 0; for (let q = 0; q < n; q++) put(b.rng.weighted(SMALL), side * 12.3, b.rng.range(18, 78), s.axis === 0 ? 0 : PI / 2);
     }
   }
-  // signals where two streets cross
+  yield; // signals where two streets cross
   for (let i = 0; i <= g.cols; i++) for (let j = 0; j <= g.rows; j++) {
     const arms = [hasStreet(b, 0, j, i - 1), hasStreet(b, 0, j, i), hasStreet(b, 2, i, j - 1), hasStreet(b, 2, i, j)]; if ((!arms[0] && !arms[1]) || (!arms[2] && !arms[3])) continue; b.luck(700 + i, j); const x = g.x0 + i * P, z = g.z0 + j * P;
     if (arms.filter(Boolean).length > 2 && b.rng.chance(Math.max(thin, busy(x, z)))) { b.prop('signal', x + 11.2, z + 11.2, 0); b.prop('signal', x - 11.2, z - 11.2, PI); }
   }
 }
-export const typesOf = (...t: (readonly [VehicleType, number])[]) => t;

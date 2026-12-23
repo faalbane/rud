@@ -1,10 +1,12 @@
 /**
- * The shading language of the game. Three chunks:
+ * The shading language of the game:
  *   AIR_GLSL    rudSky(dir), rudFog(color, worldPos, camPos, density): sky and haze, for anything, vertex or fragment shader.
- *   LIGHT_GLSL  AIR_GLSL plus rudShade(): one complete surface - sun, shadow, sky light, bounce, reflections, clear coat, haze - in one call.
+ *   LIGHT_GLSL  AIR_GLSL plus rudShade(): one complete surface - sun, shadow, sky light, bounce, explosions, reflections, clear coat, haze - in one call.
  *   CODE_GLSL   how colours are written to the opaque buffer; the engine puts it at the end of every shader of layer 0 (encode.ts).
  * Uniforms: { ...LIGHT } (state.ts). Everything is world space, metres, linear HDR.
  */
+import { BLAST_GLSL } from '../fx3/lamps.ts';
+
 export const AIR_GLSL = /* glsl */ `
 #ifndef RUD_AIR
 #define RUD_AIR
@@ -14,7 +16,7 @@ uniform vec3 uSunDir, uSunColor; uniform vec3 uSky[4]; uniform vec4 uAir;
 vec3 rudSky(vec3 d) {
   float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5)) * 0.5 + 0.5, s2 = s * s, g = max(dot(d, uSunDir), 0.0), g8 = g * g; g8 *= g8; g8 *= g8;
   vec3 hor = mix(uSky[1], uSky[2], s2 * s2), mid = mix(hor, uSky[0], 0.58), c = mix(hor, mix(mid, uSky[0], smoothstep(0.02, 0.8, h)), 1.0 - exp(-h * (7.5 - 2.5 * s)));
-  float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5);
+  float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5) + vec3(0.10, 0.062, 0.034) * (uAir.z * exp(-h * 9.0)); // the last: a town's lamps on its own haze
   return c * mix(1.0, 0.7, smoothstep(0.0, -0.3, d.y));
 }
 /** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. */
@@ -50,23 +52,13 @@ vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c))
 `;
 export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999); e *= e; return e / (1.0 - e); }`;
 
-export const LIGHT_GLSL = /* glsl */ `${AIR_GLSL}
-#ifndef RUD_LIGHT
-#define RUD_LIGHT
+/** Sun, shadow, sky light and reflections one by one. Everything but the finished surface: env.ts hands this to materials that shade themselves. */
+export const PARTS_GLSL = /* glsl */ `${AIR_GLSL}
+#ifndef RUD_PARTS
+#define RUD_PARTS
 precision highp sampler3D; precision highp sampler2DArrayShadow;
 uniform vec3 uSH[9]; uniform samplerCube tEnv, tStreet; uniform vec2 uEnv; uniform vec4 uStreet; uniform sampler3D tVolume; uniform highp sampler2D tTown; uniform vec3 uVolA, uVolB;
 uniform sampler2DArrayShadow tShadow; uniform mat3 uShadowM; uniform vec4 uShadowC[2], uShadowD[2];
-/** A point of a surface. Start from rudSurf() and change what you know. */
-struct Surf {
-  vec3 albedo;   // base colour, linear. Asphalt 0.05-0.10, concrete 0.30-0.45, white paint 0.75
-  vec3 normal;   // world space, unit
-  float rough;   // 0.05 mirror .. 1 chalk
-  float metal;   // 0 or 1
-  float ao;      // 1 = open; from textures or vertices
-  vec3 emit;     // light of its own (multiply lamps and windows by uAir.z)
-  float coat;    // 0..1 clear lacquer on top (car paint)
-};
-Surf rudSurf(vec3 albedo, vec3 n) { return Surf(albedo, n, 0.8, 0.0, 1.0, vec3(0.0), 0.0); }
 /** Irradiance of the open sky and the lit ground on a surface facing n. */
 vec3 rudSH(vec3 n) { return max(uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * (n.x * n.y) + uSH[5] * (n.y * n.z) + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), 0.0); }
 
@@ -81,9 +73,9 @@ float rudShare(vec4 t, vec3 n) { return clamp(t.x + 0.785 * dot(t.zw, n.xz), 0.0
 /** r = share of the sky this point sees, g = sunlit surroundings; (1, 0) in the open. */
 vec2 rudOpen(vec3 wp, vec3 n) { vec4 t = rudTown(wp, n); return vec2(rudShare(t, n), t.y); }
 /** Colour of the light that comes back from walls and streets, as a share of the sun's. */
-#define RUD_BOUNCE vec3(0.31, 0.27, 0.23)
-/** What stands in the way of the sky is not black: walls in the shade send back about a quarter of what they get. */
-vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.26, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit; }
+#define RUD_BOUNCE vec3(0.38, 0.33, 0.28)
+/** What stands in the way of the sky is not black: walls in the shade send back a good third of what they get, and that again. */
+vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit; }
 /** Light from everywhere but the sun. */
 vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.x, o.y); }
 
@@ -124,14 +116,35 @@ vec3 rudReflect(vec3 wp, vec3 r, float rough) { return rudMirror(wp, r, rough, r
 vec2 rudBrdf(float rough, float nv) { vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; return vec2(-1.04, 1.04) * a + r.zw; }
 float rudGgx(float rough, float nh, float nl, float nv) { float a = max(rough * rough, 0.0025), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, k = a * 0.5; return a2 / (3.14159265 * d * d) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)); }
 
+#endif
+`;
+
+export const LIGHT_GLSL = /* glsl */ `${PARTS_GLSL}${BLAST_GLSL}
+#ifndef RUD_LIGHT
+#define RUD_LIGHT
+/** Even noise per pixel (Jimenez 2014), for whatever is dithered instead of blended. */
+float rudIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+/** A point of a surface. Start from rudSurf() and change what you know. */
+struct Surf {
+  vec3 albedo;   // base colour, linear. Asphalt 0.05-0.10, concrete 0.30-0.45, white paint 0.75
+  vec3 normal;   // world space, unit
+  float rough;   // 0.05 mirror .. 1 chalk
+  float metal;   // 0 or 1
+  float ao;      // 1 = open; from textures or vertices
+  vec3 emit;     // light of its own (multiply lamps and windows by uAir.z)
+  float coat;    // 0..1 clear lacquer on top (car paint)
+};
+Surf rudSurf(vec3 albedo, vec3 n) { return Surf(albedo, n, 0.8, 0.0, 1.0, vec3(0.0), 0.0); }
+/** Shadow a surface throws on itself (relief, ledges too small for the shadow map): set it before the call, 1 = none. */
+float rudSelf = 1.0;
 /** The whole surface, haze included. */
 vec3 rudShade(Surf s, vec3 wp) {
   vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = max(dot(N, V), 1e-3), nl = max(dot(N, uSunDir), 0.0), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
-  vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = nl > 0.0 ? uSunColor * (nl * rudShadow(wp, N)) : vec3(0.0); vec4 t = rudTown(wp, N); float open = rudShare(t, N), fr = pow(1.0 - vh, 5.0);
+  vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = nl > 0.0 ? uSunColor * (nl * rudSelf * rudShadow(wp, N)) : vec3(0.0); vec4 t = rudTown(wp, N); float open = rudShare(t, N), fr = pow(1.0 - vh, 5.0);
   // Crevices of bright things are lit by the thing itself (Jimenez 2016); reflections die out in them, rough ones first (Lagarde 2014).
   vec3 ao = max(vec3(s.ao), ((s.ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * s.ao + (2.7552 * s.albedo + 0.6903)) * s.ao);
   float so = clamp(pow(nv + s.ao, exp2(-16.0 * s.rough - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
-  vec3 c = kd * 0.3183099 * (sun + rudFill(N, open, t.y) * ao);
+  vec3 c = kd * 0.3183099 * (sun + rudFill(N, open, t.y) * ao + rudBlast(wp, N));
   c += sun * min(rudGgx(s.rough, nh, nl, nv), 60.0) * (f0 + (1.0 - f0) * fr);
   vec2 ab = rudBrdf(s.rough, nv); vec3 R = reflect(-V, N); c += rudMirror(wp, R, s.rough, t) * (f0 * ab.x + ab.y) * so;
   if (s.coat > 0.0) { float f = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * s.coat; c = c * (1.0 - f) + rudMirror(wp, R, 0.03, t) * f * so + sun * min(rudGgx(0.08, nh, nl, nv), 400.0) * (0.04 + 0.96 * fr) * s.coat; }

@@ -107,7 +107,7 @@ export const GLOBE = {
 export const DIVE = {
   /** Seconds from planet to city. */ ENTRY_TIME: 1.2,
   /** Coasting downhill and uphill; what burning gets you to, and how hard it pushes. */ SPEED: 330, SLOW: 230, BURN_SPEED: 800, THRUST: 70, STACK_SPEED: 900,
-  /** Below this speed the nose sinks. */ STALL: 200,
+  /** Below this speed the nose sinks. */ STALL: 200, /** With an empty tank it can be held DRY_NOSE degrees up at first, DRY_SINK less every second, until it has to point down. */ DRY_NOSE: 30, DRY_SINK: 4, DRY_LEAST: -45,
   /** Seconds of flight before the tank begins to leak, and how long it then lasts. */ PATIENCE: 20, LEAK: 5,
   /** Metres outside the map, for how many seconds, before the nose is pulled back at up to TURN_BACK deg/s. */ OUTSIDE: 700, STRAY: 3, TURN_BACK: 20,
   /** The cushion over a street: pulling up below CUSHION m levels out LEVEL m above it. */ CUSHION: 170, LEVEL: 14,
