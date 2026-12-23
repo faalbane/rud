@@ -18,9 +18,12 @@ export type StructStyle =
  * lattice: riveted iron tower on four splayed legs, the mask gives the taper (style 'crane'). spire: needle on top of a tower. pylon: stone or steel bridge tower with an arch. cable: main cable and hangers
  * of a suspension bridge, one cell = one hanger bay. statue: large green robed figure on a plinth, generic. collider: experiment hall over a shaft, corrugated, painted with a large detector cross-section.
  * mansard: six-storey limestone block with zinc roof, dormers and iron balconies. brownstone: row house with stoop, cornice and fire escape. walkup: tenement with fire escapes and a water tank.
+ * jet: parked aircraft, 3 x 1 x 3 cells, nose along local -X, plain white or grey, no markings. saucer: parked disc, about 18 m across. bunker: earth-covered concrete arch with a steel door. sphere: spherical pressure
+ * tank on legs (style 'tank'). monument: big stone arch with one opening, the mask says where.
  * neon: narrow Tokyo building, every floor another sign (invented words). tiled: low house with a tiled roof. mission: white stucco, red tiles, arches. hall: iron and glass market hall. terminal: long low airport or cruise terminal.
  */
-export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal';
+export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal'
+  | 'jet' | 'saucer' | 'bunker' | 'sphere' | 'monument';
 
 /** What things are made of. Decides how they break and what they do to whatever they land on. */
 export type Material = 'steel' | 'glass' | 'concrete' | 'brick' | 'wood' | 'fuel' | 'asphalt' | 'dough';
