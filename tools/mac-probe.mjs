@@ -20,7 +20,7 @@
 //   node mac-probe.mjs --compare dir                  one table from every report.json below dir
 //
 // Nothing leaves the machine: a page rule (CSP), a fetch guard and the browser's own request filter each block the leaderboard database.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
@@ -55,7 +55,7 @@ if (opt.compare) {
 // ── In the page, before anything of the game ─────────────────────────────────────────────────────
 /** Records frames, marks, long tasks, compile times and quality changes. Self-contained: it is served as text. */
 function recorder(cfg) {
-  const now = () => performance.now(), P = (window.__probe = { cfg, frames: [], labels: [], marks: {}, long: [], loaf: [], heap: [], quality: [], errors: [], events: [], blocked: {}, gl: null, contexts: 0, link: { n: 0, first: 0, last: 0, askedMs: 0, longestAsk: 0 }, calls: {}, presses: [], due: [], shooting: 0, slow: [], atLaunch: null, grabs: {}, run: 0 });
+  const now = () => performance.now(), P = (window.__probe = { cfg, frames: [], labels: [], marks: {}, long: [], loaf: [], heap: [], quality: [], errors: [], events: [], blocked: {}, gl: null, contexts: 0, link: { n: 0, first: 0, last: 0, askedMs: 0, longestAsk: 0 }, calls: {}, presses: [], due: [], shooting: 0, slow: [], atLaunch: null, grabs: {}, run: 0, sent: { buf: 0, tex: 0 }, flow: [] });
   if (cfg.dpr && Math.abs(devicePixelRatio - cfg.dpr) > 0.01) { Object.defineProperty(window, 'devicePixelRatio', { get: () => cfg.dpr, configurable: true }); P.events.push([now(), 'pixel ratio emulated']); }
   // ── the network ends here ──
   const own = (u) => { try { const x = new URL(String(u?.url ?? u), location.href); return x.origin === location.origin || x.protocol === 'blob:' || x.protocol === 'data:'; } catch { return false; } }, stop = (u) => { const h = (() => { try { return new URL(String(u?.url ?? u), location.href).host; } catch { return '?'; } })(); P.blocked[h] = (P.blocked[h] ?? 0) + 1; };
@@ -74,6 +74,7 @@ function recorder(cfg) {
   watch('mark', (e) => { P.marks[e.name] ??= Math.round(e.startTime); }); watch('paint', (e) => { P.marks[e.name] ??= Math.round(e.startTime); });
   const types = PerformanceObserver.supportedEntryTypes ?? []; P.longSupported = types.includes('longtask'); if (P.longSupported) watch('longtask', (e) => P.long.push([Math.round(e.startTime), Math.round(e.duration)]));
   if (types.includes('long-animation-frame')) watch('long-animation-frame', (e) => { if (e.duration > 70 && P.loaf.length < 600) P.loaf.push([Math.round(e.startTime), Math.round(e.duration), Math.round(e.blockingDuration), (e.scripts ?? []).filter((s) => s.duration > 12).sort((a, b) => b.duration - a.duration).slice(0, 3).map((s) => `${Math.round(s.duration)} ${(s.sourceURL ?? '').split('/').pop().replace(/-[\w-]{8}\.js.*$/, '')}:${s.sourceCharPosition} ${s.sourceFunctionName || s.invoker || s.invokerType}`).join(' + '), P.labels[P.frames.at(-1)?.[2]] ?? '']); });
+  setInterval(() => { P.flow.push([Math.round(now()), P.labels[P.frames.at(-1)?.[2]] ?? '', P.frames.length, Math.round(P.sent.buf / 1048576), Math.round(P.sent.tex / 1048576)]); }, 1000);
   if (performance.memory) setInterval(() => P.heap.push([Math.round(now()), Math.round(performance.memory.usedJSHeapSize / 1048576)]), 500);
   // ── the graphics card ──
   const G = window.WebGL2RenderingContext?.prototype;
@@ -86,6 +87,8 @@ function recorder(cfg) {
     P.told = 0; if (cfg.as) G.getParameter = function (p) { if (p !== NAME) return get.call(this, p); P.told++; return cfg.as; };
     const link0 = G.linkProgram, ask0 = G.getProgramParameter; G.linkProgram = function (p) { const t = now(); P.link.n++; P.link.first ||= t; P.link.last = t; return link0.call(this, p); };
     G.getProgramParameter = function (p, k) { const t = now(), v = ask0.call(this, p, k), d = now() - t; P.link.askedMs += d; if (d > P.link.longestAsk) P.link.longestAsk = d; return v; };
+    const size = (k, a) => (k === 'texSubImage3D' ? a[5] * a[6] * a[7] * 4 : k === 'texSubImage2D' && a.length > 7 ? a[4] * a[5] * 4 : a.reduce((n, v) => n || (ArrayBuffer.isView(v) ? v.byteLength : v?.width ? v.width * v.height * 4 : 0), 0));
+    for (const k of ['bufferSubData', 'bufferData', 'texSubImage2D', 'texSubImage3D', 'texImage2D']) if (G[k]) { const f = G[k]; G[k] = function (...a) { P.sent[k.slice(0, 3)] += k === 'bufferSubData' && a[4] ? a[4] * a[2].BYTES_PER_ELEMENT : size(k, a); return f.apply(this, a); }; }
     for (const k of ['texImage2D', 'texSubImage2D', 'texStorage2D', 'texStorage3D', 'texSubImage3D', 'bufferData', 'renderbufferStorageMultisample', 'readPixels', 'generateMipmap']) if (G[k]) timed(k);
   }
   // ── every frame ──
@@ -227,9 +230,21 @@ async function picture(name) {
   if (!SAFARI && !blind) return; // the browser's own picture is empty on some virtual Macs: read the pixels ourselves as well
   try { await ask(`void window.__probe.grab(${JSON.stringify(name)})`); let g = null; for (let i = 0; i < 40 && !g; i++) { await sleep(250); g = JSON.parse(await ask(`JSON.stringify(window.__probe.grabs[${JSON.stringify(name)}]||null)`, 60000)); } if (g?.url) { writeFileSync(file + '-canvas.jpg', Buffer.from(g.url.split(',')[1], 'base64')); R.pictures.push({ name: name + ' (canvas)', file: name + '-canvas.jpg', w: g.w, h: g.h, hud: g.hud, how: g.how }); } else note(`canvas ${name}: ${g?.error ?? 'nothing'}`); } catch (e) { note(`canvas ${name}: ${e.message}`); }
 }
+/** What the browser's processes hold, every few seconds: on a Mac by kind (IOAccelerator = the graphics card's share), and how much of the machine is left. */
+const memory = []; let watching = platform() === 'darwin' && !opt['no-memory'];
+async function watchMemory() {
+  const run = (cmd, ...a) => new Promise((ok) => execFile(cmd, a, { timeout: 9000, maxBuffer: 4e6 }, (e, out) => ok(String(out ?? '')))), MB = { KB: 1 / 1024, MB: 1, GB: 1024 };
+  while (watching) {
+    const t = +secs().toFixed(1), row = { t }, list = (await run('ps', '-axo', 'pid=,rss=,command=')).split('\n').map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean);
+    const gpu = list.filter((m) => /WebKit\.GPU|--type=gpu-process/.test(m[3]) && !/safaridriver|ps -axo/.test(m[3])).sort((a, b) => b[2] - a[2])[0], page = list.filter((m) => /WebKit\.WebContent|--type=renderer/.test(m[3])).sort((a, b) => b[2] - a[2])[0];
+    if (gpu) { const o = await run('sudo', '-n', 'footprint', gpu[1]), total = o.match(/Footprint:\s*([\d.]+) (KB|MB|GB)/); row.pid = +gpu[1]; row.gpu = total ? Math.round(total[1] * MB[total[2]]) : Math.round(gpu[2] / 1024); row.kinds = [...o.matchAll(/^\s*([\d.]+) (KB|MB|GB)\s.*?\s\d+\s+(\S.*)$/gm)].map((m) => [m[3].trim(), Math.round(m[1] * MB[m[2]])]).filter((k) => k[1] > 7 && !/TOTAL/i.test(k[0])).sort((a, b) => b[1] - a[1]).slice(0, 5); }
+    if (page) row.page = Math.round(page[2] / 1024); row.free = +((await run('memory_pressure', '-Q')).match(/free percentage:\s*(\d+)/)?.[1] ?? -1); row.label = was0; memory.push(row); await sleep(2500);
+  }
+}
+let was0 = '';
 const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
-async function follow(done, shoot) { let was = ''; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.label !== was) { say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
+async function follow(done, shoot) { let was = ''; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.label !== was) { was0 = `${s.run} ${s.label}`; say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
 
 const untrace = async () => { const t = D?.trace; if (!t) return; D.trace = null; await within(t.stop(), 60000, 'trace').then(() => say('trace.json written'), (e) => note(e.message)); };
 async function visit() {
@@ -259,7 +274,7 @@ async function visit() {
 function publish() {
   const r = last; for (const p of R.pictures) if (p.file.endsWith('.png')) try { const i = readPng(readFileSync(join(OUT, p.file))); Object.assign(p, { w: i.w, h: i.h, ...crispOf(i.d, i.w, i.h, i.n) }); } catch (e) { p.error = e.message; }
   if (r) { const { frames, labels, long, loaf, heap, ...rest } = r; Object.assign(R, { page: { ...rest, longest: loaf.sort((a, b) => b[1] - a[1]).slice(0, 25) }, phases: phases(r) }); writeFileSync(join(OUT, 'frames.json'), JSON.stringify({ columns: ['time', 'interval', 'label', 'run', 'picture', 'cpu', 'scale', 'calls', 'triangles'], labels, frames, long, heap, quality: r.quality })); }
-  R.said = [...(D?.said ?? [])]; R.finished = finished; writeFileSync(join(OUT, 'report.json'), JSON.stringify(R, null, 1));
+  R.said = [...(D?.said ?? [])]; R.memory = memory; R.finished = finished; writeFileSync(join(OUT, 'report.json'), JSON.stringify(R, null, 1));
   const gpu = r?.gl?.renderer ?? R.control?.renderer ?? '?', soft = /swiftshader|llvmpipe|basic render|software/i.test(gpu), m = r?.marks ?? {}, q = r?.quality ?? [], ms = (k) => (m[k] === undefined ? '-' : (m[k] / 1000).toFixed(1) + ' s');
   const head = [`${opt.title || 'probe'}: ${R.browser?.name ?? opt.browser}, ${R.machine.cpu}, ${R.machine.cores} cores, ${R.machine.memoryGB} GB, ${R.machine.image ?? R.machine.os}`, `graphics: ${gpu}${soft ? '   << SOFTWARE, NOT A REAL GRAPHICS CARD' : ''}${opt.as ? `   (the game asked ${r?.told ?? 0} times and was told: ${chip})` : ''}`, `limits: texture ${r?.gl?.maxTexture}, samples ${r?.gl?.maxSamples}, half-float target ${r?.gl?.hdr}, parallel compile ${r?.gl?.parallelCompile}`,
     `empty page: ${JSON.stringify(R.control?.intervals)}, drawn: ${JSON.stringify(R.control?.drawn && { ...R.control.drawn, pixels: undefined })}`, `start: first paint ${ms('first-contentful-paint')}, menu ${ms('rud:menu')}, live scene ${ms('rud:scene')}, LAUNCH ${ms('rud:launch')}, everything built ${ms('rud:ready')}; before LAUNCH ${r?.early?.kB} kB in ${r?.early?.files} files (${r?.early?.there} kB there) over ${+opt.mbit && !SAFARI && opt.browser !== 'webkit' ? `${opt.mbit} Mbit/s, ${opt.ping} ms` : 'the local line'}; SPACE to flight ${R.start.flying ?? '-'} s; key R to picture ${(R.retries ?? []).join(', ') || '-'} ms`,
@@ -268,6 +283,8 @@ function publish() {
   const pics = R.pictures.map((p) => `${p.name} ${p.w}x${p.h}${p.crisp != null ? ` sharpness ${p.crisp}` : ''}`).join(', '), late = (r?.slow ?? []).filter((x) => x[3]), slow = [...late.filter((x) => x[3] === 1 && x[1] > 75).sort((a, b) => b[1] - a[1]).slice(0, 70), ...late.filter((x) => x[3] > 1).sort((a, b) => b[1] - a[1]).slice(0, 15)].sort((a, b) => a[0] - b[0]), built = [...(r?.programs ?? [])].sort((a, b) => a.drawn - b.drawn), tail = [`frames over 40 ms once flying (${late.length}; here those over 75 ms in the first flight and the 15 longest after it): ${slow.map(([t, d, l, , did, links, up, own]) => `${(t / 1000).toFixed(1)}s ${d} ms ${l}${did ? ` [${did}]` : ''}${links ? ` +${links} programs` : ''}${up > 4 ? ` upload ${up}` : ''}${own > 20 ? ` own ${own}` : ''}`).join(' | ') || 'none'}`,
     `what kept the page busy (start s, ms, of that blocked; the scripts: ms chunk:position function; loading and the first flight, over 70 ms): ${(r?.loaf ?? []).slice(0, 90).map(([t, d, b, who, l]) => `${(t / 1000).toFixed(1)}s ${d}/${b} ${l} {${who}}`).join(' | ') || '-'}`, `files before LAUNCH (kB, start > end ms): ${(r?.arrivals ?? []).map(([n, kB, a, b]) => `${n} ${kB} ${a}>${b}`).join(' | ') || '-'}`,
     `programs as they were drawn first (whose/what asked>compiled>drawn, ms it held up the card): ${built.map((b) => `${b.of}/${b.name} ${[b.asked, b.linked, b.drawn].map((x) => (x / 1000).toFixed(1)).join('>')} ${b.cost}`).join(' | ') || '-'}`, `timeline: ${(r?.timeline ?? []).map(([t, n]) => `${n} ${(t / 1000).toFixed(1)}`).join(', ')}`,
+    `memory (s, phase: graphics process MB [by kind], page MB, machine free %):\n${memory.map((m) => `        ${m.t} ${m.label}: ${m.gpu ?? '-'} [${(m.kinds ?? []).map((k) => k.join(' ')).join(', ')}] pid ${m.pid ?? '-'}, page ${m.page ?? '-'}, free ${m.free}`).join('\n')}`,
+    `sent to the card (s, phase, frames so far, buffers MB, pictures MB, sums): ${(r?.flow ?? []).filter((_, i) => i % 2 === 0).map((f) => `${(f[0] / 1000).toFixed(0)} ${f[1]} ${f[2]} ${f[3]} ${f[4]}`).join(' | ')}`,
     `pictures: ${pics || 'none'}   (sharpness: no absolute scale, compare the same moment at the same window size only; whether the picture is enlarged is in the column drawn at)`, `errors: ${[...new Set([...(r?.errors ?? []), ...R.said])].slice(0, 12).join('\n        ') || 'none'}`, `blocked: ${JSON.stringify(r?.blocked ?? {})}`, ...(R.bench ? [`bench (no 60 Hz limit): ${R.bench.map((b) => `${b.tier} ${b.size} ${b.ms} ms`).join(', ')}`] : []), ...R.notes.map((n) => 'note: ' + n)];
   console.log(`\n${'='.repeat(120)}\n${head.join('\n')}\n\n${table(rows)}\n\n${tail.join('\n')}\n${'='.repeat(120)}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${head[0]}\n\n${head.slice(1).map((l) => `- ${l}`).join('\n')}\n\n${markdown(rows)}\n\n${tail.map((l) => `- ${l.replaceAll('\n', '<br>')}`).join('\n')}\n\n`);
@@ -281,5 +298,5 @@ async function printPictures() {
   } catch (e) { say(`could not print ${p.file}: ${e.message}`); }
 }
 const dog = setTimeout(() => { note('hard stop'); publish(); process.exit(3); }, (+opt.limit + 75) * 1000);
-let code = 0; try { await visit(); } catch (e) { note('STOPPED: ' + e.message); code = 1; if (D) await collect(); }
-clearTimeout(dog); publish(); if (opt['log-pictures']) await printPictures(); await D?.close(); srv.close(); process.exit(code);
+void watchMemory(); let code = 0; try { await visit(); } catch (e) { note('STOPPED: ' + e.message); code = 1; if (D) await collect(); }
+watching = false; clearTimeout(dog); publish(); if (opt['log-pictures']) await printPictures(); await D?.close(); srv.close(); process.exit(code);
