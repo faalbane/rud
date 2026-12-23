@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { work } from '../../boot/crew.ts';
 import { free } from '../../boot/once.ts';
+import { breath } from '../../boot/warm.ts';
 import type { Quality } from '../../types.ts';
 import { pack } from './pack.ts';
 import { type Patches, RUIN_ROWS } from './ruin.ts';
@@ -21,8 +22,6 @@ async function unpack(sheets: Sheet[]): Promise<Map<string, Uint8Array>> {
   const out = new Map<string, Uint8Array>(); await Promise.all(sheets.map((s) => work('houses', s, (d) => out.set(s.name, d)).catch(async () => out.set(s.name, await pack(s))))); return out;
 }
 interface GlState { activeTexture(n: number): void; bindTexture(t: number, h: WebGLTexture): void; unbindTexture(): void; pixelStorei(k: number, v: number | boolean): void }
-/** Lets the picture on screen go on between two uploads. */
-const breath = (): Promise<void> => new Promise((ok) => (document.hidden ? setTimeout(ok, 0) : requestAnimationFrame(() => ok())));
 
 export async function fetchAssets(r: THREE.WebGLRenderer, q: Quality): Promise<Assets> {
   const small = q.tier === 'low' ? 2 : 1, url = (f: string): string => new URL(at(f), location.href).href, A = 41, M = 24, bins = ['quads.bin', 'ruin.bin'].map((f) => fetch(at(f)).then(gunzip)); for (const b of bins) b.catch(() => {}); // what stands, and what is left of it

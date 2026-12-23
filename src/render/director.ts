@@ -145,7 +145,7 @@ export class Director {
   }
   private fly(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, s = this.s; if (this.mode !== 'chase') this.mode = 'chase'; this.travelling = false; this.docking = this.docking && (this.melt(3.2, true), false);
-    if (this.fresh) { this.fresh = false; this.cut = this.leaving < 0; this.chase.snap(s, sim); }
+    if (this.fresh) { this.fresh = false; this.cut = this.leaving < 0; this.chase.snap(s, sim); } const G = sim.globe; if (G?.falling) this.trauma = Math.max(this.trauma, 0.2 + 0.32 * (1 - smooth(G.height, 500, 1_900))); // nothing holds it any more
     copyRig(r, this.chase.update(s, sim, dt, this.probe, this.view, this.tall)); this.rush = this.chase.rush; if (this.soft.t < 0) this.melt(this.soft.w);
     if (this.leaving >= 0) { // a sweep around the ship, not a line through it
       this.leaving += dt / LAUNCH; const u = ease(this.leaving), H = homePose(this.camera.aspect, this.menuT, this.home); this.q.setFromAxisAngle(UP, s.yaw); H.p.applyQuaternion(this.q); H.q.premultiply(this.q); const a = this.a.copy(H.p), b = this.b.copy(r.p).sub(s.p), la = a.length(), lb = b.length(); a.divideScalar(la); b.divideScalar(lb);

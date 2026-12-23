@@ -21,5 +21,8 @@ export const placeInfo = (n: number): AtlasEntry | undefined => ATLAS.find((e) =
 /** Not a place, just somewhere (sea, plain, desert, ice): numbers from 240 up. */
 export const isNowhere = (n: number): boolean => n >= 240;
 const WILDS: Record<number, string> = { 240: 'in the sea', 241: 'in a field', 242: 'in the desert', 243: 'on the ice' };
+/** What the callout calls them, with the line that then stands over the landing (src/sim/places/nowhere.ts). */
+const SIGNS: Record<number, readonly [string, string]> = { 240: ['Somewhere at sea', 'Technically a landing.'], 241: ['Somewhere flat', 'One intersection in forty miles.'], 242: ['Somewhere dry', 'It was going to burn anyway.'], 243: ['Somewhere cold', 'Frozen assets.'] };
+export const wildSign = (n: number): readonly [string, string] => SIGNS[n] ?? SIGNS[240];
 /** "in New York", "at CERN", "in the sea": where it happened, inside a sentence. '' for the Moon and for runs that never came down. */
 export const inPlace = (n: number): string => { const p = placeInfo(n); return p ? `${p.name === 'CERN' ? 'at' : 'in'} ${p.name}` : WILDS[n] ?? ''; };

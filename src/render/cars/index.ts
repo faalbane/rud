@@ -10,7 +10,7 @@ import { inTunnel, laneX } from '../../sim/city.ts';
 import { hash2 } from '../../sim/rng.ts';
 import type { CityLayout, PlaceLayout, Quality, SimEvent } from '../../types.ts';
 import { GROW } from '../land/grow.ts';
-import { LIGHT, rudDepth, rudMaterial } from '../light/index.ts';
+import { LIGHT, rudDepth, rudMaterial, standIns } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
 import { floorAt, Loose } from './loose.ts';
@@ -23,7 +23,13 @@ const N = LIMITS.VEHICLES, TRIANGLES = 150_000; // the last: the first three lev
 /** Length on the screen, in pixels, down to which each level is drawn (the last one: down to nothing much). */
 const FROM = [190, 95, 44, 13, 1.5];
 
+/** Bodywork, glass, and what the sun sees of them. */
+function skins(of: (pass: 'solid' | 'clear' | 'depth') => Record<string, THREE.IUniform>): { solid: THREE.ShaderMaterial; clear: THREE.ShaderMaterial; depth: THREE.ShaderMaterial } {
+  const solid = rudMaterial({ name: 'cars', vertex: VERTEX, fragment: SOLID, uniforms: of('solid'), rest: { side: THREE.DoubleSide } }), depth = rudDepth('cars depth', VERTEX, of('depth'), 'void main() { gl_FragColor = vec4(1.0); }'); depth.defines = { DEPTH: 1 };
+  return { solid, depth, clear: rudMaterial({ name: 'cars glass', vertex: VERTEX, fragment: CLEAR, uniforms: of('clear'), rest: { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } }) };
+}
 export async function createCars(c: StageCtx): Promise<PlaceModule> {
+  const first = skins(() => ({})); c.early?.(standIns({ material: first.solid, depth: first.depth, own: true }, { material: first.clear, own: true })); await c.files?.();
   const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true, c.quality.tier === 'low')]);
   return new Cars(c, pack, new Tables(pack.types, pack.mats), grit, skin);
 }
@@ -48,9 +54,8 @@ class Cars implements PlaceModule {
   constructor(c: StageCtx, { geometry: geo, types, span, card, beam }: Pack, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
     this.types = types; this.parts = types.length * LODS; const bodies = [...types.flatMap((x) => x.solid), ...types.flatMap((x) => x.parts)]; this.seen = new DrawList(bodies); this.sun = new DrawList(bodies); this.cards = [card, beam]; this.glass = new DrawList([(this.card = [...card]), ...types.flatMap((x) => x.clear)]);
     this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
-    const list = (l: DrawList) => ({ ...this.u, tWho: { value: l.who }, uFirst: { value: 0 } }), solid = rudMaterial({ name: 'cars', vertex: VERTEX, fragment: SOLID, uniforms: list(this.seen), rest: { side: THREE.DoubleSide } });
-    const clear = rudMaterial({ name: 'cars glass', vertex: VERTEX, fragment: CLEAR, uniforms: list(this.glass), rest: { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } });
-    this.solid = new ManyMesh(geo, solid, c.renderer, this.seen); this.solid.castShadow = true; const depth = rudDepth('cars depth', VERTEX, list(this.sun), 'void main() { gl_FragColor = vec4(1.0); }'); depth.defines = { DEPTH: 1 }; this.solid.customDepthMaterial = depth;
+    const { solid, clear, depth } = skins((pass) => ({ ...this.u, tWho: { value: (pass === 'solid' ? this.seen : pass === 'clear' ? this.glass : this.sun).who }, uFirst: { value: 0 } }));
+    this.solid = new ManyMesh(geo, solid, c.renderer, this.seen); this.solid.castShadow = true; this.solid.customDepthMaterial = depth;
     this.solid.onBeforeShadow = (_r, _o, _c, cam) => { this.shine(cam as THREE.OrthographicCamera); this.solid.first(this.sun); };
     const g = new ManyMesh(geo, clear, c.renderer, this.glass); g.renderOrder = 5; this.object.add(this.solid, g); this.setQuality(c.quality);
   }

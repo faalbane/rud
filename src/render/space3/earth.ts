@@ -19,6 +19,14 @@ uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uSkyUp, uMoonX, u
 uniform float uCity, uFall, uGrain, uDusk; uniform vec3 uLid; uniform vec4 uAim, uOn; // uGrain: kilometres per pixel of tOld; uDusk: how high the sun (sine) may stand where the lamps go on; uLid.y: how solid the lid over the town is
 uniform sampler2D tDay, tFacts, tCloud, tBillow, tLand, tAir, tMoon, tNear, tMid, tWide, tOld; uniform vec4 uNear, uMid, uWide, uOld; uniform vec3 uQ, uQo; uniform mat3 uAxes, uAxesO; uniform vec2 uLat, uLatO;
 #define PI 3.14159265
+// What the first picture needs is half of the program. Direct3D's compiler gets that half first and the whole when LAUNCH works (src/boot/warm.ts): without the view from inside a town, the pictures of the place ahead and the lightning.
+#ifdef PLAIN
+#define FULL false
+#define CITY 0.0
+#else
+#define FULL true
+#define CITY uCity
+#endif
 // Night. The Moon that lights it is not the one in the sky (uNight.xyz: always a good way up over what the picture shows); w: how dark that part of the world is, for whatever an eye sees better in the dark.
 const vec3 MOONLIGHT = vec3(0.180, 0.240, 0.350), AIRGLOW = vec3(0.030, 0.052, 0.018);
 /** The air at a height of 95 km shines by itself, a little: a line of its own above the edge of the night. h = where the ray comes nearest to the ground, radii. */
@@ -78,34 +86,34 @@ void main() {
   float T = c < 0.0 ? e2 / (-k * c + sqrt(max(below, 0.0))) : 1.0; vec3 n = normalize(k * uUp + T * D), nx = dFdx(n), ny = dFdy(n); // way to the ground in radii, exact however low the eye is
   // the clouds are a ball of their own
   float cc = (e - ${CLOUD_H}) * (2.0 + e + ${CLOUD_H}), under = k * k * c * c - cc; bool over = c < 0.0 && under > 0.0 && e > ${CLOUD_H}; float Tc = over ? cc / (-k * c + sqrt(under)) : T; vec3 m = normalize(k * uUp + Tc * D), mx = dFdx(m), my = dFdy(m);
-  vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.10;
+  vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = FULL && dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.10;
 
   // ── the ground: colour, shore, relief ──
   vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
   if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); texel = mix(texel, uGrain, a); if (uGrain > 1.0) base = g.rgb; else seen = a; } // the home screen's close-up has land colour under its sea, like the map of the world
   if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.02, a); }
   float land = g.a;
-  bool melts = vLid > 0.5 && uLid.y < 1.0; if (cover <= 0.0) { if (melts || grain() < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
+  bool melts = vLid > 0.5 && uLid.y < 1.0; vec3 beyond = vec3(0.0); if (cover < 1.0) beyond = mix(space(D, c, px), rudSky(d), CITY); /* in one place: Direct3D's compiler writes every call out in full */ if (cover <= 0.0) { if (melts || grain() < CITY * 2.0 - 1.0) discard; gl_FragColor = vec4(beyond, 1.0); return; }
 
   float mu = dot(n, uSun), cv = clamp(-dot(n, D), 0.0, 1.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E); bool dark = mu < -0.07; vec3 L = dark ? uNight.xyz : uSun, LE = dark ? MOONLIGHT * smoothstep(-0.07, -0.22, mu) : uSunE; float ml = dot(n, L); vec3 flat_ = normalize(L - n * ml + 1e-5); // whatever light there is, from here on: the sun, or in the night the Moon
   vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
-  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = mix(smoothstep(uDusk, uDusk - 0.13, mu), step(1e-3, uAir.z), uCity); vec3 alb = vec3(0.0), lamps = vec3(0.0), streets = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
+  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen * smoothstep(2.4, 0.8, texel)); float steep = length(slope), km, night = mix(smoothstep(uDusk, uDusk - 0.13, mu), step(1e-3, uAir.z), CITY); vec3 alb = vec3(0.0), lamps = vec3(0.0), streets = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
-    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.07, 0.34, steep) * (1.0 - 0.3 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
-    float bare = uCity * (1.0 - seen); g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity) + 0.5 * bare) * (1.0 - 0.42 * bare); /* somebody was here before the close-ups were: the map of the world is a lawn from down here */ float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); vec2 dv = clamp(vec2(dFdx(v), dFdy(v)), -0.6, 0.6) * need * (0.22 + 0.55 * rock); vec3 cx = cross(ny, n), cy = cross(n, nx); float det = dot(n, cross(nx, ny));
-    relief = normalize(n + (E * slope.x + N * slope.y) * mix(1.25, 0.62, uCity) * (1.0 - need * mix(0.35, 0.70, sand)) - (dv.x * cx + dv.y * cy) * inversesqrt(max(abs(det), 1e-20)) * sign(det)); // what the tile draws stands up into the light too, equally steep from any height: behind it the wide map's softness does not show
-    if (night > 0.0) { float l = facts.b * facts.b * rudBuilt(g0, texel); if (uCity > 0.0) streets = rudLamps(wp.xz, dFdx(wp.xz), dFdy(wp.xz)) * l * rim; /* the town's own lamps end long before its rim: from there they come back slowly */ l /= 1.0 + 1.4 * l; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * (2.6 - 0.85 * uFall) * night; }
+    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, CITY), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.07, 0.34, steep) * (1.0 - 0.3 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
+    float bare = CITY * (1.0 - seen); g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - CITY) + 0.5 * bare) * (1.0 - 0.42 * bare); /* somebody was here before the close-ups were: the map of the world is a lawn from down here */ float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); vec2 dv = clamp(vec2(dFdx(v), dFdy(v)), -0.6, 0.6) * need * (0.22 + 0.55 * rock); vec3 cx = cross(ny, n), cy = cross(n, nx); float det = dot(n, cross(nx, ny));
+    relief = normalize(n + (E * slope.x + N * slope.y) * mix(1.25, 0.62, CITY) * (1.0 - need * mix(0.35, 0.70, sand)) - (dv.x * cx + dv.y * cy) * inversesqrt(max(abs(det), 1e-20)) * sign(det)); // what the tile draws stands up into the light too, equally steep from any height: behind it the wide map's softness does not show
+    if (night > 0.0) { float l = facts.b * facts.b * rudBuilt(g0, texel); if (CITY > 0.0) streets = rudLamps(wp.xz, dFdx(wp.xz), dFdy(wp.xz)) * l * rim; /* the town's own lamps end long before its rim: from there they come back slowly */ l /= 1.0 + 1.4 * l; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * mix(0.9, 0.12 + 5.5 * smoothstep(0.51, 0.76, t.r + 0.13 * l), smoothstep(0.5, 2.0, log2(9.8 / max(km, 1e-4)))) * (2.6 - 0.85 * uFall) * night; } // where the map runs out of detail, the light of a town falls apart into lamps
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
   if (land < 1.0) {
     float deep = facts.a, shelf = smoothstep(0.55, 0.14, deep), warm = smoothstep(0.62, 0.36, abs(n.y)); vec4 b = cubeTile(tBillow, n, nx, ny, E, vec2(-1.0, 6.0), km); wave = b.rgb; float shoal = pow(smoothstep(0.125, 0.0, deep + (b.r - 0.5) * 0.05), 1.6) * (0.55 + 0.9 * (b.r - 0.2));
-    sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea *= 0.72 + 0.56 * textureLod(tBillow, n.xz * 2.1 + n.y, 3.0).r; sea = sea * (1.0 - 0.55 * seen) + (g0 - base * (1.0 - seen)) * 0.9; sea = mix(sea, vec3(0.010, 0.030, 0.040), uCity * 0.8);
+    sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea *= 0.72 + 0.56 * textureLod(tBillow, n.xz * 2.1 + n.y, 3.0).r; sea = sea * (1.0 - 0.55 * seen) + (g0 - base * (1.0 - seen)) * 0.9; sea = mix(sea, vec3(0.010, 0.030, 0.040), CITY * 0.8);
     float ice = smoothstep(0.972, 0.984, abs(n.y) + (b.r - 0.5) * 0.02) * (n.y > 0.0 ? 1.0 : 0.0); sea = mix(sea, vec3(0.55, 0.62, 0.68), ice); // the Arctic in December
     up = normalize(n + (E * (b.g - 0.5) + N * (b.b - 0.5)) * 0.10); vec3 H = normalize(L - D); float nh = max(dot(up, H), 1e-3), t2 = (1.0 - nh * nh) / (nh * nh), rough = 0.020 + 0.022 * b.r, w = min(exp(-t2 / rough) / (PI * rough) / (4.0 * max(cv, 0.10) * nh * nh * nh * nh), 40.0);
     fres = 0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.55; foil = (0.02 + 0.98 * pow(1.0 - clamp(dot(H, -D), 0.0, 1.0), 5.0)) * w * smoothstep(-0.02, 0.10, ml) * (1.0 - ice);
   }
   vec3 col = vec3(0.0);
-  if (uCity < 1.0) { // ── seen from space ──
+  if (CITY < 1.0) { // ── seen from space ──
     vec3 sun = sunlight(ml, 0.0) * LE, sky = uSunE * vec3(0.045, 0.085, 0.165) * smoothstep(-0.16, 0.35, mu) + MOONLIGHT * 0.16 * smoothstep(0.02, -0.22, mu); float off = ${CLOUD_H} * sqrt(max(1.0 - ml * ml, 0.0)) / max(ml, 0.16), shade = 0.0;
     float thin = uFall + uAim.w * smoothstep(0.978, 0.9985, dot(m, uAim.xyz)); vec2 cu = globeUv(m) + vec2(uDrift, 0.0), cx = globeD(m, mx), cy = globeD(m, my), along = vec2(dot(flat_, E) * 0.15915494 / max(sqrt(max(1.0 - n.y * n.y, 0.0)), 0.05), -dot(flat_, N) * 0.31830989);
     if (ml > -0.02) shade = smoothstep(0.04, 0.75, textureGrad(tCloud, uv + vec2(uDrift, 0.0) + along * off, ux * 2.0, uy * 2.0).r - (uFall + uAim.w * smoothstep(0.978, 0.9985, dot(n, uAim.xyz))) * 0.9) * 0.66;
@@ -117,16 +125,16 @@ void main() {
         vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.52) * 1.05 * thinly, body = smoothstep(0.05, 0.70, r); // a thin deck comes apart into lumps, a thick one stays whole
         float ms = dot(m, uSun); bool dusky = ms < -0.07; vec3 CL = dusky ? MOONLIGHT * smoothstep(-0.07, -0.22, ms) : uSunE; float mc = dusky ? dot(m, uNight.xyz) : ms, low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.62, top = smoothstep(0.24, 0.70, b.r); // what stands between here and the sun; hills and valleys of the deck, or a thick one is white paint
         float lit = clamp(mc - wall * (0.30 + 0.70 * low) * smoothstep(-0.05, 0.12, mc), 0.0, 1.12); vec3 cs = exp(-TAU * 0.22 * airMass(mc + 0.055)) * smoothstep(-0.066, -0.02, mc) * CL;
-        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) * (0.58 + 0.42 * top) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, ms) + MOONLIGHT * 0.05 * smoothstep(0.02, -0.22, ms)); if (dusky) white += lightning(m, cu) * body * smoothstep(0.3, 0.8, v); float slant = 1.0 / max(-dot(m, D), 0.06);
+        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) * (0.58 + 0.42 * top) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, ms) + MOONLIGHT * 0.05 * smoothstep(0.02, -0.22, ms)); if (FULL && dusky) white += lightning(m, cu) * body * smoothstep(0.3, 0.8, v); float slant = 1.0 / max(-dot(m, D), 0.06);
         white = white * exp(-TAU * 0.28 * airMass(-dot(m, D))) + S * mix(0.34, 0.85, smoothstep(3.0, 14.0, slant)); col = mix(col, white, 1.0 - pow(1.0 - body, 1.2 * sqrt(min(slant, 4.0))));
       }
     }
   }
-  if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
-    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + streets * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
-    vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
+  if (CITY > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
+    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + streets * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor / (1.0 + foil * uSunColor.g * mix(1.5, 0.5, smoothstep(0.35, 0.75, wave.r))); /* the path of the sun stays golden: burnt out it is a hole in the picture. land/water.ts has the same sum */
+    vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, CITY); // whatever the haze of the preset: at the horizon ground and sky are one
   }
-  if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
+  col = mix(beyond, col, cover);
   if (melts && grain() > uLid.y * 3.0 - 2.0 + length(wp.xz) / 1150.0) discard; gl_FragColor = vec4(col, 1.0); // the town comes through from its middle outwards; its rim last, when it has nearly the size of the ground around it: nobody sees that it is a square
 }`;
 
@@ -142,7 +150,7 @@ export function makeEarth(maps: Maps, air: THREE.Texture, moon: THREE.Texture) {
     uNear: { value: near.map }, uMid: { value: mid.map }, uWide: { value: wide.map }, uOld: { value: old.map }, uQ: v3(), uQo: v3(), uAxes: m3(), uAxesO: m3(), uLat: v2(), uLatO: v2(),
   };
   // drawn after the sky's dome, which is in the list of transparent things too; the lid, the same thing at another depth, after everything
-  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), lid = u.uLid.value;
+  const mat = new THREE.ShaderMaterial({ name: 'earth', uniforms: u, vertexShader: VERT, fragmentShader: FRAG, transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }), lid = u.uLid.value; mat.userData.plain = 0.5;
   const make = (z: number, order: number, name: string): THREE.Mesh => { const m = new THREE.Mesh(triangle(z), mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = order; m.name = name; return m; }, mesh = make(0, -999, 'earth'), over = make(1, 999, 'earth over the town'); over.visible = false;
   /** How much of the town shows, 0..1. A town is thousands of times larger than its place on the globe when the fall begins, so until both have the same size the ground lies over it like a lid, everything nearer than LID metres (the ship) excepted. While it is solid it is also what the lens measures (corner shade, blur). */
   const uncover = (show: number, camera: THREE.PerspectiveCamera): void => {
