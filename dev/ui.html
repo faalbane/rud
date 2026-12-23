@@ -7,6 +7,7 @@
 /** UI bench: every state of the HUD and of the screens without engine, simulation or WebGL, over any picture.
  *   /dev/ui.html?s=lock&bg=/some/frame.jpg      or, in place: bench('s=lock&touch=1&t=2.5')
  *   s     HUD: orbit lock far behind burn low falling sat (a satellite is hit) blimp pickup leak ring dock (gap=90, bad=1, done=contact|failed) moon entry dive nowhere crash ready last wave medal (t=0.5) x4 pile tour away (its subject is behind the camera) end settled lost doom clip replay
+ *   pin   the place you are heading for waits at this height of the picture (.337 as at the horizon in the game, for most of a flight)
  *         screens: invoice (kind=gold|silver|first|none|lost|friend|doom|other) board (tab=2|doom|recent) maker (the clip screen) boot share (the picture for a post, its texts in the console)
  *         checks: input (steering law, key ramp) paper (no stamp may cover an amount)
  *   t     seconds into the state (default 2.6); touch=1; fresh=1 = first flight, hints on; inset=1 = notch; mult=4
@@ -70,7 +71,8 @@ function tour(k, gone = false) { const s = crash({ phase: 'settled', phaseTime: 
 /** What the space package does in the game. */
 function pins(s, cam, out = []) {
   const g = s.globe; if (!g || s.phase !== 'orbit') return out; const M = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), edge = Math.acos(GLOBE.R / (GLOBE.R + g.height)) / RAD + 6, one = (kind, n, ball, angle, bearing, seen) => { const l = toLevel(g, s.rocket.pos, ball), v = new THREE.Vector4(l[0], l[1], l[2], 1).applyMatrix4(M); let x = v.x / v.w, y = v.y / v.w, visible = v.w > 0 && Math.abs(x) < 0.98 && Math.abs(y) < 0.98 && seen; if (!visible) { x = Math.sin(bearing); y = Math.abs(bearing) < 0.6 && v.w > 0 ? 0.9 : Math.cos(bearing); const k = 0.95 / Math.max(Math.abs(x), Math.abs(y)); x *= k; y *= k; } out.push({ kind, place: n, x: (x * 0.5 + 0.5) * W, y: (0.5 - y * 0.5) * H, visible, angle, bearing }); };
-  for (const a of ATLAS) { const [d, b] = angleTo(g, a); one('place', a.n, ballOf(a.lat, a.lon, GLOBE.R + 220), d, b, d < edge); } const r = { lat: 36, lon: -46 }, [d, b] = angleTo(g, r); one('ring', 0, ballOf(r.lat, r.lon, GLOBE.R + 1700), d, b, true); const [dm, bm] = angleTo(g, { lat: 12, lon: -120 }); one('moon', 0, s.space.moon.map((v) => v * 4e5), dm, bm, true); return out;
+  for (const a of ATLAS) { const [d, b] = angleTo(g, a); one('place', a.n, ballOf(a.lat, a.lon, GLOBE.R + 220), d, b, d < edge); } const r = { lat: 36, lon: -46 }, [d, b] = angleTo(g, r); one('ring', 0, ballOf(r.lat, r.lon, GLOBE.R + 1700), d, b, true); const [dm, bm] = angleTo(g, { lat: 12, lon: -120 }); one('moon', 0, s.space.moon.map((v) => v * 4e5), dm, bm, true);
+  const mine = Q.has('pin') && out.find((p) => p.kind === 'place' && p.place === g.lock?.place); if (mine) Object.assign(mine, { x: W * 0.475, y: H * +Q.get('pin'), visible: true }); return out;
 }
 
 let hud, cv, stop = 0, running = false;

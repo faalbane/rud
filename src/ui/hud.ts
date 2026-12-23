@@ -110,10 +110,10 @@ export function createHud(): Hud {
   function globe(c: Ctx, f: HudFrame, a: number, up: boolean, quit: { x: number; y: number; w: number; h: number } | null, hands: boolean): void {
     const { sim } = f, g = sim.globe, { W, H, q, tall } = st; if (!g || a <= 0.01) return; c.save(); c.globalAlpha *= a;
     const r = up ? Math.max(38, tall ? 6.6 * q : 10.5 * q) : 10 * q, x = up ? W - st.mr - r - (quit && !tall ? quit.w + 12 : 0) : st.ml + r, y = up ? st.mt + r + (quit && tall ? quit.h + 4 : 4) : H - st.mb - r - 4, z = up ? Math.max(20, 3.7 * q) : 4.7 * q; st.take(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16);
-    if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
+    let left = 0; if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; left = by + z; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); left = by + t * 0.7; } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
     else { const bx = x + r + 3.6 * q, bw = 36 * q, h = 1.7 * q, by = H - st.mb - 5.2 * q; cockpit.gauge(c, st, f, bx, by, bw, h); cockpit.figures(c, st, f, bx, by - 3.4 * q, z); st.take(bx - 6, by - 9.4 * q, bw + 12, 15 * q); }
     const ring = f.sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked, at: Vec3 | null = hidden ? null : ringAt(f, [ring.x, ring.y, ring.z]); map.draw(c, g, sim.space, at, x, y, r, 1);
-    signs.draw(c, st, f, 1, hull(f), up ? y + r : 0); tags.globe(c, st, f, 1); c.restore();
+    signs.draw(c, st, f, 1, hull(f), up && tall ? { x: x - r, y: y + r, left } : null); tags.globe(c, st, f, 1); c.restore();
   }
   /** The Endurable moves; the flight says where it is if it can. */
   function ringAt(f: HudFrame, d: Vec3): Vec3 { const g = f.sim.globe as unknown as { ring?: { at: Vec3 } | null } | null; return g?.ring?.at ?? d; }
