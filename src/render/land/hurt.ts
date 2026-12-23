@@ -63,7 +63,9 @@ export class Hurt {
     this.all = new Marks(MAX, m); this.fresh = new Marks(512, m); this.wets = new Marks(WETS, m); this.scene.add(this.all.mesh, this.fresh.mesh, this.wets.mesh); this.scene.matrixWorldAutoUpdate = false; this.keep = new THREE.Mesh(this.all.mesh.geometry, m); this.keep.visible = false; this.keep.layers.set(31); this.keep.name = 'land marks';
     this.maps.texture.name = 'hurt'; this.uniforms.tHurt.value = this.maps.texture; this.uniforms.tWet.value = this.wet.texture;
   }
+  /** Told of every mark that bends the ground: its middle and how far it reaches. */ onDig: ((x: number, z: number, r: number) => void) | null = null;
   private mark(kind: number, x: number, z: number, yaw: number, hw: number, hl: number, s: number, e = hash(this.big + 7, this.small)): void {
+    if (kind === MARK.crater || kind === MARK.furrow) this.onDig?.(x, z, Math.max(hw, hl) + 1);
     const minor = kind === MARK.tyre || kind === MARK.scrape; let i; if (minor) { i = BIG + (this.small++ % (MAX - BIG)); } else { if (this.big >= (kind === MARK.dust || kind === MARK.glass ? BIG - 200 : BIG)) return; i = this.big++; } // the last places are for what must not be missing
     this.all.set(i, kind, x, z, yaw, hw, hl, s, e); this.all.n = Math.max(this.all.n, i + 1); if (this.added < 512) this.fresh.set(this.added, kind, x, z, yaw, hw, hl, s, e); this.added++;
   }
