@@ -200,7 +200,7 @@ export class Warmer {
     yield* this.linked(list.flatMap(materials));
     for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
-    for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
+    const solid = list.filter((m) => !m.userData.easel); for (let i = 0; i < solid.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < solid.length && (bytes < 3e6 || !some.length); i++) { some.push(solid[i]); bytes += weight(solid[i]); } yield 'card'; this.unload(some); }
     if (late) for (const m of list) { m.layers.mask = this.mask(m); this.veiled.delete(m); }
   }
 

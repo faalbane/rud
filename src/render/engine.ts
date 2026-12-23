@@ -80,11 +80,11 @@ export class Engine {
   private encode(o: THREE.Object3D): void { const m = (o as THREE.Mesh).material; if (!m || !(o.layers.mask & 1)) return; if (Array.isArray(m)) m.forEach(encodeOutput); else encodeOutput(m); }
 
   /** Someone else's sun (the Moon has its own); null = back to the light there was. Never changes the number of lights, so no shader recompiles. */
-  relight(s: { dir: THREE.Vector3; color: THREE.Color; intensity: number; sky: THREE.Color; ground: THREE.Color; ambient: number } | null): void {
+  relight(s: { dir: THREE.Vector3; color: THREE.Color; intensity: number; sky: THREE.Color; ground: THREE.Color; ambient: number; glow?: THREE.Color } | null): void {
     if (!s) { if (this.before) { const b = this.before; this.before = null; setLight(b.p, b.sun); } return; }
     if (!this.before) { this.before = { p: light.now, sun: SUN_DIR.clone() }; this.lastSun.set(9, 9, 9); }
     const c = s.color, k = s.intensity, now = light.now.sun; if (this.lastSun.distanceToSquared(s.dir) < 1e-6 && Math.abs(now[0] - c.r * k) < 0.02) return; this.lastSun.copy(s.dir);
-    setLight({ ...PRESETS.moon, sun: [c.r * k, c.g * k, c.b * k] }, s.dir);
+    const g = s.glow, h: [number, number, number] = g ? [g.r, g.g, g.b] : [0, 0, 0]; setLight({ ...PRESETS.moon, sun: [c.r * k, c.g * k, c.b * k], horizon: h, under: h }, s.dir);
   }
 
   setTier(t: QualityTier): void {
@@ -125,7 +125,7 @@ export class Engine {
   }
 
   /** Call with raw frame intervals, and the share of them our own code took. Only a run is judged (`playing`); the quiet screens before it tell how fast the display is. */
-  adapt(frameMs: number, ownMs: number, playing = true): void { display.playing = true; display.tick(frameMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
+  adapt(frameMs: number, ownMs: number, playing = true, /** From one picture of the display to the next, where not all of them are drawn. */ beatMs = frameMs): void { display.playing = true; display.tick(beatMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {

@@ -62,22 +62,27 @@ def blossom(seed):
         t = T[rnd.integers(len(T))]; p = np.array(t[-1]) + rnd.normal(size=2) * 10
         if 12 < p[0] < S - 12 and 12 < p[1] < S - 12: tris.append(leaf('oval', p, 20, rnd.uniform(-1.5, 1.5), 0, 0, np.array(lin('#7a5a2c')), 45, rnd))
     return finish(tris)
-def fir(seed, droop=0.):
-    """A flat conifer spray seen from above: side twigs in pairs, needles all along."""
-    rnd = np.random.default_rng(seed); tris = []; c = S / 2; bark = np.array(lin('#4a3626')); g0, g1 = np.array(lin('#24391f')), np.array(lin('#4d6b35'))
-    def needles(a, b, L, dens):
-        a, b = np.array(a), np.array(b); d = b - a; l = np.linalg.norm(d); d /= max(l, 1e-6); s = np.array([-d[1], d[0]])
-        for q in np.arange(0, l, dens):
+def fir(seed):
+    """A conifer spray seen from above: fingers of needles with air between them, no two of a length, the growth of this year lighter at the tips."""
+    rnd = np.random.default_rng(seed); tris = []; c = S / 2; bark = np.array(lin('#4a3626')); g0, g1, g2 = [np.array(lin(q)) for q in ('#20351d', '#47672f', '#7d9a50')]
+    def finger(a, b, L, z, young):
+        a, b = np.array(a, float), np.array(b, float); d = b - a; l = max(np.linalg.norm(d), 1e-6); d /= l; s = np.array([-d[1], d[0]]); tris.append(stick(a, b, 1.25, .6, bark, z - 4)); hue = rnd.uniform(.82, 1.18)
+        for q in np.arange(1.5, l + 1.2, 1.75):
+            t = min(q / l, 1.); lean = .62 + .9 * t ** 3
             for sd in (1, -1):
-                p = a + d * q; e = p + (s * sd * rnd.uniform(.75, 1) + d * rnd.uniform(.45, .8)) * L * rnd.uniform(.75, 1.1); z = rnd.uniform(-20, 20); tris.append(stick(p, e, 1.15, .45, (g0 + (g1 - g0) * rnd.random() ** 1.3) * rnd.uniform(.8, 1.2) * (.8 + .01 * z), z))
-    top = S * .05; foot = S * .985; tris.append(stick((c, foot), (c, top), 2.6, 1.0, bark, 25))
-    for i in range(13):
-        t = i / 12; y = foot - 10 - (foot - top - 24) * t; L = S * (.43 * (1 - t) ** .75 + .045) * rnd.uniform(.86, 1.05)
+                p = a + d * q; e = p + (s * sd + d * lean) / math.hypot(1, lean) * L * (1 - .30 * t) * rnd.uniform(.78, 1.12); k = rnd.random() ** 1.4; col = (g0 + (g1 - g0) * k) * hue; col = col + (g2 - col) * young * max(0., (t - .45) / .55) ** 1.5 * rnd.uniform(.6, 1.)
+                tris.append(stick(p, e, 1.05, .4, col * (1.06 if sd > 0 else .88), z + rnd.uniform(-2, 2)))
+    top = S * .045; foot = S * .985; tris.append(stick((c, foot), (c, top + 40), 2.6, 1.0, bark, 18)); finger((c, foot - 58), (c, top), 8.5, 22, .9); n = 11
+    for i in range(n):
         for s in (1, -1):
-            an = rnd.uniform(.80, 1.02); e = (c + s * math.sin(an) * L, y - math.cos(an) * L); tris.append(stick((c, y), e, 1.4, .7, bark, 18)); needles((c, y), e, 11, 2.3)
-            if L > 60:
-                for q in (.42, .70): b = np.array([c, y]) * (1 - q) + np.array(e) * q; f = b + np.array([s * math.sin(an - .75), -math.cos(an - .75)]) * L * .30; tris.append(stick(b, f, 1, .6, bark, 18)); needles(b, f, 9, 2.4)
-    needles((c, foot - 6), (c, top), 10, 2.4); return finish(tris)
+            t = (i + (.5 if s > 0 else 0.) + rnd.uniform(-.12, .12)) / n; y = foot - 8 - (foot - top - 30) * max(t, 0); L = S * (.45 * (1 - max(t, 0)) ** .72 + .05) * (rnd.uniform(.94, 1.06) if i % 3 != 1 else rnd.uniform(.58, .80)); an = rnd.uniform(.82, 1.0) - .16 * t; z = rnd.uniform(-14, 14)
+            way = np.array([s * math.sin(an), -math.cos(an)]); e = np.array([c, y]) + way * L; e[0] = np.clip(e[0], 9, S - 9); finger((c, y), e, 7.6, z, 1.)
+            m = int(L / 25)
+            for q in range(m):
+                u = (q + .62) / (m + .45); b = np.array([c, y]) * (1 - u) + e * u
+                for sd in ((1, -1) if q % 2 else (-1, 1))[:1 if u > .8 else 2]:
+                    a2 = an + sd * rnd.uniform(.62, .86); w2 = np.array([s * math.sin(a2), -math.cos(a2)]); f = b + w2 * L * (.34 * (1 - u) + .06) * rnd.uniform(.75, 1.1); f = np.clip(f, 8, S - 8); finger(b, f, 6.6, z - 3, .9)
+    return finish(tris)
 def fan(seed, dead=False):
     """Fan palm: some 40 folded segments from the end of a stalk, tips split and hanging."""
     rnd = np.random.default_rng(seed); tris = []; o = np.array([S / 2, S * (.66 if not dead else .30)]); n = 42; g = [np.array(lin(c)) for c in (('#6d5a3a', '#8f7850', '#54452e') if dead else ('#3f5a24', '#5f7d33', '#2f4720'))]
