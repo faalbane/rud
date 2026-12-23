@@ -40,7 +40,7 @@ export class Flight {
     if (at) o = at; else { const a = Math.min(AHEAD / UNITS, g.height * dcos(g.pitch) / Math.max(0.05, -dsin(g.pitch))) / GLOBE.R, [lat, lon] = latLonOf([0, 1, 2].map((k) => g.up[k] * dcos(a) + g.ahead[k] * dsin(a)) as Vec3); id = this.nowhere(lat, lon); o = { lat, lon, turn: 0 }; }
     const a = arrival(g.up, g.ahead, o), from: Vec3 = [r.pos[0], r.pos[1], r.pos[2]], to: Vec3 = [a.x * UNITS, g.height * UNITS, a.z * UNITS], by = a.yaw - g.yaw, c = dcos(by), s = dsin(by);
     this.globe = null; this.origin = o; sim.arrive(id, from, to, by); this.fade = dlog(ARRIVE_SCALE / sim.layout.def.squeeze); this.scale = ARRIVE_SCALE;
-    this.yaw = a.yaw; this.pitch = g.pitch; this.speed = DIVE.SPEED + (g.speed - GLOBE.SPEED) * KEEP; const x = r.prev[0] - from[0], z = r.prev[2] - from[2]; r.prev[0] = to[0] + x * c + z * s; r.prev[1] += to[1] - from[1]; r.prev[2] = to[2] + z * c - x * s; for (let k = 0; k < 3; k++) r.pos[k] = to[k];
+    this.yaw = a.yaw; this.pitch = g.pitch; this.speed = DIVE.SPEED + (g.speed - GLOBE.SPEED) * KEEP; const x = r.prev[0] - from[0], z = r.prev[2] - from[2]; r.prev[0] = to[0] + x * c + z * s; r.prev[1] += to[1] - from[1]; r.prev[2] = to[2] + z * c - x * s; for (let k = 0; k < 3; k++) r.pos[k] = to[k]; r.altKm = Math.max(0, to[1] - WATER_Y) / 1000;
     const h = by / 2, qw = dcos(h), qy = dsin(h), q = r.prevQuat, [px, py, pz, pw] = q; q[0] = qw * px + qy * pz; q[1] = qw * py + qy * pw; q[2] = qw * pz - qy * px; q[3] = qw * pw - qy * py; this.pose(); sim.debris.begin();
   }
 

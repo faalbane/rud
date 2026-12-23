@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { GAME, GLOBE, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
-import { buildLayout, nowhereAt, placeOf } from './sim/places/index.ts';
+import { buildLayout, placeOf } from './sim/places/index.ts';
+import { landsOn } from './landing.ts';
 import { dive, rehearse } from './sim/dive.ts';
 import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
@@ -92,7 +93,7 @@ export class Game implements GameHost, ReplayHost {
     if (!settings.muted) void audioAssets().want('go', 'lift').catch(() => {}); // LAUNCH should be heard, by everybody
     await Promise.race([rest, wait(2500)]); if (!settings.muted) void prepareAudio().catch((e: unknown) => console.warn('[game] sound', e)); // the files of the town go first
     await rest; while (S.ready < 0) await wait(50); performance.mark('rud:ready');
-    if (this.frozen) return; await S.extras(); const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
+    if (this.frozen) return; const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
   }
   /** Three megabytes nobody needs before the ground gets close. */
   private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
@@ -134,7 +135,7 @@ export class Game implements GameHost, ReplayHost {
   /** #r=<code> plays that crash, #board opens the leaderboard. */
   private route(): boolean {
     const h = location.hash; if (h === '#board') { this.menu(); this.screens.show('board'); return true; } const link = readLink(h);
-    if (!link) { if (h.startsWith('#r=')) { if (this.state === 'home' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(null, '', location.pathname + location.search); } return false; }
+    if (!link) { if (h.startsWith('#r=')) { if (this.state === 'home' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(history.state, '', location.pathname + location.search); } return false; }
     this.linked = link; void this.premiere(link); return true;
   }
   /** A page opened with somebody's crash: the film begins by itself as soon as its place stands, or after a few seconds with what there is. Until then this is the home screen, dare and all, and whoever presses something else goes his own way. */
@@ -169,7 +170,7 @@ export class Game implements GameHost, ReplayHost {
   retry(): void { if (this.state !== 'flight') this.go(this.s ? this.again(this.s.sim) : this.last); }
   menu(): void {
     if (this.clip) return; this.drop(); this.challenge = this.linked; this.wipe(); this.director.reset('menu'); this.enter('home'); this.lobby.menu(this.linked); this.prepare(this.chosen());
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
   }
   /** Null = flown under other laws of physics (or no replay at all). It would end in a different crash, so it is not shown. */
   private playable(code: string): Replay | null { const r = parse(code); return r && r.v === GAME.SIM_VERSION ? r : null; }
@@ -206,7 +207,7 @@ export class Game implements GameHost, ReplayHost {
   private follow(s: Session, dt: number): void {
     const { sim } = s, D = this.director, st = this.state;
     const G = sim.globe; if (G && !s.feed) { // where to? A place the nose points at, or, going down without one, whatever the Earth is made of there
-      if (G.lock) this.head(G.lock.place, dt, 0.3); else this.head(G.falling || G.height < GLOBE.START[2] * 0.5 ? nowhereAt(G.lat, G.lon) : 0, dt, 0.6);
+      if (G.lock) this.head(G.lock.place, dt, 0.3); else this.head(G.falling || G.height < GLOBE.START[2] * 0.5 ? landsOn(sim) : 0, dt, 0.6);
     }
     for (const e of this.events) if (e.t === 'arrive') { this.prepare(e.place); if (s.mine && e.place < 240) prefs.visit(e.place); performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
@@ -252,7 +253,7 @@ export class Game implements GameHost, ReplayHost {
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
   /** The town below is still being built: the last moment before the air grows long, a few seconds at most. An empty town would be worse. */
   private brake(sim: SimView, dt: number): number {
-    if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? nowhereAt(G.lat, G.lon));
+    if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? landsOn(sim));
     if (late) this.slack += dt; this.slow += ((late ? 0.2 : 1) - this.slow) * (1 - Math.exp(-dt * 7)); return this.slow > 0.99 ? 1 : this.slow;
   }
   private slack = 0; private slow = 1; /** Seconds left in which the world all but stands still: the blow of the hit, the breath of a crashbreaker. Only what is shown waits, a run counts its steps. */ private halt = 0;

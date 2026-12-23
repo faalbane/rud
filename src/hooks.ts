@@ -4,6 +4,7 @@
  */
 import type * as THREE from 'three';
 import type { InputFrame, Phase, SimView } from './types.ts';
+import { diary } from './boot/crew.ts';
 import type { Game } from './game.ts';
 import type { FrameCtx } from './render/module.ts';
 import type { StageModule } from './render/stage.ts';
@@ -66,6 +67,10 @@ export function expose(g: Game): void {
     unsheet() { document.getElementById('sheet')?.remove(); },
     /** Every program: what it belongs to, when it was asked for, compiled and drawn first, and what that cost the card (ms). */
     programs: () => g.stage.warm.built.map((b) => ({ ...b })),
+    /** What the two workers have done: trade, asked for, finished, ms they were at it. */
+    crew: () => diary,
+    /** What the work behind the picture has cost the main thread so far, dearest first: ms, the longest step, steps. */
+    bill: () => [...g.stage.work.bill].map(([k, b]) => [k, Math.round(b[0]), Math.round(b[1]), b[2]] as const).sort((a, b) => b[1] - a[1]),
     /** What filling every module with a place costs the main thread: ms in all, the longest slice (2 ms is the rule), slices. */
     loads(place: number) {
       const l = layoutOf(place), rows: string[] = []; for (const [slot, p] of Object.entries((g.stage as unknown as { parts: Record<string, { m: StageModule | null; local: boolean }> }).parts)) {

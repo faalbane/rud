@@ -86,5 +86,6 @@ export function createHome(d: Deps): Home {
       const b = el('button', { type: 'button' }, 'Watch how it happened'); press(b, () => d.watch(c)); line.append(b);
     },
   };
+  addEventListener('rud:stored', () => home.sync()); addEventListener('rud:board', () => { if (!root.classList.contains('away')) refresh(true); }); // another tab has flown; somebody has just filed a record
   home.sync(); return home;
 }

@@ -71,6 +71,15 @@ Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
   return r;
 }
 `;
+/** The same country in the small editions of street and terrain (#ifdef PLAIN, src/boot/warm.ts): the strongest cover alone, in its mean colour. Needs WILD_GLSL. rgb = tint, a = layer. */
+export const PLAIN_WILD_GLSL = /* glsl */ `
+vec4 plainWild(vec2 P, vec4 l, vec4 nA, vec4 nB, float f) {
+  float dry = step(0.75, uLand.y); vec4 c = textureLod(tCover, P * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = c.g * dry; vec4 w = vec4(l.b, c.r, c.g - scrub, c.b); vec2 v = vec2(c.a + (scrub + ice) * dry, ice * (1.0 - dry)); vec4 way = vec4(nB.rg, nA.rg) - 0.5;
+  w += (way * WAY) * min(w * 4.0, 1.0); v += vec2(dot(way, vec4(-0.8, -1.0, 0.6, 0.5)), dot(way, vec4(0.9, 0.3, -0.8, 0.6))) * min(v * 4.0, 1.0); vec4 s = best(best(best(best(best(best(vec4(0.0, -1.0, 0.0, -1.0), 0.0, w.x), 1.0, w.y), 2.0, w.z), 3.0, w.w), 4.0, v.x), 5.0, v.y);
+  vec4 t = cover_(s.x, town_(P, nB, f), mix(vec4(vec3(0.52, 0.46, 0.33) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)), M_dirt), vec4(0.62, 0.72, 0.50, M_meadow), step(0.51, nB.g)), vec4(mix(vec3(1.06, 1.06, 0.82), vec3(2.10, 1.80, 1.60), uLand.y * 0.8), M_meadow), vec4(1.2, 1.1, 0.72, M_meadow), mix(vec4(1.15, 1.1, 1.02, M_dirt), vec4(0.93, 0.86, 0.79, M_playa), dry), vec4(1.0, 1.0, 1.0, M_snow));
+  t.rgb = mix(t.rgb, vec3(0.168, 0.153, 0.094) / mean_(M_playa), scrub * step(3.5, s.x) * (0.16 + 0.62 * smoothstep(0.25, 0.75, nB.g))); t.rgb = mix(t.rgb, vec3(0.56, 0.505, 0.42) / mean_(M_playa), dry * smoothstep(0.02, 0.98, ice + (nB.g * 0.7 + nA.g * 0.3 - 0.5) * 3.6 * ice * (1.0 - ice))); float sh = shoreOf(l), sea = uLand.w, beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(mix(6.5, 24.0, sea), mix(2.5, 13.0, sea), sh + (nB.r - 0.5) * mix(9.0, 20.0, sea)) * (1.0 - ice); return mix(t, mix(vec4(0.62, 0.57, 0.48, M_dirt), vec4(0.90, 0.87, 0.82, M_sand), step(0.5, sea)), step(0.5, beach));
+}
+`;
 /** Vertex and fragment shaders: what the crash has done. r soot and rubber, g dust and rubble, b broken glass, a dents (0.5 = the rim, 1 = the bottom). */
 export const HURT_GLSL = /* glsl */ `
 uniform highp sampler2DArray tHurt; uniform vec4 uHurt[4]; uniform float uHurts; // middle x, z, 1 / width, metres per texel

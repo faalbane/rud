@@ -1,0 +1,33 @@
+[
+  { "page": "/?q=high&freeze", "w": 1200, "h": 675, "dpr": 1, "shots": [
+    {"name": "ny-high", "eval": "await __rud.all(2); __rud.dropIn(2); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "ny-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "ny-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "ny-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"},
+    {"name": "nevada-high", "eval": "await __rud.all(4); __rud.dropIn(4); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "nevada-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "nevada-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "nevada-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"} ] },
+  { "page": "/?q=high&freeze", "w": 1200, "h": 675, "dpr": 1, "shots": [
+    {"name": "la-high", "eval": "await __rud.all(1); __rud.dropIn(1); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "la-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "la-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "la-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"},
+    {"name": "sd-high", "eval": "await __rud.all(3); __rud.dropIn(3); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "sd-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "sd-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "sd-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"} ] },
+  { "page": "/?q=high&freeze", "w": 1200, "h": 675, "dpr": 1, "shots": [
+    {"name": "cern-high", "eval": "await __rud.all(5); __rud.dropIn(5); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "cern-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "cern-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "cern-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"},
+    {"name": "paris-high", "eval": "await __rud.all(6); __rud.dropIn(6); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "paris-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "paris-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "paris-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"},
+    {"name": "tokyo-high", "eval": "await __rud.all(7); __rud.dropIn(7); __rud.until('approach'); return __rud.shot([200,1500,1500],[0,0,0],50)", "say": true},
+    {"name": "tokyo-mid", "eval": "return __rud.shot([-250,120,420],[0,0,60],55)"},
+    {"name": "tokyo-out", "eval": "return __rud.shot([-1250,110,-1150],[-850,0,-700],55)"},
+    {"name": "tokyo-low", "eval": "return __rud.shot([48,7,150],[40,0,60],60)"} ] }
+]

@@ -16,7 +16,7 @@ export function secondChance(): void {
 }
 
 /** Files of code by the module they begin with (vite.config.ts writes them into index.html). */
-const CODE = (window as unknown as { __code?: Record<string, string[]> }).__code ?? {};
+const CODE = (globalThis as unknown as { __code?: Record<string, string[]> }).__code ?? {};
 /**
  * Code that comes later. A browser remembers a module that did not arrive and never asks for it again, so the files are fetched by hand first, as often as it takes; then they are in the cache
  * and import() cannot miss. name: path of the module's source below src/.

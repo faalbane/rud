@@ -50,9 +50,9 @@ const VERT = /* glsl */ `varying vec3 vDir; void main() { vec2 p = position.xy; 
 
 export interface Sky { group: THREE.Group; size: THREE.IUniform; stars: THREE.IUniform; hint: THREE.IUniform; tilt: THREE.Matrix3 }
 export function makeSky(S: Shared, q: Quality): Sky {
-  const group = new THREE.Group(), tilt = new THREE.Matrix3(), size = { value: EARTH_SIZE }, stars = { value: 0 }, hint = { value: 0 }, an = q.tier === 'low' ? 2 : 8, sunD = new THREE.Vector3(SUN_AZ.x, 0.40, SUN_AZ.y).normalize();
+  const group = new THREE.Group(), tilt = new THREE.Matrix3(), size = { value: EARTH_SIZE }, stars = { value: 0 }, hint = { value: 0 }, half = q.tier === 'low', an = half ? 2 : 8, sunD = new THREE.Vector3(SUN_AZ.x, 0.40, SUN_AZ.y).normalize();
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uTilt: { value: tilt }, uLand: { value: loadMap(landUrl, { aniso: an }) }, uClouds: { value: loadMap(cloudsUrl, { aniso: an }) }, uLights: { value: loadMap(lightsUrl, { aniso: an }) }, uEarth: { value: EARTH_DIR }, uLightE: { value: LIGHT }, uSunD: { value: sunD }, uSize: size, uT: S.uT, uStars: stars, uHint: hint, uCells: S.uCells }, vertexShader: VERT, fragmentShader: FRAG, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uTilt: { value: tilt }, uLand: { value: loadMap(landUrl, { aniso: an, half }) }, uClouds: { value: loadMap(cloudsUrl, { aniso: an, half }) }, uLights: { value: loadMap(lightsUrl, { aniso: an, half }) }, uEarth: { value: EARTH_DIR }, uLightE: { value: LIGHT }, uSunD: { value: sunD }, uSize: size, uT: S.uT, uStars: stars, uHint: hint, uCells: S.uCells }, vertexShader: VERT, fragmentShader: FRAG, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false }));
   m.frustumCulled = false; m.renderOrder = 900; group.add(m);
 
   const count = q.tier === 'low' ? 1300 : 3200, r = lcg(4242), pos = new Float32Array(count * 3), col = new Float32Array(count * 4), v = new THREE.Vector3(), n = new THREE.Vector3(0.75, 0.42, 0.30).normalize();
