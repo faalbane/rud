@@ -39,6 +39,7 @@ export class Dive {
     for (let q = 0; q < 4; q++) { let on = false; for (let i = 0; i <= 8; i++) { const t = turn + ((q + 0.18 + (i / 8) * 0.64) * TAU) / 4; if (st.project(I[0] + Math.cos(t) * r, y, I[2] + Math.sin(t) * r)) { if (on) c.lineTo(st.x, st.y); else c.moveTo(st.x, st.y); on = true; } } } cased(c, this.aim ? GOLD : '#fff', st.small ? 2 : 2.6, 'rgba(3,11,28,.6)');
     if (st.project(I[0], y, I[2])) { c.beginPath(); c.arc(st.x, st.y, st.small ? 2.6 : 3.2, 0, TAU); c.fillStyle = this.aim ? GOLD : '#fff'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); st.take(st.x - 26, st.y - 20, 52, 40); } c.restore();
   }
+  /** Above the good targets. A line beside the price starts right under the name. */
   signs(c: Ctx, st: Stage, f: HudFrame, a: number): void {
     if (a <= 0) return; const { W, H, q, dpr, dt } = st, z = Math.max(16, (st.tall ? 4.3 : 4.1) * q), pz = z * 0.86, rows = z + pz * 1.05; let n = 0; const order = this.aim ? [this.aim, ...this.list.filter((t) => t !== this.aim)] : this.list;
     for (const t of order) {
@@ -47,7 +48,7 @@ export class Dive {
         const side = Math.abs(px - W / 2) > W / 6 + w / 2, base = Math.min(py - z * 0.9, side ? H * 0.66 : H * 0.345), x = clamp(px, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2); let y = NaN; for (let i = 0; i < 4; i++) { const top = base - h - i * rows * 0.62; if (top < st.mt * 0.5) break; if (st.free(x - w / 2 - 5, top - 3, w + 10, h + 6) && st.free(px - 3, top + h, 6, Math.max(1, py - top - h - 4))) { y = top; break; } }
         if (!Number.isNaN(y)) { show = true; n++; if (Number.isNaN(t.x) || t.a < 0.05) { t.x = x; t.y = y; } else { t.x += (x - t.x) * Math.min(1, dt * 14); t.y += (y - t.y) * Math.min(1, dt * 9); } st.take(x - w / 2 - 5, y - 3, w + 10, h + 6); st.take(px - 3, y + h, 6, Math.max(1, py - y - h)); }
       }
-      t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + h + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
+      t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + (t.price && Math.abs(px - t.x) > pw / 2 + 4 ? z : h) + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
       const s = 1 + 0.12 * t.hot; slam(c, dpr, t.name, t.x, t.y + z * 0.8, z * s, t.hot > 0.5 ? 'cash' : 'sign', { weight: 700, align: 'center' }); if (t.price) slam(c, dpr, t.price, t.x, t.y + z + pz * 0.8, pz * s, 'cash', { align: 'center' }); c.restore();
     }
   }
@@ -56,7 +57,7 @@ export class Dive {
   header(c: Ctx, st: Stage, f: HudFrame, age: number, a: number): number {
     const def = f.sim.layout.def, lost = isNowhere(f.sim.place), info = placeInfo(f.sim.place), { W, q, dpr, tall } = st; if (!def || a <= 0.01) return st.mt; const name = (info?.name ?? def.name).toUpperCase(), inn = easeOut(age / 0.3), hold = 1 - smooth((age - 1.7) / 0.5), max = W * (tall ? 0.78 : 0.42), z = Math.min((tall ? 7.4 : 7.6) * q * lerp(0.72, 1, hold), max / slamWidth(name)), s = z * 0.56, y = st.mt + z * 0.74, x = st.ml - (1 - inn) * 60;
     c.save(); c.globalAlpha *= a * Math.min(1, age * 6); slam(c, dpr, name, x, y, z, 'sign'); let y1 = y + s * 1.08; const t2 = easeOut((age - 0.12) / 0.25); c.globalAlpha *= t2; const gold = def.medals[2] ?? 0, best = prefs.best(f.sim.place);
-    if (!lost && gold > 0) { const w = slam(c, dpr, 'GOLD ', x, y1, s, 'sign', { weight: 700 }); slam(c, dpr, moneyWords(gold).toUpperCase(), x + w, y1, s, 'cash'); if (best && !f.clip && !f.replay) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + 2, y1, t); } } else { const t = Math.max(14, s * 0.6); text(c, def.hint, x + 2, y1 - s * 0.2, t); }
+    if (!lost && gold > 0) { const w = slam(c, dpr, 'GOLD ', x, y1, s, 'sign', { weight: 700 }); slam(c, dpr, moneyWords(gold).toUpperCase(), x + w, y1, s, 'cash'); if (best && !f.clip && !f.replay) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + 2, y1, t); } } else { const t = Math.max(14, s * 0.6); text(c, def.hint, x + 2, y1 - s * 0.7 + t * 0.78, t); }
     c.restore(); st.take(0, 0, st.ml + slamWidth(name) * z + 12, y1 + 8); return y1;
   }
 

@@ -25,12 +25,12 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="A rocket has landed in a city, badly. Beside it, an itemised insurance invoice, stamped DENIED.">
+<meta property="og:image:alt" content="A scorched rocket, engines out, high above the Earth. It says: fly a rocket around the real Earth, crash it where it costs the most.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="R.U.D. - Rapid Unscheduled Disassembly">
 <meta name="twitter:description" content="Fly a rocket around the real Earth. Crash it where it costs the most. How expensive can one landing get?">
 <meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=3">
-<meta name="twitter:image:alt" content="A rocket has landed in a city, badly. Beside it, an itemised insurance invoice, stamped DENIED.">
+<meta name="twitter:image:alt" content="A scorched rocket, engines out, high above the Earth. It says: fly a rocket around the real Earth, crash it where it costs the most.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%2305070d'/%3E%3Cg transform='rotate(135 32 32)'%3E%3Cpath d='M32 5c6 6 8 13 8 20v15H24V25c0-7 2-14 8-20z' fill='%23f3f1ec'/%3E%3Cpath d='M24 31l-7 9v4h7zM40 31l7 9v4h-7z' fill='%239aa3b2'/%3E%3Cpath d='M25 43h14c0 7-3 11-7 17-4-6-7-10-7-17z' fill='%23ff7a18'/%3E%3Cpath d='M29 43h6c0 4-1 6-3 9-2-3-3-5-3-9z' fill='%23ffd76a'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 @font-face{font-family:"Barlow Condensed";font-weight:900;font-style:italic;font-display:block;src:url(@fontsource/barlow-condensed/files/barlow-condensed-latin-900-italic.woff2) format("woff2")}
@@ -42,7 +42,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#071a33;color:#fff;ove
 #view,#hud{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hud{pointer-events:none}
 /* The first scene of the flight as a still, painted before any script: src/boot/poster.ts takes it away once the real one stands behind it. Baked by src/boot/bake.mjs. */
-#poster{position:absolute;inset:0;overflow:hidden;background:#0b2a4e url(data:image/webp;base64,UklGRoYAAABXRUJQVlA4IHoAAABQBACdASoYAAoAPrVInkmnJCKhMAgA4BaJagCdMoR3AB6+2i7z/J/6/VSoAP6sRDFKIRo8583e5v1hhdKHbLR645D10zQgwflYX9uVxao3TPvp45az7XBxe5t3FCx4tBtV/Tjc36RosJVr/1NF+BSBZ2Suz2IHgWAAAA==) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
+#poster{position:absolute;inset:0;overflow:hidden;background:#0b2a4e url(data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAACQBACdASoYAA8APrVInkmnJCKhMAgA4BaJQBai65KvSb7JWdYK00PMa8cXqIAA/vm/3e9miLp0VdKmNiiL8N6Kc6F2cZmssu6u9jEswO0ewfkb4oWArO9A/mmBDwtlvpk+4ujbsLVJkqP5EPYorJZnPbxYdCxKn4Syc2bGH1k58ChUvo4a1mhrJ5AF5e/GpugAAA==) 50%/cover;transition:opacity 1s ease-in-out,visibility 0s}
 #poster.off{opacity:0;visibility:hidden;pointer-events:none;transition-delay:0s,1.2s}
 #poster img{display:block;width:100%;height:100%;object-fit:cover}
 #poster.go img{transform:scale(1.09);transition:transform 5s cubic-bezier(.5,0,.8,.7)} /* LAUNCH was quicker than the game: the camera has started without it */
