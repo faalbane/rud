@@ -121,7 +121,7 @@ export const LAUNCH = { drop: false, place: 2 } as const;
 export const CRASH = {
   /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3,
   /** The slow part right after the hit: how slow, from when to when in seconds of the world. */ SLOW: 1 / 6, SLOW_FROM: 0.05, SLOW_TO: 0.4,
-  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. */ STEER_SLOW: 1 / 3, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
+  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. (At a third, somebody who steers got so little of the world that hands off paid better.) */ STEER_SLOW: 0.4, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
   /** The wreck answers less and less beyond LEASH metres from the hit and gets no further than FENCE. */ LEASH: 170, FENCE: 285,
   /** Crashbreakers per crash; each one takes twice as many wrecks as the one before. */ BOOMS: 3,
   /** 800 m/s in the new dive do what 1,100 m/s did in version 2. */ ENERGY: 1.89,
