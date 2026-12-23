@@ -188,7 +188,7 @@ export class Game implements GameHost, ReplayHost {
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
   private loop = (): void => {
     if (this.frozen || this.raf || document.hidden) return; this.then = performance.now();
-    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then; this.then = t; if (ms <= 0 || this.clip) return; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
+    const f = (t: number) => { this.raf = requestAnimationFrame(f); const t0 = performance.now(), ms = t - this.then; this.then = t; if (ms <= 0 || this.clip) return; this.beats.push(ms); this.beats.shift(); this.beat = [...this.beats].sort((a, b) => a - b)[2]; if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
       if (this.state === 'flight' || this.state === 'crash' || this.state === 'tour') this.engine.adapt(ms, this.own); this.frame(Math.min(0.1, ms / 1000)); this.own = performance.now() - t0; }; // frames with work in them do not count, see Engine.hold
     this.raf = requestAnimationFrame(f);
   };
@@ -211,13 +211,13 @@ export class Game implements GameHost, ReplayHost {
     this.grab(sim, dt); if (s) this.follow(s, dt);
     if (RULES[this.state].hud) this.draw(this.ink, this.hud, sim, dt, this.w, this.h, this.director, false, s?.name ?? ''); else if (this.smudged) { this.ink.clearRect(0, 0, this.w, this.h); this.smudged = false; }
     if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, rate, this.director);
-    S.work.tick(performance.now() - from);
+    S.work.tick(performance.now() - from, this.beat);
   }
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
   /** About to touch the air of a place before the physics engine is here (a very slow line): time stands still for a moment, high above the clouds. */
   private airborne(sim: SimView): boolean { return !this.solid && sim.phase === 'orbit' && !!sim.globe && sim.globe.height < GLOBE.ENTRY + 200; }
 
-  private curtain = 0; private dark = 0;
+  private curtain = 0; private dark = 0; /** ms from frame to frame lately, and as a rule: hitches do not count. */ private beats: number[] = new Array(8).fill(16.7); private beat = 16.7;
   private show(sim: SimView, alpha: number, dt: number, simDt: number, dir: Director): void {
     this.time += simDt; const f = this.ctx; f.sim = sim; f.alpha = alpha; f.dt = simDt; f.realDt = dt; f.time = this.time; f.phase = sim.phase;
     this.stage.curtain = this.clip ? 0 : this.curtain; this.stage.present(f, this.events, dir);
