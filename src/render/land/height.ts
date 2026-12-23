@@ -2,6 +2,8 @@
 import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { streetsOf } from '../../sim/places/streets.ts';
 import { COVER, type BlockKind, type PlaceLayout } from '../../types.ts';
+import { hash } from './waves.ts';
+export { hash };
 
 /** Height of pavements and plots above the carriageway, metres. The simulation's ground is y = 0. */
 export const KERB = 0.15;
@@ -60,7 +62,6 @@ export class Plots {
   private quay(c: number, r: number): boolean { const { l } = this, g = l.grid; if (l.def.blocks[r]?.[c] === '.' || c < -1 || r < -1 || c > g.cols || r > g.rows) return false; const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch; let s = 1e9; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) s = Math.min(s, shoreAt(l.land, x + i * 24, z + j * 24)); return s < 3; }
   static of(l: PlaceLayout): Plots { let p = cache.get(l); if (!p) cache.set(l, (p = new Plots(l))); return p; }
 }
-export const hash = (a: number, b: number): number => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 
 /** Share of town in the cover around a point, 0..1, without steps. */
 export function townAt(l: PlaceLayout, x: number, z: number): number {

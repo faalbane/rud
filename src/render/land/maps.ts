@@ -1,7 +1,9 @@
-/** The pictures the ground is made of: decoded, turned into slopes, sent to the card one layer at a time. Made by tools/land/bake.py. */
+/** The pictures the ground is made of: a worker unpacks them (unpack.ts), the page passes them on to the card, one layer at a time. Made by tools/land/bake.py. */
 import * as THREE from 'three';
 import type { Quality } from '../../types.ts';
 import LAYERS from './layers.json';
+import { TILE, unpack, type Order, type Piece } from './unpack.ts';
+import { N as WAVES } from './waves.ts';
 
 /** Order of the materials in the array, as in bake.py. */
 export const MAT = Object.fromEntries(LAYERS.map((l, i) => [l.name, i])) as Record<'asphaltNew' | 'asphaltOld' | 'concrete' | 'granite' | 'cobble' | 'pavers' | 'gravel' | 'grass' | 'sand' | 'dirt' | 'rock' | 'rubble' | 'meadow' | 'playa' | 'plates' | 'snow', number>;
@@ -14,36 +16,33 @@ const LOOK: Record<keyof typeof MAT, [number, number, number, number, number, nu
 };
 /** Steepest slope a layer can hold (rise over run); chosen so that the numbers of quiet materials stay fine. */
 const STEEP: Partial<Record<keyof typeof MAT, number>> = { concrete: 0.4, granite: 0.7, snow: 0.5, sand: 0.6, asphaltOld: 0.9, asphaltNew: 1.4, pavers: 1.4, playa: 1.4 };
-const S = 512;
 
-export interface GroundMaps { tMat: THREE.DataArrayTexture; tNoise: THREE.DataTexture; tGlyph: THREE.DataTexture; /** 1 / size, slope scale, roughness of the darkest and lightest grain. */ uLay: THREE.Vector4[]; uLo: THREE.Vector3[]; uHi: THREE.Vector3[]; /** Mean tone and height. */ uAvg: THREE.Vector2[] }
+export interface GroundMaps { /** The sixteen materials, an array. */ tMat: THREE.Texture; tNoise: THREE.DataTexture; tGlyph: THREE.DataTexture; tWave: THREE.DataTexture; /** 1 / size, slope scale, roughness of the darkest and lightest grain. */ uLay: THREE.Vector4[]; uLo: THREE.Vector3[]; uHi: THREE.Vector3[]; /** Mean tone and height. */ uAvg: THREE.Vector2[] }
 
-const base = import.meta.env.BASE_URL, turn = () => new Promise<void>((r) => setTimeout(r));
-async function picture(name: string): Promise<ImageBitmap> { const r = await fetch(`${base}assets/land/${name}.webp`); if (!r.ok) throw new Error(`land: ${name}.webp ${r.status}`); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); }
-/** One tile of a grey picture as bytes (every fourth is it). */
-function reader(size: number) { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true })!; return (b: ImageBitmap, x: number, y: number) => { g.drawImage(b, -x, -y); return g.getImageData(0, 0, size, size).data; }; }
+const turn = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The pieces as they come in. Without a worker (or without canvases in workers: Safari before 16.4) the page makes them itself, slower and with pauses. */
+function pieces(o: Order): () => Promise<Piece> {
+  const ready: Piece[] = []; let wake = () => {}, w: Worker | null = null; const put = (p: Piece) => { ready.push(p); wake(); }, fail = (x: unknown): Piece => ({ at: -1, data: new Uint8Array(0), tone: 0, height: 0, error: String(x) });
+  const here = () => { w = null; const c = document.createElement('canvas'); c.width = c.height = TILE; unpack(o, c.getContext('2d', { willReadFrequently: true })!, (p) => { put(p); return turn(0); }).catch((x) => put(fail(x))); };
+  try { if (typeof OffscreenCanvas === 'undefined') throw 0; w = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e: MessageEvent<Piece>) => { if (e.data.error) here(); else put(e.data); }; w.onerror = () => { if (w) here(); }; w.postMessage(o); } catch { here(); }
+  return async () => { while (!ready.length) await new Promise<void>((ok) => { wake = ok; }); return ready.shift()!; };
+}
+/** A picture that repeats, with smaller levels. */
+function sheet(data: Uint8Array, size: number, format: THREE.PixelFormat, anisotropy: number, wrap: THREE.Wrapping = THREE.RepeatWrapping): THREE.DataTexture { const t = new THREE.DataTexture(data, size, size, format); t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true; return t; }
 
 export async function loadMaps(r: THREE.WebGLRenderer, q: Quality): Promise<GroundMaps> {
-  const [tone, height, noise, glyph] = await Promise.all(['tone', 'height', 'noise', 'glyph'].map(picture)), read = reader(S), small = q.tier === 'low', W = small ? S / 2 : S, L = LAYERS.length, data = new Uint8Array(W * W * 4 * L), h = new Float32Array(S * S);
-  const tMat = new THREE.DataArrayTexture(data, W, W, L); tMat.format = THREE.RGBAFormat; tMat.type = THREE.UnsignedByteType; tMat.wrapS = tMat.wrapT = THREE.RepeatWrapping; tMat.magFilter = THREE.LinearFilter; tMat.minFilter = THREE.LinearMipmapLinearFilter; tMat.generateMipmaps = true; tMat.anisotropy = Math.min(r.capabilities.getMaxAnisotropy(), small ? 2 : q.tier === 'medium' ? 4 : 8);
-  const uLay: THREE.Vector4[] = [], uLo: THREE.Vector3[] = [], uHi: THREE.Vector3[] = [], uAvg: THREE.Vector2[] = [], step = S / W;
-  for (let l = 0; l < L; l++) {
-    const { name, size, relief } = LAYERS[l], k = LOOK[name as keyof typeof MAT], steep = STEEP[name as keyof typeof MAT] ?? 2, x = (l % 4) * S, y = (l >> 2) * S, t = read(tone, x, y).slice(), z = read(height, x, y), to = l * W * W * 4;
-    uLay.push(new THREE.Vector4(1 / size, steep, k[6], k[7])); uLo.push(new THREE.Vector3(k[0], k[1], k[2])); uHi.push(new THREE.Vector3(k[3], k[4], k[5]));
-    let mt = 0, mh = 0; for (let i = 0; i < S * S; i++) { h[i] = z[i * 4]; mt += t[i * 4]; mh += h[i]; } uAvg.push(new THREE.Vector2(mt / S / S / 255, mh / S / S / 255));
-    const f = (relief / 255 / ((2 * step * size) / S) / steep) * 127.5, m = S - 1;
-    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
-      const a = i * step, b = j * step, o = to + (i + j * W) * 4, n = a + b * S;
-      const sx = (h[((a + step) & m) + b * S] - h[((a - step) & m) + b * S]) * f, sy = (h[a + ((b + step) & m) * S] - h[a + ((b - step) & m) * S]) * f;
-      if (small) { const a1 = (a + 1) & m, b1 = ((b + 1) & m) * S; data[o] = (t[n * 4] + t[(a1 + b * S) * 4] + t[(a + b1) * 4] + t[(a1 + b1) * 4]) >> 2; } else data[o] = t[n * 4];
-      data[o + 1] = Math.max(0, Math.min(255, 127.5 + sx)); data[o + 2] = Math.max(0, Math.min(255, 127.5 + sy)); data[o + 3] = h[n];
-    }
-    tMat.addLayerUpdate(l); tMat.needsUpdate = true; r.initTexture(tMat); await turn();
+  const small = q.tier === 'low', W = small ? TILE / 2 : TILE, L = LAYERS.length, uLay: THREE.Vector4[] = [], uLo: THREE.Vector3[] = [], uHi: THREE.Vector3[] = [], uAvg = LAYERS.map(() => new THREE.Vector2());
+  // by hand: three.js would keep a second copy of these sixteen megabytes and make the smaller levels of all layers after every single one
+  const gl = r.getContext() as WebGL2RenderingContext, A = gl.TEXTURE_2D_ARRAY, mat = gl.createTexture()!, state = r.state, x = gl.getExtension('EXT_texture_filter_anisotropic'); state.bindTexture(A, mat); gl.texStorage3D(A, Math.log2(W) + 1, gl.RGBA8, W, W, L); gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (x) gl.texParameterf(A, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(r.capabilities.getMaxAnisotropy(), small ? 2 : q.tier === 'medium' ? 4 : 8)); state.unbindTexture();
+  const layers = LAYERS.map(({ name, size, relief }) => { const k = LOOK[name as keyof typeof MAT], steep = STEEP[name as keyof typeof MAT] ?? 2; uLay.push(new THREE.Vector4(1 / size, steep, k[6], k[7])); uLo.push(new THREE.Vector3(k[0], k[1], k[2])); uHi.push(new THREE.Vector3(k[3], k[4], k[5])); return { size, relief, steep }; });
+  const next = pieces({ dir: new URL(`${import.meta.env.BASE_URL}assets/land/`, location.href).href, to: W, layers }), left = new Set(Array.from({ length: L + 3 }, (_, i) => i)), out = [] as THREE.DataTexture[]; let missing = L;
+  while (left.size) {
+    const p = await next(); if (p.error) throw new Error(`land: ${p.error}`); if (!left.delete(p.at)) continue;
+    if (p.at < L) {
+      uAvg[p.at].set(p.tone, p.height); state.bindTexture(A, mat); for (const k of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) state.pixelStorei(k, false); for (const k of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) state.pixelStorei(k, 0);
+      state.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage3D(A, 0, 0, 0, p.at, W, W, 1, gl.RGBA, gl.UNSIGNED_BYTE, p.data); if (!--missing) gl.generateMipmap(A); state.unbindTexture();
+    } else { const t = p.at === L ? sheet(p.data, TILE, THREE.RGBAFormat, small ? 1 : 4) : p.at === L + 1 ? sheet(p.data, TILE, THREE.RedFormat, 4, THREE.ClampToEdgeWrapping) : sheet(p.data, WAVES, THREE.RGBAFormat, 8); r.initTexture(t); out[p.at - L] = t; }
+    await turn(8); // a megabyte per frame is enough
   }
-  const rgba = new Uint8Array(S * S * 4), parts = [[0, 0], [S, 0], [0, S], [S, S]]; parts.forEach(([x, y], c) => { const p = read(noise, x, y); for (let i = 0; i < S * S; i++) rgba[i * 4 + c] = p[i * 4]; });
-  const tNoise = new THREE.DataTexture(rgba, S, S); tNoise.wrapS = tNoise.wrapT = THREE.RepeatWrapping; tNoise.magFilter = THREE.LinearFilter; tNoise.minFilter = THREE.LinearMipmapLinearFilter; tNoise.generateMipmaps = true; tNoise.anisotropy = small ? 1 : 4; tNoise.needsUpdate = true;
-  const g = read(glyph, 0, 0), sdf = new Uint8Array(S * S); for (let i = 0; i < S * S; i++) sdf[i] = g[i * 4];
-  const tGlyph = new THREE.DataTexture(sdf, S, S, THREE.RedFormat); tGlyph.magFilter = THREE.LinearFilter; tGlyph.minFilter = THREE.LinearMipmapLinearFilter; tGlyph.generateMipmaps = true; tGlyph.anisotropy = 4; tGlyph.needsUpdate = true;
-  for (const b of [tone, height, noise, glyph]) b.close();
-  return { tMat, tNoise, tGlyph, uLay, uLo, uHi, uAvg };
+  return { tMat: new THREE.ExternalTexture(mat), tNoise: out[0], tGlyph: out[1], tWave: out[2], uLay, uLo, uHi, uAvg };
 }
