@@ -2,6 +2,8 @@
 import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { streetsOf } from '../../sim/places/streets.ts';
 import { COVER, type BlockKind, type PlaceLayout } from '../../types.ts';
+import { hash } from './waves.ts';
+export { hash };
 
 /** Height of pavements and plots above the carriageway, metres. The simulation's ground is y = 0. */
 export const KERB = 0.15;
@@ -20,6 +22,7 @@ export class Plots {
   readonly c0: number; readonly r0: number; readonly nc: number; readonly nr: number;
   /** Per square: index into KINDS, or -1 = no street touches it, only terrain. */ readonly kind: Int8Array;
   /** Per square, bits: street in the west 1, east 2, north 4, south 8. */ readonly sides: Uint8Array;
+  /** Country roads that go on over open ground to the rim: axis as in roads, line, where the last square with a street ends, direction. */ readonly on: { axis: number; line: number; from: number; dir: number }[] = [];
   constructor(readonly l: PlaceLayout) {
     const g = l.grid, H = landHalf(l.land) - 4, c0 = (this.c0 = Math.ceil((-H - g.x0) / g.pitch)), r0 = (this.r0 = Math.ceil((-H - g.z0) / g.pitch)), nc = (this.nc = Math.floor((H - g.x0) / g.pitch) - c0), nr = (this.nr = Math.floor((H - g.z0) / g.pitch) - r0);
     this.kind = new Int8Array(nc * nr).fill(-1); this.sides = new Uint8Array(nc * nr);
@@ -29,9 +32,15 @@ export class Plots {
     // the streets of the plan, and beyond it one around every square of town
     for (const s of streetsOf(l)) { const o = s.axis === 0 ? g.x0 : g.z0; for (let k = Math.round((s.lo - o) / g.pitch); k < Math.round((s.hi - o) / g.pitch); k++) if (s.axis === 0) { mark(k - c0, s.i - 1 - r0, 8); mark(k - c0, s.i - r0, 4); } else { mark(s.i - 1 - c0, k - r0, 2); mark(s.i - c0, k - r0, 1); } }
     for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) { const C = c + c0, R = r + r0; if (at(c, r) < 0 || (C >= 0 && R >= 0 && C < g.cols && R < g.rows)) continue; mark(c, r, 15); mark(c - 1, r, 2); mark(c + 1, r, 1); mark(c, r - 1, 8); mark(c, r + 1, 4); }
+    // a country road that ends in the open runs on to the horizon if the way is dry: one more square of street, then the terrain paints it
+    const past = new Set<number>(); for (const r of l.roads) if (r.kind === 'bridge' && r.y === 0 && r.width < 18) for (const dir of [-1, 1]) {
+      const x = r.axis === 0, end = dir < 0 ? r.lo : r.hi, u = Math.round((end - (x ? g.x0 : g.z0)) / g.pitch) - (dir < 0 ? 1 : 0) - (x ? c0 : r0), i = Math.round((r.line - (x ? g.z0 : g.x0)) / g.pitch) - (x ? r0 : c0), index = (a: number, side: number) => (x ? a + nc * (i - side) : i - side + nc * a), bits = x ? 12 : 3; if (this.on.length >= 6 || ((this.sides[index(u, 0)] | this.sides[index(u, 1)]) & bits)) continue;
+      let dry = true; for (let t = 0; t < 700; t += 40) { const a = end + dir * t; dry &&= x ? shoreAt(l.land, a, r.line) > 12 && heightAt(l.land, a, r.line) < 60 : shoreAt(l.land, r.line, a) > 12 && heightAt(l.land, r.line, a) < 60; } if (!dry) continue;
+      if (x) { mark(u, i - 1, 8); mark(u, i, 4); } else { mark(i - 1, u, 2); mark(i, u, 1); } past.add(index(u + dir, 0)).add(index(u + dir, 1)); this.on.push({ axis: r.axis, line: r.line, from: end + dir * g.pitch, dir });
+    }
     for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
       const me = at(c, r), k = c + nc * r; if (me === stadium) this.sides[k] &= ~((at(c - 1, r) === me ? 1 : 0) | (at(c + 1, r) === me ? 2 : 0) | (at(c, r - 1) === me ? 4 : 0) | (at(c, r + 1) === me ? 8 : 0)); // no street through a stadium
-      const s = (a: number, b: number) => (a < 0 || b < 0 || a >= nc || b >= nr ? 0 : this.sides[a + nc * b]), corner = me < 0 && !this.sides[k] && ((s(c - 1, r) & 12) || (s(c + 1, r) & 12) || (s(c, r - 1) & 3) || (s(c, r + 1) & 3)); // a square without a street of its own may still have the corner of one in it
+      const s = (a: number, b: number) => (a < 0 || b < 0 || a >= nc || b >= nr ? 0 : this.sides[a + nc * b]), corner = me < 0 && !this.sides[k] && !past.has(k) && ((s(c - 1, r) & 12) || (s(c + 1, r) & 12) || (s(c, r - 1) & 3) || (s(c, r + 1) & 3)); // a square without a street of its own may still have the corner of one in it
       this.kind[k] = me >= 0 ? me : this.sides[k] || corner ? (this.quay(c + c0, r + r0) ? 10 : 9) : -1;
     }
   }
@@ -53,7 +62,6 @@ export class Plots {
   private quay(c: number, r: number): boolean { const { l } = this, g = l.grid; if (l.def.blocks[r]?.[c] === '.' || c < -1 || r < -1 || c > g.cols || r > g.rows) return false; const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch; let s = 1e9; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) s = Math.min(s, shoreAt(l.land, x + i * 24, z + j * 24)); return s < 3; }
   static of(l: PlaceLayout): Plots { let p = cache.get(l); if (!p) cache.set(l, (p = new Plots(l))); return p; }
 }
-export const hash = (a: number, b: number): number => { let h = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 
 /** Share of town in the cover around a point, 0..1, without steps. */
 export function townAt(l: PlaceLayout, x: number, z: number): number {

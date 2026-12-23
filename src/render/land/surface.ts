@@ -29,13 +29,13 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
   if (k == 5) { l = M_snow; t = vec3(1.0); return; }
   if (k == 4) { bool dry = uLand.y > 0.75; l = dry ? M_playa : M_dirt; t = dry ? mix(vec3(0.82, 0.74, 0.66), vec3(1.04, 0.98, 0.92), nB.r) : mix(vec3(0.95, 0.94, 0.90), vec3(1.45, 1.38, 1.26), nB.r); return; }
   if (k == 3) { // parcels, each its own crop, rows ploughed along it
-    vec2 q = mat2(0.921, 0.390, -0.390, 0.921) * P / vec2(148.0, 86.0); q.x += floor(q.y) * 0.37; vec2 id = floor(q); float h = h21(id + 17.0), g = h21(id + 71.0); vec2 e = (0.5 - abs(q - id - 0.5)) * vec2(148.0, 86.0); float row = h > 0.5 ? (q.y - id.y) * 86.0 : (q.x - id.x) * 148.0, w = f * 1.2;
+    vec2 q = mat2(0.921, 0.390, -0.390, 0.921) * P / vec2(148.0, 86.0); q.x += floor(q.y) * 0.37; vec2 id = floor(q), r = h24(id + 17.0).xy; float h = r.x, g = r.y; vec2 e = (0.5 - abs(q - id - 0.5)) * vec2(148.0, 86.0); float row = h > 0.5 ? (q.y - id.y) * 86.0 : (q.x - id.x) * 148.0, w = f * 1.2;
     l = g < 0.42 ? M_dirt : M_meadow; t = g < 0.24 ? vec3(0.98, 0.88, 0.78) : g < 0.42 ? vec3(0.72, 0.63, 0.55) : g < 0.68 ? vec3(0.72, 0.98, 0.55) : g < 0.86 ? vec3(2.3, 1.75, 1.05) : vec3(1.35, 1.35, 0.85);
     t *= 1.0 - 0.34 * dash(row + 0.01, g < 0.42 ? 0.9 : 1.8, g < 0.42 ? 0.40 : 0.55, w); t *= 0.90 + 0.2 * dash(row, 24.0, 12.0, w); float edge = min(e.x, e.y); t = mix(vec3(0.70, 0.78, 0.55), t, smoothstep(0.6, 1.4, edge + nA.g)); if (edge < 1.0) l = M_meadow; return;
   }
   if (k == 1) { l = M_dirt; t = mix(vec3(0.40, 0.36, 0.24), vec3(0.58, 0.50, 0.36), nA.r) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)); return; }
   if (k == 0) { // the outer town. A house stands on every point of the land field (buildings), so every cell is its garden; a lane between every second pair of rows, a cross street every fifth column
-    vec2 q = P * uLand.x * 128.0 + 64.0, id = floor(q), p = (q - id - 0.5) * 25.0, r = vec2(h21(id + 3.3), h21(id + 7.9)) - 0.5; float h = h21(id + 29.0), g = h21(id + 53.0), front = 12.5 - p.y * (mod(id.y, 2.0) * -2.0 + 1.0), c = mod(id.x, 5.0), hand = g > 0.5 ? 1.0 : -1.0;
+    vec2 q = P * uLand.x * 128.0 + 64.0, id = floor(q), p = (q - id - 0.5) * 25.0; vec4 dice = h24(id + 3.3); vec2 r = dice.xy - 0.5; float h = dice.z, g = dice.w, front = 12.5 - p.y * (mod(id.y, 2.0) * -2.0 + 1.0), c = mod(id.x, 5.0), hand = g > 0.5 ? 1.0 : -1.0;
     if (uLand.z > 0.5) h *= 0.72; bool dry = uLand.y > 0.75; l = dry ? (h < 0.5 ? M_playa : M_gravel) : h < 0.72 ? M_grass : h < 0.86 ? M_concrete : M_gravel; // in the country nobody paves his yard, in the desert nobody waters it
     vec3 m = mean_(l) * (dry ? vec3(0.92, 0.86, 0.80) : h < 0.72 ? mix(vec3(0.92, 0.94, 0.80), vec3(1.55, 1.24, 0.90), smoothstep(0.2, 0.9, g * 0.55 + nB.r * 0.35 + uLand.y * 0.4)) : h < 0.86 ? vec3(0.56, 0.54, 0.50) : vec3(0.94, 0.86, 0.76)) * (0.88 + 0.24 * g);
     m = mix(m, vec3(0.034, 0.050, 0.019), smoothstep(0.12, 0.35, f) * max(inside(length(p - vec2(hand * -8.0, p.y - front + 21.0 + 3.0 * r.y)) - 2.3 - r.x, f), inside(length(vec2(p.x - hand * 9.0, front - 18.0) - r * 5.0) - 2.6 + r.y, f)) * 0.9); // trees, for whoever looks from far away
@@ -45,12 +45,14 @@ void cover_(int k, vec2 P, vec4 nA, vec4 nB, float f, out int l, out vec3 t) {
   l = M_meadow; t = mix(mix(vec3(0.86, 1.0, 0.78), vec3(1.30, 1.16, 0.86), nB.r), vec3(2.10, 1.80, 1.60), uLand.y * 0.8); // where it seldom rains the grass is straw
 }
 /** How the clouds of the two noises push the border of each cover about. */
-const vec4 WAY[6] = vec4[6](vec4(1.1, -0.6, 0.6, 0.3), vec4(-1.0, 0.9, -0.5, 0.6), vec4(0.5, 1.1, 0.6, -0.6), vec4(0.2, -0.2, 0.1, 0.1), vec4(-0.8, -1.0, 0.6, 0.5), vec4(0.9, 0.3, -0.8, 0.6));
-/** l = landAt, steep = rise over run. */
-Wild wild(vec2 P, vec4 l, float steep, vec4 nA, vec4 nB, float f) {
-  vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, 0.0, 1.0); // slow clouds on top of the quick ones: nothing repeats within sight
-  bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0, w[6] = float[6](l.b, c.r, c.g - scrub, c.b, c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
-  for (int i = 0; i < 6; i++) { float k = w[i] < 0.004 ? -1.0 : w[i] + dot(vec4(nB.rg, nA.rg) - 0.5, WAY[i]) * min(w[i] * 4.0, 1.0); if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
+const mat4 WAY = mat4(1.1, -0.6, 0.6, 0.3, -1.0, 0.9, -0.5, 0.6, 0.5, 1.1, 0.6, -0.6, 0.2, -0.2, 0.1, 0.1);
+void best(int i, float k, inout int a, inout int b, inout float wa, inout float wb) { if (k > wa) { b = a; wb = wa; a = i; wa = k; } else if (k > wb) { b = i; wb = k; } }
+/** l = landAt, steep = rise over run. nB comes back without its pattern. */
+Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
+  vec4 nC = textureLod(tNoise, mat2(0.94, -0.342, 0.342, 0.94) * P / 397.0, levelOf(f / 397.0)), n0 = nB; nB = clamp(mix((nB + nC * 1.5) * 0.4 + (nB - 0.5) * (nC.gbra - 0.5) * 1.6, nC * 0.9 + nB * 0.12 - 0.01, smoothstep(0.5, 2.5, f)), 0.0, 1.0); // slow clouds on top of the quick ones, and from the air almost alone: nothing repeats within sight
+  bool dry = uLand.y > 0.75; vec4 c = textureLod(tCover, (dry ? P + (nC.rg - 0.5) * 90.0 + (n0.rg - 0.5) * 26.0 : P) * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = dry ? c.g : 0.0; vec4 w = vec4(l.b, c.r, c.g - scrub, c.b), way = vec4(nB.rg, nA.rg) - 0.5; vec2 v = vec2(c.a + scrub, ice); int a = 0, b = 0; float wa = -1.0, wb = -1.0;
+  w = w + (way * WAY) * min(w * 4.0, 1.0) - 9.0 * vec4(lessThan(w, vec4(0.004))); v = v + vec2(dot(way, vec4(-0.8, -1.0, 0.6, 0.5)), dot(way, vec4(0.9, 0.3, -0.8, 0.6))) * min(v * 4.0, 1.0) - 9.0 * vec2(lessThan(v, vec2(0.004)));
+  best(0, w.x, a, b, wa, wb); best(1, w.y, a, b, wa, wb); best(2, w.z, a, b, wa, wb); best(3, w.w, a, b, wa, wb); best(4, v.x, a, b, wa, wb); best(5, v.y, a, b, wa, wb);
   Wild r; for (int i = 0; i < uTimes.x; i++) { int m; vec3 t; cover_(i == 0 ? a : b, P, nA, nB, f, m, t); if (i == 0) { r.la = m; r.ta = t; } else { r.lb = m; r.tb = t; } } r.soft = 0.0;
   r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(mix(0.16, 0.42, uLand.y), 0.0, wa - wb); // the desert knows no borders, a meadow has an edge
   if (scrub > 0.01 && a == 4 && r.kb < 0.01) { // sagebrush stands in clumps with sand in between, and thins out
@@ -81,9 +83,12 @@ vec4 hurtAt(vec2 p, float f, out int i) {
 /** Height of dented ground, metres: a bowl inside a low rim. */
 float dent(float a) { return a < 0.004 ? 0.0 : 0.30 * smoothstep(0.0, 0.42, a) * smoothstep(0.72, 0.46, a) - 0.62 * smoothstep(0.52, 1.0, a); }
 `;
-/** Fragment shaders with tNoise and uRim: metres beyond the ragged line (at most 'deep' + 20 from the rim) from which on the coast is the one in the picture of the Earth; negative until the sharp picture of the place is there, the coarse ones are kilometres off. */
+/** Fragment shaders with tNoise and uRim: metres beyond a ragged line, at most 'deep' + 20 from the rim. From there on the coast is the one in the picture of the Earth; until the sharp picture of the place is there (its coast is kilometres off) everything of ours ends at that line. */
 export const RIM_GLSL = /* glsl */ `
-float beyond(vec2 p, float deep) { return uGroundK.x < 0.98 ? -1.0 : max(abs(p.x), abs(p.y)) - uRim.y + 20.0 + deep * textureLod(tNoise, p / 610.0 + 0.37, 1.0).r; }
+#define COARSE (uGroundK.x < 0.98)
+float beyond(vec2 p, float deep) { return max(abs(p.x), abs(p.y)) - uRim.y + 20.0 + deep * textureLod(tNoise, p / 610.0 + 0.37, 1.0).r; }
+/** Without a close-up the Earth shows its map of the world darker and paler (space3/earth.ts, 'bare'). uGroundK: w / y is 488 with that map, 5 or 25 with a close-up. */
+vec3 bare(vec3 c) { return mix(c, mix(c, dot(c, vec3(0.25, 0.60, 0.15)) * vec3(1.10, 1.0, 0.78), 0.5) * 0.63, (1.0 - uGroundK.x) * step(100.0, uGroundK.w / uGroundK.y)); }
 `;
 /** Fragment shaders with tNoise: the ground of this point is still the picture of the Earth (grow.ts). */
 export const NOT_YET_GLSL = /* glsl */ `
@@ -92,15 +97,22 @@ bool notYet(vec2 p) { return uGrow.x < 9e3 && smoothstep(uGrow.x - uGrow.y, uGro
 `;
 export const FILTER_GLSL = /* glsl */ `
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** Four dice in one throw (after Dave Hoskins, MIT). */
+vec4 h24(vec2 p) { vec4 q = fract(p.xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
 /** Share of a pixel (w metres) that is covered by |d| < hw. */
 float bar(float d, float hw, float w) { return max(0.0, min(d + 0.5 * w, hw) - max(d - 0.5 * w, -hw)) / w; }
 /** The same for a line that is 'on' metres long every 'per' metres. */
 float dash(float s, float per, float on, float w) { vec2 e = vec2(s + 0.5 * w, s - 0.5 * w); e = floor(e / per) * on + min(mod(e, per), on); return clamp((e.x - e.y) / w, 0.0, 1.0); }
+/** Three lines at once: a third of the work for the compiler. */
+vec3 bars(vec3 d, vec3 hw, vec3 w) { return max(vec3(0.0), min(d + 0.5 * w, hw) - max(d - 0.5 * w, -hw)) / w; }
+vec3 dashes(vec3 s, vec3 per, vec3 on, vec3 w) { vec3 a = s + 0.5 * w, b = s - 0.5 * w; a = floor(a / per) * on + min(mod(a, per), on); b = floor(b / per) * on + min(mod(b, per), on); return clamp((a - b) / w, 0.0, 1.0); }
 /** 1 inside (d < 0). */
 float inside(float d, float w) { return clamp(0.5 - d / w, 0.0, 1.0); }
 float box(vec2 p, vec2 h) { vec2 q = abs(p) - h; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 /** Level of the clouds (512 texels) for a pixel that covers this share of the tile. Inside a branch nothing may be read with automatic derivatives: Direct3D's compiler would work out all branches around it at once, for half a minute. */
 float levelOf(float share) { return max(log2(share * 512.0), 0.0); }
+/** Share of the street lamps beyond the plan that burn here. */
+float lit(vec2 p, vec4 nB) { return smoothstep(1080.0, 560.0, max(abs(p.x), abs(p.y)) + 420.0 * (nB.r - 0.5)); }
 `;
 export const MATERIAL_GLSL = /* glsl */ `
 precision highp sampler2DArray;
@@ -133,7 +145,7 @@ float wound(inout Surf s, inout vec2 sl, vec2 P, vec2 dx, vec2 dy, float f, vec4
   float so = clamp(d.r * (0.78 + 0.5 * nA.g + 0.35 * (r.tone - 0.5) * fine), 0.0, 1.0), ash = smoothstep(0.50, 0.86, nA.r * 0.62 + r.tone * 0.40); so = smoothstep(0.05, 0.98, so) * (1.0 - 0.45 * grit); // ash on it, and the dust of a house that fell later
   s.albedo = mix(s.albedo, vec3(0.021, 0.0195, 0.0185) + s.albedo * 0.09 + vec3(0.115, 0.110, 0.103) * ash, so * 0.95); s.rough = mix(s.rough, 0.88, so * 0.7);
   // glass: crumbs the size of a fingernail, thickest in heaps, a few larger pieces between them
-  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < uTimes.x; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); float n = h21(id + float(i) * 37.0), a = n * 40.0; vec2 c = fract(g) - 0.5 - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(h21(id + 13.1), h21(id + 17.7)) - 0.5; } }
+  if (d.b > 0.01) { float gl = 0.0; vec2 tip = vec2(0.0); for (int i = 0; i < uTimes.x; i++) { float z = i == 0 ? 74.0 : 27.0; vec2 g = P * z + (i == 0 ? nA.rg * 9.0 : vec2(0.0)), id = floor(g); vec4 dice = h24(id + float(i) * 37.0); float n = dice.x, a = n * 40.0; vec2 c = fract(g) - 0.5 - (dice.yz - 0.5) * 0.5; c = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)); float on = step(1.0 - (i == 0 ? 0.75 : 0.20) * d.b * (0.35 + 0.9 * nA.g), n) * step(max(abs(c.x) * (1.0 + n), abs(c.y) * 1.5 + c.x * 0.5), 0.30) * clamp(1.5 - f * z * 1.5, 0.0, 1.0) * (1.0 - 0.6 * du); if (on > gl) { gl = on; tip = vec2(dice.w, fract(n * 91.7)) - 0.5; } }
     float far = d.b * (0.35 + 0.9 * nA.g) * 0.42 * smoothstep(0.008, 0.03, f); s.albedo = mix(s.albedo, vec3(0.32, 0.36, 0.355), gl * 0.45 + far * 0.28); s.rough = mix(mix(s.rough, 0.40, far), 0.07, gl); sl = mix(sl, tip * 0.5, gl); }
   return (1.0 - du * 0.85) * (1.0 - torn) * (1.0 - grit);
 }

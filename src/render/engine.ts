@@ -172,8 +172,14 @@ export class Engine {
     this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target);
   }
 
-  /** All programs of light and lens: handed to the driver together, which builds them side by side, then drawn once, one at a time. The home screen needs four of them and gets them first (allocate() has asked for them). For the list in src/boot/warm.ts. */
-  *warm(): Work { const all = [...Object.values(this.chain.mats), this.town.material]; this.chain.ask(...all); yield; for (const m of all) yield* this.chain.first(m); }
+  /**
+   * The programs of light and lens: handed to the driver together, which builds them side by side, then drawn once, one at a time. The home screen needs four of them and gets them first (allocate() has asked for them).
+   * Every first draw is a hitch in somebody's first flight, so two stay out of it: the lens of the films comes with the cut a film begins with, and `exact` is of no use while the picture has to be enlarged anyway. For the list in src/boot/warm.ts.
+   */
+  *warm(): Work {
+    const { mats: M, last } = this.chain; this.chain.ask(...Object.values(M), this.town.material); yield;
+    for (const m of [...Object.values(M), this.town.material]) if (m !== M.lens && (m !== M.exact || last === 'exact')) yield* this.chain.first(m);
+  }
   /** The same for the shadows of a module: call it after its load(), before it is seen. Whoever is not ready in time has no shadow for a moment, but nobody waits. */
   *prime(o: THREE.Object3D): Work { const list: THREE.Mesh[] = []; o.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh && m.castShadow && x.layers.mask & 1) list.push(m); }); yield* this.shadows.prime(list); }
   /** Targets of 4 x 4 pixels in exactly the formats of the real ones: draw something into them and the driver has built its pipeline. */
