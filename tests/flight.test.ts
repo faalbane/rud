@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { at, Pilot, race, to, type Street } from '../scripts/pilot.ts';
+import { attempt, mutate, quests } from '../scripts/solve.ts';
 import { DIVE, DOCK, GLOBE, INPUT_EVERY, LUNAR, SIM_DT, STACK } from '../src/config.ts';
 import { Flight } from '../src/sim/flight.ts';
 import { angleOf, arrival, ballOf, bearingOf, cityToBall, cross3, dot3, earthPose, frameOf, latLonOf, sightDown, toBall, toLevel, turn, turnBack, unit3, type Origin } from '../src/sim/globe.ts';
@@ -233,13 +234,13 @@ test('over a street the ship levels out by itself once you pull, never below ten
 const DIVE_TURN = 60 * DEG;
 
 // ───────────── what flies up there ─────────────
-test('about seventy things up there, where ordinary people fly: on every way something comes close more than once in two seconds, and fuel on the long ones; the ring ship and the Moon in plain sight', () => {
-  const L = spaceLayout(), all = [...L.satellites, ...L.pickups]; assert.ok(all.length >= 55 && all.length <= 72, `${all.length} things`); assert.equal(spaceLayout(), L); L.satellites.forEach((s, i) => assert.equal(s.id, i)); L.pickups.forEach((p, i) => assert.equal(p.id, i));
+test('some ninety things up there, on both ways to every place, straight from the menu or made up on the way: more than one in two seconds comes close, and fuel on the long ones; the ring ship and the Moon in plain sight', () => {
+  const L = spaceLayout(), all = [...L.satellites, ...L.pickups]; assert.ok(all.length >= 55 && all.length <= 96, `${all.length} things`); assert.equal(spaceLayout(), L); L.satellites.forEach((s, i) => assert.equal(s.id, i)); L.pickups.forEach((p, i) => assert.equal(p.id, i));
   for (const s of L.satellites) if (s.orbit) near(Math.hypot(...s.orbit.axis), 1, 1e-9, 'axis');
-  for (const p of PLACES) for (const seed of [1, 2]) {
-    const s = new RudSim({ drop: false, place: 2 }), him = new Pilot(s, seed), way = to(p.n, p.lat, p.lon), met = new Set<object>(), q: Vec3 = [0, 0, 0];
-    while (s.phase === 'orbit' && s.time < 30) { him.tick(way); s.drain(); const g = s.globe, me = s.rocket.pos; if (g) for (const o of all) { if ('orbit' in o || 'spin' in o) satelliteAt(o as SatelliteDef, s.time, q); else { q[0] = o.x; q[1] = o.y; q[2] = o.z; } toLevel(g, me, q, q); if (Math.hypot(q[0] - me[0], q[1] - me[1], q[2] - me[2]) < 150) met.add(o); } }
-    assert.ok(met.size / s.time > 0.55, `to ${p.name}: ${met.size} in ${s.time.toFixed(1)} s`); if ([1, 4, 7].includes(p.n)) assert.ok([...met].some((o) => (o as PickupDef).type === 'fuel'), `fuel on the way to ${p.name}`); s.free();
+  for (const p of PLACES) for (const seed of [0, 1, 2]) {
+    const s = new RudSim({ drop: false, place: seed ? 2 : p.n }), him = new Pilot(s, seed), way = to(p.n, p.lat, p.lon), met = new Set<object>(), q: Vec3 = [0, 0, 0];
+    while (s.phase === 'orbit' && s.time < 30) { if (seed) him.tick(way); else s.tick(BURN); s.drain(); const g = s.globe, me = s.rocket.pos; if (g) for (const o of all) { if ('spin' in o) satelliteAt(o as SatelliteDef, s.time, q); else { q[0] = o.x; q[1] = o.y; q[2] = o.z; } toLevel(g, me, q, q); if (Math.hypot(q[0] - me[0], q[1] - me[1], q[2] - me[2]) < 150) met.add(o); } }
+    assert.ok(met.size / s.time > (seed ? 0.5 : 1), `to ${p.name}: ${met.size} in ${s.time.toFixed(1)} s`); if ([1, 4, 7].includes(p.n)) assert.ok([...met].some((o) => (o as PickupDef).type === 'fuel'), `fuel on the way to ${p.name}`); s.free();
   }
   const s = new RudSim({ drop: false, place: 2 }), g = orbitOf(s), r = s.rocket, ring = toLevel(g, r.pos, g.ring!.at), dx = ring[0] - r.pos[0], dy = ring[1] - r.pos[1], dz = ring[2] - r.pos[2], b = Math.atan2(dx * Math.cos(r.yaw) - dz * Math.sin(r.yaw), -dx * Math.sin(r.yaw) - dz * Math.cos(r.yaw)) / DEG; near(b, 12, 3, 'ring ship to the right'); assert.ok(Math.hypot(dx, dy, dz) < 2_500);
   const m = turnBack(g.frame, L.moon); near(Math.asin(m[1]) / DEG, 5, 1, 'the Moon above the horizon'); near(wrap(Math.atan2(-m[0], -m[2]) - r.yaw) / DEG, 20, 2, 'the Moon to the left');
@@ -320,6 +321,9 @@ test('whatever flies about down there can be hit', () => {
 // ───────────── the same again ─────────────
 test('three times the same keys: three times the same flight, bit for bit', () => {
   const run = () => { const s = new RudSim({ drop: false, place: 2 }), him = new Pilot(s, 9), way = to(1, 33.797, -118.21), marks: number[] = []; while (s.sinceImpact < 240 && s.time < 60) { him.tick(way); s.drain(); if (s.step % 120 === 0) marks.push(s.hash()); } marks.push(s.hash()); s.free(); return marks.join(); }; const a = run(); assert.ok(a.split(',').length > 5); assert.equal(run(), a); assert.equal(run(), a);
+});
+test('the rare endings are rare, not impossible: somebody who knows what he is doing gets there within fifteen attempts', () => {
+  for (const c of ['silo', 'moon'] as const) { const q = quests[c], g = new Rng(3), at = q.dials.map((d) => d.at); let n = 0, cause = ''; while (n++ < 15 && !cause) { const { sim } = attempt(q, q.bot(n > 1 ? mutate(q, g, at, 0.8) : at)); cause = sim.doom?.cause ?? ''; sim.free(); } assert.equal(cause, c, `${n - 1} attempts`); }
 });
 test('a step on the globe costs a few microseconds and makes no new arrays', () => {
   const s = new RudSim({ drop: false, place: 2 }), g = orbitOf(s); (g as unknown as { places: readonly Spot[] }).places = SEVEN; g.put([0, -0.6, 0.8], [1, 0, 0]); const parts = [g.at, g.up, g.ahead, g.frame, g.ring, g.ring!.quat]; for (let k = 0; k < 2_000; k++) s.tick({ ...IDLE, sx: 1 }); s.drain();
