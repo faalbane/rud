@@ -29,7 +29,8 @@ export function openLobby(ui: HTMLElement): Lobby {
     makeClip: (o) => (game ? game.makeClip(o) : Promise.reject(new Error('no game yet'))),
     setTier: (t) => { if (game) game.setTier(t); else settings.tier = t; }, tier: () => { if (!game) throw new Error('no engine yet'); return game.tier(); },
     setMuted: (m) => { if (game) game.setMuted(m); else settings.muted = m; }, muted: () => settings.muted,
-    name: () => settings.name, setName: (n) => { settings.name = n; }, best: () => settings.best,
+    name: () => settings.name, setName: (n) => { settings.name = n; },
+    sign: (code, name) => game?.sign?.(code, name) ?? code,
   };
   const screens = createScreens(ui, host), link = readLink(location.hash);
   // The gesture that starts the sound may be the one that starts the countdown.

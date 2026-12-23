@@ -4,7 +4,8 @@ import { ENTRY, GAME, INPUT_EVERY, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { CameraMode, InputFrame, Phase, QualityTier, Quat, Replay, SimEvent, SimView, Vec3, World } from './types.ts';
 import { buildCity } from './sim/city.ts';
-import { createSim, initPhysics, type RecordingSim } from './sim/sim.ts';
+import { createSim, initPhysics, rehearsePhysics, type RecordingSim } from './sim/sim.ts';
+import { classOf, prefs } from './ui/prefs.ts';
 import { decodeReplay, encodeReplay, makeReplay, replayInput } from './sim/replay.ts';
 import { loadModels, type ModelLibrary } from './render/models/index.ts';
 import { createOddities } from './render/city/oddities.ts';
@@ -121,7 +122,7 @@ class Game implements GameHost, ReplayHost {
     const fx = (this.fx = createFx(L, models, Q, E.renderer)), atlases = flames.then(() => fx.preload()).catch(() => fx.preload()); atlases.catch(() => {}); // one dropped image must not ground the flight
     step(0.4, 'Bribing inspectors');
     const near = [await add(['orbit'], () => createOrbit(L, models, Q)), await add(['orbit', 'city', 'moon'], () => (this.rocket = createRocket(models, Q))), await add(ANY, () => (this.pickups = createPickups(L, Q))), await add(ANY, () => fx)], sky = spaceReady().catch(() => {});
-    await physics; this.spare = createSim(L); this.makeMenuViews(this.spare); await breathe();
+    await physics; rehearsePhysics(); await breathe(); this.spare = createSim(L); this.makeMenuViews(this.spare); await breathe();
     this.ctx = { sim: this.menuOrbit, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: Q, phase: 'orbit', focus: this.director.focus };
     for (const m of near) { m.reset?.(); m.update(this.ctx); }
     const sight = this.firstSight(), rest = near.map((m) => all(m.object).filter((o) => !sight.includes(o))); void this.warm.submit(sight); let drawn = 0;
@@ -247,7 +248,7 @@ class Game implements GameHost, ReplayHost {
   }
   private film(r: Replay, name: string, code: string, encore: boolean): void { const s = session(this.fresh(), name, r.frames, code, false); s.encore = encore; s.film = new Film(this.layout, r.frames, false); this.begin(s); }
   /** The film of a run, asked for on its own invoice. */
-  rewatch(run: RunSummary): void { const r = this.playable(run.code); if (!r || this.clip) return; this.unlockAudio(); this.film(r, run.name, run.code, true); this.screens.show('replay', { challenge: { name: run.name, score: run.total, code: run.code } }); }
+  rewatch(run: Pick<RunSummary, 'code' | 'name' | 'total'>): void { const r = this.playable(run.code); if (!r || this.clip) return; this.unlockAudio(); this.film(r, run.name, run.code, true); this.screens.show('replay', { challenge: { name: run.name, score: run.total, code: run.code } }); }
   /** Seen enough: the paperwork again, with the rest of the film behind it. */
   endReplay(): void { if (!this.s) return; this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false); this.screens.show('invoice'); }
   /** Play recorded inputs through the live camera. */
@@ -267,8 +268,8 @@ class Game implements GameHost, ReplayHost {
   private finish(): void {
     const s = this.s!, { sim } = s; if (s.encore) { this.endReplay(); return; } this.state = 'invoice'; this.hudOn = false; this.input.setEnabled(false);
     const replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
-    const isBest = s.mine && sim.total > this.best(); if (isBest) settings.best = sim.total;
-    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, mine: s.mine, name: s.name, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
+    const best = prefs.own(classOf(sim.total))?.score ?? 0, isBest = s.mine && sim.total > best;
+    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, still: this.still.score > 0 ? this.still.canvas.toDataURL('image/jpeg', 0.86) : undefined };
     this.lastSummary = summary; this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
   }
   lastSummary: RunSummary | null = null;
@@ -347,7 +348,7 @@ class Game implements GameHost, ReplayHost {
 
   private drawHud(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
     ctx.clearRect(0, 0, w, h); this.hudDirty = true;
-    hud.draw(ctx, { sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, best: this.best(), inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
+    hud.draw(ctx, { sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour }, now);
@@ -370,7 +371,7 @@ class Game implements GameHost, ReplayHost {
   muted(): boolean { return settings.muted; }
   name(): string { return settings.name; }
   setName(n: string): void { settings.name = n; }
-  best(): number { return settings.best; }
+  sign(code: string, name: string): string { const r = parse(code); return r ? encodeReplay({ ...r, name }) : code; }
 
   private unlockAudio(): void {
     const ctx = sound.unlock(); if (!ctx || this.audio) return;

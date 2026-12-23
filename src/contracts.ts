@@ -20,7 +20,7 @@ export interface HudFrame {
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
-  playerName: string; best: number;
+  playerName: string;
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
 }
@@ -55,7 +55,7 @@ export interface GameHost {
   makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob>;
   setTier(t: QualityTier | 'auto'): void; tier(): { chosen: QualityTier | 'auto'; actual: QualityTier };
   setMuted(m: boolean): void; muted(): boolean;
-  name(): string; setName(n: string): void; best(): number;
+  name(): string; setName(n: string): void;
   board: Leaderboard;
 }
 export interface Screens {

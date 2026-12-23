@@ -23,16 +23,17 @@ export function createQuickBoard(): Leaderboard {
   /** From the referee's list, or null: ask the real one. */
   const quick = async (kind: 'top' | 'doom' | 'recent'): Promise<BoardEntry[] | null> => {
     if (real) return null; const f = await list; if (!f) return null;
-    const mine = own(), ids = new Set(mine.map((e) => e.id)), rows = f[kind].map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), there = new Set(rows.map((e) => e.id));
-    for (const e of mine) if (!there.has(e.id) && (kind === 'recent' || isDoom(e.score) === (kind === 'doom'))) rows.push({ ...e, mine: true });
-    return rows.sort(kind === 'recent' ? (a, b) => b.at - a.at : (a, b) => b.score - a.score || a.at - b.at);
+    const mine = own(), pub = store.get<string>('player', ''), ids = new Set(mine.map((e) => e.id)), rows: BoardEntry[] = f[kind].map((e) => ({ ...e, name: cleanName(e.name), mine: ids.has(e.id) })), there = new Set(rows.map((e) => e.id));
+    for (const e of mine) if (!there.has(e.id) && (kind === 'recent' || isDoom(e.score) === (kind === 'doom'))) rows.push({ ...e, pub, mine: true });
+    if (kind === 'recent') return rows.sort((a, b) => b.at - a.at);
+    const who = new Set<string>(); return rows.sort((a, b) => b.score - a.score || a.at - b.at).filter((e) => { const k = `${e.pub ?? e.id}|${e.name}`; return !who.has(k) && who.add(k); }); // one place per player, like the real one
   };
   const full = async (): Promise<Leaderboard> => real ?? arriving;
   return {
     top: async (n = 100) => (await quick('top'))?.slice(0, n) ?? (await full()).top(n),
     doom: async (n = 100) => (await quick('doom'))?.slice(0, n) ?? (await full()).doom(n),
     recent: async (n = 50) => (await quick('recent'))?.slice(0, n) ?? (await full()).recent(n),
-    async rank(score) { const l = await quick(isDoom(score) ? 'doom' : 'top'); return l ? 1 + l.slice(0, 100).filter((e) => e.score > score).length : (await full()).rank(score); },
+    async rank(score) { const l = await quick(isDoom(score) ? 'doom' : 'top'); return l ? 1 + l.filter((e) => e.score > score).length : (await full()).rank(score); },
     submit: async (r, code) => (await full()).submit(r, code),
   };
 }
