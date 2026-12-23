@@ -29,6 +29,11 @@ const first = (slot: string): string[] => { try { return JSON.parse(readFileSync
  * next: fonts, code of engine, space and ship, their pictures. Nothing else: whatever comes later is fetched by the game when the first scene stands.
  * Styles move to the end of the page: the first picture must not wait for the looks of a button.
  */
+/**
+ * The graphics card is asked before the first picture is painted: afterwards the same process of the browser is busy with our page for a second or two (every kind of text and gradient is a program
+ * to it as well), and the game would stand in that queue. Same wishes as in engine.ts: the renderer gets this very context. __card = its name, for the choice of quality.
+ */
+const CARD = `<script>try{const g=document.getElementById('view').getContext('webgl2',{alpha:true,depth:false,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:false}),e=g&&g.getExtension('WEBGL_debug_renderer_info');if(g){window.__card=String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER));g.clear(16384);g.flush()}}catch{}</script>`;
 const headStart = (): Plugin => ({
   name: 'head-start', apply: 'build',
   transformIndexHtml: {
@@ -42,7 +47,8 @@ const headStart = (): Plugin => ({
       for (const name of ['barlow-condensed-latin-900-italic', 'barlow-latin-500-normal', 'barlow-condensed-latin-700-italic', 'barlow-latin-300-normal']) { const f = files.find((x) => x.type === 'asset' && x.names.some((n) => n.startsWith(name)))?.fileName; if (f) hint(f, 'preload" as="font" type="font/woff2" crossorigin="'); }
       code(chunk('/src/game.ts'), 'game'); code(chunk('/render/space3/index.ts'), 'space'); code(chunk('/render/ship/index.ts'), 'ship'); for (const f of [...first('space3'), ...first('ship')]) hint(f, data);
       const styles: string[] = []; html = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (l) => { styles.push(l.trim()); return ''; });
-      return html.replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
+      const view = '<canvas id="view"></canvas>'; if (!html.includes(view)) throw new Error('head-start: where is the canvas?');
+      return html.replace(view, () => view + CARD).replace('</head>', `${out.join('\n')}\n</head>`).replace('</body>', `${styles.join('\n')}\n</body>`);
     },
   },
 });

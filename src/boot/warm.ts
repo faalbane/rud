@@ -35,6 +35,8 @@ const SELF = 5.5, OPEN = 3;
 const MANY = 3;
 /** From this rank on nothing is urgent, unless the picture waits for it: pause between two first draws, ms. */
 const IDLE = 20, CALM = 350;
+/** Seconds to go from which on the town matters more than the smoothest flight. */
+const HURRY = 12;
 /** Seconds before the ship arrives by which everything should have been drawn once. */
 const SPARE = 0.8;
 /** A wedged driver must not strand the player. */
@@ -72,7 +74,9 @@ export class Backlog {
   /** Once per frame, after it has been drawn, which took the main thread `own` ms. beat: ms from frame to frame, as a rule. */
   tick(own: number, beat = 16.7): void {
     this.spent = 0; this.did = ''; this.look(); if (this.pace_ === 'blank' || !this.jobs.length) return;
-    const t = performance.now(), P = PACES[this.pace_], k = Math.max(1, Math.min(3, beat / 16.7)); this.slice(Math.max(P.least * k, Math.min(P.most * k, beat - SELF - own))); this.spent = performance.now() - t;
+    // slow frames leave time for more, but whoever only sails round the globe shall get his sixty back
+    const t = performance.now(), P = PACES[this.pace_], calm = this.pace_ === 'flight' && this.due > HURRY, k = calm ? 1 : Math.max(1, Math.min(3, beat / 16.7));
+    this.slice(Math.max(P.least * k, Math.min(P.most * k, beat - SELF - own))); this.spent = performance.now() - t;
   }
 
   /** Nobody draws frames: turn by turn, as fast as the page allows. */
