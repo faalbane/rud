@@ -11,9 +11,12 @@ interface Flag {
   /** Pixels from the anchor up to the top of the text: where it is, and where it wants to be. */
   off: number; goal: number;
   ax: number; ay: number; top: number; bx: number; tw: number; nsz: number; vs: number; k: number;
+  /** What it says, put together only when it changes: the title with its width in em, the width of the amount, the amount as it rolls. */
+  line: string; of: string; times: number; nw: number; worth: number; mw: number; roll: string; at: number;
 }
 /** In half label heights: closer to the ground first, then higher. */
 const STEPS = [0, -1, 1, -2, 2, 3, 4, 5, 6];
+const TAB = { tabular: true };
 /** "Sedan (totalled twice)" is what the ledger says; out loud it is "Sedan, totalled twice". */
 const AGAIN = /^(.*) \((totalled .*|now a cube)\)$/;
 
@@ -28,7 +31,7 @@ export class Flags {
   clear(): void { this.list.length = 0; this.owner.clear(); }
 
   private add(key: string, now: number, o: Partial<Flag> & Pick<Flag, 'name' | 'value' | 'pos' | 'life'>): Flag {
-    const f: Flag = { to: [...o.pos], note: '', count: 1, shown: 0, born: now, touched: now, hero: false, tour: false, docked: false, again: false, alpha: 0, side: 1, lift: 0.6 + (this.owner.size * 0.37) % 0.6, pr: 0, off: NaN, goal: NaN, ax: 0, ay: 0, top: 0, bx: 0, tw: 0, nsz: 0, vs: 0, k: 1, ...o };
+    const f: Flag = { to: [...o.pos], note: '', count: 1, shown: 0, born: now, touched: now, hero: false, tour: false, docked: false, again: false, alpha: 0, side: 1, lift: 0.6 + (this.owner.size * 0.37) % 0.6, pr: 0, off: NaN, goal: NaN, ax: 0, ay: 0, top: 0, bx: 0, tw: 0, nsz: 0, vs: 0, k: 1, line: '', of: '', times: 0, nw: 0, worth: NaN, mw: 0, roll: '', at: NaN, ...o };
     this.owner.set(key, f); this.list.push(f); return f;
   }
   /** along: the wreck is inside this building and takes the price with it. */
@@ -58,8 +61,8 @@ export class Flags {
     L.sort((a, b) => b.pr - a.pr);
     for (const l of L) {
       l.shown += (l.value - l.shown) * Math.min(1, dt * 9); if (l.value - l.shown < Math.max(1, l.value * 1e-3)) l.shown = l.value;
-      const newest = l.tour && l === L[0], big = newest ? 1.55 : l.hero || l.value > 2e7 ? 1.18 : l.value < 3e4 && !l.again ? 0.86 : 1, title = this.title(l), nw = slamWidth(title, { weight: 700 }), note = newest ? l.note : '';
-      l.k = k; l.nsz = Math.min(18.5 * k * big, (W - 40) / nw); l.vs = 25 * k * big; l.tw = Math.max(nw * l.nsz, slamWidth(money(l.value), { tabular: true }) * l.vs); const bh = l.nsz + l.vs * 1.02 + (note ? 19 * k : 0), gap = 8 * k;
+      const newest = l.tour && l === L[0], big = newest ? 1.55 : l.hero || l.value > 2e7 ? 1.18 : l.value < 3e4 && !l.again ? 0.86 : 1, nw = this.title(l), note = newest ? l.note : '';
+      l.k = k; l.nsz = Math.min(18.5 * k * big, (W - 40) / nw); l.vs = 25 * k * big; if (l.worth !== l.value) { l.worth = l.value; l.mw = slamWidth(money(l.value), TAB); } l.tw = Math.max(nw * l.nsz, l.mw * l.vs); const bh = l.nsz + l.vs * 1.02 + (note ? 19 * k : 0), gap = 8 * k;
       if (l.docked) { const out = l === L[0] ? clamp((l.life + 0.35 - (now - l.touched)) / 0.35) : 0; l.alpha = out ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) l.alpha = 0; if (out) { st.take(l.bx - 4, l.top - 3, l.tw + 9, bh + 7); n++; } continue; }
       for (let i = 0; i < 3; i++) l.pos[i] += (l.to[i] - l.pos[i]) * Math.min(1, dt * 8);
       const seen = st.project(l.pos[0], l.pos[1], l.pos[2]), ax = st.x, ground = Math.min(st.y, H + 10), rim = l.tour ? 0.02 : 0.06; let ay = ground, roof = st.mt; for (const t of solid) if (ax > t.x && ax < t.x + t.w) { if (t.y < H * 0.4) roof = Math.max(roof, t.y + t.h); else if (ay > t.y) ay = t.y; }
@@ -82,9 +85,10 @@ export class Flags {
     }
     for (const l of L) { // text goes over every line, never under one
       const age = now - l.born; if (!l.alpha || age < 0.03) continue; const pop = 1 + 0.35 * (1 - easeOut(age / 0.2)), right = l.side < 0, x = right ? l.bx + l.tw : l.bx, align = right ? 'right' as const : 'left' as const;
-      c.save(); c.globalAlpha *= l.alpha; slam(c, st.dpr, this.title(l), x, l.top + l.nsz * 0.86, l.nsz * pop, l.again ? 'alarm' : 'sign', { weight: 700, align }); slam(c, st.dpr, money(l.shown), x, l.top + l.nsz + l.vs * 0.84, l.vs * pop, 'gold', { align, tabular: true });
+      c.save(); c.globalAlpha *= l.alpha; if (l.at !== l.shown) { l.at = l.shown; l.roll = money(l.shown); } slam(c, st.dpr, l.line, x, l.top + l.nsz * 0.86, l.nsz * pop, l.again ? 'alarm' : 'sign', { weight: 700, align }); slam(c, st.dpr, l.roll, x, l.top + l.nsz + l.vs * 0.84, l.vs * pop, 'gold', { align, tabular: true });
       if (l === L[0] && l.tour && l.note) { let z = 15 * l.k, w = text(c, l.note, 0, -99, z); if (w > W - 20) { z *= (W - 20) / w; w = W - 20; } text(c, l.note, clamp(right ? x - 2 - w : x + 2, 10, W - 10 - w), l.top + l.nsz + l.vs + 15 * l.k, z, { a: clamp((age - 0.25) * 4) }); } c.restore();
     }
   }
-  private title(l: Flag): string { return l.count > 1 ? `${l.count}× ${l.name}` : l.name; }
+  /** Its width in em. */
+  private title(l: Flag): number { if (l.of !== l.name || l.times !== l.count) { l.of = l.name; l.times = l.count; l.line = l.count > 1 ? `${l.count}× ${l.name}` : l.name; l.nw = slamWidth(l.line, { weight: 700 }); } return l.nw; }
 }
