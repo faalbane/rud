@@ -33,7 +33,7 @@ export class Tags {
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }
   moon(c: Ctx, st: Stage, f: HudFrame): void {
-    const { sim } = f, p = sim.rocket.pos, L = sim.space?.lunar ?? sim.layout.lunar; let n = 0; for (const t of L.targets) { if (n >= 3) break; const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 2100) continue; if (this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((2100 - ahead) / 500) * clamp((ahead - 60) / 160))) n++; }
+    const { sim } = f, p = sim.rocket.pos, L = sim.space.lunar; let n = 0; for (const t of L.targets) { if (n >= 3) break; const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 2100) continue; if (this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((2100 - ahead) / 500) * clamp((ahead - 60) / 160))) n++; }
   }
   /** Your own satellites on their way down, with the seconds they still need. */
   falling(c: Ctx, st: Stage, f: HudFrame): void {

@@ -33,7 +33,7 @@ def barkA():
     for q, t, col in lay: q = q + .10 * f; e = ss(t - .10, t, q) * (1 - ss(t, t + .07, q)); c = mix(c, np.array(col), ss(t, t + .03, q)); c = c * (1 - .42 * e[..., None])
     return np.clip(c * (1 + .10 * f[..., None]), 0, 1)
 def barkB():
-    w = spec(61, 2., 2, 26, .35, 1.); r = 1 - np.abs(spec(62, 1.7, 5, 60, .20, 1.)) * .9; r2 = 1 - np.abs(spec(63, 1.5, 12, 120, .28, 1.)) * .8; h = np.clip(.62 * r + .38 * r2 + .10 * w, -.8, 1.2); f = spec(64, .9, 20, 230, .5, 1.); k = ss(-.05, .95, h); c = mix(np.broadcast_to(np.array([.070, .056, .044]), (N, N, 3)), np.array([.42, .365, .30]), k); c = c * (1 + .14 * f[..., None] * k[..., None]); m = ss(.9, 2.2, spec(65, 2., 1, 12)) * k; return np.clip(mix(c, np.array([.25, .29, .14]), m * .45), 0, 1)
+    w = spec(61, 2., 2, 26, .35, 1.); r = 1 - np.abs(spec(62, 1.7, 5, 60, .20, 1.)) * .9; r2 = 1 - np.abs(spec(63, 1.5, 12, 120, .28, 1.)) * .8; h = np.clip(.62 * r + .38 * r2 + .10 * w, -.8, 1.2); f = spec(64, .9, 20, 230, .5, 1.); k = ss(-.35, .80, h); c = mix(np.broadcast_to(np.array([.105, .085, .066]), (N, N, 3)), np.array([.36, .315, .26]), k); c = c * (1 + .14 * f[..., None] * k[..., None]); m = ss(.9, 2.2, spec(65, 2., 1, 12)) * k; return np.clip(mix(c, np.array([.25, .29, .14]), m * .45), 0, 1)
 def palm():
     u, v = np.mgrid[0:N, 0:N] / N; w = .010 * spec(71, 2., 1, 10); k = 9; q = ((u + w) * k + .5 * (np.floor(v * 4) % 2) * 0) % 1; ring = ss(.0, .16, q) * ss(1., .80, q); f = spec(72, 1.2, 6, 230, .10, 1.); d = np.abs(((u * k + v * 8) % 1) - .5) + np.abs(((u * k - v * 8) % 1) - .5); dm = ss(.10, .42, d); val = .16 + .30 * ring * (.55 + .45 * dm) + .035 * f; c = np.stack([val * 1.06, val * .93, val * .76], -1); return np.clip(mix(c, np.array([.055, .043, .034]), (1 - ring) * .65), 0, 1)
 

@@ -171,9 +171,9 @@ test('nothing jumps at the change: where the ship is over the Earth, how it lies
     assert.ok(entry > 70 && entry < 76, `entry of ${entry} steps`); assert.equal(s.scale, def.squeeze);
   }
 });
-test('hands off all the way: it ends where every picture of the place says it should, with and without the engine, and from the drop-in', () => {
+test('hands off all the way: through the two signs on the line, to where every picture of the place says it ends, with and without the engine, and from the drop-in', () => {
   for (const { n } of PLACES) for (const [start, i, secs] of [[{ drop: false, place: n }, IDLE, 40], [{ drop: false, place: n }, BURN, 40], [{ drop: true, place: n }, IDLE, 7.5]] as [Start, InputFrame, number][]) {
-    const s = new RudSim(start), e = until(s, 'impact', i, secs); assert.ok(e, `an impact in ${n}`); assert.equal(s.place, n);
+    const s = new RudSim(start), e = until(s, 'impact', i, secs); assert.ok(e, `an impact in ${n}`); assert.equal(s.place, n); s.layout.pickups.forEach((p, k) => assert.ok(p.stage !== 'approach' || s.pickupTaken[k], `${n}: past the sign ${p.type}`));
     // on the straight line to the middle, wherever something stands in the way
     const [x, y, z] = e.pos, v = e.vel, l = Math.hypot(v[0], v[2]), miss = Math.abs(x * v[2] - z * v[0]) / l, short = -(x * v[0] + z * v[2]) / l, line = y + short * (v[1] / l); assert.ok(miss < 25 && Math.abs(line) < 40, `${n}: ${miss.toFixed(0)} m beside the middle, ${line.toFixed(0)} m above it`); s.free();
   }
@@ -204,10 +204,11 @@ const people = <T>(n: number, one: (seed: number) => T): T[] => Array.from({ len
 test('he gets to every one of the seven places from the launch, wherever it lies, and it says so on the way', () => {
   for (const p of SEVEN) { const times = people(5, (seed) => { const s = real(), him = new Pilot(s, seed), way = to(p.n, p.lat, p.lon); let got = -1; while (s.phase !== 'approach' && s.time < 60 && got < 0) { him.tick(way); for (const e of s.drain()) if (e.t === 'arrive') got = e.place; } assert.equal(got, p.n, `pilot ${seed} wanted ${p.n}`); return s.time; }); assert.ok(Math.max(...times) < (p.n === 7 ? 15 : 11), `${p.n}: ${times.map((t) => t.toFixed(1))}`); }
 });
-/** How far beside the crossing he has chosen he comes down, metres. */
+/** How far beside the crossing he has chosen he comes down, metres. He chooses one that he can see. */
 function aims(place: number, n: number): number[] {
   const L = layoutOf(place), S = streetsOf(L), ns = S.filter((s) => s.axis === 2), ew = S.filter((s) => s.axis === 0), rng = new Rng(77), out: number[] = [];
-  const spots = ns.flatMap((a) => ew.filter((b) => b.line > a.lo && b.line < a.hi && a.line > b.lo && a.line < b.hi && Math.hypot(a.line, b.line) < 520).map((b): [number, number] => [a.line, b.line]));
+  const scout = new RudSim({ drop: true, place }); while (scout.phase !== 'approach') scout.tick(IDLE); const p = scout.rocket.pos, open = (x: number, z: number) => { for (let t = 0.3; t < 0.96; t += 0.005) if (scout.destruct.cellAt(p[0] + (x - p[0]) * t, p[1] * (1 - t), p[2] + (z - p[2]) * t, 8) >= 0) return false; return true; };
+  const spots = ns.flatMap((a) => ew.filter((b) => b.line > a.lo && b.line < a.hi && a.line > b.lo && a.line < b.hi && Math.hypot(a.line, b.line) < 520 && open(a.line, b.line)).map((b): [number, number] => [a.line, b.line])); scout.free();
   for (let seed = 1; seed <= n; seed++) {
     const [x, z] = spots[rng.int(0, spots.length - 1)], s = new RudSim({ drop: true, place }), him = new Pilot(s, seed); const e: SimEvent[] = []; while (s.sinceImpact < 0 && s.time < 30) { him.tick(at(x, 0, z)); e.push(...s.drain()); }
     const hit = e.find((q) => q.t === 'impact') as Extract<SimEvent, { t: 'impact' }>, [px, py, pz] = hit.pos, v = hit.vel, sp = Math.hypot(...v), d = [v[0] / sp, v[1] / sp, v[2] / sp], w = [x - px, 0 - py, z - pz], k = w[0] * d[0] + w[1] * d[1] + w[2] * d[2]; out.push(Math.hypot(w[0] - d[0] * k, w[1] - d[1] * k, w[2] - d[2] * k)); s.free();

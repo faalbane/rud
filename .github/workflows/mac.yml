@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       commit: { description: 'The game to measure: branch, tag or full commit id (empty = the commit this was started on)', default: '' }
-      legs: { description: 'Any of: chrome safari webkit windows', default: 'chrome safari webkit windows' }
+      legs: { description: 'Any of: chrome safari webkit windows css', default: 'chrome safari webkit windows' }
       query: { description: 'Extra address parameters, such as q=high (empty = automatic quality, as for a visitor)', default: '' }
       zone: { description: 'Where the autopilot crashes', default: 'refinery' }
       extra: { description: 'More options for the probe, such as --bench or --trace', default: '' }
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -- --sourcemap hidden
       - id: built
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT" && git log -1 --format='%h %s'
       - uses: actions/upload-artifact@v4
@@ -91,11 +91,23 @@ jobs:
           caffeinate -dimsu node probe/tools/mac-probe.mjs --dist dist --out out --title "$LEG" --browser chrome --query "$QUERY" --zone "$ZONE" --limit 900 --log-pictures $FLAGS $EXTRA
       - name: What the graphics process did
         if: always()
-        run: "[ -f out/trace.json ] && node probe/tools/trace.mjs out/trace.json --to 40 --long 60 | cut -c1-420 || true"
+        run: "[ -f out/trace.json ] && node probe/tools/trace.mjs out/trace.json --to 40 --long 60 --maps dist | cut -c1-420 || true"
       - &keep
         if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'probe-${{ matrix.leg }}', path: out, retention-days: 30, if-no-files-found: warn }
+
+  # What the first use of each CSS effect costs the thread that also draws our picture.
+  css:
+    if: contains(inputs.legs, 'css')
+    name: css
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - *tools
+      - *node
+      - *playwright
+      - run: node probe/tools/css-cost.mjs --out css.json
 
   # The Safari that comes with macOS, by Apple's own driver. Safari 27.2 on the macOS 15 and 26 images computes WebGL on the graphics card but
   # shows nothing (actions/runner-images#15474): the probe notices and reads the picture back from the canvas. The Xcode 27 image has 27.0.1.

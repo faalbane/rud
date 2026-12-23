@@ -28,4 +28,4 @@ void main() {
   if (uShip > 0.5) { vec3 p = position * 13.0, n = normal; pose(p, n); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }
   else { vec3 w, l; gl_Position = debris(w, l) ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }
 }`;
-export function caster(ship: boolean, uniforms: object): THREE.ShaderMaterial { return rudDepth('fx depth', VERT, { ...uniforms, uShip: { value: ship ? 1 : 0 } } as Record<string, THREE.IUniform>, 'void main() { gl_FragColor = vec4(1.0); }'); }
+export function caster(ship: boolean, uniforms: object): THREE.ShaderMaterial { return rudDepth('fx depth', VERT, { ...uniforms, uShip: { value: ship ? 1 : 0 } } as Record<string, THREE.IUniform>); }

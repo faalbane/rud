@@ -4,6 +4,7 @@
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
  * share of the time it is hidden behind something and the same for the first 1.2 seconds, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
  * step (metres in one picture beyond what the wreck did), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
+ *   --places 3,6 [--each 5]: other places than New York and Los Angeles, and how many targets in each. --studio: the seven flights of the photo studio, __rud.dropIn(1..7).
  *   --special: the ring ship, the Moon, visitors, the sea (scripts/playtest.ts) instead of the landmarks of New York and Los Angeles.
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
  *   --tour: runs every crash, then the round of the damage after it.
@@ -11,6 +12,7 @@
  * Before it: how far from the middle of the picture the point is that the ship flies at (90 %, 1 = the edge), and the largest step of the camera as seen from the ship, metres and degrees, the change of worlds included.
  */
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { Film } from '../src/clip/film.ts';
 import { INPUT_EVERY, SHIP, SIM_DT } from '../src/config.ts';
@@ -23,7 +25,7 @@ import { plan as plant } from '../src/render/street/plan.ts';
 import { createSim, initPhysics, makeReplay, type RecordingSim, replayInput } from '../src/sim/sim.ts';
 import type { InputFrame, PlaceLayout, SimEvent, SimView, Start } from '../src/types.ts';
 import { Grey, Sheet } from './greybox.ts';
-import { bots } from './playtest.ts';
+import { bots, moonshot } from './playtest.ts';
 
 const args = process.argv.slice(2), has = (f: string) => args.includes(f), num = (f: string, d: number) => (has(f) ? +args[args.indexOf(f) + 1] : d), filter = args[0] && !args[0].startsWith('--') ? args[0] : '', aspect = has('--tall') ? 0.5 : 16 / 9, D2 = 180 / Math.PI;
 const med = (a: number[], q = 0.5) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] : NaN), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2)), q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v)));
@@ -41,6 +43,11 @@ const photo = sheet ? new Photographer() : null;
 type Hand = 'up' | 'off' | 'weave' | 'wild';
 export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand; bot?: (s: RecordingSim) => InputFrame }
 /** Dives at a point of the place and uses its crashbreakers. */
+/** The hand of __rud.dropIn(place) in src/hooks.ts, so that everything the photo studio takes can be looked into here. */
+const studio = (s: SimView): InputFrame => {
+  const R = s.rocket, o = { sx: 0, sy: 0, burn: false, boom: false }; if (s.sinceImpact >= 0) return { ...o, sy: 5, boom: s.boomReady && s.sinceImpact > 40 }; if (s.phase !== 'approach' && s.phase !== 'entry') return o;
+  const z = s.layout.zones.find((k) => k.id === 'downtown') ?? s.layout.zones[0], dx = z.x - R.pos[0], dz = z.z - R.pos[2]; return { ...o, sx: q7(-wrap(Math.atan2(-dx, -dz) - R.yaw) * 60), sy: q7((Math.atan2(12 - R.pos[1], Math.hypot(dx, dz)) - R.pitch) * 60), burn: s.phaseTime > 1.5 };
+};
 export function pilot(p: Plan): (s: SimView) => InputFrame {
   if (p.bot) return p.bot as (s: SimView) => InputFrame;
   let r = 1; const rnd = () => ((r = (r * 48271) % 2147483647) / 2147483647), wild = { x: 0, y: 0 };
@@ -53,18 +60,20 @@ export function pilot(p: Plan): (s: SimView) => InputFrame {
 }
 /** The landmarks and the ordinary streets of every place there is, in turns coasting and burning, with every kind of hand. */
 export function plans(): Plan[] {
-  const out: Plan[] = [], hands: Hand[] = ['up', 'weave', 'wild', 'off', 'up', 'wild']; for (const place of [2, 1]) {
+  if (has('--studio')) return [1, 2, 3, 4, 5, 6, 7].map((place): Plan => ({ name: `studio ${place}`, start: { drop: true, place }, at: [0, 0, 0], burn: false, hand: 'up', bot: studio }));
+  const out: Plan[] = [], hands: Hand[] = ['up', 'weave', 'wild', 'off', 'up', 'wild']; for (const place of has('--places') ? args[args.indexOf('--places') + 1].split(',').map(Number) : [2, 1]) {
     const s = createSim({ drop: true, place }); while (s.phase === 'orbit') s.tick({ sx: 0, sy: 0, burn: false, boom: false }); const L = s.layout, big = L.structures.filter((d) => d.name && d.ny * d.sy > 20).sort((a, b) => b.nx * b.ny * b.nz * b.sx * b.sy * b.sz - a.nx * a.ny * a.nz * a.sx * a.sy * a.sz), G = L.grid; s.free(); const seen = new Set<string>(); let n = 0;
     const add = (name: string, at: [number, number, number]) => { out.push({ name: `${place} ${name}`.slice(0, 22), start: { drop: n % 5 !== 0, place }, at, burn: n % 3 === 1, hand: hands[n % hands.length] }); n++; };
-    for (const z of L.zones) add(z.name ?? z.id, [z.x, 12, z.z]); for (const d of big) { if (n >= 13) break; if (seen.has(d.name!)) continue; seen.add(d.name!); add(d.name!, [d.x, d.ny * d.sy * 0.55, d.z]); }
-    add('street', [G.x0 + Math.floor(G.cols / 2) * G.pitch, 3, G.z0 + (Math.floor(G.rows / 2) + 0.5) * G.pitch]);
+    const most = num('--each', 13); for (const z of L.zones) if (n < most) add(z.name ?? z.id, [z.x, 12, z.z]); for (const d of big) { if (n >= most) break; if (seen.has(d.name!)) continue; seen.add(d.name!); add(d.name!, [d.x, d.ny * d.sy * 0.55, d.z]); }
+    if (n < most + 1) add('street', [G.x0 + Math.floor(G.cols / 2) * G.pitch, 3, G.z0 + (Math.floor(G.rows / 2) + 0.5) * G.pitch]);
   } return out;
 }
 
 /** The trees of a place where streetside will plant them, from the sizes of its models. */
 const groves = new Map<PlaceLayout, Grove>(); let boxes: Map<string, { name: string; box: number[] }[]> | null = null;
 function grow(l: PlaceLayout): PlaceLayout {
-  if (!boxes) { boxes = new Map(); const b = readFileSync(new URL('../public/assets/street/street.glb', import.meta.url)), J = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))) as { extras: { models: { n: string; b: number[] }[] } }; for (const m of J.extras.models) if (!boxes.has(m.n)) boxes.set(m.n, [{ name: m.n, box: m.b }]); }
+  if (!l.structures.length) return l; // the Moon has no gardeners
+  if (!boxes) { boxes = new Map(); const b = gunzipSync(readFileSync(new URL('../public/assets/street/street.bin', import.meta.url))), J = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))) as { extras: { models: { n: string; b: number[] }[] } }; for (const m of J.extras.models) if (!boxes.has(m.n)) boxes.set(m.n, [{ name: m.n, box: m.b }]); }
   let g = groves.get(l); if (!g) { const w = plant(l, { shapes: boxes } as never); for (;;) { const r = w.next(); if (r.done) { const F = r.value.field; g = { data: F.data.slice(0, F.n * 16), flag: F.flag, shape: F.shape, n: F.n }; break; } } groves.set(l, g); } planted.of = l; planted.field = g; return l;
 }
 export interface Row { name: string; dist: number; near: number; far: number; share: number; small: number; off: number; hid: number; blind: number; wall: number; car: number; high: number; above: number; cuts: number; gap: number; jump: number; turn: number; stick: number; /** Share of the picture that is a wall nearer than 25 m, in the first 1.5 s; share of the time in which more than a third is a wall nearer than 12 m. */ front: number; boxed: number; ms: number; worst: number; dive: number; seat: number; look: number; at: number; total: number; why: string }
@@ -113,7 +122,7 @@ function tour(plan: Plan): string {
 }
 const cell = (x: number, d = 1, w = 6) => x.toFixed(d).padStart(w), pc = (x: number, w = 5) => `${(x * 100).toFixed(0)}%`.padStart(w);
 if (process.argv[1]?.includes('camera')) {
-  await initPhysics(); const rows: Row[] = [], list = (has('--special') ? Object.entries(bots).filter(([n]) => /ring|moon|ufo|sea|past/.test(n)).map(([name, b]): Plan => { const bot = b.bot(); return { name, start: (bot as { start?: Start }).start ?? { drop: false, place: 2 }, at: [0, 0, 0], burn: false, hand: 'up', bot }; }) : plans()).filter((p) => p.name.includes(filter)).slice(0, num('--n', 99));
+  await initPhysics(); const rows: Row[] = [], special = { ...bots, 'moon, core': { bot: () => moonshot(createSim({ drop: false, place: 2 }).space.lunar.core, 1e9) } }, list = (has('--special') ? Object.entries(special).filter(([n]) => /ring|moon|ufo|sea|past/.test(n)).map(([name, b]): Plan => { const bot = b.bot(); return { name, start: (bot as { start?: Start }).start ?? { drop: false, place: 2 }, at: [0, 0, 0], burn: false, hand: 'up', bot }; }) : plans()).filter((p) => p.name.includes(filter)).slice(0, num('--n', 99));
   if (has('--tour')) { for (const p of list) console.log(tour(p)); photo?.done(); process.exit(0); }
   if (has('--film')) { for (const p of list) console.log(clip(p, has('--trace'))); photo?.done(); process.exit(0); }
   console.log('run                    hit at  dist   (5..95 %)  share<12%  off  hid  hit near  box wall car high above cuts gap step turn stick  ms worst |  aim seat look   total  cuts');
