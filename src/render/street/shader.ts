@@ -20,7 +20,7 @@ const K = { tint: 1, lamp: 2, red: 3, green2: 8, beacon: 9, screen: 10, glass: 1
 
 const VERTEX = /* glsl */ `
 precision highp int; precision highp usampler2D;
-uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel;
+uniform usampler2D tVert, tTri; uniform sampler2D tObj, tDyn, tPal; uniform vec3 uEye; uniform vec4 uLod, uWind, uImp[8], uBlast[4]; uniform vec2 uPush[4]; uniform float uTime, uQuake, uPixel; uniform vec3 uSeen;
 attribute uvec2 aPart;
 varying vec3 vW, vN, vL, vO; varying vec4 vU; flat varying vec4 vC, vM, vT, vS; varying vec4 vV;
 #define KIND(k) (abs(kind - float(k)) < 0.5)
@@ -31,6 +31,8 @@ float r1(float n) { return fract(sin(n * 91.345 + 1.7) * 47453.5453); }
 /** Pressure waves of the last explosions: a push that arrives with the sound and swings out. */
 vec3 blast(vec3 p) { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) { float pw = uPush[i].x; if (pw <= 0.0) continue; vec3 d = p - uBlast[i].xyz; float l = length(d) + 1.0, t = uBlast[i].w - l / 340.0; if (t > 0.0 && t < 4.0) s += d / l * pw / (1.0 + l * 0.05) * exp(-t * 1.7) * sin(min(t * 9.0, 1.57) + max(t - 0.17, 0.0) * 6.0); } return s; }
 ${GROW_GLSL}
+/** Nothing that grows stands between the lens and what the picture is about, nor right in front of the lens: 0 = in the way, 1 = not. (uSeen: that point; y = how much this counts now) */
+float room(vec3 at) { vec2 e = at.xz - uEye.xz, s = uSeen.xz - uEye.xz; float d = length(e - s * clamp(dot(e, s) / max(dot(s, s), 1.0), 0.0, 0.94)); return 1.0 - uSeen.y * (1.0 - smoothstep(2.6, 5.2, d)) * smoothstep(22.0, 14.0, uEye.y - at.y); }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
   int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz; if (!rudThere(T0.xz)) { away(); return; } vec3 g = blast(T0.xyz);
@@ -86,10 +88,18 @@ void main() {
     if (KIND(${K.leaf}) || KIND(${K.bloom})) { float f = w.y * (0.35 + 0.65 * gust) * (0.35 + uWind.z); wp += (N * sin(uTime * (3.1 + 2.7 * w.w) + w.w * 44.0) + vec3(0.6, 0.2, -0.5) * sin(uTime * (2.2 + 1.9 * w.w) + w.w * 91.0)) * 0.035 * f * H; }
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
+#ifndef DEPTH
+    float seen = dmg > 0.5 ? 1.0 : room(T0.xyz);
+#ifdef SOLID
+    if (seen < 0.35) { away(); return; } // a trunk goes with its crown
+#endif
+#endif
     float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), m = 0.5 * (uLod.x + uLod.y); // one version is whole before the other begins to go: half of each would be a tree one can look through
     vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - smoothstep(m, uLod.y, d) : smoothstep(uLod.x, m, d)) * (1.0 - smoothstep(0.5 * (uLod.z + uLod.w), uLod.w, d));
 #ifdef DEPTH
     vU.w = 1.0; // the shadow takes one version of a tree, whole
+#else
+    vU.w *= seen;
 #endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
