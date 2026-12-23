@@ -2,6 +2,8 @@
 
 **Crash a rocket. Get the invoice.** → **[faalbane.github.io/rud](https://faalbane.github.io/rud/)**
 
+[![How to land a rocket: nose up, on a city bus, in front of a fireball. $4,338,774,954.](public/assets/og.jpg)](https://faalbane.github.io/rud/)
+
 You are in orbit around the real Earth, and nobody is stopping you. Fly wherever you like: New York, Paris, a particle accelerator near Geneva, a dry lake in Nevada
 where nothing happens. Dive, pick a street, and cause the most expensive accident in history. Then steer the burning wreck into the rest of it, and get billed for all of it.
 Every place has been evacuated. Its insurance has not.
