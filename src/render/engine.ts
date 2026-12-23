@@ -9,6 +9,7 @@ import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
 import { CardClock, display, isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
+import { sendTextures, shareUniforms } from './share.ts';
 import { SIGHT } from './sight.ts';
 import { Snap } from './snap.ts';
 
@@ -19,6 +20,7 @@ const TEN = { format: THREE.RGBAFormat, type: 'UNSIGNED_INT_2_10_10_10_REV' as u
 const HALF = { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false } as const;
 const sceneTarget = (w: number, h: number, samples: number): THREE.WebGLRenderTarget => { const d = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); d.minFilter = d.magFilter = THREE.NearestFilter; return new THREE.WebGLRenderTarget(w, h, { ...TEN, samples, depthTexture: d }); };
 const fxTarget = (w: number, h: number): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(w, h, { ...HALF, depthBuffer: false });
+type Ahead = (r: THREE.WebGLRenderer, c: THREE.Camera) => void;
 const drop = (t: THREE.WebGLRenderTarget | null | undefined): void => { t?.depthTexture?.dispose(); t?.dispose(); };
 
 export class Engine {
@@ -46,12 +48,12 @@ export class Engine {
   private hdr!: THREE.WebGLRenderTarget; private fx!: THREE.WebGLRenderTarget; private shot: THREE.WebGLRenderTarget | null = null; private small: { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; samples: number } | null = null;
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private relit = true; private before: { p: LightPreset; sun: THREE.Vector3 } | null = null; private readonly lastSun = new THREE.Vector3();
-  private readonly solids: THREE.Mesh[] = []; private readonly near = { at: new THREE.Vector3(), r: 0, alone: false }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
-  private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0;
+  private readonly solids: THREE.Mesh[] = []; /** Lists that are written for the camera of a pass, before it begins (object.userData.ahead). */ private readonly ahead: Ahead[] = []; private readonly near = { at: new THREE.Vector3(), r: 0, alone: false }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
+  private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0; private shown = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false; r.capabilities.getMaxAnisotropy(); /* three remembers it. Asked for the first time when the driver is busy with our programs, the page would wait for all of them */
+    const r = this.renderer; this.askable = askable(r.getContext() as WebGL2RenderingContext); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = r.autoClearStencil = false; r.capabilities.getMaxAnisotropy(); /* three remembers it. Asked for the first time when the driver is busy with our programs, the page would wait for all of them */
     // Metal and Direct3D take a flat value from the first corner of a triangle, WebGL from the last. Left alone, the browser makes up for it at every single draw call: with a new
     // index buffer each time on Apple's cards (Safari ran out of memory over it), with a geometry shader behind every program on Windows. Ours are the same at all three corners.
     const flat = r.getContext().getExtension('WEBGL_provoking_vertex') as { FIRST_VERTEX_CONVENTION_WEBGL: number; provokingVertexWEBGL(k: number): void } | null; flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
@@ -128,11 +130,11 @@ export class Engine {
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {
-    const C = this.shadows.casters, S = this.solids, ship = this.shadows.ship; C.length = S.length = ship.length = 0;
+    const C = this.shadows.casters, S = this.solids, ship = this.shadows.ship; C.length = S.length = ship.length = this.ahead.length = 0;
     for (const o of this.scene.children) { const n = o.name, keep = o.visible; if (hidden && SOLID.has(n)) o.visible = true; const first = C.length; if (o.visible) this.walk(o, SOLID.has(n), (o.userData.mirror as boolean | undefined) ?? MIRRORED.has(n)); o.visible = keep; if (n === 'ship') for (let i = first; i < C.length; i++) ship.push(C[i]); }
   }
   private walk(o: THREE.Object3D, solid: boolean, mirrored: boolean): void {
-    if (o.userData.mirror === false) mirrored = false; const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && o.userData.solid !== false && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
+    if (o.userData.ahead) this.ahead.push(o.userData.ahead as Ahead); if (o.userData.mirror === false) mirrored = false; const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && o.userData.solid !== false && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
     for (const c of o.children) if (c.visible) this.walk(c, solid, mirrored);
   }
 
@@ -161,17 +163,17 @@ export class Engine {
 
   /** One face of the street for the mirrors, in the formats of the real picture. */
   private shoot(eye: THREE.PerspectiveCamera): THREE.Texture {
-    const r = this.renderer, n = this.spec.mirror * 2, was = r.getRenderTarget(); this.shot ??= sceneTarget(n, n, this.spec.msaa); eye.layers.set(LAYER_MIRROR); r.setRenderTarget(this.shot); r.setClearColor(0, 1); r.clear(true, true, false); LIGHT.uPlanet.value.w = 1; r.render(this.scene, eye); LIGHT.uPlanet.value.w = 0; r.setRenderTarget(was); return this.shot.texture;
+    const r = this.renderer, n = this.spec.mirror * 2, was = r.getRenderTarget(); this.shot ??= sceneTarget(n, n, this.spec.msaa); eye.layers.set(LAYER_MIRROR); r.setRenderTarget(this.shot); r.setClearColor(0, 1); r.autoClear = r.autoClearDepth = true; LIGHT.uPlanet.value.w = 1; r.render(this.scene, eye); LIGHT.uPlanet.value.w = 0; r.autoClear = false; r.setRenderTarget(was); return this.shot.texture;
   }
 
   /** Render everything. Modules must have been updated already. */
   render(f: FrameCtx, target: THREE.WebGLRenderTarget | null = null): void {
-    const { renderer: r, scene, camera } = this; r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
+    const { renderer: r, scene, camera } = this; r.info.reset(); ENV_UNIFORMS.uTime.value = f.time; SIGHT.whole = this.eager;
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
     if (f.sim.world === 'orbit') { const k = GLOBE.R / (GLOBE.R + Math.max(200, camera.position.y)); setPlanet(Math.sqrt(1 - k * k)); } else setPlanet(null);
-    scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; this.lighting(f);
-    camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
-    camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera); camera.layers.set(0);
+    scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; if (!(this.shown++ & 15)) shareUniforms(r, scene, Object.values(this.chain.mats)); sendTextures(r); this.lighting(f);
+    sendTextures(r); r.autoClear = true; r.autoClearDepth = true; camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); for (const make of this.ahead) make(r, camera); r.render(scene, camera);
+    r.autoClearDepth = false; camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.render(scene, camera); camera.layers.set(0); r.autoClear = false;
     this.stats.calls = r.info.render.calls; this.stats.triangles = r.info.render.triangles;
     this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target); if (!target && !this.eager) this.clock.end();
   }
