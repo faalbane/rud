@@ -208,7 +208,7 @@ export class RudSim implements RecordingSim {
   dip(to: number, simSeconds: number): void { if (this.crashSeconds > CRASH.SECONDS - 2 || this.dips++ > 3) return; if (this.step >= this.dipUntil || to < this.dipTo) this.dipTo = to; this.dipUntil = Math.max(this.dipUntil, this.step + Math.round(simSeconds / SIM_DT)); }
   private finished(): boolean {
     const c = this.crashSeconds, D = this.destruct, w = this.wreck, soon = this.step + 1 / SIM_DT, falling = this.pulls.length > 0 || this.fuses.some((f) => f.at < soon) || this.donutFast > 0 || this.ring.rolling || this.debris.airborne || D.clusters.some((q) => !q.done && q.cells.length > 40 && len3(q.vel[0], q.vel[1], q.vel[2]) > 7);
-    if (this.launchAt >= 0) return false; if (c >= (this.meltAt >= 0 ? LAST_CALL : falling ? CRASH.SECONDS + CRASH.GRACE : CRASH.SECONDS)) return true;
+    if (this.launchAt >= 0) return false; if (c >= (this.meltAt >= 0 ? LAST_CALL : this.donutFast > 0 ? CRASH.SECONDS + 3 * CRASH.GRACE : falling ? CRASH.SECONDS + CRASH.GRACE : CRASH.SECONDS)) return true;
     // a hole in a meadow does not take fifteen seconds
     const busy = falling || this.meltAt >= 0 || this.phys.traffic.coming || D.active > 0 || D.reviewing || this.blasts.length > 0 || this.fuses.some((f) => !f.body) || (this.rocket.live && w.idle * SIM_DT < 2.5) || this.damage - this.lastBig > Math.max(2_000_000, this.damage * 0.01);
     if (busy) { this.calm = 0; this.lastBig = this.damage; } else this.calm += SIM_DT / this.timeScale;
@@ -291,7 +291,7 @@ export class RudSim implements RecordingSim {
   cellGone(S: StructureDef, c: number): void {
     this.phys.columnChanged(S, c);
     if (S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
-    if (S.id === this.donutStruct) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
+    if (S.id === this.donutStruct && !this.phys.donut?.rb) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
     if (S.mat === 'glass') { const y = this.st.cy[c]; if (y > 9) this.hazard.shower(this.st.cx[c], y, this.st.cz[c], 0, 0); }
     if (S.hero) this.consequences(S);
     if (S.explosive) this.ignite(S, S.explosive.delay + this.rng.range(0.05, 0.55));
