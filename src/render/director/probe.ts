@@ -25,6 +25,9 @@ export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.V
 }
 
 /** The Moon: craters, rocks and exhibits. */
+/** x, z, radius, height of the top: the towers of the far side that are only there to be looked at. The simulation does not know them, whoever carries a camera must (src/render/moon/aliens.ts writes them). */
+export const TOWERS: number[] = [];
+
 export class LunarProbe implements Probe {
   constructor(private L: LunarLayout) {}
   ground(x: number, z: number): number { return lunarHeight(this.L, x, z); }
@@ -32,6 +35,7 @@ export class LunarProbe implements Probe {
     const L = this.L, g = lunarHeight(L, x, z); let top = y < g + m ? g : -Infinity;
     for (const t of L.targets) if (!sim.lunarHit[t.id] && y < t.y + t.h + m && Math.hypot(x - t.x, z - t.z) < t.r + m) top = Math.max(top, t.y + t.h);
     for (const k of L.rocks) { const h = k.h * (k.type === 'spire' ? 1 : 0.8); if (y < g + h + m && Math.hypot(x - k.x, z - k.z) < k.r + m) top = Math.max(top, g + h); }
+    if (Math.abs(x) > 230 || z < -L.length + 200) for (let i = 0; i < TOWERS.length; i += 4) if (y < TOWERS[i + 3] + m) { const dx = x - TOWERS[i], dz = z - TOWERS[i + 1], q = TOWERS[i + 2] + m; if (dx * dx + dz * dz < q * q) top = Math.max(top, TOWERS[i + 3]); }
     return top;
   }
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
