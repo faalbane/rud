@@ -58,6 +58,9 @@ export class TownLight {
   }
   get material(): THREE.Material { return this.mat; }
 
+  /** The sun it was made for, and how the clouds lay. */ private readonly sun = new THREE.Vector3(0, -1, 0); private readonly over = new THREE.Vector4(-9);
+  /** Not made for the light there is now. */
+  get stale(): boolean { return this.sun.dot(LIGHT.uSunDir.value) < 0.99995 || !this.over.equals(LIGHT.uCloudA.value); }
   /** Something has changed: begin again, now or when the present round is over. */
   renew(): void { if (this.at < 0) this.at = 0; else this.again = true; }
   /** One small piece of work. Returns false when there was nothing to do. */
@@ -66,7 +69,7 @@ export class TownLight {
     if (this.at === 0) { // from above
       const top = town.top, C = this.cam; C.left = C.bottom = -town.half; C.right = C.top = town.half; C.near = 0; C.far = top + 60; C.updateProjectionMatrix(); C.matrixWorld.makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0)).setPosition(town.x, top, town.z); C.matrixWorldInverse.copy(C.matrixWorld).invert();
       this.frame ??= this.shadows.frameFor(this.depth); this.shadows.run(() => this.shadows.draw(C, this.frame!, this.size * 2, 2.5, this.solids), this.solids);
-      const d = LIGHT.uSunDir.value, l = Math.hypot(d.x, d.z) || 1; U.uSun.value.set(d.x / l, d.z / l); U.uTan.value = Math.max(0.03, d.y) / Math.max(0.05, l); U.uSpan.value = span; U.uTop.value = top; U.uRange.value = top + 60; U.uCentre.value.set(town.x, town.z);
+      const d = LIGHT.uSunDir.value, l = Math.hypot(d.x, d.z) || 1; this.sun.copy(d); this.over.copy(LIGHT.uCloudA.value); U.uSun.value.set(d.x / l, d.z / l); U.uTan.value = Math.max(0.03, d.y) / Math.max(0.05, l); U.uSpan.value = span; U.uTop.value = top; U.uRange.value = top + 60; U.uCentre.value.set(town.x, town.z);
       this.draw(0, 2.2 / this.size, this.sheets[this.flip], null); this.k = 0;
     } else if (this.k < n) { const a = this.sheets[this.flip], b = this.sheets[1 - this.flip]; this.draw(1, 2 ** this.k / this.size, b, a.texture); this.flip = 1 - this.flip; this.k++; if (this.k === n) this.finish(); }
     else { // the volume, floor by floor

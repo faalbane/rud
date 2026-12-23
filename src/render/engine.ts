@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { askable } from '../boot/driver.ts';
 import { GLOBE } from '../config.ts';
+import { LOOK, past } from '../descent.ts';
+import { realHeight } from '../fall.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
 import { Builder, encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight, type Work } from './light/index.ts';
@@ -47,7 +49,7 @@ export class Engine {
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private relit = true; private before: { p: LightPreset; sun: THREE.Vector3 } | null = null; private readonly lastSun = new THREE.Vector3();
   private readonly solids: THREE.Mesh[] = []; private readonly near = { at: new THREE.Vector3(), r: 0, alone: false }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
-  private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0;
+  /** Frames since the light last changed. */ private steady = 0; private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -149,13 +151,14 @@ export class Engine {
 
   /** Shadows every frame; light volume and reflections a small piece at a time. */
   private lighting(f: FrameCtx): void {
-    const { shadows, mirrors, town: T, spec } = this, city = f.sim.world === 'city', dt = f.realDt;
-    if (this.relit) { this.relit = false; this.sun.color.copy(SUN_COLOR); this.sun.intensity = SUN_INTENSITY; this.hemi.color.copy(SKY_AMBIENT); this.hemi.groundColor.copy(GROUND_AMBIENT); this.hemi.intensity = AMBIENT_INTENSITY; this.sun.position.copy(SUN_DIR).multiplyScalar(1000); mirrors.renewSky(); if (city) T.renew(); this.spotAt.x = 1e9; }
+    const { shadows, mirrors, town: T, spec } = this, city = f.sim.world === 'city', dt = f.realDt, passing = LIGHT.uPlanet.value.x > 0 || !this.solids.length; // the hour of the globe on its way to that of the town, or no town in the picture yet: nothing to be worked out for its streets
+    this.steady++; if (this.relit) { this.relit = false; this.steady = 0; this.sun.color.copy(SUN_COLOR); this.sun.intensity = SUN_INTENSITY; this.hemi.color.copy(SKY_AMBIENT); this.hemi.groundColor.copy(GROUND_AMBIENT); this.hemi.intensity = AMBIENT_INTENSITY; this.sun.position.copy(SUN_DIR).multiplyScalar(1000); mirrors.renewSky(); this.spotAt.x = 1e9; }
+    if (city && !passing && (this.steady > 2 || this.eager) && !T.busy && T.stale) T.renew();
     this.boxes(f); shadows.patient = !this.eager; shadows.update(this.near, this.far, spec.shadowNear, spec.shadowFar, this.shadowDirty);
     // Fallen towers let the light in, but nobody counts the seconds until they do.
     this.sinceTown += dt; this.sinceSpot += dt; if (this.shadowDirty) this.fallen = Math.max(this.fallen, 0.001); this.shadowDirty = false; if (this.fallen > 0 && (this.fallen += dt) > 0.5 && this.sinceTown > 2) { this.fallen = 0; this.sinceTown = 0; if (city) { T.renew(); this.spotAt.x = 1e9; } }
     const c = this.camera.position; if (city && c.y < 90) { const d = c.distanceTo(f.focus), s = this.spot.copy(c).lerp(f.focus, Math.min(0.5, 9 / Math.max(d, 1))); s.y = Math.max(2.2, Math.min(s.y, 40)); if (s.distanceToSquared(this.spotAt) > 36 && this.sinceSpot > 0.7) { this.spotAt.copy(s); this.sinceSpot = 0; mirrors.renewStreet(s); } } else { mirrors.noStreet(); this.spotAt.x = 1e9; }
-    if (this.eager) { if (city) while (T.step()); while (mirrors.step()); } else if (this.turn++ & 1 || !city || !T.step()) mirrors.step();
+    if (this.eager) { if (city && !passing) while (T.step()); while (mirrors.step()); } else if (this.turn++ & 1 || !city || passing || !T.step()) mirrors.step();
   }
   /** Finish everything the light has to work out for a place, a small piece per next(). Call it when all modules have loaded it and before anybody sees it. */
   *settle(): Generator<void, void, void> { this.scene.updateMatrixWorld(); this.collect(true); this.town.solids = this.solids; this.town.renew(); while (this.town.step()) { yield; this.collect(true); } while (this.mirrors.step()) yield; }
@@ -169,7 +172,7 @@ export class Engine {
   render(f: FrameCtx, target: THREE.WebGLRenderTarget | null = null): void {
     const { renderer: r, scene, camera } = this; r.info.reset(); ENV_UNIFORMS.uTime.value = f.time;
     camera.updateMatrixWorld(); DEPTH_UNIFORMS.uNearFar.value.set(camera.near, camera.far); for (const l of this.lamps) if (!l.of.visible) l.light.intensity = 0;
-    if (f.sim.world === 'orbit') { const k = GLOBE.R / (GLOBE.R + Math.max(200, camera.position.y)); setPlanet(Math.sqrt(1 - k * k)); } else setPlanet(null);
+    { const s = f.sim, up = s.world === 'orbit', h = up ? Math.max(200, camera.position.y) * GLOBE.REAL : s.world === 'city' ? realHeight(s) : 0, k = 1 / (1 + h / (GLOBE.R * GLOBE.REAL)); setPlanet(Math.sqrt(1 - k * k), up ? 1 : h ? 1 - past(h, LOOK.light) : 0); }
     scene.updateMatrixWorld(); this.collect(); this.town.solids = this.solids; this.lighting(f);
     camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
     camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera); camera.layers.set(0);

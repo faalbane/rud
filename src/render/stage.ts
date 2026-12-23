@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import type { PinView } from '../contracts.ts';
 import type { QualityTier, SimEvent, SimView, World } from '../types.ts';
+import { LOOK, past } from '../descent.ts';
+import { realHeight } from '../fall.ts';
 import { layoutOf } from '../sim/places/index.ts';
 import { sure } from '../boot/net.ts';
 import { Backlog, breath, Warmer, type Work } from '../boot/warm.ts';
@@ -113,7 +115,7 @@ export class Stage {
   /** What the light has to work out for a town, under the sun that will be shining there and not the one over the globe. */
   private *dusk(n: number): Work {
     const E = this.engine, S = LIGHT.uSunDir.value, its = sunVector(PRESETS[layoutOf(n).def.light]), was = new THREE.Vector3(), work = E.settle();
-    for (;;) { if (this.want !== n || this.looking) return; yield 'card'; was.copy(S); if (E.town.busy) S.copy(its); const over = work.next().done; S.copy(was); if (over) return; }
+    for (let first = true; ; first = false) { if (this.want !== n || this.looking) return; yield 'card'; was.copy(S); if (first || E.town.busy) S.copy(its); const over = work.next().done; S.copy(was); if (over) return; }
   }
   /** Somebody is in the town: the engine does this by itself now. */
   private looking = false;
@@ -167,24 +169,27 @@ export class Stage {
   }
   /** One world at a time: the globe, a city, the Moon, or what is left of the planet. The others cost nothing, not even an update. */
   update(f: FrameCtx, events: readonly SimEvent[]): void {
-    const w = worldIn(f), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.looking = w === 'city'; this.lighten(f, w);
+    const w = worldIn(f), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.looking = w === 'city'; this.open(f, w); this.lighten(f, w);
     for (const p of Object.values(this.parts)) { const m = p.m; if (!m) continue; const on = p.built && !gone && (m.shows?.(f) ?? this.shows(p, f, w)); m.object.visible = on; if (on) this.turn(m, f, events); }
     if (D) { D.object.visible = over; if (over) this.turn(D, f, events); }
     if (this.moon) { const on = w === 'moon' && !gone; this.moon.object.visible = on; if (on) this.turn(this.moon, f, events); }
   }
   private turn(m: { onEvents?(e: readonly SimEvent[], f: FrameCtx): void; update(f: FrameCtx): void }, f: FrameCtx, events: readonly SimEvent[]): void { if (events.length) m.onEvents?.(events, f); m.update(f); }
-  /** A place opens with its sky: a town under black space would be the only thing worse than none. */
-  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' && !under(f) : w === 'city' && p.place === f.sim.place && (p.slot === 'sky' || !this.parts.sky.m || this.parts.sky.place === p.place); }
+  /** The way down is one shot, so what comes into the picture goes by the height. A town that is late comes in as soon as it stands, in a third of a second; until then there is its photograph (space3/earth.ts). */
+  private open(f: FrameCtx, w: World): void {
+    const s = f.sim, here = w === 'city', S = this.parts.sky; this.come = here && this.stands(s.place) ? Math.min(1, this.cut ? 1 : this.come + f.realDt / 0.35) : 0; this.cut = false;
+    f.town = here ? past(realHeight(s), LOOK.town) * smooth01(this.come) : 0; f.dome = here && S.built && S.place === s.place;
+  }
+  private come = 0; private cut = true;
+  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' || p.slot === 'space' ? true : p.slot === 'fx' ? w !== 'moon' && !under(f) : w === 'city' && p.place === f.sim.place && (p.slot === 'sky' ? realHeight(f.sim) < LOOK.cumulus[0] : f.town! > 0); }
 
-  /** The hour goes with the place: the globe has its own light, which becomes that of the place while the ship falls through the air. The Moon brings its own sun. */
+  /** The hour goes with the place: the globe has its own light, which becomes that of the place on the way down (space3/sky.ts). The Moon brings its own sun. */
   private lighten(f: FrameCtx, w: World): void {
     const E = this.engine, moon = w === 'moon' ? this.moon : null;
     if (moon) { E.relight(moon.sun); this.lit = 'moon'; return; }
-    if (w === 'orbit' || f.phase === 'entry') {
-      const g = this.parts.space.m?.globeLight?.(f); if (g) { this.globe.preset = g.preset; this.globe.sun.copy(g.sun); }
-      this.light(w === 'orbit' ? `globe ${this.globe.sun.toArray().map((v) => v.toFixed(2))}` : `fall ${Math.round(f.sim.phaseTime * 20)}`, () => setLight(this.globe.preset, g ? this.globe.sun : undefined)); return;
-    }
-    const to = PRESETS[f.sim.layout.def.light]; if (to) this.light(f.sim.layout.def.light, () => setLight(to));
+    const g = this.parts.space.m?.globeLight?.(f), G = this.globe, to = w === 'city' ? PRESETS[f.sim.layout.def.light] : null; if (g) { G.preset = g.preset; G.sun.copy(g.sun); }
+    if (to && (!g || (g.preset === to && g.sun.dot(sunVector(to, SUN)) > 0.999998))) this.light(f.sim.layout.def.light, () => setLight(to));
+    else this.light(to ? `fall ${Math.round(past(realHeight(f.sim), LOOK.light) * 80)} ${G.sun.toArray().map((v) => v.toFixed(3))}` : `globe ${G.sun.toArray().map((v) => v.toFixed(2))}`, () => setLight(G.preset, g ? G.sun : undefined));
   }
   private light(key: string, set: () => void): void { if (key !== this.lit) { this.lit = key; set(); } }
   /** What blasts and engines do to the lens. */
@@ -203,11 +208,11 @@ export class Stage {
   private signs: PinView[] = [];
 
   /** Everything as it was before anybody crashed into it. */
-  reset(): void { for (const p of Object.values(this.parts)) p.m?.reset?.(); this.moon?.reset?.(); this.doom?.reset?.(); this.engine.chain.reset(); this.engine.shadowDirty = true; }
+  reset(): void { this.cut = true; for (const p of Object.values(this.parts)) p.m?.reset?.(); this.moon?.reset?.(); this.doom?.reset?.(); this.engine.chain.reset(); this.engine.shadowDirty = true; }
   /** With another number of samples every program is new to the driver again. */
   setTier(t: QualityTier): void {
     const E = this.engine, was = E.quality.tier, samples = E.twins.hdr.samples; E.setTier(t); if (E.quality.tier === was) return; if (E.twins.hdr.samples !== samples) this.warm.forget(); void this.lenses();
     for (const p of Object.values(this.parts)) if (p.m && p.built) void this.work.add(`${p.slot}: again`, p.rank, this.warm.ready(p.m.object, p.slot));
   }
 }
-const AHEAD = new THREE.Vector3();
+const AHEAD = new THREE.Vector3(), SUN = new THREE.Vector3();

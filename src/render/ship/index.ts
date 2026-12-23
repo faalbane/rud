@@ -34,7 +34,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   const api: Ship = {
     object, shimmer,
     *load(): Generator<void, void, void> { api.reset(); },
-    onEvents(events: readonly SimEvent[]): void { for (const e of events) if (e.t === 'arrive') { lastYaw += e.yaw; } else if (e.t === 'boom') embers = 1; },
+    onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) if (e.t === 'arrive') { const r = f.sim.rocket; lastYaw = r.yaw; lastPitch = r.pitch; /* other axes, and nothing has moved */ } else if (e.t === 'boom') embers = 1; },
     update(f: FrameCtx): void {
       const { sim } = f, dt = (f.voyage ?? -1) >= 0 ? f.realDt : f.dt /* time stands still on the way to the Moon, the engine cools down all the same */, r = sim.rocket, there = sim.bodies.some((b) => b.kind === 'rocket' && !b.hidden), whole_ = !r.wrecked || !there; time = (time + dt) % 512; ship.visible = whole_;
       for (const p of pieces) p.visible = false;

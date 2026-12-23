@@ -10,7 +10,7 @@ import { BLAST_GLSL } from '../fx3/lamps.ts';
 export const AIR_GLSL = /* glsl */ `
 #ifndef RUD_AIR
 #define RUD_AIR
-uniform vec3 uSunDir, uSunColor; uniform vec3 uSky[4]; uniform vec4 uAir, uVeil;
+uniform vec3 uSunDir, uSunColor; uniform vec3 uSky[4]; uniform vec4 uAir, uVeil; uniform float uThin;
 #define RUD_SUN uSunDir
 /** Radiance of the clear sky. Below the horizon: the horizon, dimmer. The sun disc itself is not in it. */
 vec3 rudSky(vec3 d) {
@@ -19,11 +19,11 @@ vec3 rudSky(vec3 d) {
   float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5) + vec3(0.10, 0.062, 0.034) * (uAir.z * exp(-h * 9.0)); // the last: a town's lamps on its own haze
   return c * mix(1.0, 0.7, smoothstep(0.0, -0.3, d.y));
 }
-/** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. Beyond the town a map is folded up, every metre there stands for eight: so haze thickens with distance. This is the air of the town alone; everybody but the Earth itself calls rudFog(). */
+/** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. Beyond the town a map is folded up, every metre there stands for eight: so haze thickens with distance (as far as there is any: from high up that is the bottom of the way). Right at any height, up to the edge of space, where uThin takes it away. This is the air of the town alone; everybody but the Earth itself calls rudFog(). */
 vec3 rudHaze(vec3 color, vec3 wp, vec3 cam, float density) {
-  vec3 v = wp - cam; float dist = length(v); vec3 d = v / max(dist, 1e-3); float a = d.y / uAir.y;
-  float od = uAir.x * density * exp(-max(cam.y, 0.0) / uAir.y) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a) * (1.0 + dist * 2.5e-4), f = 1.0 - exp(-max(od, 0.0)), flat_ = exp(min(d.y, 0.0) * 4.0); vec3 s = rudSky(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
-  return mix(color, mix(vec3(dot(s, vec3(0.3, 0.5, 0.2))), s, 0.5 + 0.5 * flat_) * mix(0.55, 1.0, flat_), clamp(f * mix(0.6, 1.0, flat_), 0.0, 1.0)); // looking down there is less of it and it is paler: a blue veil over grass and roofs is teal
+  vec3 v = wp - cam; float dist = length(v); vec3 d = v / max(dist, 1e-3); float a = max(cam.y, 0.0) / uAir.y, b = max(a + v.y / uAir.y, -3.0); // heights of the two ends, in heights of the haze
+  float od = uAir.x * density * dist * (abs(b - a) < 1e-3 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a)) * (1.0 + min(dist, 3.0 * uAir.y / max(abs(d.y), 1e-4)) * 2.5e-4), f = 1.0 - exp(-max(od, 0.0)), flat_ = exp(min(d.y, 0.0) * 4.0); vec3 s = rudSky(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
+  return mix(color, mix(vec3(dot(s, vec3(0.3, 0.5, 0.2))), s, 0.5 + 0.5 * flat_) * mix(0.55, 1.0, flat_), clamp(f * mix(0.6, 1.0, flat_), 0.0, 1.0) * (1.0 - uThin)); // looking down there is less of it and it is paler: a blue veil over grass and roofs is teal
 }
 /** The same, and while the ship falls out of space also the air of the whole Earth between it and the ground (uVeil: light added, share swallowed; filled by the space package, zero at all other times). */
 vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) { vec3 c = rudHaze(color, wp, cam, density); float far_ = clamp(length(wp - cam) * 0.002 - 0.1, 0.0, 1.0); return c * (1.0 - uVeil.a * far_) + uVeil.rgb * far_; }

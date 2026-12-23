@@ -54,3 +54,14 @@ export function shownSpeed(sim: SimView): number {
 }
 /** Metres above the ground for the display: real ones up there, those of the town (each of which stands for seven to nine) near its streets. */
 export function shownHeight(sim: SimView): number { if (sim.world === 'moon') return sim.rocket.altKm * 1000; const h = realHeight(sim); if (sim.globe || sim.world !== 'city') return h; const q = sim.layout.def.squeeze; return h / q ** past(h, [GLOBE.ENTRY * GLOBE.REAL, GLOBE.TOP * q]); }
+
+/** And what the picture itself does (render/): the same rule, one thing after the other. */
+export const LOOK = {
+  /** The signs on the globe: rings, beams. */ signs: [940 * KM, 610 * KM],
+  /** The ground gets the light of its own hour, and the ship with it. */ light: [440 * KM, 190 * KM],
+  /** The clouds of the whole Earth thin out. */ clouds: [260 * KM, 60 * KM],
+  /** The houses themselves come up through the photograph of their town. */ town: [205 * KM, 98 * KM],
+  /** Stars. */ stars: [150 * KM, 74 * KM],
+  /** The clouds one falls through. */ cumulus: [86 * KM, 42 * KM],
+  /** Black becomes blue, and the haze of the whole Earth that of a street. */ sky: [68 * KM, 9.5 * KM],
+} as const satisfies Record<string, Span>;
