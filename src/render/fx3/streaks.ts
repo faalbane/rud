@@ -39,7 +39,7 @@ void main() {
   vec2 d = b.xy / max(-b.z, 0.5) - a.xy / max(-a.z, 0.5); float l = length(d); d = l > 1e-6 ? d / l : vec2(0.0, 1.0);
   float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, 1.6 / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
-  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * sqrt(clamp(w / ww, 0.05, 1.0)) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
+  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * pow(clamp(w / ww, 0.03, 1.0), 0.8) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
   if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, 0.0);
   vUvZ = vec3(position.x, s, -a.z); gl_Position = projectionMatrix * a;
 }`;
@@ -57,7 +57,7 @@ export class Streaks {
     const grit = new Float32Array(MOTES * STRIDE); for (let i = 0; i < MOTES; i++) { const o = i * STRIDE, c = 0.5 + Math.random() * 0.5; grit[o] = Math.random(); grit[o + 1] = Math.random(); grit[o + 2] = Math.random(); grit[o + 8] = c; grit[o + 9] = c * 0.94; grit[o + 10] = c * 0.84; grit[o + 19] = Math.random(); }
     const mg = make(new THREE.InstancedInterleavedBuffer(grit, STRIDE, 1)); mg.instanceCount = MOTES;
     const mat = (rush: THREE.Vector4): THREE.ShaderMaterial => { const m = new THREE.ShaderMaterial({ name: 'fx streaks', vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, ...this.u, uRush: { value: rush }, uBox: { value: new THREE.Vector3(46, 26, 46) } } }); fxBlending(m); return m; };
-    this.mesh = new THREE.Mesh(this.geo, mat(new THREE.Vector4())); this.motes = new THREE.Mesh(mg, mat(this.rush)); for (const m of [this.mesh, this.motes]) { m.frustumCulled = false; m.visible = false; }
+    this.mesh = new THREE.Mesh(this.geo, mat(new THREE.Vector4(0, 0, 0, 0))); this.motes = new THREE.Mesh(mg, mat(this.rush)); for (const m of [this.mesh, this.motes]) { m.frustumCulled = false; m.visible = false; }
   }
   /** width in metres, trail in seconds of flight; colours are radiance at birth and near death (for drops: albedo). */
   add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, trail: number, gravity: number, drag: number, r: number, g: number, b: number, r2: number, g2: number, b2: number, delay = 0): void {

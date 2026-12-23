@@ -1,8 +1,9 @@
 /** The ship's shape and skin. Model and paint come from tools/ship (own work); one material draws the whole ship and the three pieces it breaks into. */
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { MOVE } from '../fx3/caster.ts';
 import { BLAST, BLAST_GLSL } from '../fx3/lamps.ts';
-import { rudDepth, rudMaterial } from '../light/index.ts';
+import { rudMaterial } from '../light/index.ts';
 
 export const FILE = (name: string): string => `${import.meta.env.BASE_URL}assets/ship/${name}`;
 /** Where the origin of each piece sits on the whole ship (MIDS in tools/ship/ship.py). */
@@ -27,12 +28,6 @@ export async function loadPicture(name: string, colour: boolean, aniso: number):
   const t = new THREE.Texture(b as unknown as HTMLImageElement); t.flipY = false; t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.needsUpdate = true; return t;
 }
 
-/** Lattice fins fold and turn about their hinge, engines swivel; the same movement for the picture and for the shadow. Hinges as in tools/ship/ship.py. */
-const MOVE = /* glsl */ `attribute float aPart; uniform float uFold; uniform vec4 uFin; uniform vec2 uGimbal;
-vec3 spin(vec3 p, vec3 k, float a) { float c = cos(a), s = sin(a); return p * c + cross(k, p) * s + k * dot(k, p) * (1.0 - c); }
-void pose(inout vec3 p, inout vec3 n) { float id = floor(aPart * 32767.0 + 0.5);
-  if (id > 4.5) { float a = radians(60.0 * id - 330.0); vec3 h = vec3(id < 5.5 ? vec2(0.0) : 0.90 * vec2(cos(a), sin(a)), 9.75), g = vec3(uGimbal, 0.0); p += cross(g, p - h); n += cross(g, n); }
-  else if (id > 0.5) { float a = radians(90.0 * id - 45.0), d = uFin[int(id) - 1], f = -1.5708 * uFold; vec3 e = vec3(cos(a), sin(a), 0.0), t = vec3(-e.y, e.x, 0.0), h = e * 1.5 + vec3(0.0, 0.0, -4.9); p = spin(spin(p - h, e, d), t, f) + h; n = spin(spin(n, e, d), t, f); } }`;
 const VERTEX = /* glsl */ `attribute vec4 color; attribute vec4 aSurf; varying vec3 vW, vN, vO; varying vec2 vU; varying vec4 vC, vS; ${MOVE}
 void main() { vec3 p = position * 13.0, n = normal; pose(p, n); vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * n; vO = p; vU = uv * 2.0; vC = color; vS = aSurf; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAGMENT = /* glsl */ `uniform sampler2D tSkin, tForm, tMask; uniform float uHeat, uChar, uGlow, uFlame, uShift; varying vec3 vW, vN, vO; varying vec2 vU; varying vec4 vC, vS; ${BLAST_GLSL}
@@ -49,4 +44,3 @@ void main() {
 export interface HullState { uFold: { value: number }; uFin: { value: THREE.Vector4 }; uGimbal: { value: THREE.Vector2 }; uHeat: { value: number }; uChar: { value: number }; uFlame: { value: number }; tSkin: { value: THREE.Texture }; tForm: { value: THREE.Texture }; tMask: { value: THREE.Texture } }
 /** glow: torn edges of a piece, inside of the bells of the whole ship. shift: where a piece belongs on the whole. */
 export function hullMaterial(u: HullState, glow: { value: number }, shift: number): THREE.ShaderMaterial { return rudMaterial({ name: 'ship', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...BLAST, ...u, uGlow: glow, uShift: { value: shift } } as unknown as Record<string, THREE.IUniform>, rest: { side: THREE.DoubleSide } }); }
-export function hullDepth(u: HullState): THREE.ShaderMaterial { return rudDepth('ship depth', `${MOVE} void main() { vec3 p = position * 13.0, n = normal; pose(p, n); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }`, u as unknown as Record<string, THREE.IUniform>, 'void main() { gl_FragColor = vec4(1.0); }'); }

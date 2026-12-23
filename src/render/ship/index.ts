@@ -1,9 +1,10 @@
 /** The ship in every world: hull with folding fins and swivelling engines, exhaust, the glow and the vapour the air puts around it, and the three pieces it becomes. Fire and smoke behind the pieces belong to fx3. */
 import * as THREE from 'three';
 import type { BodyState, Quality, SimEvent } from '../../types.ts';
+import { caster } from '../fx3/caster.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { volume } from './air.ts';
-import { hullDepth, hullMaterial, type HullState, loadPicture, loadShapes, MIDS, picture } from './hull.ts';
+import { hullMaterial, type HullState, loadPicture, loadShapes, MIDS, picture } from './hull.ts';
 
 /** Refraction behind the engines, for post. */
 export interface Shimmer { x: number; y: number; z: number; radius: number; width: number; strength: number }
@@ -12,7 +13,7 @@ const smooth = (a: number, b: number, x: number): number => { const t = Math.min
 
 export async function createShip(c: StageCtx): Promise<Ship> {
   const { renderer, quality } = c, low = quality.tier === 'low', aniso = Math.min(low ? 2 : 8, renderer.capabilities.getMaxAnisotropy()), object = new THREE.Group(); object.name = 'ship';
-  const u: HullState = { uFold: { value: 1 }, uFin: { value: new THREE.Vector4() }, uGimbal: { value: new THREE.Vector2() }, uHeat: { value: 0 }, uChar: { value: 0 }, uFlame: { value: 0 }, tSkin: { value: picture(true) }, tForm: { value: picture() }, tMask: { value: picture() } }, bells = { value: 0 }, torn = { value: 0 }, depth = hullDepth(u);
+  const u: HullState = { uFold: { value: 1 }, uFin: { value: new THREE.Vector4() }, uGimbal: { value: new THREE.Vector2() }, uHeat: { value: 0 }, uChar: { value: 0 }, uFlame: { value: 0 }, tSkin: { value: picture(true) }, tForm: { value: picture() }, tMask: { value: picture() } }, bells = { value: 0 }, torn = { value: 0 }, depth = caster(true, u);
   const empty = new THREE.BufferGeometry(), make = (glow: { value: number }, shift: number): THREE.Mesh => { const m = new THREE.Mesh(empty, hullMaterial(u, glow, shift)); m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; };
   const body = make(bells, 0), pieces = MIDS.map((z) => make(torn, z)); for (const p of pieces) p.visible = false; const plume = volume(0, [7.5, 11.9, 40], low), sheath = volume(1, [4.2, -13.2, 16], low), cone = volume(2, [8.2, -7.3, 1.2], low), ship = new THREE.Group(); ship.add(body, plume.mesh, sheath.mesh, cone.mesh); object.add(ship, ...pieces);
   (c as { early?(o: THREE.Object3D): void }).early?.(object);
