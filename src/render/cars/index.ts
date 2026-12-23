@@ -54,18 +54,18 @@ class Cars implements PlaceModule {
   private readonly seen: DrawList; private readonly glass: DrawList; private readonly sun: DrawList; private readonly wrecks: Wrecks; private readonly solid: ManyMesh; private readonly types: CarType[]; /** Numbers of the first loose part and of the stand-in in the list of ranges. */ private readonly parts: number; private readonly dot: number; private readonly cards: Range[]; private readonly card: Range;
   private readonly u: Record<string, THREE.IUniform>; private layout: PlaceLayout | null = null; private n = 0; private readonly kind = new Uint8Array(N); private readonly seeds = new Float32Array(N); private readonly tunnel = new Uint8Array(N);
   /** Where every vehicle is this frame: x, y, z, and what the lists need to know: 0 = not there, 1 = in the traffic, 2 = hit. */
-  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; private most = 0; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly F = new Float64Array(20); /** Pixels per metre at one metre. */ private px = 900; private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
+  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); /** One of the alarms is going. */ private loud = false; private fresh = true; private half = 0; private lod = 1; private most = 0; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly F = new Float64Array(20); /** Pixels per metre at one metre. */ private px = 900; private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
   constructor(c: StageCtx, { geometry: geo, types, span, card, beam, far }: Awaited<ReturnType<typeof loadPack>>, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
     this.types = types; this.parts = types.length * LODS; const bodies = [...types.flatMap((x) => x.solid), ...types.flatMap((x) => x.parts), far]; this.dot = bodies.length - 1; this.seen = new DrawList(bodies); this.sun = new DrawList(bodies); this.cards = [card, beam]; this.glass = new DrawList([(this.card = [...card]), ...types.flatMap((x) => x.clear)]);
-    this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
+    this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uFive: { value: 5 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
     const { solid, clear, depth } = skins((pass) => ({ ...this.u, tWho: { value: (pass === 'solid' ? this.seen : pass === 'clear' ? this.glass : this.sun).who }, uFirst: { value: 0 } }));
     this.solid = new ManyMesh(geo, solid, c.renderer, this.seen); this.solid.castShadow = true; this.solid.customDepthMaterial = depth;
     this.solid.onBeforeShadow = (_r, _o, _c, cam) => { this.shine(cam as THREE.OrthographicCamera); this.solid.first(this.sun); };
     const g = new ManyMesh(geo, clear, c.renderer, this.glass); g.renderOrder = 5; this.object.add(this.solid, g); this.setQuality(c.quality);
   }
   setQuality(q: Quality): void { this.lod = q.lod; this.most = TRIANGLES[q.tier] * 3; this.wrecks.loose.limit = q.tier === 'low' ? 50 : 160; }
-  reset(): void { this.wrecks.reset(); this.alarm.fill(-99); }
+  reset(): void { this.wrecks.reset(); this.alarm.fill(-99); this.fresh = true; }
 
   *load(l: PlaceLayout): Generator<void, void, void> {
     this.reset(); this.layout = l; this.n = Math.min(N, l.vehicles.length); const d = this.t.car.image.data as Float32Array, index = new Map(this.types.map((t, i) => [t.name, i]));
@@ -82,21 +82,22 @@ class Cars implements PlaceModule {
     if (!this.layout) return; for (const e of events) if (e.t === 'explosion') this.startle(e.pos, e.radius * 1.5 + 12, f.time); else if (e.t === 'vehicle' || e.t === 'shards') this.startle((e as { pos: readonly [number, number, number] }).pos, 9, f.time);
   }
   /** Parked cars near a bang start flashing. */
-  private startle(p: readonly number[], r: number, now: number): void { for (let i = 0; i < this.n; i++) { if (this.state[i] !== 1 || this.seeds[i] > 0.7 || this.layout!.vehicles[i].mode !== 0) continue; const x = this.at[i * 3] - p[0], z = this.at[i * 3 + 2] - p[2]; if (x * x + z * z < r * r && now - this.alarm[i] > 26) this.alarm[i] = now; } }
+  private startle(p: readonly number[], r: number, now: number): void { for (let i = 0; i < this.n; i++) { if (this.state[i] !== 1 || this.seeds[i] > 0.7 || this.layout!.vehicles[i].mode !== 0) continue; const x = this.at[i * 3] - p[0], z = this.at[i * 3 + 2] - p[2]; if (x * x + z * z < r * r && now - this.alarm[i] > 26) { this.alarm[i] = now; this.loud = true; } } }
 
   update(f: FrameCtx): void {
     const l = this.layout, { sim } = f; this.object.visible = !!l && f.phase !== 'orbit' && (sim.world ?? 'city') === 'city'; if (!this.object.visible || !l) return;
     const t = sim.time - SIM_DT * (1 - f.alpha); this.u.uLane.value = t; this.u.uNight.value = THREE.MathUtils.smoothstep(LIGHT.uAir.value.z, 0.12, 0.6); this.wrecks.update(sim, l, this.kind, this.seeds, f.alpha, f.dt, f.time); this.where(l, sim.vehicleAwake, t); this.flash(f.time); this.look(f.camera);
   }
+  /** Cars that nobody has hit: every other one per picture. They are looked up here only to know whether they are in it. */
   private where(l: PlaceLayout, awake: Uint8Array, t: number): void {
-    const { at, state, wrecks: w } = this; for (let i = 0; i < this.n; i++) {
+    const { at, state, wrecks: w } = this, all = this.fresh, half = (this.half ^= 1); this.fresh = false; for (let i = 0; i < this.n; i++) {
       if (awake[i]) { const s = w.slot[i]; if (s >= 0 && w.has(s)) { state[i] = 2; at[i * 3] = w.at[s * 3]; at[i * 3 + 1] = w.at[s * 3 + 1]; at[i * 3 + 2] = w.at[s * 3 + 2]; } else state[i] = 0; continue; }
-      const v = l.vehicles[i]; state[i] = 1; if (v.mode === 1) { const p = laneX(v, t); at[i * 3 + (v.axis === 0 ? 0 : 2)] = p; if (this.tunnel[i]) { const h = this.types[this.kind[i]].L / 2 + 1.5; const c = l as CityLayout; if (inTunnel(c, v, p + h) && inTunnel(c, v, p - h)) state[i] = 0; } }
+      if ((i & 1) !== half && !all) continue; const v = l.vehicles[i]; state[i] = 1; if (v.mode === 1) { const p = laneX(v, t); at[i * 3 + (v.axis === 0 ? 0 : 2)] = p; if (this.tunnel[i]) { const h = this.types[this.kind[i]].L / 2 + 1.5; const c = l as CityLayout; if (inTunnel(c, v, p + h) && inTunnel(c, v, p - h)) state[i] = 0; } }
     }
   }
   /** Alarm lights of parked cars; the table is only sent when one of them switches. */
   private flash(now: number): void {
-    const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (d[o] !== v) { d[o] = v; line(this.t.car, (i / PER_LINE) | 0, PER_LINE * CAR_W * 4); } }
+    if (!this.loud) return; this.loud = false; const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (v) this.loud = true; if (d[o] !== v) { d[o] = v; line(this.t.car, (i / PER_LINE) | 0, PER_LINE * CAR_W * 4); } }
   }
   /** Which vehicles are in the picture, and how closely one can see them. */
   private look(cam: THREE.PerspectiveCamera): void {

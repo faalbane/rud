@@ -2,16 +2,18 @@
  * What the crash leaves on the ground. Every mark is one entry in a list (soot, dust, glass, crater, furrow, tyre, scrape); four maps of 1024 texels, 64 to 1,728 m
  * wide, are painted from that list around the action (512 on phones). The marks are combined with MAX, so their order does not matter and a map that has moved shows
  * exactly the same picture: nothing pops. A fifth, small map holds what is liquid, and is painted anew while it spreads or burns.
+ * The maps take turns, sixty a second at most, the narrow ones more often: every change of the canvas is dear on the cards of phones, and a mark that shows up a few pictures late is hidden in its own dust.
  */
 import * as THREE from 'three';
 import { SIM_DT } from '../../config.ts';
 import type { FuelPool, SimEvent, SimView } from '../../types.ts';
 import type { FrameCtx } from '../module.ts';
+import { SIGHT } from '../sight.ts';
 import { hash } from './height.ts';
 import { FILTER_GLSL, HURT } from './surface.ts';
 
 const MARK = { scorch: 0, dust: 1, glass: 2, crater: 3, furrow: 4, tyre: 5, scrape: 6, rubble: 7, burnt: 8, fuel: 9, water: 10 } as const;
-const BIG = 1024, MAX = 4096, WET = 512, WETS = 48;
+const BIG = 1024, MAX = 4096, WET = 512, WETS = 48, NEW = 512;
 
 const VERTEX = /* glsl */ `
 attribute vec4 aA, aB; uniform vec4 uWin; varying vec2 vQ, vP; flat varying vec4 vA, vB;
@@ -56,12 +58,12 @@ export class Hurt {
   /** Keeps the painter's program in the list of what has to be built, and says where it paints (Easel in boot/warm.ts). */ readonly keep: THREE.Object3D;
   private readonly maps: THREE.WebGLArrayRenderTarget; private readonly wet = new THREE.WebGLRenderTarget(WET, WET, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly win = { value: new THREE.Vector4() }; private readonly all: Marks; private readonly fresh: Marks; private readonly wets: Marks; private readonly scene = new THREE.Scene(); private readonly eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly dir = new THREE.Vector3(); private readonly clear = new THREE.Color();
-  /** Entries: 0..BIG for what matters, the rest a ring for tyre marks. */ private big = 0; private small = 0; private shown = 0; private added = 0;
+  /** Entries: 0..BIG for what matters, the rest a ring for tyre marks. */ private big = 0; private small = 0; private shown = 0; /** Marks made so far, the last of them, how many of them each map has got, and for how long it has been waiting for its turn. */ private made = 0; private readonly last = [new Float32Array(NEW * 4), new Float32Array(NEW * 4)]; private readonly got = new Float64Array(4); private readonly waits = new Uint8Array(4); private kept = -1; /** Liquids are on the move; the last picture was their turn, now it is that of the marks. */ private pours = false; private wetted = false;
   private readonly full = [true, true, true, true]; private wasWet = false; private readonly cells = new Uint16Array(512); private readonly trail = new Float32Array(4096 * 2); private readonly ids = new Int32Array(4096); private readonly plough = new Float32Array([1e9, 0]); private readonly spouts: number[] = []; private readonly lastHit = new Map<number, number>();
   constructor(tNoise: THREE.IUniform<THREE.Texture | null>, small = false) {
     const T = small ? 512 : 1024; this.maps = new THREE.WebGLArrayRenderTarget(T, T, HURT.length, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false }); HURT.forEach((w, i) => { this.uniforms.uHurt.value[i].w = w / T; });
     const m = new THREE.ShaderMaterial({ name: 'hurt', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { tNoise, uWin: this.win }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false });
-    this.all = new Marks(MAX, m); this.fresh = new Marks(512, m); this.wets = new Marks(WETS, m); this.scene.add(this.all.mesh, this.fresh.mesh, this.wets.mesh); this.scene.matrixWorldAutoUpdate = false; this.keep = new THREE.Mesh(this.all.mesh.geometry, m); this.keep.visible = false; this.keep.layers.set(31); this.keep.name = 'land marks';
+    this.all = new Marks(MAX, m); this.fresh = new Marks(NEW, m); this.wets = new Marks(WETS, m); this.scene.add(this.all.mesh, this.fresh.mesh, this.wets.mesh); this.scene.matrixWorldAutoUpdate = false; this.keep = new THREE.Mesh(this.all.mesh.geometry, m); this.keep.visible = false; this.keep.layers.set(31); this.keep.name = 'land marks';
     this.maps.texture.name = 'hurt'; this.uniforms.tHurt.value = this.maps.texture; this.uniforms.tWet.value = this.wet.texture;
     this.keep.userData.easel = { scene: this.scene, camera: this.eye, into: this.maps, dab: (r: THREE.WebGLRenderer) => { this.all.count = 1; this.all.mesh.visible = true; this.fresh.mesh.visible = this.wets.mesh.visible = false; r.setRenderTarget(this.maps, 3); r.render(this.scene, this.eye); this.full[3] = true; } }; // one mark without a size
   }
@@ -69,7 +71,7 @@ export class Hurt {
   private mark(kind: number, x: number, z: number, yaw: number, hw: number, hl: number, s: number, e = hash(this.big + 7, this.small)): void {
     if (kind === MARK.crater || kind === MARK.furrow) this.onDig?.(x, z, Math.max(hw, hl) + 1);
     const minor = kind === MARK.tyre || kind === MARK.scrape; let i; if (minor) { i = BIG + (this.small++ % (MAX - BIG)); } else { if (this.big >= (kind === MARK.dust || kind === MARK.glass ? BIG - 200 : BIG)) return; i = this.big++; } // the last places are for what must not be missing
-    this.all.set(i, kind, x, z, yaw, hw, hl, s, e); this.all.n = Math.max(this.all.n, i + 1); if (this.added < 512) this.fresh.set(this.added, kind, x, z, yaw, hw, hl, s, e); this.added++;
+    this.all.set(i, kind, x, z, yaw, hw, hl, s, e); this.all.n = Math.max(this.all.n, i + 1); const o = (this.made++ % NEW) * 4, { a, b } = this.all, [c, d] = this.last; i *= 4; for (let k = 0; k < 4; k++) { c[o + k] = a[i + k]; d[o + k] = b[i + k]; }
   }
   private round(kind: number, x: number, z: number, r: number, s: number): void { this.mark(kind, x, z, hash(this.big, 5) * 6.28, r, r, s); }
   events(ev: readonly SimEvent[], sim: SimView): void {
@@ -100,22 +102,26 @@ export class Hurt {
       if (up > 0.8) this.mark(MARK.tyre, x - dx / 2, z - dz / 2, yaw, tw + 0.4, d / 2 + 0.05, b.crumple > 0.2 || side < 0.9 ? 0.55 + 0.45 * v : 0.14 + 0.33 * v, tw); else this.mark(MARK.scrape, x - dx / 2, z - dz / 2, yaw, (up < -0.6 ? b.hx : b.hy) * 1.05, d / 2 + 0.05, 0.4 + 0.5 * v);
     }
   }
-  /** Where map i should lie for this picture: most of it in front of the camera. */
-  private aim(i: number, c: THREE.PerspectiveCamera): boolean {
-    const W = HURT[i], u = this.uniforms.uHurt.value[i], d = this.dir, h = Math.hypot(d.x, d.z) || 1, k = Math.min(W * 0.36, d.y < -0.02 ? (Math.max(c.position.y, 0) / -d.y) * h : 1e9), x = c.position.x + (d.x / h) * k, z = c.position.z + (d.z / h) * k, s = W / 16; if (Math.max(Math.abs(x - u.x), Math.abs(z - u.y)) < W / 7) return false; u.x = Math.round(x / s) * s; u.y = Math.round(z / s) * s; return true;
+  /** How far map i is from where it should lie for this picture, as a share of its width: most of it in front of the camera. move = put it there. */
+  private aim(i: number, c: THREE.PerspectiveCamera, move: boolean): number {
+    const W = HURT[i], u = this.uniforms.uHurt.value[i], d = this.dir, h = Math.hypot(d.x, d.z) || 1, k = Math.min(W * 0.36, d.y < -0.02 ? (Math.max(c.position.y, 0) / -d.y) * h : 1e9), x = c.position.x + (d.x / h) * k, z = c.position.z + (d.z / h) * k, s = W / 16, off = Math.max(Math.abs(x - u.x), Math.abs(z - u.y)) / W; if (move) { u.x = Math.round(x / s) * s; u.y = Math.round(z / s) * s; } return off;
+  }
+  /** Brings map i up to date: with the marks it has not got yet, or from the beginning if it has moved. */
+  private paint(i: number, f: FrameCtx, moved: boolean): void {
+    const { all, fresh, wets, made } = this, r = f.renderer, n = made - this.got[i], whole = moved || this.full[i] || n > NEW; if (whole) { this.aim(i, f.camera, true); if (this.kept !== made && all.n) { this.kept = made; all.send(0, all.n); } all.count = all.n; }
+    else { const [c, d] = this.last; for (let k = 0; k < n; k++) { const o = ((this.got[i] + k) % NEW) * 4, q = k * 4; for (let j = 0; j < 4; j++) { fresh.a[q + j] = c[o + j]; fresh.b[q + j] = d[o + j]; } } fresh.send(0, n); fresh.count = n; }
+    const u = this.uniforms.uHurt.value[i]; this.win.value.set(u.x, u.y, 2 / HURT[i], u.w); all.mesh.visible = whole && all.n > 0; fresh.mesh.visible = !whole; wets.mesh.visible = false; r.setRenderTarget(this.maps, i); r.autoClear = whole; r.render(this.scene, this.eye); this.full[i] = false; this.got[i] = made; this.waits[i] = 0;
   }
   update(f: FrameCtx): void {
-    const { sim } = f; if (sim.world !== undefined && sim.world !== 'city') return; if (sim.phase === 'crash' || sim.phase === 'settled') this.follow(sim); const U = this.uniforms, r = f.renderer, was = r.getRenderTarget(), auto = r.autoClear, alpha = r.getClearAlpha(); r.getClearColor(this.clear); let touched = false;
-    if (this.all.n > 0) {
-      c0(f.camera, this.dir); if (this.added) { this.all.send(0, this.all.n); this.fresh.send(0, Math.min(512, this.added)); } const missed = this.added > 512; this.fresh.count = Math.min(512, this.added); this.all.count = this.all.n;
-      for (let i = 0; i < HURT.length; i++) {
-        const moved = this.aim(i, f.camera), whole = moved || this.full[i] || missed; if (!whole && !this.added) continue; if (!touched) { touched = true; r.autoClear = false; r.setClearColor(0, 0); }
-        const u = U.uHurt.value[i], W = HURT[i]; this.win.value.set(u.x, u.y, 2 / W, u.w); this.all.mesh.visible = whole; this.fresh.mesh.visible = !whole; this.wets.mesh.visible = false; r.setRenderTarget(this.maps, i); if (whole) r.clear(true, false, false); r.render(this.scene, this.eye); this.full[i] = false;
-      }
-      this.added = 0; U.uHurts.value = 1;
-    } else U.uHurts.value = 0;
-    if (this.pour(sim, f)) { if (!touched) { touched = true; r.autoClear = false; r.setClearColor(0, 0); } this.all.mesh.visible = this.fresh.mesh.visible = false; this.wets.mesh.visible = true; const u = U.uWet.value; this.win.value.set(u.x, u.y, 2 * u.z, 1 / u.z / WET); r.setRenderTarget(this.wet); r.clear(true, false, false); r.render(this.scene, this.eye); }
-    if (touched) { r.setRenderTarget(was); r.autoClear = auto; r.setClearColor(this.clear, alpha); }
+    const { sim } = f; if (sim.world !== undefined && sim.world !== 'city') return; if (sim.phase === 'crash' || sim.phase === 'settled') this.follow(sim); const U = this.uniforms, r = f.renderer, was = r.getRenderTarget(), auto = r.autoClear, alpha = r.getClearAlpha(); r.getClearColor(this.clear); r.setClearColor(0, 0); c0(f.camera, this.dir);
+    const turns = SIGHT.whole || f.realDt > 0.3 ? 9 : f.realDt > 0.025 ? 2 : 1, both = turns > 1 || !this.pours;
+    if (this.all.n === 0) { U.uHurts.value = 0; const i = this.full.indexOf(true); if (i >= 0) this.paint(i, f, true); } // washed before anybody needs them
+    else {
+      for (let i = 0; i < HURT.length; i++) if (this.full[i]) this.paint(i, f, true); U.uHurts.value = 1;
+      for (let k = both || this.wetted ? turns : 0; k > 0; k--) { let next = -1, most = 0, far = false; for (let i = 0; i < HURT.length; i++) { const off = this.aim(i, f.camera, false); if (off < 1 / 7 && this.got[i] === this.made) continue; const w = (++this.waits[i] + (off > 0.4 ? 4 : 0)) * (HURT.length - i); if (w > most) { most = w; next = i; far = off >= 1 / 7; } } if (next < 0) break; this.paint(next, f, far); }
+    }
+    if (both || !this.wetted) { this.wetted = true; this.pours = this.pour(sim, f); if (this.pours) { this.all.mesh.visible = this.fresh.mesh.visible = false; this.wets.mesh.visible = true; const u = U.uWet.value; this.win.value.set(u.x, u.y, 2 * u.z, 1 / u.z / WET); r.setRenderTarget(this.wet); r.autoClear = true; r.render(this.scene, this.eye); } } else this.wetted = false;
+    r.setRenderTarget(was); r.autoClear = auto; r.setClearColor(this.clear, alpha);
   }
   /** Lays out the liquids; true = something is still moving. */
   private pour(sim: SimView, f: FrameCtx): boolean {
@@ -125,7 +131,7 @@ export class Hurt {
     for (let i = 0; i < this.spouts.length && n < WETS; i += 3) { const age = sim.time - this.spouts[i + 2], R = 6.5 * (1 - Math.exp(-age / 6)) + 0.8; W.set(n++, MARK.water, this.spouts[i], this.spouts[i + 1], 0, R * 1.25 + 2, R * 1.25 + 2, 1, hash(i, 91)); if (age < 24) live = true; }
     const any = n > 0; if (!any) { const c = this.wasWet; this.wasWet = false; u.w = 0; return c; } const moved = Math.max(Math.abs(px - u.x), Math.abs(pz - u.y)) > 30; if (!live && !moved && this.wasWet && this.shown === n) return false; if (moved || !this.wasWet) { u.x = Math.round(px / 6) * 6; u.y = Math.round(pz / 6) * 6; } this.wasWet = true; this.shown = n; W.send(0, n); W.count = n; u.w = 1; return true;
   }
-  reset(): void { this.big = this.small = this.added = this.all.n = 0; this.full.fill(true); this.cells.fill(0); this.ids.fill(0); this.plough[0] = 1e9; this.spouts.length = 0; this.lastHit.clear(); this.uniforms.uHurts.value = 0; this.uniforms.uWet.value.w = this.uniforms.uFire.value.z = 0; this.wasWet = false; }
+  reset(): void { this.big = this.small = this.made = this.all.n = 0; this.all.b.fill(0); /* the first tyre mark raises the count past everything in front of it: the soot of the last crash would come back */ this.kept = -1; this.got.fill(0); this.waits.fill(0); this.pours = this.wetted = false; this.full.fill(true); this.cells.fill(0); this.ids.fill(0); this.plough[0] = 1e9; this.spouts.length = 0; this.lastHit.clear(); this.uniforms.uHurts.value = 0; this.uniforms.uWet.value.w = this.uniforms.uFire.value.z = 0; this.wasWet = false; }
 }
 const c0 = (c: THREE.PerspectiveCamera, out: THREE.Vector3) => { const e = c.matrixWorld.elements; out.set(-e[8], -e[9], -e[10]); };
 const smooth = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
