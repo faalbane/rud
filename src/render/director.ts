@@ -8,7 +8,7 @@ import type { TourState } from '../contracts.ts';
 import type { CameraMode, SimEvent, SimView } from '../types.ts';
 import type { Film } from '../clip/film.ts';
 import { Chase, homePose, heightOf } from './director/chase.ts';
-import { Crash } from './director/crash.ts';
+import { Crash, type Scene } from './director/crash.ts';
 import { Haze } from './director/haze.ts';
 import { clamp, copyRig, damp, ease, lerp, lookTo, newRig, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
 import { LunarProbe, OPEN, PlaceProbe, type Probe } from './director/probe.ts';
@@ -141,14 +141,16 @@ export class Director {
   }
 
   // ── After it ──
+  private stagehands: Scene | null = null;
+  private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(sim, this.s, [vel[0], vel[1], vel[2]], this.last, this.probe, this.street, this.haze, this.tall, this.camera.aspect); if (!this.film) this.soften(5.5);
+    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last); if (!this.film) this.soften(5.5);
   }
   private follows(f: FrameCtx, r: Rig): void {
-    const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(sim, s, wrap(Math.atan2(-s.v.x, -s.v.z)), this.probe, this.street, this.haze, this.tall, this.camera.aspect); this.cut = true; }
-    if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic'; const B = this.big; if (B.until > this.clock && (B.wait -= dt * s.rate) <= 0) { if (B.id >= 0) for (const c of sim.clusters) if (c.id === B.id && !c.done) B.at.fromArray(c.pos); if (this.haze && C.stepBack(sim, B.at, B.size, this.probe, this.haze, this.camera.aspect)) B.until = -1; }
-    const aim = (sim as { aim?: number }).aim, had = C.cut; copyRig(r, C.update(sim, s, dt, this.probe, this.street, this.haze, this.tall, this.camera.aspect, aim)); if (C.cut || had) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.calmness; this.rush = damp(this.rush, 0, 10, dt);
+    const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
+    if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic'; const B = this.big; if (B.until > this.clock && (B.wait -= dt * s.rate) <= 0) { if (B.id >= 0) for (const c of sim.clusters) if (c.id === B.id && !c.done) B.at.fromArray(c.pos); if (C.stepBack(this.scene(sim), B.at, B.size)) B.until = -1; }
+    const aim = (sim as { aim?: number }).aim; copyRig(r, C.update(this.scene(sim), s, dt, aim)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.steadiness; this.rush = damp(this.rush, 0, 10, dt);
   }
   /** One frame of an edited film. False: this stretch is shown with the live camera. */
   private reel(f: FrameCtx, r: Rig): boolean {

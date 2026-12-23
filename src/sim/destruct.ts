@@ -260,7 +260,7 @@ export class Destruct {
         const cry = ry - e * 0.8, vx = v[0] + w[1] * rz - w[2] * cry, vy = v[1] + w[2] * rx - w[0] * rz, vz = v[2] + w[0] * cry - w[1] * rx;
         const vn = -vy, k2 = rz * rz + rx * rx, me = 1 / (1 / cl.M + k2 / cl.I); contacts++; bearing++;
         if (sea && !cl.splash) { cl.splash = 1; sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: Math.min(3, cl.cells.length / 40) }); }
-        sim.phys.crushTile(x, z);
+        sim.phys.tiles.crushAt(x, z, sim.step);
         let J = 0;
         if (vn > CRUSH_V) {
           J = Math.min(me * vn, f.mass * CRUSH_E * S.hp / vn);
@@ -386,7 +386,7 @@ export class Destruct {
     if (cl.done) return;
     const S = this.st.layout.structures[cl.struct];
     if (dissolve) { for (const c of cl.cells) this.kill(cl, c, this.px[c], this.py[c], this.pz[c], cl.vel[0], cl.vel[1], cl.vel[2], 0.6); cl.cells.length = 0; }
-    else for (const c of cl.cells) { this.sim.billCell(S, this.px[c], this.py[c], this.pz[c], false); if (this.py[c] < 9) this.sim.phys.blockTile(this.px[c], this.pz[c]); }
+    else for (const c of cl.cells) { this.sim.billCell(S, this.px[c], this.py[c], this.pz[c], false); if (this.py[c] < 9) this.sim.phys.tiles.block(this.px[c], this.pz[c]); }
     cl.done = true; this.active--; copy3(cl.prev, cl.pos); copy4(cl.prevQuat, cl.quat); cl.vel[0] = cl.vel[1] = cl.vel[2] = 0;
     this.sim.emit({ t: 'clusterEnd', id: cl.id, pos: [cl.pos[0], cl.pos[1], cl.pos[2]] });
   }

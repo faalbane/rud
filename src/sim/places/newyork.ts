@@ -71,6 +71,6 @@ export const NEW_YORK: Place = {
     roads: [{ kind: 'bridge', axis: 0, line: 336, lo: 292, hi: 572, y: 26, width: 24, lanes: 6, name: 'The Hanging Bridge' }, { kind: 'bridge', axis: 0, line: 528, lo: 100, hi: 384, y: 24, width: 22, lanes: 6, name: 'The Other Bridge' }],
   },
   x0: -432, z0: -432, flow: { 0: [2, 6, 11], 2: 'all' }, queues: [[0, 4, 2, 5, 0.84], [0, 4, 9, 10, 0.5], [0, 5, 2, 6, 0.84], [0, 3, 2, 4, 0.55], [0, 8, 4, 6, 0.75], [0, 10, 4, 5, 0.8]],
-  signs: { course: 253, cash: [[-96, 9, 48], [-48, 9, -96]], x2: [48, 9, 96], x4: [-144, 8, 8], heartbreaker: [-144, 8, 40], crashbreaker: [-48, 9, 144] },
+  signs: { course: 245, cash: [[-96, 9, 48], [-48, 9, -96]], x2: [48, 9, 96], x4: [-144, 8, 8], heartbreaker: [-144, 8, 40], crashbreaker: [-48, 9, 144] },
   dress,
 };

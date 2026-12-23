@@ -147,7 +147,7 @@ vec3 scene(vec2 uv) { return rudDecode(textureLod(tScene, uv, 0.0).rgb); }
 #endif
 /** Uchimura's curve (Gran Turismo, 2017): straight in the middle, a soft toe, a shoulder that reaches white. Per channel, so fire walks from orange over yellow to white. */
 vec3 film(vec3 x) {
-  const float P = 1.0, a = 1.06, m = 0.22, l = 0.4, c = 1.28; const float l0 = (P - m) * l / a, S0 = m + l0, S1 = m + a * l0, C2 = a * P / (P - S1);
+  const float P = 1.0, a = 1.06, m = 0.22, l = 0.4, c = 1.16; const float l0 = (P - m) * l / a, S0 = m + l0, S1 = m + a * l0, C2 = a * P / (P - S1);
   vec3 w0 = 1.0 - smoothstep(0.0, m, x), w2 = step(S0, x), w1 = 1.0 - w0 - w2; return m * pow(x / m, vec3(c)) * w0 + (m + a * (x - m)) * w1 + (P - (P - S1) * exp(-C2 * (x - S0) / P)) * w2;
 }
 void main() {

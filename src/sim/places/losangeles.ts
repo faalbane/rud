@@ -54,6 +54,6 @@ export const LOS_ANGELES: Place = {
     roads: [{ kind: 'elevated', axis: 0, line: CITY.FREEWAY_Z, lo: -560, hi: 560, y: CITY.FREEWAY_Y, width: CITY.FREEWAY_W, lanes: 6, name: 'Elevated Freeway' }],
   },
   x0: CITY.X0, z0: CITY.Z0, palms: true, flow: { 0: 'all', 2: 'all' }, queues: [[0, 4, 3, 6, 0.9], [2, 9, 1, 6, 0.62], [2, 6, 2, 4, 0.6], [2, 3, 2, 3, 0.5]],
-  signs: { course: 250, cash: [[-96, 9, 0], [240, 20, 96]], x2: [96, 14, -48], x4: [-144, 26, -96], heartbreaker: [-144, 9, -48], crashbreaker: [48, 9, 96] },
+  signs: { course: 246, cash: [[-96, 9, 0], [240, 20, 96]], x2: [96, 14, -48], x4: [-144, 26, -96], heartbreaker: [-144, 9, -48], crashbreaker: [48, 9, 96] },
   dress,
 };

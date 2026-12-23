@@ -15,7 +15,7 @@ export const GOLD = '#ffc531', ICE = '#8fe8ff', RED = '#ff5a36';
 
 /** The current frame. One instance per HUD, rewritten every frame. */
 export class Stage {
-  W = 0; H = 0; /** Type scale, 1 at 1280x720. */ u = 1; /** Portrait type scale, 1 on a 390 px phone. */ p = 1; dpr = 1; tall = false; small = false; ml = 0; mr = 0; mt = 0; mb = 0; now = 0; dt = 0;
+  W = 0; H = 0; /** One per cent of the picture's height, or of what a phone held upright has room for: sizes of type are given in these. */ q = 7.2; /** Type scale, 1 at 1280x720. */ u = 1; /** Portrait type scale, 1 on a 390 px phone. */ p = 1; dpr = 1; tall = false; small = false; ml = 0; mr = 0; mt = 0; mb = 0; now = 0; dt = 0;
   /** Areas already spoken for this frame. */
   readonly taken: Rect[] = [];
   /** Result of the last project(): CSS pixels and depth. */
@@ -31,11 +31,11 @@ export class Stage {
 }
 
 export interface TextOpts { w?: 300 | 500 | 600; a?: number; align?: CanvasTextAlign; color?: string; track?: number }
-/** One line of the calm voice. Returns its width. */
+/** One line of the calm voice, with a thin dark edge of its own. Returns its width; far above the picture it only measures. */
 export function text(c: Ctx, s: string, x: number, y: number, size: number, o: TextOpts = {}): number {
   const wt = o.w ?? 500; c.font = `${wt} ${size}px ${wt === 600 ? COND : SANS}`; c.textAlign = o.align ?? 'left'; c.letterSpacing = `${(o.track ?? 0) * size}px`;
-  const w = c.measureText(s).width, pa = c.globalAlpha; c.globalAlpha = pa * (o.a ?? 1);
-  c.fillStyle = 'rgba(4,8,18,.55)'; c.fillText(s, x + 0.6, y + Math.max(1, size * 0.05)); c.fillStyle = o.color ?? '#fff'; c.fillText(s, x, y); c.globalAlpha = pa; c.letterSpacing = '0px'; return w;
+  const w = c.measureText(s).width; if (y < -50) { c.letterSpacing = '0px'; return w; } const pa = c.globalAlpha; c.globalAlpha = pa * (o.a ?? 1); c.lineJoin = 'round'; c.lineWidth = Math.max(2, size * 0.15); c.strokeStyle = 'rgba(3,11,28,.5)'; c.strokeText(s, x, y + size * 0.02);
+  c.fillStyle = o.color ?? '#fff'; c.fillText(s, x, y); c.globalAlpha = pa; c.letterSpacing = '0px'; return w;
 }
 let cellEm = 0;
 const DIGIT = (ch: string) => ch >= '0' && ch <= '9';
