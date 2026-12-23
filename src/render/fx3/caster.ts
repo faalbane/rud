@@ -28,4 +28,6 @@ void main() {
   if (uShip > 0.5) { vec3 p = position * 13.0, n = normal; pose(p, n); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }
   else { vec3 w, l; float side; gl_Position = debris(w, l, side) ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }
 }`;
-export function caster(ship: boolean, uniforms: object): THREE.ShaderMaterial { return rudDepth('fx depth', VERT, { ...uniforms, uShip: { value: ship ? 1 : 0 } } as Record<string, THREE.IUniform>); }
+/** The ship has no table of shapes, but the program they share asks for one: without this it reads whatever another material has left in that place, and the card refuses the draw when that is of another kind. */
+const none = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); none.needsUpdate = true;
+export function caster(ship: boolean, uniforms: object): THREE.ShaderMaterial { return rudDepth('fx depth', VERT, { tShape: { value: none }, ...uniforms, uShip: { value: ship ? 1 : 0 } } as Record<string, THREE.IUniform>); }
