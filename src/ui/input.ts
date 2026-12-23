@@ -153,7 +153,6 @@ export function createInput(root: HTMLElement): Input {
       if (flight && prefs.invert) sy = -sy;
       return { sx: sx || 0, sy: sy || 0, burn: pad.burn, boom: b };
     },
-    get busy() { return enabled && (stick.active || pad.burn || held.size > 0 || boom || tapped.size > 0 || Math.hypot(gx, gy) > GAMEPAD[0]); },
     get touch() { return pad.touch; },
     pad,
     onAction(cb) { listeners.push(cb); },

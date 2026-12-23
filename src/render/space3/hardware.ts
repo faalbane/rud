@@ -11,17 +11,18 @@ import { work } from '../../boot/crew.ts';
 import { once } from '../../boot/once.ts';
 import { models, type Shape } from './kit.ts';
 
-const VERT = /* glsl */ `attribute vec4 color, aSurf, aPiece; uniform vec4 uHit, uFrom; varying vec3 vO, vNo, vN, vW; varying vec4 vC, vS; varying vec2 vHot;
+const VERT = /* glsl */ `attribute vec4 color, aSurf, aPiece; uniform vec4 uHit, uFrom, uPart; varying vec3 vO, vNo, vN, vW; varying vec4 vC, vS; varying vec2 vHot; // uPart: pieces from here to there, 1 = they stay where they are, metres per second squared
 vec3 h31(float p) { vec3 q = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 void main() {
-  vec3 p = position, n = normal; vHot = vec2(9.0, 0.0);
+  vec3 p = position, n = normal; float keep = 1.0, fall = 0.0; vHot = vec2(9.0, 0.0);
   if (uHit.x >= 0.0) { // struck: the damage runs through it from where it was hit, and nothing slows down up here
-    float far = distance(aPiece.xyz, uFrom.xyz), t = max(uHit.x - far * uFrom.w, 0.0), s = fract(aPiece.w), size = floor(aPiece.w) * 0.1; vec3 r = h31(s * 97.3 + uHit.y), q = h31(s * 41.9 + uHit.y + 7.0), ax = normalize(r - 0.5 + 1e-3);
+    float far = distance(aPiece.xyz, uFrom.xyz), s = fract(aPiece.w), edge = far * (0.6 + 0.8 * s), t = max(uHit.x - far * uFrom.w, 0.0) * (1.0 - uPart.z), size = floor(aPiece.w) * 0.1; vec3 r = h31(s * 97.3 + uHit.y), q = h31(s * 41.9 + uHit.y + 7.0), ax = normalize(r - 0.5 + 1e-3);
     float a = t * (0.6 + 6.0 * q.x) / (0.6 + 0.18 * size), c = cos(a), i = sin(a), go = (1.0 - exp(-0.18 * t)) / 0.18; vec3 dir = normalize((aPiece.xyz - uFrom.xyz) * 0.14 + aPiece.xyz * 0.05 + (q - 0.5) * 2.0);
     #define ROT(v) ((v) * c + cross(ax, (v)) * i + ax * dot(ax, (v)) * (1.0 - c))
     n = ROT(n); p = aPiece.xyz + ROT(p - aPiece.xyz) * (1.0 - smoothstep(uHit.w * 0.75, uHit.w, uHit.x)) + dir * uHit.z * (0.12 + r.y * r.y * 1.2) * (0.55 + 1.5 * exp(-far * 0.09)) / (1.0 + 0.1 * size) * go; vHot = mix(vec2(t, 0.22 + 0.9 * exp(-far * 0.10)), vec2(9.0, 0.0), step(t, 0.0)); /* what the damage has not reached yet is whole */
+    vHot = mix(vHot, vec2(uHit.x, 1.5 - far * 0.035), uPart.z); /* what stays is burnt where it is torn, and clean at the other side */ keep = step(uPart.x, edge) * step(edge, uPart.y); fall = 0.5 * uPart.w * t * t;
   }
-  vO = position; vNo = normal; vC = color; vS = aSurf; vN = mat3(modelMatrix) * n; vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+  vO = position; vNo = normal; vC = color; vS = aSurf; vN = mat3(modelMatrix) * n; vec4 w = modelMatrix * vec4(p, 1.0); w.y -= fall; vW = w.xyz; gl_Position = mix(vec4(2.0, 2.0, 2.0, 1.0), projectionMatrix * viewMatrix * w, keep);
 }`;
 const FRAG = /* glsl */ `${AIR_GLSL}
 uniform vec3 uSH[9], uEarth; uniform vec3 uPlace; // sine of the angle down to the horizon, 1 in a town, seconds
@@ -46,7 +47,7 @@ void main() {
     float p = fract(sin(dot(floor(q * vec2(0.62, 0.9)), vec2(39.34, 11.13))) * 24634.6); al *= (0.86 + 0.20 * p) * (0.78 + 0.44 * grain.r) * (1.0 - 0.45 * edge(q * vec2(0.62, 0.9), 0.012)); rough = clamp(rough + (p - 0.5) * 0.18, 0.12, 1.0); n = normalize(n + (A * (grain.g - 0.5) + B * (grain.b - 0.5)) * 0.10);
   }
   if (vHot.x < 8.5) { // torn (whole things carry a 9, give or take what interpolation makes of it): burnt edges, a glow that dies in a second
-    float off = distance(cameraPosition, vW), s = smoothstep(0.42, 0.60, 0.45 * grain.r + 0.55 * textureLod(tBillow, q * 0.15 + 0.4, clamp(log2(off * 0.025), 0.0, 6.0)).r + 0.20 * min(vHot.y, 1.0)); al = mix(al, vec3(0.018, 0.016, 0.015), s * 0.85); rough = mix(rough, 0.9, s); emit *= 0.15; float k = (0.16 * s + 3.0 * s * (1.0 - s)) * vHot.y * exp(-vHot.x * 1.8) * mix(0.05, 1.0, smoothstep(12.0, 100.0, off)); emit += vec3(1.0, 0.24, 0.04) * k * 4.5 + vec3(1.0, 0.6, 0.25) * k * k * 9.0 * exp(-vHot.x * 3.0); // it burns along the edge of what is burnt, like paper; what flies past the lens is dark
+    float off = distance(cameraPosition, vW), s = smoothstep(0.42, 0.60, 0.45 * grain.r + 0.55 * textureLod(tBillow, q * 0.15 + 0.4, clamp(log2(off * 0.025), 0.0, 6.0)).r + 0.20 * min(vHot.y, 1.0)); al = mix(al, vec3(0.018, 0.016, 0.015), s * 0.85); rough = mix(rough, 0.9, s); emit *= 0.15; float k = (0.16 * s + 3.0 * s * (1.0 - s)) * max(vHot.y, 0.0) * exp(-vHot.x * 1.8) * mix(0.05, 1.0, smoothstep(12.0, 100.0, off)); emit += vec3(1.0, 0.24, 0.04) * k * 4.5 + vec3(1.0, 0.6, 0.25) * k * k * 9.0 * exp(-vHot.x * 3.0); // it burns along the edge of what is burnt, like paper; what flies past the lens is dark
   }
   vec3 l = uSunDir, h = normalize(v + l), F0 = mix(vec3(0.04), al, metal), r = reflect(-v, n); float nl = max(dot(n, l), 0.0), nv = clamp(dot(n, v), 0.04, 1.0), nh = max(dot(n, h), 0.0), a = max(rough * rough, 0.012), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, fr = pow(1.0 - nv, 5.0) * (1.0 - rough * 0.7), direct = mix(1.0, smoothstep(0.15, 0.7, ao), 0.65);
   vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * fr, spec = (F0 + (1.0 - F0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0)) * min(a2 / (3.14159 * d * d) * 0.25 / max(mix(nl * nv, 0.5 * (nl + nv), a), 0.02), 60.0);
@@ -59,6 +60,8 @@ function torn(sim: SimView): BodyState | null { for (const b of sim.bodies) if (
 const FAR = 6_500, POOL = 4;
 /** What a kind does when it is hit: metres per second outwards, metres per second at which the damage travels. Where it breaks is in the models (tools/earth/hardware.mjs). */
 const STYLE: Record<string, readonly [number, number]> = { station: [62, 95], hotel: [62, 95], ringship: [46, 110], toolbag: [26, 200], cubesat: [28, 200], roadster: [34, 160] }, PLAIN = [44, 130] as const;
+/** The Endurable coming down: metres from where it touches to its hub, metres of it that go at once (slow, fast) and with a blast close by, how close that is, how fast what comes off falls (Moon, Earth). */
+const BITE = { RIM: 36, SLOW: 20, FAST: 34, MORE: 15, MOST: 80, NEAR: 150, MOON: 8, EARTH: 20 } as const;
 interface Thing { def: SatelliteDef; key: string; mesh: THREE.Mesh; axis: THREE.Vector3; spin: number; size: number; start: THREE.Quaternion; ball: Vec3 }
 interface Burst { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; born: number; v: THREE.Vector3 }
 
@@ -71,15 +74,16 @@ export class Hardware {
   readonly object = new THREE.Group(); readonly things: Thing[] = [];
   private whole = new Map<string, THREE.BufferGeometry>(); private mat: THREE.ShaderMaterial; private pool: Burst[] = []; private next = 0; private time = 0;
   private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private v = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1); private near: THREE.BufferGeometry | null = null;
+  /** What the ring ship has lost: everything nearer than r to `from`, since when. */ private rest: THREE.ShaderMaterial; private bite = { r: 0, from: new THREE.Vector3(), born: 0, down: false };
   readonly shared = { ...LIGHT, uEarth: { value: new THREE.Vector3(0.3, 0.4, 0.55) }, uPlace: { value: new THREE.Vector3(0.55, 0, 0) }, tBillow: { value: null as THREE.Texture | null } };
   constructor(space: SpaceLayout, billow: THREE.Texture, private fine: boolean) {
-    this.shared.tBillow.value = billow; const make = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({ name: 'hardware', uniforms: { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false });
-    this.mat = make(); this.object.name = 'hardware'; const none = new THREE.BufferGeometry(); for (const n of ['position', 'normal']) none.setAttribute(n, new THREE.BufferAttribute(new Float32Array(9), 3)); for (const n of ['color', 'aSurf']) none.setAttribute(n, new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+    this.shared.tBillow.value = billow; const make = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({ name: 'hardware', uniforms: { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() }, uPart: { value: new THREE.Vector4(-1, 1e9, 0, 0) } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false });
+    this.mat = make(); this.rest = make(); this.object.name = 'hardware'; const none = new THREE.BufferGeometry(); for (const n of ['position', 'normal']) none.setAttribute(n, new THREE.BufferAttribute(new Float32Array(9), 3)); for (const n of ['color', 'aSurf']) none.setAttribute(n, new THREE.BufferAttribute(new Uint8Array(12), 4, true));
     for (const def of space.satellites) { // until its model is here, a thing is a triangle of size nothing: the driver has the program early
       const key = def.type === 'station' && def.r < 20 ? 'hotel' : def.type, mesh = new THREE.Mesh(none, this.mat), r = Math.sin(def.id * 77.7 + 5) * 43758.5, a = r - Math.floor(r); mesh.matrixAutoUpdate = false; mesh.visible = false; mesh.name = def.label; this.object.add(mesh);
       const w = Math.hypot(...def.spin); this.things.push({ def, key, mesh, axis: new THREE.Vector3(...def.spin).divideScalar(w || 1), spin: w, size: def.ring ? 1 : def.r / (key === 'hotel' ? 18 : SATELLITES[def.type].r), start: new THREE.Quaternion().setFromEuler(new THREE.Euler(a * 1.2 - 0.6, a * 40, a * 7 % 0.8 - 0.4)), ball: [0, 0, 0] });
     }
-    for (let i = 0; i < POOL; i++) { const mat = i ? make() : this.mat.clone(); mat.uniforms = { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() } }; const mesh = new THREE.Mesh(none, mat); mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.object.add(mesh); this.pool.push({ mesh, mat, born: -1, v: new THREE.Vector3() }); }
+    for (let i = 0; i < POOL; i++) { const mat = i ? make() : this.mat.clone(); mat.uniforms = { ...this.shared, uHit: { value: new THREE.Vector4(-1, 0, 0, 1) }, uFrom: { value: new THREE.Vector4() }, uPart: { value: new THREE.Vector4(-1, 1e9, 0, 0) } }; const mesh = new THREE.Mesh(none, mat); mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.object.add(mesh); this.pool.push({ mesh, mat, born: -1, v: new THREE.Vector3() }); }
   }
   /** Fetches the models. A worker unpacks them; where there are none, the page does. */
   load(url: string): Promise<void> {
@@ -95,13 +99,14 @@ export class Hardware {
       const m = t.mesh, ring = t.def.ring; let show = on && !sim.satelliteHit[t.def.id];
       const loose = ring && !on ? torn(sim) : null, nose = !!ring && sim.docked && !sim.rocket.wrecked; // `docked` stays true for the rest of the run, also when the ring has long gone its own way
       if (show || loose || nose) {
-        if (loose) { this.q.fromArray(loose.prevQuat).slerp(this.q2.fromArray(loose.quat), f.alpha); this.v.fromArray(loose.prev).lerp(this.one.fromArray(loose.pos), f.alpha); show = true; }
+        if (loose) { if (this.bite.r && loose.asleep && sim.world === 'city' && !this.bite.down) { /* fell over */ this.bite.down = true; this.lose(this.bite.r + BITE.MORE, loose, 0, 30, 0, f); } this.q.fromArray(loose.prevQuat).slerp(this.q2.fromArray(loose.quat), f.alpha); this.v.fromArray(loose.prev).lerp(this.one.fromArray(loose.pos), f.alpha); show = true; }
         else if (nose) { const r = sim.rocket; this.q.fromArray(r.prevQuat).slerp(this.q2.fromArray(r.quat), f.alpha); this.v.set(0, 0, -(SHIP.LENGTH / 2 + ring!.port)).applyQuaternion(this.q); this.v.x += r.prev[0] + (r.pos[0] - r.prev[0]) * f.alpha; this.v.y += r.prev[1] + (r.pos[1] - r.prev[1]) * f.alpha; this.v.z += r.prev[2] + (r.pos[2] - r.prev[2]) * f.alpha; show = true; }
         else {
           const g = ring ? (sim.globe as { ring?: { at: Vec3; quat: number[] } | null }).ring : null; if (g) { t.ball[0] = g.at[0]; t.ball[1] = g.at[1]; t.ball[2] = g.at[2]; this.q.fromArray(g.quat); } else { satelliteAt(t.def, T, t.ball); this.q.setFromAxisAngle(t.axis, T * t.spin).multiply(t.start); }
           eye.level(t.ball, this.v); this.q.premultiply(this.q2.copy(eye.turn).invert()); show = this.v.distanceToSquared(c) < FAR * FAR && eye.above(t.ball);
         }
-        if (show) { if (ring && this.near) m.geometry = this.v.distanceToSquared(c) < 700 * 700 ? this.near : this.whole.get('ringship')!; m.matrix.compose(this.v, this.q, this.one.setScalar(t.size)); m.matrixWorldNeedsUpdate = true; }
+        if (ring) { const hurt = !!loose && this.bite.r > 0; m.material = hurt ? this.rest : this.mat; if (hurt) { m.geometry = this.whole.get('ringship')!; (this.rest.uniforms.uHit.value as THREE.Vector4).x = Math.min(8, Math.max(0, f.time - this.bite.born)); } }
+        if (show) { if (ring && this.near && m.material !== this.rest) m.geometry = this.v.distanceToSquared(c) < 700 * 700 ? this.near : this.whole.get('ringship')!; m.matrix.compose(this.v, this.q, this.one.setScalar(t.size)); m.matrixWorldNeedsUpdate = true; }
       }
       m.visible = show;
     }
@@ -110,7 +115,19 @@ export class Hardware {
   /** Struck by the ship: apart it goes, and most of the ship's speed goes with it, so that one gets to watch. */
   hit(e: Extract<SimEvent, { t: 'satellite' }>, f: FrameCtx): void {
     const t = this.things.find((x) => x.def.id === e.id), g = t && this.whole.get(t.key); if (!t || !g || f.sim.docked) return; const b = this.pool[this.next = (this.next + 1) % POOL], s = STYLE[t.key] ?? PLAIN, k = 1 / t.size, M = b.mesh.matrix.copy(t.mesh.matrix), at = f.sim.rocket.pos; M.setPosition(e.pos[0], e.pos[1], e.pos[2]);
-    b.mesh.geometry = g; b.born = f.time; b.v.set(e.vel[0], e.vel[1], e.vel[2]).multiplyScalar(0.90); (b.mat.uniforms.uHit.value as THREE.Vector4).set(0, t.def.id * 3.7, s[0] * k, t.key === 'ringship' ? 7 : 5); this.v.set(at[0], at[1], at[2]).applyMatrix4(new THREE.Matrix4().copy(M).invert()); (b.mat.uniforms.uFrom.value as THREE.Vector4).set(this.v.x, this.v.y, this.v.z, 1 / (s[1] * k)); b.mesh.visible = true; b.mesh.matrixWorldNeedsUpdate = true;
+    b.mesh.geometry = g; b.born = f.time; b.v.set(e.vel[0], e.vel[1], e.vel[2]).multiplyScalar(0.90); (b.mat.uniforms.uHit.value as THREE.Vector4).set(0, t.def.id * 3.7, s[0] * k, t.key === 'ringship' ? 7 : 5); this.v.set(at[0], at[1], at[2]).applyMatrix4(new THREE.Matrix4().copy(M).invert()); (b.mat.uniforms.uFrom.value as THREE.Vector4).set(this.v.x, this.v.y, this.v.z, 1 / (s[1] * k)); (b.mat.uniforms.uPart.value as THREE.Vector4).set(-1, 1e9, 0, 0); b.mesh.visible = true; b.mesh.matrixWorldNeedsUpdate = true;
   }
-  reset(): void { for (const b of this.pool) b.mesh.visible = false; }
+  /** The ring ship comes down: the part that touches first flies off, the rest goes on without it. */
+  crash(e: Extract<SimEvent, { t: 'impact' }>, f: FrameCtx): void {
+    const b = torn(f.sim); if (!b || !this.whole.has('ringship')) return; const B = this.bite, back = this.q.fromArray(b.quat).invert(), sp = Math.hypot(...e.vel); B.from.set(e.pos[0] - b.pos[0], e.pos[1] - b.pos[1], e.pos[2] - b.pos[2]).applyQuaternion(back); B.from.z = 0; if (B.from.length() < BITE.RIM * 0.5) { B.from.set(0, -1, 0).applyQuaternion(back); B.from.z = 0; } // it came down on its hub: then what is lowest
+    B.from.setLength(BITE.RIM); B.r = 0; B.down = false; this.lose(BITE.SLOW + (BITE.FAST - BITE.SLOW) * Math.min(1, Math.max(0, (sp - 300) / 900)), b, e.vel[0] * 0.2, 26, e.vel[2] * 0.2, f);
+  }
+  /** A blast close to it takes more. */
+  blast(at: Vec3, f: FrameCtx): void { const b = this.bite.r > 0 && torn(f.sim); if (b && Math.hypot(at[0] - b.pos[0], at[1] - b.pos[1], at[2] - b.pos[2]) < BITE.NEAR) this.lose(this.bite.r + BITE.MORE, b, b.vel[0], 24, b.vel[2], f); }
+  private lose(r: number, body: BodyState, vx: number, vy: number, vz: number, f: FrameCtx): void {
+    const B = this.bite, to = Math.min(BITE.MOST, r); if (to <= B.r) return; const b = this.pool[this.next = (this.next + 1) % POOL], U = b.mat.uniforms, s = STYLE.ringship, R = this.rest.uniforms, moon = f.sim.world === 'moon';
+    b.mesh.matrix.compose(this.v.fromArray(body.pos), this.q.fromArray(body.quat), this.one.setScalar(1)); b.mesh.geometry = this.whole.get('ringship')!; b.born = f.time; b.v.set(vx, vy, vz); (U.uHit.value as THREE.Vector4).set(0, r, s[0], 6); (U.uFrom.value as THREE.Vector4).set(B.from.x, B.from.y, B.from.z, 1 / 400); (U.uPart.value as THREE.Vector4).set(B.r > 0 ? B.r : -1, to, 0, moon ? BITE.MOON : BITE.EARTH); b.mesh.visible = true; b.mesh.matrixWorldNeedsUpdate = true;
+    (R.uHit.value as THREE.Vector4).set(0, r, 0, 1e6); /* these do not fade away */ (R.uFrom.value as THREE.Vector4).set(B.from.x, B.from.y, B.from.z, 0); (R.uPart.value as THREE.Vector4).set(to, 1e9, 1, 0); B.r = to; B.born = f.time;
+  }
+  reset(): void { for (const b of this.pool) b.mesh.visible = false; this.bite.r = 0; this.bite.down = false; }
 }

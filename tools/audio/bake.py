@@ -8,7 +8,8 @@ from dsp import SR, bp, db, fade, gate, secs
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT = f'{ROOT}/public/assets/audio'; MAN = f'{ROOT}/src/audio/manifest.json'
 WAV = os.environ.get('RUD_WAV', '/tmp/rud-audio')
-GAP, MARK, WRAP = 0.09, 0.02, 0.12  # silence between sprites, position of the sync click, loop overlap on each side
+GAP, MARK, WRAP = 0.075, 0.02, 0.12  # silence between sprites, position of the sync click, loop overlap on each side
+BLOCK = 576                          # samples an MP3 coder looks at in one go
 LEAD = 0.25                         # first sound starts here
 # One file per moment, so that nothing is fetched or unpacked before it can be needed: the way there, the crash, and what most runs never meet.
 GO = set('engine entry wind rattle tear scream city cabin ignite cutoff dud fuel gasp lock pickup dry valve1 valve2 valve3 smash1 smash2 click hover radio1 radio2 radio3'.split())
@@ -45,10 +46,12 @@ def encode(name, x, q):
     print(f'{name}.mp3', os.path.getsize(f'{OUT}/{name}.mp3') // 1024, 'KB', f'{x.shape[1] / SR:.1f}s')
 
 
-def pack(rendered, stereo):
+def pack(rendered, stereo, rate=0, phase=None):
+    """phase: where in a block of the coder (576 samples) every one-shot begins, see settle()."""
     SFX = table(); ch = 2 if stereo else 1; parts = [click(secs(LEAD), ch)]; at = LEAD; meta = {}
     for name, x in rendered:
         x = np.atleast_2d(x); d = SFX[name]; dur = x.shape[1] / SR
+        if phase and name in phase: k = round(((phase[name] - at * rate) % BLOCK) / rate * SR); parts.append(np.zeros((ch, k))); at += k / SR
         if d['loop']: w = secs(WRAP); x = np.concatenate([fade(x[:, -w:], 0.01, 0), x, fade(x[:, :w], 0, 0.01)], axis=1); start = at + WRAP
         else: start = at
         meta[name] = [round(start, 5), round(dur, 5), round(db(d['db']), 3), *([1] if d['loop'] else [])]
@@ -56,9 +59,26 @@ def pack(rendered, stereo):
     return np.concatenate(parts, axis=1), meta
 
 
+def samples(file, rate=SR, ch=2):
+    raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', file, '-f', 'f32le', '-ac', str(ch), '-ar', str(rate), '-'], capture_output=True, check=True).stdout; return np.frombuffer(raw, np.float32).reshape(-1, ch).T
+
+
+def settle(args):
+    """
+    The coder smears a blow over the block it falls into. How badly depends on where in the block it begins, by up to 10 dB, and every sound has its own best place: so twelve are tried, and the
+    first 60 ms decide. Costs nothing in the file, and the limiter in the game no longer trips over peaks that were never there.
+    """
+    name, rendered, stereo, q, rate = args; tries = {}; loops = {k for k, _ in rendered if table()[k]['loop']}; X = {k: np.atleast_2d(x) for k, x in rendered}
+    for ph in range(0, BLOCK, 48):
+        x, meta = pack(rendered, stereo, rate, {k: ph for k in X if k not in loops}); f = f'{WAV}/{name}-{ph}'; wavfile.write(f + '.wav', SR, np.clip(x.T, -1, 1).astype(np.float32).squeeze()); subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', f + '.wav', '-c:a', 'libmp3lame', *q, f + '.mp3'], check=True)
+        r, y = (samples(f + e, rate, 2 if stereo else 1) for e in ('.wav', '.mp3')); os.remove(f + '.wav'); os.remove(f + '.mp3'); head = round(0.12 * rate); lag = int(np.argmax(np.abs(y[0, :head]))) - int(np.argmax(np.abs(r[0, :head]))); n = round(0.06 * rate)
+        for k in X.keys() - loops: a = round(meta[k][0] * rate); b = r[:, a:a + n]; tries.setdefault(k, {})[ph] = min(np.mean((y[:, a + lag + i:a + lag + i + n] - b) ** 2) for i in (-1, 0, 1)) / (np.mean(b ** 2) + 1e-12)
+    best = {k: min(t, key=t.get) for k, t in tries.items()}; gain = [10 * np.log10(np.median(list(t.values())) / t[best[k]]) for k, t in tries.items()]; print(f'  settled {name}: {len(best)} sounds, attacks {np.mean(gain):.1f} dB cleaner on average, {np.max(gain):.1f} at most'); return best
+
+
 def joins(name, meta):
     """MP3 noise differs between the two ends of a loop, so slide every loop to the spot nearby where they happen to agree. The organ stems move together."""
-    raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', f'{OUT}/{name}.mp3', '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True, check=True).stdout; y = np.frombuffer(raw, np.float32).reshape(-1, 2).T; lag = np.argmax(np.abs(y[0, :secs(0.12)])) / SR - MARK - 1 / SR
+    y = samples(f'{OUT}/{name}.mp3'); lag = np.argmax(np.abs(y[0, :secs(0.12)])) / SR - MARK - 1 / SR
     def miss(m, sh, w=4):
         a = round((m[0] + sh + lag) * SR); b = round((m[0] + sh + lag + m[1]) * SR); return np.abs(y[:, a - w:a + w] - y[:, b - w:b + w]).max() / (np.std(y[:, a:a + round(m[1] * SR)]) + 1e-6)
     loops = {k: m for k, m in meta.items() if len(m) > 3}; shifts = np.arange(-0.085, 0.1, 0.0001)
@@ -80,7 +100,9 @@ def main():
         with ProcessPoolExecutor(3) as ex:
             for k, x in ex.map(one, todo): wavfile.write(f'{WAV}/sfx/{k}.wav', SR, x.T.astype(np.float32))
         done = {k: wavfile.read(f'{WAV}/sfx/{k}.wav')[1].T.astype(float) for k in SFX}
-        for file, (q, _) in PACKS.items(): x, m = pack([(k, done[k]) for k in SFX if home(k, SFX[k]) == file], file in STEREO); encode(file, x, q); joins(file, m); man[file] = m
+        jobs = [(file, [(k, done[k]) for k in SFX if home(k, SFX[k]) == file], file in STEREO, q, rate) for file, (q, rate) in PACKS.items()]
+        with ProcessPoolExecutor(3) as ex: places = list(ex.map(settle, jobs))
+        for (file, rendered, stereo, q, rate), phase in zip(jobs, places): x, m = pack(rendered, stereo, rate, phase); encode(file, x, q); joins(file, m); man[file] = m
     if 'music' in a:
         import music
         stems, meta = music.render(); w, n = secs(WRAP), round(8 * meta['bar'] * SR); o, c = secs(0.06), secs(0.035); up = np.linspace(0, 1, c)  # four pieces of eight bars, each a loop of its own: one of them per run is enough, and a quarter of the memory
