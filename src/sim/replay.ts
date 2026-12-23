@@ -2,7 +2,7 @@
  * Replay codec: a whole run in a link. Inputs go through an adaptive binary range coder (steering is mostly "same as before"),
  * so half a minute of play is a few hundred characters. Layout: format, sim version, name, score, steps, coded inputs, 24-bit checksum.
  */
-import { GAME, INPUT_EVERY } from '../config.ts';
+import { GAME, INPUT_EVERY, LAUNCH } from '../config.ts';
 import type { DoomCause, InputFrame, Replay, RunStats } from '../types.ts';
 import { createSim, type RecordingSim } from './sim.ts';
 
@@ -85,12 +85,12 @@ export function decodeReplay(code: string): Replay {
   };
   for (let i = 0, n = Math.ceil(steps / INPUT_EVERY); i < n; i++) { const f = m.frame(bit, null); if (f.sx > 7 || f.sy > 7) throw new Error('bad replay: input'); frames.push(f); }
   if (at < end) throw new Error('bad replay: leftovers'); // no stuffing
-  return { v, name, score, steps, frames };
+  return { v, name, score, steps, frames, start: LAUNCH, place: 1 };
 }
 
 export const cleanName = (n: string): string => { const s = n.replace(/[^A-Za-z0-9_ .-]/g, '').trim().slice(0, 16).trim(); return s || 'Anonymous'; };
 /** Package a settled run. */
-export const makeReplay = (sim: RecordingSim, name: string): Replay => { const n = sim.settledStep < 0 ? sim.step : sim.settledStep; return { v: GAME.SIM_VERSION, name: cleanName(name), score: sim.total, steps: n, frames: sim.frames.slice(0, Math.ceil(n / INPUT_EVERY)) }; };
+export const makeReplay = (sim: RecordingSim, name: string): Replay => { const n = sim.settledStep < 0 ? sim.step : sim.settledStep; return { v: GAME.SIM_VERSION, start: sim.start, place: sim.place, name: cleanName(name), score: sim.total, steps: n, frames: sim.frames.slice(0, Math.ceil(n / INPUT_EVERY)) }; };
 /** What to feed tick() at a given step when playing back. */
 export const replayInput = (frames: readonly InputFrame[], step: number): InputFrame => frames[Math.floor(step / INPUT_EVERY)] ?? IDLE;
 

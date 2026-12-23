@@ -11,7 +11,7 @@ const NOW = 1_800_000_000, truth = new Map<string, number>(); let n = 0;
 const run = (name: string, score: number, o: { at?: number; pub?: string; real?: number; like?: number; boom?: number } = {}): Submission => {
   const seed = o.like ?? ++n; let r = seed * 7919 + 1; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647; let sx = 0, burn = false;
   const frames = Array.from({ length: 300 }, (_, i) => { if (rnd() < 0.1) sx = Math.floor(rnd() * 15) - 7; if (rnd() < 0.03) burn = !burn; return { sx, sy: 0, burn, boom: i === o.boom }; });
-  const code = encodeReplay({ v: 2, name, score, steps: 900, frames }), id = (++n).toString(16).padStart(32, '0'); truth.set(code, o.real ?? score); return { id, name, score, code, at: o.at ?? NOW + n, pub: o.pub ?? 'p' + n };
+  const code = encodeReplay({ start: { drop: false, place: 2 }, place: 1, v: 2, name, score, steps: 900, frames }), id = (++n).toString(16).padStart(32, '0'); truth.set(code, o.real ?? score); return { id, name, score, code, at: o.at ?? NOW + n, pub: o.pub ?? 'p' + n };
 };
 const none = { players: [], runs: [], names: [] };
 /** Passes over a growing database, `can` flights each. */

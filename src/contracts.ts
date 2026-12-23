@@ -10,6 +10,12 @@ export interface TourState {
   /** Dollars counted up so far (what the big number shows), before and after multiplier. */
   counted: number; final: number;
 }
+/** Something on or above the globe with a sign on it, as seen on screen right now. */
+export interface PinView {
+  kind: 'place' | 'ring' | 'moon'; /** PlaceDef.n for a place. */ place: number;
+  /** CSS pixels. Off screen or behind the horizon: the point on the rim (inset 5 %) in whose direction it lies. */ x: number; y: number; visible: boolean;
+  /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number;
+}
 export interface HudFrame {
   sim: SimView; events: readonly SimEvent[];
   camera: THREE.PerspectiveCamera; mode: CameraMode;
@@ -21,6 +27,8 @@ export interface HudFrame {
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
   playerName: string;
+  /** Empty unless phase is 'orbit'. */
+  pins: readonly PinView[];
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
 }
@@ -45,12 +53,20 @@ export interface RunSummary {
   code: string; replay: Replay; isBest: boolean; mine: boolean; name: string;
   /** The player's best of the same class before this run. */
   best?: number;
+  /** PlaceDef.n, the medal it earned there, and the player's best there before this run. */
+  place: number; medal: 0 | 1 | 2 | 3; bestHere?: number;
   /** Grabbed from the 3D canvas at the most spectacular moment. */
   still?: string;
 }
 /** What screens may ask the game to do. Implemented by game.ts. */
 export interface GameHost {
-  start(): void; retry(): void; menu(): void; skipTour(): void;
+  /** LAUNCH: over the Atlantic, nose towards this place (default: the last one chosen). From there on the player goes wherever they like. */
+  start(place?: number): void;
+  /** Straight to the top of the dive onto a place that has been reached before. */
+  dropIn(place: number): void;
+  /** Once more: the same place, from the top of the dive, in the picture within 0.2 s. Allowed from the first contact on. */
+  retry(): void;
+  menu(): void; skipTour(): void;
   watch(entry: { code: string; name: string; score: number }): void;
   makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob>;
   setTier(t: QualityTier | 'auto'): void; tier(): { chosen: QualityTier | 'auto'; actual: QualityTier };
@@ -98,6 +114,8 @@ export interface Leaderboard {
   top(limit?: number): Promise<BoardEntry[]>;
   /** The other class: runs that destroyed the planet, fastest first (the score encodes the time, see src/sim/score.ts). */
   doom(limit?: number): Promise<BoardEntry[]>;
+  /** Best crashes in one place (PlaceDef.n). */
+  at(place: number, limit?: number): Promise<BoardEntry[]>;
   /** Latest submissions, newest first. */
   recent(limit?: number): Promise<BoardEntry[]>;
   submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;

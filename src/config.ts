@@ -90,3 +90,7 @@ export const GLOBE = {
 } as const;
 /** The most a place may have; modules allocate for this once. */
 export const LIMITS = { BLOCKS: 256, STRUCTURES: 300, CELLS: 17_000, VEHICLES: 1_500, PROPS: 1_500, HEIGHT: 340 } as const;
+/** An ordinary launch: Start in types.ts. */
+export const LAUNCH = { drop: false, place: 2 } as const;
+/** The crash, in seconds of the player. */
+export const CRASH = { /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3 } as const;
