@@ -89,7 +89,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** The picture for a post, made once per run and name, and which of the words go with it. */
   let card: { of: string; made: Promise<Blob>; url?: string } | null = null, wording = 0;
   const picture = (s: RunSummary) => { if (card?.of !== s.code) { if (card?.url) URL.revokeObjectURL(card.url); card = { of: s.code, made: renderShareImage(s) }; card.made.catch(() => { card = null; }); } return card; };
-  const saveImage = async () => { if (!summary) return; const s = signed(summary); try { download(await picture(s).made, `${fileStem(s)}.png`); toast('Picture saved. Attach it to your post.'); } catch { toast('The picture did not develop. Try a screenshot.'); } };
+  const saveImage = async () => { if (!summary) return; if (boxed()) { posting = true; postPanel(); return; } const s = signed(summary); try { download(await picture(s).made, `${fileStem(s)}.png`); toast('Picture saved. Attach it to your post.'); } catch { toast('The picture did not develop. Try a screenshot.'); } };
   const copyLink = async () => { if (!summary) return; const u = shareUrl(signed(summary).code); toast(await copyText(u) ? 'Link copied. Send it to someone competitive.' : u); };
   /** Whatever leaves the house carries the name the player goes by now, not the one from before the launch. */
   const signed = (s: RunSummary, name = tidyName(nameBox?.value ?? '').trim()): RunSummary => {
@@ -192,6 +192,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   };
   const clipPick = () => {
     const opt = (f: 'wide' | 'tall', size: string, t: string) => { const b = btn(f, () => { format = f; clipPick(); }, el('i', summary?.still ? { style: `background-image:url(${summary.still})` } : {}, size), t); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(format === f)); return b; };
+    if (boxed() && !sendable('video/mp4')) { clipIn.replaceChildren(el('h2', {}, 'No cameras in here'), el('p', {}, 'The app you came from does not let files out. Open this crash in your browser and film it there.'), el('div', { class: 'clip-acts' }, btn('slab', () => void copyLink(), 'Copy the link'), btn('slab line', () => leave(), 'Back'))); return; } // nothing can be downloaded there
     clipIn.replaceChildren(el('h2', {}, 'Make a clip'), el('p', {}, 'We fly your crash again and film it properly, with sound.'), el('div', { class: 'formats', role: 'radiogroup', 'aria-label': 'Clip format' }, opt('wide', '16:9', 'Wide'), opt('tall', '9:16', 'Tall')), el('div', { class: 'clip-acts' }, btn('slab', () => void render(), 'Film it'), btn('slab line', () => leave(), 'Back')));
   };
   const render = async () => {
@@ -207,7 +208,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     const notes = (b as Blob & { notes?: readonly string[] }).notes ?? [], quiet = notes.includes('silent') ? 'This browser left the sound out. ' : '';
     URL.revokeObjectURL(videoUrl); videoUrl = URL.createObjectURL(b); const ext = b.type.includes('webm') ? 'webm' : 'mp4', f = new File([b], `${fileStem(s)}.${ext}`, { type: b.type || 'video/mp4' }), native = canShareFiles(f) && matchMedia('(pointer: coarse)').matches;
     const v = el('video', { src: videoUrl, controls: true, loop: true, muted: true, autoplay: true, playsinline: true, 'aria-label': 'Your clip' }); v.muted = true; const save = () => { download(b, f.name); };
-    clipIn.replaceChildren(el('h2', {}, tally(s.total)), v, el('div', { class: 'clip-acts' }, native ? btn('slab', async () => { if (!await shareFile(f, s, shareText(s, wording))) save(); }, 'Share') : btn('slab', save, 'Download'), btn('slab white', () => { if (!native) save(); postToX(s, shareText(s, wording)); }, 'Post on', xMark()), native ? btn('slab line', save, 'Download') : null, btn('slab line', () => leave(), 'Back')),
+    clipIn.replaceChildren(el('h2', {}, tally(s.total)), v, el('div', { class: 'clip-acts' }, native ? btn('slab', async () => { if (!await shareFile(f, s, shareText(s, wording))) save(); }, 'Share') : btn('slab', save, 'Download'), btn('slab white', () => { if (!native) save(); postToX(s, shareText(s, wording)); }, 'Post on', xMark()), native && !boxed() ? btn('slab line', save, 'Download') : null, btn('slab line', () => leave(), 'Back')),
       el('p', { class: 'fine' }, quiet + (notes.includes('webm') ? 'This browser can only film WebM, which X does not take. Current Chrome, Edge or Safari will give you an MP4.' : native ? 'Share sends the video straight to the app you pick.' : 'X cannot take the video from a link. The file downloads, X opens: drag the file into the post.')));
   };
 
