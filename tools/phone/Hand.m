@@ -23,20 +23,20 @@
 @end
 @implementation Hand
 - (void)testHand {
-  self.continueAfterFailure = YES; NSString *dir = @"/tmp/hand"; NSInteger facing = 1; [@"{}" writeToFile:[dir stringByAppendingPathComponent:@"ready"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  self.continueAfterFailure = YES; NSString *dir = @"/tmp/hand"; [@"{}" writeToFile:[dir stringByAppendingPathComponent:@"ready"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
   for (int n = 0;;) @autoreleasepool {
     NSData *d = [NSData dataWithContentsOfFile:[dir stringByAppendingFormat:@"/order-%d.json", n]]; if (!d) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.03]]; continue; }
     NSDictionary *o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil]; NSString *said = @"ok"; NSError *e = nil;
     @try {
       if (o[@"fingers"]) {
-        XCSynthesizedEventRecord *r = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"hand" interfaceOrientation:facing];
+        XCSynthesizedEventRecord *r = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"hand" interfaceOrientation:1] /* points of the upright screen, however the phone lies: phone.mjs turns them */;
         for (NSArray *f in o[@"fingers"]) {
           XCPointerEventPath *p = nil; double t = 0; for (NSArray *k in f) { t = [k[0] doubleValue]; CGPoint at = CGPointMake([k[1] doubleValue], [k[2] doubleValue]); if (p) [p moveToPoint:at atOffset:t]; else p = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:at offset:t]; }
           [p liftUpAtOffset:t + 0.01]; [r addPointerEventPath:p];
         }
         if (![r synthesizeWithError:&e]) said = e.localizedDescription ?: @"refused";
       }
-      if (o[@"turn"]) { XCUIDevice.sharedDevice.orientation = [o[@"turn"] integerValue]; facing = [o[@"turn"] integerValue]; }
+      if (o[@"turn"]) { XCUIDevice.sharedDevice.orientation = [o[@"turn"] integerValue]; }
       if (o[@"home"]) { [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome]; [NSThread sleepForTimeInterval:[o[@"home"] doubleValue]]; [[[XCUIApplication alloc] initWithBundleIdentifier:o[@"back"]] activate]; }
       if (o[@"lock"]) { [XCUIDevice.sharedDevice pressLockButton]; [NSThread sleepForTimeInterval:[o[@"lock"] doubleValue]]; [XCUIDevice.sharedDevice pressLockButton]; }
     } @catch (NSException *x) { said = x.reason ?: x.name; }
