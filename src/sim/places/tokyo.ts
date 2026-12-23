@@ -58,7 +58,7 @@ export const TOKYO: Place = {
       'LLLLL~~~A#w~',
       'LLL,~~~~AA#~',
     ],
-    legend, prices: 0.7, traffic: { density: 0.95, left: true, mix: { hatch: 34, sedan: 16, suv: 5, taxi: 22, pickup: 1.5, van: 10, boxtruck: 9, semi: 2, bus: 4, tanker: 1.8, schoolbus: 0, rv: 0.1, garbage: 1.6, sports: 2.4, foodtruck: 0.6, limo: 1 } }, medals: [1000e6, 3000e6, 6000e6], kits: [{ kit: 'gas', col: 0, row: 0, name: 'Service Station', note: 'Bowed. Did not help' }],
+    legend, prices: 0.7, traffic: { density: 0.95, left: true, mix: { hatch: 34, sedan: 16, suv: 5, taxi: 22, pickup: 1.5, van: 10, boxtruck: 9, semi: 2, bus: 4, tanker: 1.8, schoolbus: 0, rv: 0.1, garbage: 1.6, sports: 2.4, foodtruck: 0.6, limo: 1 } }, medals: [800e6, 3000e6, 5000e6], kits: [{ kit: 'gas', col: 0, row: 0, name: 'Service Station', note: 'Bowed. Did not help' }],
     roads: [{ kind: 'elevated', axis: 0, line: -144, lo: -500, hi: 790, y: 14, width: 18, lanes: 4, name: 'Metropolitan Expressway' }, { kind: 'bridge', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 22, lanes: 6, name: 'Bay Bridge' }],
   },
   x0: -432, z0: -528, decks: { 'Metropolitan Expressway': { note: 'Toll: 1,950 yen. Exit: none' } }, names: { concrete: ['Offices, Eight Tiny Floors', 'Apartment (11 m²)', 'Business Hotel', 'Cram School', 'Stationery Paradise', 'Department Store', 'Karaoke, Nine Floors'], glass: ['Trading House', 'Very Polite Bank', 'Electronics, Twelve Floors', 'Reinsurance Company'], retail: ['Convenience Store', 'The Other Convenience Store', 'Noodle Shop', 'Pachinko Hall'], brick: ['Apartment (11 m²)', 'Family Business, 14th Generation', 'Noodle Shop'] },
