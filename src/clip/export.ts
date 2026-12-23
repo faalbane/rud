@@ -27,9 +27,9 @@ const within = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => { let
  * holds the most. WebKit 26 takes three and no fourth before one has come back; an encoder that wants to look further ahead than that (High and Main, in software) waits for the next, and both of them wait for ever.
  */
 class Feed {
-  readonly enc: VideoEncoder; bad: unknown = null; private sent = 0; private back = 0; private deep = FEW; private wake: (() => void) | null = null;
+  readonly enc: VideoEncoder; bad: unknown = null; private sent = 0; private back = 0; private deep = FEW; private calm = 0; private wake: (() => void) | null = null;
   constructor(got: (c: EncodedVideoChunk, m?: EncodedVideoChunkMetadata) => void) {
-    this.enc = new VideoEncoder({ output: (c, m) => { if (this.sent - ++this.back < 3) this.deep = FEW; got(c, m); this.wake?.(); }, error: (e) => { this.bad = e; this.wake?.(); } }); this.enc.addEventListener('dequeue', () => this.wake?.());
+    this.enc = new VideoEncoder({ output: (c, m) => { if (this.sent - ++this.back < 3 && this.deep > FEW && this.calm++ < 2) this.deep = FEW; /* it was only slow for a moment; one that gives them back in heaps does so again and again */ got(c, m); this.wake?.(); }, error: (e) => { this.bad = e; this.wake?.(); } }); this.enc.addEventListener('dequeue', () => this.wake?.());
   }
   /** Takes the picture and waits until there is room for the next. False: for so many ms the encoder has neither taken one nor given one back, and it will not do so any more. */
   async give(f: VideoFrame, keyFrame: boolean, ms: number, signal?: AbortSignal): Promise<boolean> {
@@ -100,7 +100,7 @@ export async function encodeClip(host: ClipHost, o: Options, p: Pick): Promise<C
       if (!(await feed.give(new VideoFrame(host.frame(i / fps, 1 / fps), { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) }), i % (fps * 2) === 0, 12_000, signal))) throw new Error('Video encoder stalled');
       if (performance.now() - last > 12) { await breathe(); last = performance.now(); } o.onProgress((0.93 * (i + 1)) / frames);
     }
-    await within(feed.enc.flush(), 30_000, 'Video encoder'); if (feed.bad) throw feed.bad; if (!chunks.length || !meta) throw new Error('Encoder returned nothing'); signal.throwIfAborted();
+    await within(feed.enc.flush(), 30_000, 'Video encoder'); if (feed.bad) throw feed.bad; if (!chunks.length || !meta) throw new Error('Encoder returned nothing'); signal.throwIfAborted(); feed.close(); host.end(); // the last picture is taken: its buffers go before the file needs room
     let sound: Track<Sound> | null = null;
     if (actx) try {
       const buf = await within(actx.startRendering(), 90000, 'Sound'), n = Math.min(buf.length, Math.round((frames / fps) * RATE)), pcm = [0, 1].map((c) => buf.getChannelData(c).slice(0, n)), fade = Math.round(RATE * 0.35);
