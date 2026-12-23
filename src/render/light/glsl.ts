@@ -1,7 +1,8 @@
 /**
- * The shading language of the game. Two chunks:
+ * The shading language of the game. Three chunks:
  *   AIR_GLSL    rudSky(dir), rudFog(color, worldPos, camPos, density): sky and haze, for anything, vertex or fragment shader.
- *   LIGHT_GLSL  AIR_GLSL plus rudShade(): one complete surface - sun, shadow, sky light, reflections, clear coat, haze - in one call.
+ *   LIGHT_GLSL  AIR_GLSL plus rudShade(): one complete surface - sun, shadow, sky light, bounce, reflections, clear coat, haze - in one call.
+ *   CODE_GLSL   how colours are written to the opaque buffer; the engine puts it at the end of every shader of layer 0 (encode.ts).
  * Uniforms: { ...LIGHT } (state.ts). Everything is world space, metres, linear HDR.
  */
 export const AIR_GLSL = /* glsl */ `
@@ -25,12 +26,36 @@ vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) {
 #endif
 `;
 
+/** Cumulus. Needs AIR_GLSL and LIGHT. */
+export const CLOUD_GLSL = /* glsl */ `
+#ifndef RUD_CLOUD
+#define RUD_CLOUD
+precision highp sampler3D; uniform sampler3D tCloud; uniform vec4 uCloudA, uCloudB;
+/** Metres inside the rough shape of a cloud; negative in clear air: at least that far to the next one. */
+float rudCloudIn(vec3 p) { return (textureLod(tCloud, vec3(p.xz * uCloudA.x + uCloudA.zw, clamp((p.y - uCloudB.x) * uCloudB.y, 0.016, 0.984)), 0.0).r - 0.5) * 320.0 + uCloudB.z; }
+/** The clouds as a mirror shows them, without their depth. Premultiplied; seen from near the ground at xz = o. */
+vec4 rudCloudFlat(vec2 o, vec3 d) {
+  if (d.y < 0.03 || uCloudB.w < 0.5) return vec4(0.0); float t = (uCloudB.x + 90.0) / d.y, m = rudCloudIn(vec3(o.x + d.x * t, uCloudB.x + 90.0, o.y + d.z * t)), a = smoothstep(5.0, 60.0, m) * smoothstep(0.03, 0.12, d.y) * 0.95;
+  vec3 lit = uSunColor * 0.26 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.5, c = mix(lit, lit * 0.34, smoothstep(20.0, 140.0, m) * 0.8); return vec4(rudFog(c, vec3(d.x, 0.0, d.z) * t + vec3(0.0, uCloudB.x, 0.0), vec3(0.0), 1.0) * a, a);
+}
+#endif
+`;
+
+/** Ten bits per channel hold what the eye can tell apart, if they are spent the way the eye spends them. Averaging four samples of a pixel in this space gives smooth edges in front of the sky, which averaging light does not. */
+export const CODE_GLSL = /* glsl */ `
+#ifndef RUD_CODE
+#define RUD_CODE
+vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0; }
+#endif
+`;
+export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999); e *= e; return e / (1.0 - e); }`;
+
 export const LIGHT_GLSL = /* glsl */ `${AIR_GLSL}
 #ifndef RUD_LIGHT
 #define RUD_LIGHT
-precision highp sampler3D; precision highp sampler2DShadow;
-uniform vec3 uSH[9]; uniform samplerCube tEnv; uniform vec2 uEnv; uniform sampler3D tVolume; uniform vec3 uVolA, uVolB;
-uniform sampler2DShadow tShadow; uniform mat4 uShadowM; uniform vec4 uShadowP;
+precision highp sampler3D; precision highp sampler2DArrayShadow;
+uniform vec3 uSH[9]; uniform samplerCube tEnv, tStreet; uniform vec2 uEnv; uniform vec4 uStreet; uniform sampler3D tVolume; uniform highp sampler2D tTown; uniform vec3 uVolA, uVolB;
+uniform sampler2DArrayShadow tShadow; uniform mat3 uShadowM; uniform vec4 uShadowC[2], uShadowD[2];
 /** A point of a surface. Start from rudSurf() and change what you know. */
 struct Surf {
   vec3 albedo;   // base colour, linear. Asphalt 0.05-0.10, concrete 0.30-0.45, white paint 0.75
@@ -44,34 +69,72 @@ struct Surf {
 Surf rudSurf(vec3 albedo, vec3 n) { return Surf(albedo, n, 0.8, 0.0, 1.0, vec3(0.0), 0.0); }
 /** Irradiance of the open sky and the lit ground on a surface facing n. */
 vec3 rudSH(vec3 n) { return max(uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * (n.x * n.y) + uSH[5] * (n.y * n.z) + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), 0.0); }
-/** r = share of the sky this point sees, g = sunlit surroundings; (1, 0) in the open. */
-vec2 rudOpen(vec3 wp, vec3 n) { vec3 q = (wp + n * 2.5) * uVolA + uVolB; vec3 e = abs(q - 0.5); return max(e.x, max(e.y, e.z)) > 0.5 ? vec2(1.0, 0.0) : texture(tVolume, q).rg; }
-/** Light from everywhere but the sun. */
-vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudSH(n) * o.r + uSunColor * vec3(0.30, 0.27, 0.24) * o.g; }
-float rudIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-/** 0 in the shadow of the sun, 1 in the light. */
-float rudShadow(vec3 wp, vec3 n) {
-  if (uShadowP.w < 0.5) return 1.0;
-  vec4 q = uShadowM * vec4(wp + n * uShadowP.y, 1.0); vec3 p = q.xyz / q.w; vec2 e = abs(p.xy * 2.0 - 1.0); float edge = smoothstep(0.86, 0.99, max(e.x, e.y));
-  if (edge >= 1.0 || p.z >= 1.0) return 1.0;
-  float a = rudIgn(gl_FragCoord.xy) * 6.2831853, s = 0.0; vec2 t = vec2(cos(a), sin(a)) * uShadowP.x; p.z -= uShadowP.z;
-  s += texture(tShadow, vec3(p.xy + t * 0.7, p.z)); s += texture(tShadow, vec3(p.xy + vec2(-t.y, t.x) * 1.2, p.z)); s += texture(tShadow, vec3(p.xy - t * 1.7, p.z)); s += texture(tShadow, vec3(p.xy + vec2(t.y, -t.x) * 2.2, p.z));
-  return mix(s * 0.25, 1.0, edge);
+
+// ── the town: how much sky, how much bounced sun, which way it is open ──
+/** x share of the sky, y sunlit surroundings, zw which way it is open. */
+vec4 rudTown(vec3 wp, vec3 n) {
+  vec3 q = (wp + n * 2.5) * uVolA + uVolB; vec2 e = abs(q.xz - 0.5); float k = max(e.x, e.y); if (k > 0.5 || q.y > 1.0) return vec4(1.0, 0.0, 0.0, 0.0);
+  return mix(textureLod(tVolume, vec3(q.x, q.z, sqrt(max(q.y, 0.0))), 0.0), vec4(1.0, 0.0, 0.0, 0.0), smoothstep(0.46, 0.5, k));
 }
-/** What a mirror of this roughness shows in direction r. */
-vec3 rudReflect(vec3 wp, vec3 r, float rough) { return textureLod(tEnv, r, sqrt(rough) * uEnv.y).rgb * uEnv.x; }
+/** The share a surface with this normal gets: a wall that faces the open side sees more of the sky than the one across the street. */
+float rudShare(vec4 t, vec3 n) { return clamp(t.x + 0.785 * dot(t.zw, n.xz), 0.0, 1.0); }
+/** r = share of the sky this point sees, g = sunlit surroundings; (1, 0) in the open. */
+vec2 rudOpen(vec3 wp, vec3 n) { vec4 t = rudTown(wp, n); return vec2(rudShare(t, n), t.y); }
+/** Colour of the light that comes back from walls and streets, as a share of the sun's. */
+#define RUD_BOUNCE vec3(0.31, 0.27, 0.23)
+/** What stands in the way of the sky is not black: walls in the shade send back about a quarter of what they get. */
+vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.26, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit; }
+/** Light from everywhere but the sun. */
+vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.x, o.y); }
+
+// ── the sun ──
+/** Sun on a point of the town by the map of heights alone: one read, about 2 m soft, works in vertex shaders. Clouds included. */
+float rudSunAt(vec3 wp) { vec2 q = wp.xz * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 t = textureLod(tTown, q, 0.0); return max(e.x, e.y) > 0.5 ? 1.0 : smoothstep(-1.5, 1.5, wp.y - t.r) * t.g; }
+/** One map: 3 x 3 texels under a tent, in four hardware-filtered reads (Castano 2013). t = texels from the centre, z = height towards the sun. */
+float rudPcf(int i, vec2 t, float z) {
+  float half_ = uShadowC[i].w, px = 0.5 / half_, r = (uShadowD[i].x - z) * uShadowD[i].y; vec2 u = t + half_, b = floor(u + 0.5), f = u + 0.5 - b; b -= 0.5;
+  vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, a = (b + (2.0 - f) / w0 - 1.0) * px, c = (b + f / w1 + 1.0) * px; float l = float(i);
+  return (w0.x * w0.y * texture(tShadow, vec4(a, l, r)) + w1.x * w0.y * texture(tShadow, vec4(c.x, a.y, l, r)) + w0.x * w1.y * texture(tShadow, vec4(a.x, c.y, l, r)) + w1.x * w1.y * texture(tShadow, vec4(c, l, r))) * 0.0625;
+}
+/** 0 in the shadow of the sun, 1 in the light. Crisp around the subject, softer further out, and beyond both maps by the heights of the town. */
+float rudShadow(vec3 wp, vec3 n) {
+  vec2 q = (wp.xz + n.xz * 3.0) * uVolA.xz + uVolB.xz, e = abs(q - 0.5); vec4 h = textureLod(tTown, q, 0.0); bool in_ = max(e.x, e.y) < 0.5; float cloud = in_ ? h.g : 1.0;
+  if (uShadowD[0].z < 0.5) return cloud;
+  vec3 p = uShadowM * wp, m = uShadowM * n; float slope = sqrt(max(1.0 - m.z * m.z, 0.0)) * 1.6 + 0.15, s = 1.0;
+  vec3 a = p + m * slope * uShadowD[0].w, b = p + m * slope * uShadowD[1].w; a.xy = (a.xy - uShadowC[0].xy) * uShadowC[0].z; b.xy = (b.xy - uShadowC[1].xy) * uShadowC[1].z;
+  float ka = max(abs(a.x), abs(a.y)) / uShadowC[0].w, kb = uShadowD[1].z < 0.5 ? 1.0 : max(abs(b.x), abs(b.y)) / uShadowC[1].w;
+  if (ka > 0.86) { s = in_ && kb > 0.86 ? smoothstep(-1.0, 1.0, wp.y - h.r) : 1.0; if (kb < 0.98) s = mix(rudPcf(1, b.xy, b.z), s, smoothstep(0.86, 0.98, kb)); }
+  if (ka < 0.98) s = mix(rudPcf(0, a.xy, a.z), s, smoothstep(0.86, 0.98, ka));
+  return s * cloud;
+}
+
+// ── reflections ──
+/** What a mirror of this roughness shows in direction r. t = rudTown() of the place. */
+vec3 rudMirror(vec3 wp, vec3 r, float rough, vec4 t) {
+  float lod = sqrt(rough) * uEnv.y; vec3 d = wp - uStreet.xyz; float near = uStreet.w * smoothstep(75.0, 40.0, length(d)); vec3 c = vec3(0.0);
+  if (near < 1.0) { // the sky, as far as the roofs leave any of it
+    c = textureLod(tEnv, r, lod).rgb * uEnv.x; float roofs = 1.0 - t.x - dot(t.zw, normalize(r.xz + 1e-4)), w = 0.05 + 0.5 * rough;
+    c = mix((rudSH(vec3(-r.x, 0.0, -r.z)) * (0.35 + 0.65 * t.x) + uSunColor * t.y * 0.4) * 0.09, c, smoothstep(roofs - w, roofs + w, abs(r.y) + 0.02));
+  }
+  if (near > 0.0) { float b = dot(d, r), k = -b + sqrt(max(b * b + 1600.0 - dot(d, d), 1.0)); c = mix(c, textureLod(tStreet, d + r * k, lod).rgb, near); } // seen from where the picture was taken, on a ball of 40 m
+  return c;
+}
+vec3 rudReflect(vec3 wp, vec3 r, float rough) { return rudMirror(wp, r, rough, rudTown(wp, vec3(0.0))); }
 /** Reflectance of sky light, scale and offset for F0 (after Karis 2014). */
 vec2 rudBrdf(float rough, float nv) { vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; return vec2(-1.04, 1.04) * a + r.zw; }
 float rudGgx(float rough, float nh, float nl, float nv) { float a = max(rough * rough, 0.0025), a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, k = a * 0.5; return a2 / (3.14159265 * d * d) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)); }
+
 /** The whole surface, haze included. */
 vec3 rudShade(Surf s, vec3 wp) {
-  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = max(dot(N, V), 1e-3), nl = max(dot(N, uSunDir), 0.0), vh = max(dot(V, H), 0.0);
-  vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = uSunColor * (nl > 0.0 ? rudShadow(wp, N) : 0.0); vec2 open = rudOpen(wp, N);
-  float fr = pow(1.0 - vh, 5.0), so = clamp(pow(nv + s.ao, exp2(-16.0 * s.rough - 1.0)) - 1.0 + s.ao, 0.0, 1.0) * mix(1.0, 0.35 + 0.65 * open.r, s.rough);
-  vec3 c = kd * 0.3183099 * (sun * nl + (rudSH(N) * open.r + uSunColor * vec3(0.30, 0.27, 0.24) * open.g) * s.ao);
-  c += sun * nl * min(rudGgx(s.rough, max(dot(N, H), 0.0), nl, nv), 60.0) * (f0 + (1.0 - f0) * fr);
-  vec2 ab = rudBrdf(s.rough, nv); vec3 R = reflect(-V, N); c += rudReflect(wp, R, s.rough) * (f0 * ab.x + ab.y) * so;
-  if (s.coat > 0.0) { float f = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * s.coat; c = c * (1.0 - f) + rudReflect(wp, R, 0.04) * f * so + sun * nl * min(rudGgx(0.09, max(dot(N, H), 0.0), nl, nv), 400.0) * (0.04 + 0.96 * fr) * s.coat; }
+  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = max(dot(N, V), 1e-3), nl = max(dot(N, uSunDir), 0.0), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
+  vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = nl > 0.0 ? uSunColor * (nl * rudShadow(wp, N)) : vec3(0.0); vec4 t = rudTown(wp, N); float open = rudShare(t, N), fr = pow(1.0 - vh, 5.0);
+  // Crevices of bright things are lit by the thing itself (Jimenez 2016); reflections die out in them, rough ones first (Lagarde 2014).
+  vec3 ao = max(vec3(s.ao), ((s.ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * s.ao + (2.7552 * s.albedo + 0.6903)) * s.ao);
+  float so = clamp(pow(nv + s.ao, exp2(-16.0 * s.rough - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
+  vec3 c = kd * 0.3183099 * (sun + rudFill(N, open, t.y) * ao);
+  c += sun * min(rudGgx(s.rough, nh, nl, nv), 60.0) * (f0 + (1.0 - f0) * fr);
+  vec2 ab = rudBrdf(s.rough, nv); vec3 R = reflect(-V, N); c += rudMirror(wp, R, s.rough, t) * (f0 * ab.x + ab.y) * so;
+  if (s.coat > 0.0) { float f = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * s.coat; c = c * (1.0 - f) + rudMirror(wp, R, 0.03, t) * f * so + sun * min(rudGgx(0.08, nh, nl, nv), 400.0) * (0.04 + 0.96 * fr) * s.coat; }
   return rudFog(c + s.emit, wp, cameraPosition, 1.0);
 }
 #endif

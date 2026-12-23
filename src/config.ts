@@ -1,7 +1,7 @@
 /** Single source of truth for shared constants. World units are metres, +Y up, +X east, +Z south. */
 export const GAME = {
   /** Bump whenever ANY sim behaviour, city layout or catalogue value changes: old replays stop matching. */
-  SIM_VERSION: 2,
+  SIM_VERSION: 3,
   TITLE: 'R.U.D.',
   SUBTITLE: 'Rapid Unscheduled Disassembly',
   GITHUB_USER: 'faalbane',
@@ -99,9 +99,9 @@ export const GLOBE = {
   /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900, /** Which is this high over the city, in city metres. */ TOP: 1_400,
   /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on, degrees off the nose. */ LOCK: 14,
   /** The nose can be raised and lowered this far. */ NOSE: 85,
-  /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 9, FALL_NOSE: -25,
+  /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 5, FALL_NOSE: -25,
   /** Seconds after which the tank begins to leak (with the ring ship on), and how long it then lasts: a run has to fit into a link. */ PATIENCE: 150, PATIENCE_STACK: 240, LEAK: 30,
-  /** A drop-in begins this many degrees short of the place, this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 6, BEFORE: 0.25, FUEL: 0.75 },
+  /** A drop-in begins this many degrees short of the place, this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 7, BEFORE: 0.25, FUEL: 0.75 },
 } as const;
 /** The dive, city metres. */
 export const DIVE = {
@@ -116,5 +116,13 @@ export const DIVE = {
 export const LIMITS = { BLOCKS: 256, STRUCTURES: 300, CELLS: 17_000, VEHICLES: 1_500, PROPS: 1_500, HEIGHT: 340 } as const;
 /** An ordinary launch: Start in types.ts. */
 export const LAUNCH = { drop: false, place: 2 } as const;
-/** The crash, in seconds of the player. */
-export const CRASH = { /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3 } as const;
+/** The crash. Seconds are the player's, not those of the slowed-down world. */
+export const CRASH = {
+  /** On the clock at first contact. */ SECONDS: 15, /** At most this much longer while something big is still coming down. */ GRACE: 3,
+  /** The slow part right after the hit: how slow, from when to when in seconds of the world. */ SLOW: 1 / 6, SLOW_FROM: 0.05, SLOW_TO: 0.4,
+  /** While somebody holds the stick, and for the first BOOM_SECONDS of a crashbreaker. */ STEER_SLOW: 1 / 3, BOOM_SLOW: 1 / 4, BOOM_SECONDS: 0.9,
+  /** The wreck answers less and less beyond LEASH metres from the hit and gets no further than FENCE. */ LEASH: 170, FENCE: 285,
+  /** Crashbreakers per crash; each one takes twice as many wrecks as the one before. */ BOOMS: 3,
+  /** 800 m/s in the new dive do what 1,100 m/s did in version 2. */ ENERGY: 1.89,
+  /** When traffic arrives, and how early it is announced. */ WAVES: [2, 6, 10], WAVE_NOTICE: 1.6,
+} as const;

@@ -48,7 +48,7 @@ export class Hazard {
   /** Set a vehicle alight. gen = how many cars the fire has already jumped. */
   flame(b: Body, gen: number): void {
     if (b.burning || b.wet || !b.spec || this.sim.over) return; const r = this.sim.rng;
-    b.burning = true; this.sim.phys.damage(b, 0.3, 0);
+    b.burning = true; if (!b.how) b.how = 'well done'; this.sim.phys.damage(b, 0.3, 0, 'fire');
     if (r.next() < 0.7 - gen * 0.12) this.sim.vehicleFuse(b, r.range(0.7, 3)); this.catch(b, gen);
   }
   /** Something is burning here: its neighbours are next. */
