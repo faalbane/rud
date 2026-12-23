@@ -29,6 +29,7 @@ void main() {
     if (kind == 3 || kind == 4 || kind == 5 || kind == 8) low = max(low, 1.0 - smoothstep(4.0, 5.0, al));
     y *= ${KERB.toFixed(3)} * (kind == 9 ? 0.0 : 1.0 - 0.88 * low * smoothstep(-1.5, -0.16, uv.y) * step(-15.0, uv.y));
   }
+  { vec2 k = clamp((48.0 - a.yx) / 3.25, 0.0, 1.0) * step(37.995, a) * vec2(has); y += 0.05 * max(k.x * step(1.5, p.x < 0.0 ? vSeed.x : vSeed.y), k.y * step(1.5, p.y < 0.0 ? vSeed.z : vSeed.w)); } // the deck of a bridge ends under this street, at the same height
   vec4 l = landAt(w); vN = vec3(0.0, 1.0, 0.0); if (vInfo.w > 0.5) { y += heightOf(l); vN = normalize(vec3(heightOf(landAt(w - vec2(9.0, 0.0))) - heightOf(landAt(w + vec2(9.0, 0.0))), 18.0, heightOf(landAt(w - vec2(0.0, 9.0))) - heightOf(landAt(w + vec2(0.0, 9.0))))); }
   if (kind == 9 && vInfo.z > 0.5) y -= wildDrop(l); if (uHurts > 0.5 && hurtEdge(w, 2) < 0.99) y += dent(hurtLevel(w, 2).a);
   vB = b; vK = vec2(uv.x * s.x * s.y, uv.y); vZone = aZone; vFace = 1.0 - normal.y; vW = vec3(w.x, y, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
@@ -69,7 +70,7 @@ void main() {
   if (zone == 0) { // ───────── the carriageway
     kd = max(kd, 0.0);
     bool inX = has.x && a.x > 38.0, inZ = has.y && a.y > 38.0, cross_ = inX == inZ, ns = inX;
-    vec2 cj = b.x > 0.0 ? vCross.yw : vCross.xz; float jc = b.y > 0.0 ? cj.y : cj.x, seed = ns ? (b.x < 0.0 ? vSeed.x : vSeed.y) : (b.y < 0.0 ? vSeed.z : vSeed.w); int cls = int((ns ? cs.x : cs.y) - 0.5);
+    vec2 cj = b.x > 0.0 ? vCross.yw : vCross.xz; float jc = b.y > 0.0 ? cj.y : cj.x, seed = fract(ns ? (b.x < 0.0 ? vSeed.x : vSeed.y) : (b.y < 0.0 ? vSeed.z : vSeed.w)); int cls = int((ns ? cs.x : cs.y) - 0.5);
     float lat = ns ? b.x - 48.0 * sg.x : b.y - 48.0 * sg.y, t = ns ? -b.y : b.x, al = 48.0 - abs(t), ax = abs(lat), end = t > 0.0 ? 1.0 : 0.0; vec2 fa = ns ? fw : fw.yx; // lat: across, from the centre line; t: along, forwards for whoever keeps on the positive side
     bool appr = lat * t * uHand > 0.0; if (cross_) { seed = fract(jc * 0.377); cls = jc > 4.5 ? 1 : jc > 2.5 ? 0 : 2; al = 0.0; }
     float s2 = fract(seed * 57.31), s3 = fract(seed * 131.7), s4 = fract(seed * 311.9 + end * 0.37), lx = ax < 3.43 ? ax - 1.75 : ax - 5.1; bool body = !cross_ && ax < 7.3, open_ = cls == 5, snow = uTile.w > 0.5, sett = uStyle == 1 && (cls == 2 || (!cross_ && ax > 7.42)), old = open_ || !(cls == 1 || (cls == 0 && s2 > 0.62) || (uStyle == 2 && cls != 4));
@@ -207,7 +208,8 @@ void main() {
   if (pk > 0.003) { float left = smoothstep(0.16, 0.50, (h * 0.55 + tone * 0.25) + (nB.g - 0.5) * 0.45 + (nA.r - 0.5) * 0.30 + worn * 0.42 - 0.16); pk = clamp(pk, 0.0, 1.0) * left * (green ? 0.75 : 1.0); col = mix(col, pc * (0.74 + 0.30 * tone) * (0.86 + 0.20 * nA.g) * mix(1.0, dark, 0.55), pk); rough = mix(rough, 0.58, pk); sl *= 1.0 - 0.45 * pk; metal *= 1.0 - pk; }
   Surf s = rudSurf(col, vec3(0.0, 1.0, 0.0)); s.rough = rough; s.metal = metal; s.ao = ao * mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.55, h), 0.55);
   // rain
-  float mirror = 0.0; if (uAir.w > 0.01) { float wet = uAir.w, pud = smoothstep(0.665, 0.690, hollow(P, nA) + damp + 0.05 * (nB.g - 0.5) + 0.02 * (1.0 - h) - (1.0 - wet) * 0.15) * step(zone == 1 ? 1.0 : 0.0, 0.5); s.albedo *= mix(1.0, 0.52, wet * por); s.rough = mix(s.rough, s.rough * 0.30 + 0.05, wet * por); s.rough = mix(s.rough, 0.025, pud); sl *= mix(1.0, 0.55, wet) * (1.0 - 0.97 * pud); s.albedo *= 1.0 - 0.35 * pud; s.metal *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); mirror = max(pud, wet * por * 0.40); }
+  float mirror = 0.0; if (uAir.w > 0.01) { // a puddle has a dark damp edge; which stones look out of the water shows only close by
+    float lie = hollow(P, nA) + damp + 0.05 * (nB.g - 0.5) + mix(0.01, 0.02 * (1.0 - h), smoothstep(0.035, 0.012, f)) - (1.0 - uAir.w) * 0.15, flat1 = zone == 1 ? 0.0 : 1.0, pud = smoothstep(0.665, 0.690, lie) * flat1, wet = max(uAir.w, smoothstep(0.590, 0.668, lie) * flat1); s.albedo *= mix(1.0, 0.52, wet * por); s.rough = mix(s.rough, s.rough * 0.30 + 0.05, wet * por); s.rough = mix(s.rough, 0.025, pud); sl *= mix(1.0, 0.55, wet) * (1.0 - 0.97 * pud); s.albedo *= 1.0 - 0.35 * pud; s.metal *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); mirror = max(pud, step(0.5, por) * smoothstep(0.3, 0.7, uAir.w) * 0.3333); } // the picture keeps two bits of this: a third is the least that does not come out as dots
   float left = 1.0; if (uHurts > 0.5) left = wound(s, sl, P, dx, dy, f, nA, nB); mirror *= left; if (zone != 1) mirror = max(mirror, pool(s, sl, P, nA, min(length(dx), length(dy))));
   vec3 N = normalize(vN); s.normal = N + vec3(-sl.x, 0.0, -sl.y); if (zone == 1) { vec2 o = max(q, 0.0) + (q.x > q.y ? vec2(1e-3, 0.0) : vec2(0.0, 1e-3)); float k = clamp(vFace, 0.0, 1.0) * smoothstep(0.07, 0.015, f); s.normal = N * (1.0 - k) + vec3(o.x * (b.x < 0.0 ? -1.0 : 1.0), 0.0, o.y * (b.y < 0.0 ? -1.0 : 1.0)) / length(o) * k + vec3(-sl.x, sl.y, -sl.y) * 0.4 * (1.0 - k * 0.6); } s.normal = normalize(s.normal);
   s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f) * (1.0 - mirror), 0.02, 1.0); s.ao = clamp(s.ao, 0.0, 1.0); s.albedo = max(s.albedo, 0.0);

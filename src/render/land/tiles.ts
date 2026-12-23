@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
-import { CORNER, diceOf, HALF, hash, KINDS, Plots, WALK } from './height.ts';
+import { CORNER, diceOf, HALF, hash, KINDS, lowDecks, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
 export const SPAN = 36;
@@ -57,7 +57,7 @@ const REACH = [95, 300, 1e9];
  *  0  street west, east, north, south: 0 = none, else 1 + class
  *  1  kind, random number 0..1, 1 = touches water, 1 = outside the block map
  *  2  middle and half size of the group of squares it belongs to (stadium)
- *  3  a random number for each of the four streets, the same on both sides of the street
+ *  3  a random number for each of the four streets, the same on both sides of the street; + 2 = a bridge begins here, its deck lies under the street
  *  4  class of the four crossings: north-west, north-east, south-west, south-east */
 export const TEXELS = 5;
 
@@ -78,7 +78,7 @@ export class Tiles {
   *load(l: PlaceLayout, lift: (x: number, z: number) => number, shore: (x: number, z: number) => number): Generator<void> {
     const P = Plots.of(l), g = l.grid, d = this.tTile.image.data as unknown as Float32Array, W = SPAN * TEXELS * 4; d.fill(0); this.n = 0; const nc = Math.min(P.nc, SPAN), nr = Math.min(P.nr, SPAN), kindAt = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? -1 : P.kind[c + P.nc * r]);
     this.uTile.value.set(g.x0 + P.c0 * g.pitch, g.z0 + P.r0 * g.pitch, g.pitch, 0);
-    const klass = (axis: number, i: number, a: number, b: number) => streetClass(l, axis, i, a, b), stadium = KINDS.indexOf('stadium');
+    const klass = (axis: number, i: number, a: number, b: number) => streetClass(l, axis, i, a, b), stadium = KINDS.indexOf('stadium'), decks = lowDecks(l), over = (x: number, z: number, along: boolean) => (decks.some((q) => q.w > q.d === along && Math.abs(along ? q.z - z : q.x - x) < 1 && Math.abs(along ? q.x - x : q.z - z) < Math.max(q.w, q.d) + 40) ? 2 : 0);
     /** Does something cross at the north-west corner of square (c, r), or does a street only run straight on? */
     const side = (c: number, r: number) => (c < 0 || r < 0 || c >= nc || r >= nr ? 0 : P.sides[c + P.nc * r]), joint = (c: number, r: number) => { const a = side(c - 1, r - 1), b = side(c, r - 1), d = side(c - 1, r), e = side(c, r); return ((a | d) & 2 || (b | e) & 1) && ((a | b) & 8 || (d | e) & 4); };
     for (let r = 0; r < nr; r++) {
@@ -89,7 +89,7 @@ export class Tiles {
         d[o + 4] = k; d[o + 5] = diceOf(l, C0, R0); d[o + 6] = wet < 14 ? 1 : 0; d[o + 7] = C0 < 0 || R0 < 0 || C0 >= g.cols || R0 >= g.rows ? 1 : 0;
         let a0 = c, a1 = c, b0 = r, b1 = r; if (k === stadium) { while (kindAt(a0 - 1, r) === k) a0--; while (kindAt(a1 + 1, r) === k) a1++; while (kindAt(c, b0 - 1) === k) b0--; while (kindAt(c, b1 + 1) === k) b1++; }
         d[o + 8] = g.x0 + (P.c0 + (a0 + a1 + 1) / 2) * g.pitch; d[o + 9] = g.z0 + (P.r0 + (b0 + b1 + 1) / 2) * g.pitch; d[o + 10] = ((a1 - a0 + 1) * g.pitch) / 2; d[o + 11] = ((b1 - b0 + 1) * g.pitch) / 2;
-        d[o + 12] = hash(C0 * 2, R0 * 91 + 5); d[o + 13] = hash(C0 * 2 + 2, R0 * 91 + 5); d[o + 14] = hash(C0 * 91 + 3, R0 * 2 + 1); d[o + 15] = hash(C0 * 91 + 3, R0 * 2 + 3);
+        d[o + 12] = hash(C0 * 2, R0 * 91 + 5) + over(x - 48, z, false); d[o + 13] = hash(C0 * 2 + 2, R0 * 91 + 5) + over(x + 48, z, false); d[o + 14] = hash(C0 * 91 + 3, R0 * 2 + 1) + over(x, z - 48, true); d[o + 15] = hash(C0 * 91 + 3, R0 * 2 + 3) + over(x, z + 48, true);
         for (let q = 0; q < 4; q++) d[o + 16 + q] = joint(c + (q & 1), r + (q >> 1)) ? 1 + Math.floor(hash(C0 + (q & 1) + 400, R0 + (q >> 1) + 77) * 6) : 0;
         const i = this.n++; this.ids[i] = c + r * SPAN; this.x[i] = x; this.z[i] = z; this.h[i] = hi - Math.min(lo, 0) > 1 ? hi : 0;
       }

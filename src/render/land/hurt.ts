@@ -92,8 +92,8 @@ export class Hurt {
     for (const b of sim.bodies) {
       if (b.asleep || b.hidden || b.kind !== 'vehicle' || b.pos[1] > b.hy + 0.7) continue; const k = b.id & 4095, o = k * 2, t = this.trail, x = b.pos[0], z = b.pos[2]; if (this.ids[k] !== b.id) { this.ids[k] = b.id; t[o] = x; t[o + 1] = z; continue; }
       const dx = x - t[o], dz = z - t[o + 1], d = Math.hypot(dx, dz); if (d < 1.3) continue; t[o] = x; t[o + 1] = z; if (d > 14) continue;
-      const q = b.quat, up = 1 - 2 * (q[0] * q[0] + q[2] * q[2]), cx = 1 - 2 * (q[1] * q[1] + q[2] * q[2]), cz = 2 * (q[0] * q[2] - q[1] * q[3]), side = Math.abs(cx * dz - cz * dx) / d, along = Math.sqrt(Math.max(0, 1 - side * side)), v = Math.min(1, Math.hypot(b.vel[0], b.vel[2]) / 10), yaw = Math.atan2(dx, dz), tw = Math.abs(b.hx * 0.80 * side + b.hz * 0.62 * along * (side < 0.3 ? 0 : 1)); // side = 1: it moves the way its wheels run
-      if (up > 0.8) this.mark(MARK.tyre, x - dx / 2, z - dz / 2, yaw, tw + 0.4, d / 2 + 0.05, (0.25 + 0.6 * v) * (b.crumple > 0.2 ? 1 : 0.55), tw); else this.mark(MARK.scrape, x - dx / 2, z - dz / 2, yaw, (up < -0.6 ? b.hx : b.hy) * 1.05, d / 2 + 0.05, 0.4 + 0.5 * v);
+      const q = b.quat, up = 1 - 2 * (q[0] * q[0] + q[2] * q[2]), cx = 1 - 2 * (q[1] * q[1] + q[2] * q[2]), cz = 2 * (q[0] * q[2] - q[1] * q[3]), side = Math.abs(cx * dz - cz * dx) / d, along = Math.sqrt(Math.max(0, 1 - side * side)), v = Math.min(1, Math.hypot(b.vel[0], b.vel[2]) / 10), yaw = Math.atan2(dx, dz), tw = Math.abs(b.hx * 0.80 * side + b.hz * 0.62 * along * (side < 0.3 ? 0 : 1)); // side = 1: it moves the way its wheels run; across it, or wrecked, it leaves black rubber
+      if (up > 0.8) this.mark(MARK.tyre, x - dx / 2, z - dz / 2, yaw, tw + 0.4, d / 2 + 0.05, b.crumple > 0.2 || side < 0.9 ? 0.55 + 0.45 * v : 0.14 + 0.33 * v, tw); else this.mark(MARK.scrape, x - dx / 2, z - dz / 2, yaw, (up < -0.6 ? b.hx : b.hy) * 1.05, d / 2 + 0.05, 0.4 + 0.5 * v);
     }
   }
   /** Where map i should lie for this picture: most of it in front of the camera. */
