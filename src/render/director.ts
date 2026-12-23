@@ -53,7 +53,7 @@ export class Director {
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
   private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
   /** What the hands ask of the wreck, -1..1, y = away, and where it is drawn. The camera leans into it, the HUD points. */
-  readonly push = { x: 0, y: 0, at: this.s.p };
+  readonly push = { x: 0, y: 0, at: this.s.p, sees: (x: number, y: number, z: number): boolean => { const c = this.last.p, w = this.stagehands?.sim; return !w || (1 - this.probe.ray(w, c.x, c.y, c.z, x, y, z)) * Math.hypot(x - c.x, y - c.y, z - c.z) < 4; } };
   private fresh = true; private idle = 0; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
   /** What is left of the pose before a change of hands; melts away. */
   private soft = { p: new THREE.Vector3(), q: new THREE.Quaternion(), t: 9, w: 6 };

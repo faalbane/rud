@@ -76,5 +76,7 @@ export class Streaks {
     if (this.buf.updateRanges.length > 24) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.cap * STRIDE); }
     while (this.high > 0 && this.ends[this.high - 1] <= this.clock) this.high--; this.scan = 0; this.mesh.visible = this.high > 0; this.geo.instanceCount = this.high;
   }
+  /** The world has been turned (event 'arrive'), and what rushes past with it. */
+  turn(yaw: number): void { this.shown.applyAxisAngle(this.mesh.up, yaw); }
   clear(): void { this.clock = 0; this.high = this.scan = 0; this.lo = 1e9; this.hi = -1; this.ends.fill(0); this.mesh.visible = this.motes.visible = false; this.shown.set(0, 0, 0); }
 }

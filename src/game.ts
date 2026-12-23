@@ -6,8 +6,8 @@ import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from '
 import { buildLayout, placeOf } from './sim/places/index.ts';
 import { landsOn } from './landing.ts';
 import { dive } from './sim/dive.ts';
-import { crates } from './sim/physics.ts';
-import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
+import { crates, loadEngine } from './boot/engine.ts';
+import { createSim, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
@@ -80,12 +80,13 @@ export class Game implements GameHost, ReplayHost {
     performance.mark('rud:code'); const q = new URLSearchParams(location.search), forced = tierAsked(); this.frozen = q.has('freeze'); document.documentElement.classList.toggle('freeze', this.frozen); // a still picture has no half-faded menus
     this.auto = tier; const S = (this.stage = new Stage(this.view, forced ?? (settings.tier === 'auto' ? tier : settings.tier), this.frozen, q.get('only')?.split(','))), E = S.engine; performance.mark('rud:engine'); this.director = new Director(E.camera);
     E.onLost = () => this.lost(); this.input = createInput(this.root); this.hud = createHud(); this.resize(); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
-    const scene = S.home(); this.parked = createSim(LAUNCH);
+    const scene = S.home(); this.parked = createSim(LAUNCH); if (!this.frozen) void S.work.add('sound card', 0.5, (function* (): Work { while (!S.told) yield new Promise((ok) => setTimeout(ok, 4)); sound.open(); })()); // the driver has all it needs for the first picture: that takes it a moment, and this takes one, too
     this.ctx = { sim: this.parked, alpha: 0, dt: 0, realDt: 0, time: 0, camera: E.camera, renderer: E.renderer, quality: E.quality, phase: 'orbit', focus: this.director.focus };
     await scene;
 
     this.enter('home'); this.director.reset('menu'); this.input.onAction((a) => this.action(a)); this.listen();
     for (let i = 0; i < 2; i++) { this.frame(1 / 60); await breathe(); } poster.hide(this.frozen ? 0 : 0.7); performance.mark('rud:scene'); if (this.frozen) await this.loadPhysics(); // tests fly on at once
+    const bill = this.lobby.bill; if (bill) { this.summary = bill; if (placeOf(bill.place).n === bill.place) this.last = { drop: true, place: bill.place }; if (this.screens.current !== 'menu') this.enter('invoice'); } // it is on the table already
     this.ready = true; this.challenge = this.linked; performance.mark('rud:launch'); launch(); (window as unknown as { __ready: boolean }).__ready = true; this.lobby.ready(); // whoever pressed LAUNCH in the meantime is flying by now
     if (this.state === 'home') this.route(); this.loop();
     if (!this.frozen) { void loadFonts().then(() => S.work.add('display', 0.7, this.inked(this.parked, NONE, E.camera, false))).catch((e: unknown) => console.warn('[game] display', e)); void S.work.add('sound', 0.8, this.overture()); } // both while somebody reads the menu: before LAUNCH they would only hold it up
@@ -93,14 +94,19 @@ export class Game implements GameHost, ReplayHost {
   }
   /** Everything nobody has to wait for. */
   private async background(): Promise<void> {
-    const S = this.stage, wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)); this.prepare(this.chosen()); const rest = S.rest();
+    const S = this.stage, wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)); this.prepare(this.state === 'invoice' ? this.last.place : this.chosen()); const rest = S.rest();
     if (!settings.muted) void audioAssets().want('go', 'lift').catch(() => {}); // LAUNCH should be heard, by everybody
     await Promise.race([rest, wait(2500)]); if (!settings.muted) void prepareAudio().catch((e: unknown) => console.warn('[game] sound', e)); // the files of the town go first
     await rest; while (S.ready < 0) await wait(50); performance.mark('rud:ready');
-    if (this.frozen) return; const { canExportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); document.documentElement.classList.toggle('no-clip', !(await canExportClip().then((r) => r.video !== null, () => false))); // index.html hides the button nobody could use
+    if (!this.frozen) void S.work.add('clip', 12, this.films()).catch((e: unknown) => console.warn('[game] clip', e));
+  }
+  /** Can this browser make a clip? Trying it out takes the page a tenth of a second, so not while somebody flies: at home, with a cut of the tour, or behind the bill. index.html hides the button nobody could use. */
+  private *films(): Work {
+    const hide = (yes: boolean): void => { document.documentElement.classList.toggle('no-clip', yes); }; hide(typeof VideoEncoder === 'undefined' && typeof MediaRecorder === 'undefined');
+    let clip!: typeof import('./clip/export.ts'); yield sure('clip/export.ts', () => import('./clip/export.ts')).then((m) => { clip = m; }); yield 'program'; yield clip.canExportClip().then((r) => hide(r.video === null), () => hide(true));
   }
   /** Three megabytes nobody needs before the ground gets close. */
-  private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', initPhysics).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
+  private loadPhysics(): Promise<void> { return (this.physics ??= sure('physics', loadEngine).then(() => { this.solid = true; void this.stage.work.add('rehearsal', 4.5, this.rehearsal(Math.max(1, this.wanted))).catch((e: unknown) => console.warn('[game] rehearsal', e)); }, (e: unknown) => { this.physics = null; console.warn('[game] physics', e); setTimeout(() => void this.loadPhysics(), 4000); })); } // no crash without it: ask until it is here
   /**
    * A small crash nobody sees, a tick per slice: browsers compile code when it is used, and first use would be the moment of impact. One second of it is enough in all three engines
    * (tools/lab/rehearse.mjs: no tick over 8 ms in the first real one, and four seconds are no better). What happens in it is what the display is drawn with for the first time.
@@ -259,7 +265,7 @@ export class Game implements GameHost, ReplayHost {
     this.grab(sim, dt); if (s) this.follow(s, dt);
     if (RULES[this.state].hud) this.draw(this.ink, this.hud, sim, dt, this.w, this.h, this.director, false, s?.name ?? ''); else if (this.smudged) { this.ink.clearRect(0, 0, this.w, this.h); this.smudged = false; }
     if (sound.beat()) this.unlockAudio(); if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, this.waiting || this.trip >= 0 ? 1 : rate, this.director);
-    S.work.tick(performance.now() - from, this.beat);
+    S.work.cut = this.director.cut; S.work.tick(performance.now() - from, this.beat);
   }
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
   /** The town below is still being built: the last moment before the air grows long, a few seconds at most. An empty town would be worse. */

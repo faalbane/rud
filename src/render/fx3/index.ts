@@ -45,7 +45,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
   const signs = new Signs(quality.tier === 'low' ? 32 : 56);
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
   const sheets = await loadSheets(renderer, quality.tier === 'low', files); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
-  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
+  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, wispAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
@@ -55,7 +55,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
     const n = batch.length; if (!n || !layout) return; const slots = Math.max(1, Math.min(n, Math.floor(st.dust * S.room), st.low ? 3 : 7)), step = n / slots, big = Math.min(2.2, Math.cbrt(step)); st.dust = Math.max(0, st.dust - slots);
     for (const c of batch) ground.touch(c.s);
     for (let k = 0; k < slots; k++) {
-      const c = batch[Math.min(n - 1, Math.floor((k + Math.random()) * step))], s = layout.structures[c.s], [x, y, z] = c.pos, [vx, vy, vz] = c.vel, e = Math.min(1.6, 0.5 + c.energy * 0.5), t = s.tint, mat: Material = METALWORK.has(s.style) ? 'steel' : s.mat, low = y - ground.land(x, z) < 7;
+      const c = batch[Math.min(n - 1, Math.floor((k + Math.random()) * step))], s = layout.structures[c.s]; if (!s) continue; /* somebody has come down before this town was there: the last one had no such house */ const [x, y, z] = c.pos, [vx, vy, vz] = c.vel, e = Math.min(1.6, 0.5 + c.energy * 0.5), t = s.tint, mat: Material = METALWORK.has(s.style) ? 'steel' : s.mat, low = y - ground.land(x, z) < 7;
       if (mat === 'steel' || mat === 'fuel') { sparks(20, x, y, z, vx * 0.01, 0.4, vz * 0.01, 0.9, 38, 1.1); rubble(6 * big, x, y, z, vx * 0.6, vy * 0.5 + 4, vz * 0.6, 9, 0.4, 1.8, RUBBLE.steel, s.style === 'ship' ? (k & 1 ? [0.17, 0.10, 0.08] : [t[0] * 0.45, t[1] * 0.45, t[2] * 0.45]) /* paint outside, red lead inside */ : METALWORK.has(s.style) ? t : [0.24 + t[0] * 0.25, 0.24 + t[1] * 0.25, 0.235 + t[2] * 0.25] /* the colour of a hall is its trim, its walls are pale sheet metal */); puff(x, y, z, vx * 0.2, 1, vz * 0.2, 2, 5 * big, rnd(2, 3.4), STREET, 0.6); continue; }
       const dust = dustOf(c.s), glass = mat === 'glass';
       if (low) billow(x, z, vx * 0.35 + rnd(-6, 6), vz * 0.35 + rnd(-6, 6), 3.4 * big, rnd(8, 12) * big * Math.sqrt(e), rnd(3.5, 6), dust, 0.92); else { const p = puff(x, y, z, vx * rnd(0.15, 0.45), vy * 0.25 + rnd(-2, 1), vz * rnd(0.15, 0.45), 3 * big, rnd(6.5, 9.5) * big * Math.sqrt(e), rnd(3, 5.4), dust, glass ? 0.75 : 0.92); if (p) p.buoy = -1.6; }
@@ -132,7 +132,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
       case 'firework': { const m = emitter(E.Shell, ...e.pos, ...e.vel, 1, e.fuse); m.r = e.hue; break; }
       case 'pickup': { if (e.space) break; const [x, y, z] = e.pos, c = ENAMEL[e.type], big = e.pos[1] > 300 ? 5 : 1, C: RGB = [2 + c[0] * 26, 2 + c[1] * 26, 2 + c[2] * 26]; spray(GLINT, 90, x, y, z, 0, 0.1, 0, 1, 8 * big, 34 * big, 0.6, 1.5, 0.12 * big, 0.03, GRAVITY * 0.6, 0.8, C, [9, 9, 9], 0, 4 * big); spray(SPARK, 60, x, y, z, 0, 0, 0, 1, 14 * big, 40 * big, 0.3, 0.8, 0.10 * big, 0.06, 6, 1.6, C, C, 0, 4 * big); light(x, y, z, 5000 * big * big, 0.35, c[0], c[1], c[2], 4 * big); break; }
       case 'silo': if (e.state === 'launch') { const [x, , z] = e.pos; skirt(x, z, 6, 9, 46, 8, 24, 9, STEAM, 0.95); } break;
-      case 'arrive': { for (const p of [last]) p.set(0, 0, 0); warm = false; break; } // a new frame of reference: yesterday's camera speed means nothing in it
+      case 'arrive': last.set(0, 0, 0); warm = false; rush.applyAxisAngle(UP, e.yaw); K.turn(e.yaw); break; // the world has been turned under us: the lines go on in the direction of the flight
     }
     breakCells();
   };
