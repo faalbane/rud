@@ -15,3 +15,12 @@ export function crowns(l: PlaceLayout, x: number, z: number, R: number, put: (x:
   for (let j = 0; j < hold.n; j++) { const i = hold.who[j], k = i * 16; if ((F.flag[i] & 3) !== 1 || Math.abs(D[k] - x) > R || Math.abs(D[k + 2] - z) > R) continue; const s = D[k + 3], S = F.shape[i][0], b = S.box, h = b[4] * s; put(D[k], D[k + 2], (b[3] - b[0]) * 0.42 * s, D[k + 1] + h * (S.name.includes('palm') ? 0.74 : 0.26), D[k + 1] + h); }
   return true;
 }
+
+/** What else streetside has put up near a point and is large enough to stand before a lens at the kerb: cabinets, kiosks, shelters, hedges, bags. Films ask for it, not the player's camera, which looks down on all of it. */
+export function wares(l: PlaceLayout, x: number, z: number, R: number, put: (x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number) => void): void {
+  const F = planted.of === l ? planted.field : null; if (!F) return; const D = F.data;
+  for (let i = 0, k = 0; i < F.n; i++, k += 16) {
+    if (F.flag[i] & 3 || Math.abs(D[k] - x) > R || Math.abs(D[k + 2] - z) > R) continue; const S = F.shape[i][0], b = S.box, w = b[3] - b[0], d = b[5] - b[2]; if (b[4] < 0.6 || Math.min(w, d) < 0.45 || Math.max(w, d) > 9 || /pole|sign|lamp|wires|papers|shrub/.test(S.name)) continue;
+    const q = D[k + 3], c = 1 - 2 * D[k + 5] * D[k + 5], s = 2 * D[k + 5] * D[k + 7], mx = ((b[0] + b[3]) / 2) * q, mz = ((b[2] + b[5]) / 2) * q; put(D[k] + mx * c + mz * s, D[k + 2] - mx * s + mz * c, c, s, (w / 2) * q, (d / 2) * q, D[k + 1], D[k + 1] + b[4] * q);
+  }
+}
