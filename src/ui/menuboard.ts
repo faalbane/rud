@@ -11,7 +11,7 @@ interface Deps {
   /** row: what was clicked, so that it can say how long the world still needs. */
   watch(e: Watchable, row: HTMLElement): void; full(): void;
   /** Best score the game knows of, and the name it goes by. */
-  best(): number; name(): string;
+  name(): string;
 }
 export interface MenuBoard { readonly el: HTMLElement; readonly tab: Class; /** Fetch again, keep showing what is there. force: something was filed just now. */ refresh(force?: boolean): void; /** Best and rank may have changed. */ you(): void; }
 
@@ -45,7 +45,7 @@ export function createMenuBoard(d: Deps): MenuBoard {
     else if (waiting && late) say.replaceChildren('Still adding it all up.'); else say.replaceChildren(); root.classList.toggle('late', waiting && !!late); you();
   };
   const you = () => {
-    const s = state[tab], own = prefs.own(tab), known = d.best(), score = Math.max(own?.score ?? 0, known > 0 && classOf(known) === tab ? known : 0); youBtn.disabled = !own || own.score < score; youBtn.classList.toggle('blank', !score);
+    const s = state[tab], own = prefs.own(tab), score = own?.score ?? 0; youBtn.disabled = !own; youBtn.classList.toggle('blank', !score);
     if (!score) { youRank.replaceChildren(el('em', {}, 'You: '), NOTHING[tab]); youSum.textContent = ''; return; }
     youRank.replaceChildren(...(s.ranked === score ? [el('em', {}, 'You: '), s.rank > 100 ? '#100+' : `#${commas(s.rank)}`] : [el('em', {}, 'Your best')])); youSum.textContent = tally(score); youBtn.setAttribute('aria-label', `Your best: ${tally(score)}${s.ranked === score ? `, number ${s.rank}` : ''}. Watch`);
     if ((s.ranked !== score || s.stale) && s.at) { const c = tab; s.stale = false; d.board.rank(score).then((n) => { if (n > 0) { state[c].rank = n; state[c].ranked = score; if (c === tab) you(); } }).catch(() => undefined); }

@@ -26,6 +26,10 @@ export const prefs = {
   /** The player's best run of each class, with the replay, filed or not. */
   own(c: Class): Own | null { return own[c] ?? null; },
   keepOwn(score: number, code: string): void { const c = classOf(score); if (score > 0 && score > (own[c]?.score ?? 0)) { own = { ...own, [c]: { score, code } }; set(`own.${V}`, own); } },
+  /** The same run under another name: links carry the name, so the code changes with it. */
+  renamed(from: string, to: string): void { for (const c of ['top', 'doom'] as const) if (own[c]?.code === from) { own = { ...own, [c]: { ...own[c]!, code: to } }; set(`own.${V}`, own); } },
+  /** Delivered to the public board (its own list, see net/leaderboard.ts). */
+  filed(code: string): boolean { const l = get<Row[]>(`runs.${V}`, []); return Array.isArray(l) && l.some((e) => e?.code === code && e.verified); },
   /** The top of the board as it was last seen, so that a returning player never looks at an empty one. */
   seen(c: Class): Row[] { const l = get<Row[]>(`seen.${c}.${V}`, []); return Array.isArray(l) ? l.filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string') : []; },
   see(c: Class, rows: readonly BoardEntry[]): void { set(`seen.${c}.${V}`, rows.map(({ id, name, score, at, code, verified, mine }) => ({ id, name, score, at, code, verified, mine }))); },

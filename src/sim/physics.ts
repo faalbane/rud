@@ -17,6 +17,15 @@ export function initPhysics(): Promise<void> {
   return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }));
 }
 export const physicsReady = () => R !== undefined;
+/** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. */
+export function rehearsePhysics(): void {
+  const w = new R.World({ x: 0, y: -GRAVITY, z: 0 }), D = R.ColliderDesc; w.createCollider(D.heightfield(4, 4, new Float32Array(25), { x: 60, y: 1, z: 60 })); w.createCollider(D.cuboid(2, 3, 2).setTranslation(4, 3, 0));
+  for (let i = 0; i < 40; i++) {
+    const b = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation((i % 5) * 1.6 - 3, 1 + Math.floor(i / 5) * 1.5, (i % 3) - 1).setLinvel(i % 7, -30, 0).setCcdEnabled(i % 4 === 0));
+    w.createCollider(i % 3 ? D.cuboid(0.7, 0.5, 0.9) : i % 2 ? D.cylinder(0.6, 0.5) : D.roundCylinder(0.5, 0.4, 0.1), b);
+  }
+  for (let i = 0; i < 30; i++) w.step(); w.free();
+}
 
 // membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them.
 const G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_BUILDING = 0x0010ffff;

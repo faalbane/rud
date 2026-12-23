@@ -43,6 +43,8 @@ export type ScreenId = 'boot' | 'menu' | 'run' | 'invoice' | 'board' | 'replay' 
 export interface RunSummary {
   total: number; damage: number; multiplier: number; stats: RunStats; ledger: LedgerItem[];
   code: string; replay: Replay; isBest: boolean; mine: boolean; name: string;
+  /** The player's best of the same class before this run. */
+  best?: number;
   /** Grabbed from the 3D canvas at the most spectacular moment. */
   still?: string;
 }

@@ -8,7 +8,7 @@ import { Flight } from './flight.ts';
 import { Hazard } from './hazard.ts';
 import { Moon } from './moon.ts';
 import { Orbital } from './orbital.ts';
-import { initPhysics, Physics, physicsReady, type Body } from './physics.ts';
+import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body } from './physics.ts';
 import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
 import { doomScore, MAX_DOLLARS } from './score.ts';
@@ -16,7 +16,7 @@ import { staticCity, type StaticCity } from './static.ts';
 import { len3 } from './vec.ts';
 import { Wreck } from './wreck.ts';
 
-export { initPhysics, physicsReady };
+export { initPhysics, physicsReady, rehearsePhysics };
 export { decodeReplay, encodeReplay, makeReplay, replayInput, runReplay } from './replay.ts';
 
 export interface SampledInput { sx: number; sy: number; burn: boolean; boom: boolean }
