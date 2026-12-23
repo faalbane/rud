@@ -6,8 +6,9 @@ import type * as THREE from 'three';
 import type { InputFrame, Phase, SimView } from './types.ts';
 import type { Game } from './game.ts';
 import type { FrameCtx } from './render/module.ts';
+import type { StageModule } from './render/stage.ts';
 import { angleOf, ballOf, bearingOf } from './sim/globe.ts';
-import { placeOf } from './sim/places/index.ts';
+import { layoutOf, placeOf } from './sim/places/index.ts';
 
 type Pilot = (sim: SimView) => InputFrame;
 const q7 = (v: number) => Math.max(-7, Math.min(7, Math.round(v))), wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
@@ -65,6 +66,12 @@ export function expose(g: Game): void {
     unsheet() { document.getElementById('sheet')?.remove(); },
     /** Every program: what it belongs to, when it was asked for, compiled and drawn first, and what that cost the card (ms). */
     programs: () => g.stage.warm.built.map((b) => ({ ...b })),
+    /** What filling every module with a place costs the main thread: ms in all, the longest slice (2 ms is the rule), slices. */
+    loads(place: number) {
+      const l = layoutOf(place), rows: string[] = []; for (const [slot, p] of Object.entries((g.stage as unknown as { parts: Record<string, { m: StageModule | null; local: boolean }> }).parts)) {
+        if (!p.m || !p.local) continue; let all = 0, most = 0, n = 0; const work = p.m.load(l); for (;;) { const t = performance.now(), over = work.next().done, ms = performance.now() - t; all += ms; most = Math.max(most, ms); n++; if (over) break; } rows.push(`${slot} ${all.toFixed(1)} ms, longest ${most.toFixed(1)}, ${n} slices`); }
+      return rows.join('\n');
+    },
     /** Draw calls and triangles per module (including its shadow pass), dearest first. */
     cost() {
       const E = g.engine, mods = E.scene.children.filter((o) => !(o as THREE.Light).isLight && o !== E.sun.target), was = mods.map((o) => o.visible), rows: string[] = [];

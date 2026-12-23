@@ -68,7 +68,7 @@ export class Chase {
 // ── Home ──
 /** How the home screen is framed: angle of the view to the ship's heading (to the right of it, so that the nose points left into the picture), metres, lens at the shape of the still, where in the frame the ship stands and where the limb. */
 interface Frame { turn: number; far: number; fov: number; shape: number; x: number; y: number; limb: number }
-const WIDE: Frame = { turn: 50, far: 42, fov: 42, shape: 1.6, x: 0.27, y: 0.2, limb: 0.32 }, TALL: Frame = { turn: 44, far: 52, fov: 50, shape: 0.625, x: 0.02, y: 0.3, limb: 0.3 };
+const WIDE: Frame = { turn: 50, far: 42, fov: 42, shape: 1.6, x: 0.25, y: 0.25, limb: 0.32 }, TALL: Frame = { turn: 44, far: 52, fov: 50, shape: 0.625, x: 0.02, y: 0.3, limb: 0.3 };
 /** The pose of the home screen in the frame of the ship (it flies along -Z, +Y away from the Earth), at height GLOBE.START[2]. `t` = seconds the screen has been up: at 0 it is exactly the still, then it drifts. */
 export function homePose(aspect: number, t = 0, out: Rig = newRig()): Rig {
   const F = aspect < 1 ? TALL : WIDE, tan = Math.tan(rad(F.fov / 2)), dip = Math.acos(GLOBE.R / (GLOBE.R + GLOBE.START[2])), yaw = -rad(F.turn + 5 * Math.sin(t * 0.09)), pitch = -(dip + Math.atan(F.limb * tan)), far = F.far * (1 + 0.03 * Math.sin(t * 0.13));

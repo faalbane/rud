@@ -4,7 +4,7 @@ import { GRAVITY, SHIP, SIM_DT, WATER_Y } from '../config.ts';
 import type { BodyKind, BodyState, Dent, Material, Quat, StructureDef, Vec3, VehicleSpec } from '../types.ts';
 import { HURT, VEHICLES } from './catalog.ts';
 import { inTunnel, laneX } from './city.ts';
-import { articulated, bendOf, blow, boxes, CAB, flatten, HITCH, PART, strip, tyres } from './cars.ts';
+import { articulated, bendOf, blow, boxes, CAB, dent, flatten, HITCH, PART, strip, tyres } from './cars.ts';
 import { clamp, dcos, dsin } from './dmath.ts';
 import type { RudSim } from './sim.ts';
 import { TILE, type Grid, type StaticCity } from './static.ts';
@@ -123,6 +123,13 @@ export class Physics {
   }
   /** Something the size of a house came down on it. */
   buried(b: Body): void { if (!b.how) b.how = 'flattened'; this.total(b, 60, 'crush'); flatten(b, 0.6); this.push(b, 0, -6, 0, 1); }
+  /** Part of a building came down on it. k = 1 is about as much as a car can take. */
+  pelt(b: Body, k: number): void {
+    const s = b.spec!, r = this.sim.rng, hard = (0.45 + 0.55 * k) * r.range(0.7, 1.2) / (0.8 + s.mass * 0.03), p = b.pos; if (b.hidden) return; if (!b.how) b.how = 'hit by a building';
+    dent(b.dents, { x: r.range(-0.4, 0.4) * s.w, y: b.hy * 0.9, z: r.range(-0.4, 0.4) * s.l, nx: 0, ny: -1, nz: 0, depth: Math.min(0.9, 0.55 * hard) }); flatten(b, 0.22 * hard); this.push(b, 0, -3, 0, 1.2);
+    if (!this.sim.hazard.glass[b.ref]) this.sim.hazard.shatter(b.ref, p[0], p[1] + b.hy, p[2]); this.damage(b, hard, 9 * b.mass, 'crush');
+    if (this.contactBudget > 0) { this.contactBudget--; this.sim.emit({ t: 'contact', pos: [p[0], p[1] + b.hy, p[2]], strength: Math.min(1, 0.5 * hard), mat: 'metal', a: 'steel', b: 'concrete', ram: false }); }
+  }
   chunk(s: StructureDef, c: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, energy: number): boolean {
     if (this.chunkBudget <= 0 || this.chunks >= MAX_CHUNKS || this.activeCount > MAX_ACTIVE - 70) return false;
     this.chunkBudget--; this.chunks++; const r = this.sim.rng, box = s.style === 'container';
