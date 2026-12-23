@@ -22,9 +22,11 @@ export function candidates(s: Shape): Pick[] {
   out.push({ codec: 'vp9', container: 'webm', config: { ...base, codec: `vp09.00.${vp9}.08` } }, { codec: 'vp8', container: 'webm', config: { ...base, codec: 'vp8' } });
   return out;
 }
-/** First candidate that really works. `works` may throw: that counts as no. */
-export async function choose(list: Iterable<Pick>, works: (p: Pick) => Promise<boolean>): Promise<Pick | null> {
-  for (const p of list) if (await works(p).catch(() => false)) return p; return null;
+/** The encoder behind it: levels of one profile are the same machine with another number on it. */
+export const profile = (codec: string): string => (codec.startsWith('avc1.') ? codec.slice(0, 9) : codec);
+/** First candidate that really works. `works` may throw: that counts as no. 'stuck' = it takes pictures and gives none back: then its other levels need not be asked, each of them would cost seconds. */
+export async function choose(list: Iterable<Pick>, works: (p: Pick) => Promise<boolean | 'stuck'>): Promise<Pick | null> {
+  const stuck = new Set<string>(); for (const p of list) { const kind = profile(p.config.codec); if (stuck.has(kind)) continue; const how = await works(p).catch(() => false); if (how === true) return p; if (how === 'stuck') stuck.add(kind); } return null;
 }
 /** MediaRecorder types for browsers without WebCodecs, best first. */
 export const RECORDER_TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];

@@ -30,7 +30,7 @@ void main() {
   if (abs(dir.z) > 1e-5) t0 = max(t0, min((uBox.y - uEye.z) / dir.z, (uBox.z - uEye.z) / dir.z)); t1 = min(t1, rudSceneZ() / max(-vV.z, 1e-3) * length(vV)); if (t1 <= t0) discard;
   float step_ = (t1 - t0) / float(STEPS), t = t0 + step_ * (0.25 + 0.5 * h1(vec3(gl_FragCoord.xy, 3.0))); vec3 glow = vec3(0.0); float through = 1.0;
   for (int i = 0; i < STEPS; i++) { vec3 p = uEye + dir * t; float r = length(p.xy), near = smoothstep(5.0, 28.0, t); vec4 e = (uKind < 0.5 ? plume(p, r) : uKind < 1.5 ? sheath(p, r) : cone(p, r)) * near; float k = exp(-e.a * step_); glow += through * e.rgb * step_; through *= k; t += step_; }
-  float a = 1.0 - through; if (uKind > 1.5) { vec3 w = (uAt * vec4(vP, 1.0)).xyz; float up = 0.75 + 0.25 * normalize(w - cameraPosition).y; glow = (uSunColor * 0.26 + uSH[0] * 0.30 * up) * a; }
+  float a = 1.0 - through; if (uKind > 1.5) { vec3 w = (uAt * vec4(vP, 1.0)).xyz; float up = 0.75 + 0.25 * normalize(w - cameraPosition).y; vec3 l = (uSunColor * 0.26 + uSH[0] * 0.30 * up) * 1.1; glow = mix(l, vec3(dot(l, vec3(0.30, 0.50, 0.20))) * vec3(0.98, 1.0, 1.03), 0.75) * a; } // water, not dust: white in any light
   else glow = glow / (1.0 + max(max(glow.r, glow.g), glow.b) * 0.045); // bright, never a white hole in the picture
   gl_FragColor = vec4(glow, a); }`;
 

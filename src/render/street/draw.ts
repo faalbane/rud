@@ -54,7 +54,7 @@ export class Draw {
   private seen(x: number, y: number, z: number, r: number, planes: number): boolean { const Q = this.planes; for (let k = 0, e = planes * 4; k < e; k += 4) if (Q[k] * x + Q[k + 1] * y + Q[k + 2] * z + Q[k + 3] < -r) return false; return true; }
   private fill(cam: THREE.Camera, shadow: boolean): void {
     const { A, B, C, F, planes: Q, eye: E, lod: D, field: f } = this; A.n = B.n = C.n = 0; F.setFromProjectionMatrix(this.M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (let i = 0; i < 6; i++) { const p = F.planes[i]; Q[i * 4] = p.normal.x; Q[i * 4 + 1] = p.normal.y; Q[i * 4 + 2] = p.normal.z; Q[i * 4 + 3] = p.constant; }
-    const ex = E.x, ey = E.y, ez = E.z, planes = shadow ? 6 : 5, reach = (this.low_ ? 0.6 : 1) * (shadow ? 0.45 : 1), near = this.low_ ? 0.4 : 1;
+    const ex = E.x, ey = E.y, ez = E.z, planes = shadow ? 6 : 5, reach = (this.low_ ? 0.6 : 1) * (shadow ? 0.45 : 1), near = this.low_ ? 0.4 : 1, texel = shadow ? (cam.userData.texel as number | undefined) ?? 0 : 0, thin = texel > 0.15 ? texel * 2.5 : 1e-6;
     if (f) {
       const d = f.data, { order, used, ball, pics, picStart, start } = this, P = C.a; for (let j = 0; j < this.usedN; j++) {
         const t = used[j], cx = ball[t * 4], cy = ball[t * 4 + 1], cz = ball[t * 4 + 2], R = ball[t * 4 + 3]; if (!this.seen(cx, cy, cz, R, planes)) continue;
@@ -62,13 +62,13 @@ export class Draw {
         if (away - R > this.reach[t]) continue; for (let q = start[t], i1 = start[t + 1]; q < i1; q++) {
           const i = order[q], k = i * 16, fl = f.flag[i]; if (fl & 2) continue; const x = d[k], y = d[k + 1], z = d[k + 2], mid = y + f.mid[i], flat = (x - ex) ** 2 + (z - ez) ** 2, r = f.radius[i];
           if (fl & 1) { const u = Math.sqrt(flat + (y + 4 - ey) ** 2); if (u > D.w || !this.seen(x, mid, z, r, planes)) continue; const s = f.shape[i], a = s[0], b = s[1]; if (shadow) { this.push(A, i, b.solid, 1, 1); this.push(A, i, b.leaf, 1, 0); continue; } if (u < D.y) { this.push(A, i, a.solid, 1, 0); this.push(B, i, a.leaf, 1, 0); } else this.push(A, i, b.solid, 1, 1); if (u > D.x) this.push(B, i, b.leaf, 1, 1); continue; }
-          const dist = Math.sqrt(flat + (mid - ey) ** 2); if (dist > f.far[i] * reach) continue; const s = f.shape[i], m = s[0], wire = m.mode === MODE.wire; if (!this.seen(wire ? x + d[k + 4] / 2 : x, mid, wire ? z + d[k + 6] / 2 : z, r, planes)) continue;
+          if (shadow && f.thick[i] < thin && (thin > 0.1 || f.shape[i][0].mode !== MODE.wire)) continue; const dist = Math.sqrt(flat + (mid - ey) ** 2); if (dist > f.far[i] * reach) continue; const s = f.shape[i], m = s[0], wire = m.mode === MODE.wire; if (!this.seen(wire ? x + d[k + 4] / 2 : x, mid, wire ? z + d[k + 6] / 2 : z, r, planes)) continue;
           const lod = s.length > 1 && dist > Math.min(42, 7 + r * 7) * near * (shadow ? 0.5 : 1) ? 1 : 0, g = s[lod]; if (m.mode >= MODE.swarm && m.mode !== MODE.cloth && m.mode !== MODE.spin) { if (!shadow) this.push(B, i, m.leaf, m.mode, 0); continue; } this.push(A, i, g.solid, m.mode, lod); if (g.leaf[1]) this.push(shadow ? A : B, i, g.leaf, m.mode, lod);
         }
       }
     }
     for (let i = 0; i < this.movers.length; i++) {
-      const m = this.movers[i]; if (!m || !m.on || (shadow && !m.shadow)) continue; const dist = Math.sqrt((m.x - ex) ** 2 + (m.y - ey) ** 2 + (m.z - ez) ** 2); if (dist > m.far || !this.seen(m.x, m.y, m.z, m.r, planes)) continue; const s = m.shape, lod = s.length > 1 && dist > Math.min(260, 8 + m.r * 7) * near * (shadow ? 0.6 : 1) ? 1 : 0, g = s[lod], mode = m.mode >= 0 ? m.mode : g.mode;
+      const m = this.movers[i]; if (!m || !m.on || (shadow && (!m.shadow || m.r < texel * 4))) continue; const dist = Math.sqrt((m.x - ex) ** 2 + (m.y - ey) ** 2 + (m.z - ez) ** 2); if (dist > m.far || !this.seen(m.x, m.y, m.z, m.r, planes)) continue; const s = m.shape, lod = s.length > 1 && dist > Math.min(260, 8 + m.r * 7) * near * (shadow ? 0.6 : 1) ? 1 : 0, g = s[lod], mode = m.mode >= 0 ? m.mode : g.mode;
       if (g.solid[1]) this.push(A, DYN + i, g.solid, mode, lod); if (g.leaf[1]) this.push(shadow ? A : B, DYN + i, g.leaf, mode, lod);
     }
   }

@@ -22,7 +22,7 @@ with invented names. No memorials, no aircraft into towers, no places of recent 
    Every vehicle and building wrecked counts towards the **crashbreaker**. Eight pickups that never move, most of them only within reach of the wreck; three waves of
    traffic that brake too late. Two thirds of what hits something should come from things hitting things.
 6. **Tour** past the damage with floating price tags while the total counts up, then the **invoice** with the goal that was missed by how much. Retry works from the first
-   contact on and is in the picture within 0.2 s, at the top of the same dive.
+   contact on, is in the picture within 0.2 s, at the top of the same dive, and counts 3, 2, 1 in 1.2 s.
 
 7. **What leaves the house**: a link that holds the whole run (`#r=`), a picture (the crash, the number, the bill), a clip (20 s: HOW TO LAND A ROCKET, the crash, the
    number and BEAT THIS). X takes no picture from a link, so the picture goes onto the clipboard or through the share sheet, and the post panel shows beforehand what will be said.
