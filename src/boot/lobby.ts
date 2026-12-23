@@ -33,6 +33,7 @@ export function openLobby(ui: HTMLElement): Lobby {
     sign: (code, name) => game?.sign?.(code, name) ?? code,
   };
   const screens = createScreens(ui, host), link = readLink(location.hash);
+  if (!/[?&]freeze\b/.test(location.search)) requestAnimationFrame(() => setTimeout(sound.open)); // the still is ordered, the code on its way: nobody waits for this page now
   // The gesture that starts the sound may be the one that starts the countdown.
   const wake = () => sound.unlock(), gestures = ['pointerdown', 'keydown', 'touchend'] as const; for (const g of gestures) addEventListener(g, wake, { passive: true, capture: true });
   const lobby: Lobby = {
