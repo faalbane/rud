@@ -1,0 +1,71 @@
+/**
+ * The dive: where you are and what gold costs there, signs on masts over the good targets, and a thin mark where you will hit. Every sign stands above the
+ * middle third of the picture, however low its target lies, so the city itself stays free; the one you are about to hit turns gold.
+ */
+import type { HudFrame } from '../contracts.ts';
+import { visitorAt } from '../sim/visitors.ts';
+import type { PlaceLayout, StructureDef, Vec3, VisitorDef, Zone } from '../types.ts';
+import { isNowhere, placeInfo } from './atlas.ts';
+import { insured, moneyWords } from './format.ts';
+import { GOLD, TAU, cased, clamp, corners, easeOut, lerp, smooth, text, type Ctx, type Stage } from './ink.ts';
+import { prefs } from './prefs.ts';
+import { slam, slamWidth } from './slam.ts';
+
+/** What the tracker thinks it is looking at. Changes its mind every time the thing moves. */
+const GUESSES = ['BIRD', 'SWAMP GAS', 'LENS FLARE', 'KITE', 'VENUS', 'SMUDGE', 'BALLOON', 'PLANE, SORT OF', 'NOTHING'];
+interface Target { z: Zone; name: string; price: string; worth: number; top: number; a: number; x: number; y: number; hot: number; }
+const MOST = 5;
+
+export class Dive {
+  readonly impact: Vec3 = [0, 0, 0]; ok = false; private aim: Target | null = null; private eta = 0; private at: Vec3 = [0, 0, 0]; private of: PlaceLayout | null = null; private list: Target[] = []; private seen: VisitorDef | null = null; private bx = 0; private by = 0;
+  reset(): void { this.of = null; this.list = []; this.ok = false; this.aim = this.seen = null; this.eta = 0; }
+
+  /** What stands in and around each zone, at the price on the invoice. */
+  private open(L: PlaceLayout): void {
+    this.of = L; const near = (s: StructureDef, z: Zone) => Math.hypot(s.x - z.x, s.z - z.z) < z.r + Math.max(s.nx * s.sx, s.nz * s.sz) * 0.35;
+    this.list = L.zones.map((z) => { const all = L.structures.filter((s) => near(s, z)), worth = all.reduce((n, s) => n + s.cellValue * count(s), 0), cars = L.vehicles.reduce((n, v) => n + (Math.hypot(v.x - z.x, v.z - z.z) < z.r ? 1 : 0), 0), top = all.reduce((m, s) => Math.max(m, s.y + s.ny * s.sy), 6); return { z, name: z.name.replace(/ \(.*/, '').toUpperCase(), price: worth > 5e6 ? insured(worth) : cars > 9 ? `${cars} CARS` : '', worth, top: Math.min(top, 130), a: 0, x: NaN, y: NaN, hot: 0 }; }).sort((p, q) => q.worth * (0.3 + q.z.heat) - p.worth * (0.3 + p.z.heat));
+  }
+  /** Straight along the nose until something is in the way: the flight path swings onto it within a fraction of a second. */
+  predict(f: HudFrame): void {
+    const L = f.sim.layout, { pos: p, vel: v, quat: q } = f.sim.rocket, sp = Math.hypot(v[0], v[1], v[2]), I = this.impact, t = this.at; if (this.of !== L) this.open(L); this.ok = false; if (sp < 5) return;
+    const dx = -2 * (q[0] * q[2] + q[3] * q[1]), dy = 2 * (q[3] * q[0] - q[1] * q[2]), dz = 2 * (q[0] * q[0] + q[1] * q[1]) - 1; let s = dy < -0.02 ? p[1] / -dy : Infinity;
+    for (const b of L.structures) { const hx = (b.nx * b.sx) / 2, hz = (b.nz * b.sz) / 2, y1 = b.y + b.ny * b.sy; let a0 = 0, a1 = s; const cut = (o: number, d: number, lo: number, hi: number) => { if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) a1 = -1; return; } const u = (lo - o) / d, w = (hi - o) / d; a0 = Math.max(a0, Math.min(u, w)); a1 = Math.min(a1, Math.max(u, w)); }; cut(p[0], dx, b.x - hx, b.x + hx); if (a1 > a0) cut(p[1], dy, b.y, y1); if (a1 > a0) cut(p[2], dz, b.z - hz, b.z + hz); if (a1 > a0 && a0 > 0) s = a0; }
+    if (s > 9000) return; this.ok = true; const k = this.eta > 0 ? 0.4 : 1; this.eta = s / sp; t[0] = p[0] + dx * s; t[1] = Math.max(0, p[1] + dy * s); t[2] = p[2] + dz * s; for (let i = 0; i < 3; i++) I[i] += (t[i] - I[i]) * k;
+    let best: Target | null = null, bd = 24; for (const z of this.list) { const d = Math.hypot(z.z.x - t[0], z.z.z - t[2]) - z.z.r; if (d < bd) { bd = d; best = z; } } this.aim = best;
+  }
+  /** Four short arcs lying on whatever is there, and a dot. */
+  mark(c: Ctx, st: Stage, f: HudFrame, a: number): void {
+    const I = this.impact; if (!this.ok || a <= 0) return; const cam = f.camera.matrixWorld.elements, r = Math.max(9, Math.hypot(cam[12] - I[0], cam[13] - I[1], cam[14] - I[2]) * 0.03), y = I[1] + 1.2, turn = st.now * 0.5; c.save(); c.globalAlpha *= a; c.beginPath();
+    for (let q = 0; q < 4; q++) { let on = false; for (let i = 0; i <= 8; i++) { const t = turn + ((q + 0.18 + (i / 8) * 0.64) * TAU) / 4; if (st.project(I[0] + Math.cos(t) * r, y, I[2] + Math.sin(t) * r)) { if (on) c.lineTo(st.x, st.y); else c.moveTo(st.x, st.y); on = true; } } } cased(c, this.aim ? GOLD : '#fff', st.small ? 2 : 2.6, 'rgba(3,11,28,.6)');
+    if (st.project(I[0], y, I[2])) { c.beginPath(); c.arc(st.x, st.y, st.small ? 2.6 : 3.2, 0, TAU); c.fillStyle = this.aim ? GOLD : '#fff'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); st.take(st.x - 26, st.y - 20, 52, 40); } c.restore();
+  }
+  signs(c: Ctx, st: Stage, f: HudFrame, a: number): void {
+    if (a <= 0) return; const { W, H, q, dpr, dt } = st, z = Math.max(16, (st.tall ? 4.3 : 4.1) * q), pz = z * 0.86, rows = z + pz * 1.05; let n = 0; const order = this.aim ? [this.aim, ...this.list.filter((t) => t !== this.aim)] : this.list;
+    for (const t of order) {
+      const on = n < MOST && st.project(t.z.x, t.top + 4, t.z.z) && st.x > W * 0.03 && st.x < W * 0.97 && st.y > st.mt && st.y < H * 0.9, px = st.x, py = st.y, nw = slamWidth(t.name, { weight: 700 }) * z, pw = slamWidth(t.price) * pz, w = Math.max(nw, pw), h = t.price ? rows : z; t.hot += ((t === this.aim ? 1 : 0) - t.hot) * Math.min(1, dt * 12); let show = false;
+      if (on) { // above the middle third; if somebody stands there already, a row higher, and one more
+        const side = Math.abs(px - W / 2) > W / 6 + w / 2, base = Math.min(py - z * 0.9, side ? H * 0.66 : H * 0.345), x = clamp(px, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2); let y = NaN; for (let i = 0; i < 4; i++) { const top = base - h - i * rows * 0.62; if (top < st.mt * 0.5) break; if (st.free(x - w / 2 - 5, top - 3, w + 10, h + 6) && st.free(px - 3, top + h, 6, Math.max(1, py - top - h - 4))) { y = top; break; } }
+        if (!Number.isNaN(y)) { show = true; n++; if (Number.isNaN(t.x) || t.a < 0.05) { t.x = x; t.y = y; } else { t.x += (x - t.x) * Math.min(1, dt * 14); t.y += (y - t.y) * Math.min(1, dt * 9); } st.take(x - w / 2 - 5, y - 3, w + 10, h + 6); st.take(px - 3, y + h, 6, Math.max(1, py - y - h)); }
+      }
+      t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + h + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
+      const s = 1 + 0.12 * t.hot; slam(c, dpr, t.name, t.x, t.y + z * 0.8, z * s, t.hot > 0.5 ? 'cash' : 'sign', { weight: 700, align: 'center' }); if (t.price) slam(c, dpr, t.price, t.x, t.y + z + pz * 0.8, pz * s, 'cash', { align: 'center' }); c.restore();
+    }
+  }
+
+  /** "NEW YORK, GOLD $5.9 BILLION": large for a moment, then the same line keeps still in its corner. Returns the y below. age: seconds since the arrival. */
+  header(c: Ctx, st: Stage, f: HudFrame, age: number, a: number): number {
+    const def = f.sim.layout.def, lost = isNowhere(f.sim.place), info = placeInfo(f.sim.place), { W, q, dpr, tall } = st; if (!def || a <= 0.01) return st.mt; const name = (info?.name ?? def.name).toUpperCase(), inn = easeOut(age / 0.3), hold = 1 - smooth((age - 1.7) / 0.5), max = W * (tall ? 0.78 : 0.42), z = Math.min((tall ? 7.4 : 7.6) * q * lerp(0.72, 1, hold), max / slamWidth(name)), s = z * 0.56, y = st.mt + z * 0.74, x = st.ml - (1 - inn) * 60;
+    c.save(); c.globalAlpha *= a * Math.min(1, age * 6); slam(c, dpr, name, x, y, z, 'sign'); let y1 = y + s * 1.08; const t2 = easeOut((age - 0.12) / 0.25); c.globalAlpha *= t2; const gold = def.medals[2] ?? 0, best = prefs.best(f.sim.place);
+    if (!lost && gold > 0) { const w = slam(c, dpr, 'GOLD ', x, y1, s, 'sign', { weight: 700 }); slam(c, dpr, moneyWords(gold).toUpperCase(), x + w, y1, s, 'cash'); if (best && !f.clip && !f.replay) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + 2, y1, t); } } else { const t = Math.max(14, s * 0.6); text(c, def.hint, x + 2, y1 - s * 0.2, t); }
+    c.restore(); st.take(0, 0, st.ml + slamWidth(name) * z + 12, y1 + 8); return y1;
+  }
+
+  /** Something is out there and the tracker cannot keep up: the box is always where it just was. */
+  visitors(c: Ctx, st: Stage, f: HudFrame, a: number): void {
+    const { at } = this, { sim } = f, p = sim.rocket.pos; let best: VisitorDef | null = null, bd = 1500; for (const v of sim.layout.visitors ?? []) { if (sim.visitorHit[v.id]) continue; visitorAt(v, sim.time, at); const d = Math.hypot(at[0] - p[0], at[1] - p[1], at[2] - p[2]) - (v === this.seen ? 200 : 0); if (d < bd && st.project(at[0], at[1], at[2]) && st.x > 0 && st.x < st.W && st.y > 0 && st.y < st.H) { bd = d; best = v; } }
+    if (!best || a <= 0) { this.seen = null; return; } visitorAt(best, sim.time, at); st.project(at[0], at[1], at[2]); const x = st.x, y = st.y, k = this.seen === best ? Math.min(1, st.dt * 9) : 1; this.bx += (x - this.bx) * k; this.by += (y - this.by) * k; this.seen = best;
+    const z = Math.max(13, 2.2 * st.q), b = clamp((best.r * 1.7 * st.H) / st.d, 9, 60), lost = Math.hypot(x - this.bx, y - this.by) > b * 1.3, name = `${GUESSES[(Math.floor(sim.time / best.leg + best.phase) + best.id * 4) % GUESSES.length]}?`, lw = slamWidth(name, { weight: 700 }) * z, left = this.bx + b + 8 + lw > st.W - 8, lx = this.bx + (left ? -b - 7 : b + 7), align = left ? 'right' as const : 'left' as const;
+    c.save(); c.globalAlpha *= a * clamp((1500 - bd) / 400) * (lost ? 0.6 : 1); c.beginPath(); corners(c, this.bx, this.by, b, b * 0.4); cased(c, '#fff', 1.5); if (st.free(left ? lx - lw : lx, this.by - z, lw, z * 2.1)) { slam(c, st.dpr, name, lx, this.by, z, 'sign', { weight: 700, align }); slam(c, st.dpr, insured(best.value), lx, this.by + z, z, 'cash', { align }); st.take(left ? lx - lw : lx, this.by - z, lw, z * 2.1); } c.restore();
+  }
+}
+const count = (s: StructureDef): number => { if (!s.mask) return s.cells; let n = 0; for (const m of s.mask) n += m; return n; };

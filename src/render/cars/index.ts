@@ -11,14 +11,12 @@ import type { CityLayout, PlaceLayout, Quality, SimEvent } from '../../types.ts'
 import { LIGHT, rudDepth, rudMaterial } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
-import { Loose } from './loose.ts';
+import { floorAt, Loose } from './loose.ts';
 import { loadPack, type CarType } from './pack.ts';
-import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables } from './tables.ts';
+import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
 import { Wrecks } from './wrecks.ts';
 
-const N = LIMITS.VEHICLES, NEAR = 15, MID = 62, TRIANGLES = 230_000;
-/** Types the file does not have yet stand in for each other. */
-const LIKE: Record<string, string> = {};
+const N = LIMITS.VEHICLES, NEAR = 45, MID = 140, TRIANGLES = 380_000;
 
 export async function createCars(c: StageCtx): Promise<PlaceModule> {
   const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true)]);
@@ -33,7 +31,7 @@ class Cars implements PlaceModule {
   private readonly seen = new DrawList(); private readonly glass = new DrawList(); private readonly sun = new DrawList(); private readonly wrecks: Wrecks; private readonly solid: ManyMesh;
   private readonly u: Record<string, THREE.IUniform>; private layout: PlaceLayout | null = null; private n = 0; private readonly kind = new Uint8Array(N); private readonly seeds = new Float32Array(N); private readonly tunnel = new Uint8Array(N);
   /** Where every vehicle is this frame: x, y, z, and what the lists need to know: 0 = not there, 1 = in the traffic, 2 = hit. */
-  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; private reach = NEAR; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
+  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
   constructor(c: StageCtx, geo: THREE.BufferGeometry, private readonly types: CarType[], private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture, span: number) {
     this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
@@ -49,12 +47,12 @@ class Cars implements PlaceModule {
   *load(l: PlaceLayout): Generator<void, void, void> {
     this.reset(); this.layout = l; this.n = Math.min(N, l.vehicles.length); const d = this.t.car.image.data as Float32Array, index = new Map(this.types.map((t, i) => [t.name, i]));
     for (let i = 0; i < this.n; i++) {
-      const v = l.vehicles[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4, k = index.get(v.type) ?? index.get(LIKE[v.type]) ?? 0; this.kind[i] = k; this.seeds[i] = hash2(i, 11); this.tunnel[i] = 0;
+      const v = l.vehicles[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4, k = index.get(v.type) ?? index.get('sedan') ?? 0; this.kind[i] = k; this.seeds[i] = hash2(i, 11); this.tunnel[i] = 0;
       if (v.mode === 1) for (const t of l.tunnels) if (t.axis === v.axis && Math.abs((v.axis === 0 ? v.z : v.x) - t.line) < 9) this.tunnel[i] = 1;
-      d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = v.yaw; d[o + 4] = v.lo; d[o + 5] = v.hi; d[o + 6] = v.dir * v.speed; d[o + 7] = (v.axis === 0 ? 0 : 1) + v.mode * 2; d[o + 8] = k; d[o + 9] = this.seeds[i]; d[o + 10] = v.color; d[o + 11] = 0; d[o + 12] = 0;
-      this.at[i * 3] = v.x; this.at[i * 3 + 1] = v.y + 0.8; this.at[i * 3 + 2] = v.z; if (i % 400 === 399) yield;
+      const y = v.mode === 0 && !v.onDeck && v.y < 0.5 ? Math.max(v.y, floorAt(l, v.x, v.z)) : v.y; d[o] = v.x; d[o + 1] = y; d[o + 2] = v.z; d[o + 3] = v.yaw; d[o + 4] = v.lo; d[o + 5] = v.hi; d[o + 6] = v.dir * v.speed; d[o + 7] = (v.axis === 0 ? 0 : 1) + v.mode * 2; d[o + 8] = k; d[o + 9] = this.seeds[i]; d[o + 10] = v.color; d[o + 11] = 0; d[o + 12] = 0;
+      this.at[i * 3] = v.x; this.at[i * 3 + 1] = y + 0.8; this.at[i * 3 + 2] = v.z; if (i % 400 === 399) yield;
     }
-    this.t.car.clearUpdateRanges(); this.t.car.needsUpdate = true; yield;
+    whole(this.t.car); yield;
   }
 
   onEvents(events: readonly SimEvent[], f: FrameCtx): void {
@@ -75,16 +73,16 @@ class Cars implements PlaceModule {
   }
   /** Alarm lights of parked cars; the table is only sent when one of them switches. */
   private flash(now: number): void {
-    const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (d[o] !== v) { d[o] = v; const line = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4; if (!this.t.car.updateRanges.some((r) => r.start === line)) this.t.car.addUpdateRange(line, PER_LINE * CAR_W * 4); this.t.car.needsUpdate = true; } }
+    const d = this.t.car.image.data as Float32Array; for (let i = 0; i < this.n; i++) { const a = now - this.alarm[i], o = ((i / PER_LINE) | 0) * PER_LINE * CAR_W * 4 + (i % PER_LINE) * CAR_W * 4 + 12, v = a < 27 && a >= 0 && this.state[i] === 1 ? (a < 26 && (a * (1.25 + 0.35 * this.seeds[i])) % 1 < 0.5 ? 2 : 1) : 0; if (d[o] !== v) { d[o] = v; line(this.t.car, (i / PER_LINE) | 0, PER_LINE * CAR_W * 4); } }
   }
   /** Which vehicles are in the picture, and how closely one can see them. */
   private look(cam: THREE.PerspectiveCamera): void {
     const { planes: P, seen, glass, at, state, types } = this; this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const e = this.m.elements; for (let i = 0; i < 3; i++) { P[i * 2].setComponents(e[3] + e[i], e[7] + e[4 + i], e[11] + e[8 + i], e[15] + e[12 + i]).normalize(); P[i * 2 + 1].setComponents(e[3] - e[i], e[7] - e[4 + i], e[11] - e[8 + i], e[15] - e[12 + i]).normalize(); }
     const eye = this.eye.setFromMatrixPosition(cam.matrixWorld), zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5774 / this.lod; seen.clear(); glass.clear();
-    const level = (x: number, y: number, z: number, r: number): number => { for (let k = 0; k < 5; k++) { const p = P[k].normal; if (p.x * x + p.y * y + p.z * z + P[k].constant < -r) return -1; } const d = (Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * zoom; return d < this.reach ? 0 : d < MID ? 1 : d < 1500 ? 2 : -1; };
+    const level = (x: number, y: number, z: number, r: number): number => { for (let k = 0; k < 5; k++) { const p = P[k].normal; if (p.x * x + p.y * y + p.z * z + P[k].constant < -r) return -1; } const d = (Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * zoom; return d < this.reach * NEAR ? 0 : d < this.reach * MID ? 1 : d < 1500 ? 2 : -1; };
     for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const T = types[this.kind[i]], g = level(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], T.L * 0.5); if (g < 0) continue; const s = state[i] === 2 ? this.wrecks.slot[i] + 1 : 0; seen.add(T.solid[g], i, s, 0, g); glass.add(T.clear[g], i, s, 0, g); }
     const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && level(p.x, p.y, p.z, 1) >= 0 && level(p.x, p.y, p.z, 1) < 2) seen.add(types[p.type].parts[p.part], p.from, Loose.row(i) + 1, p.part + 1, 0); }
-    seen.done(); glass.done(); const n = (seen.indices + glass.indices) / 3, most = TRIANGLES * this.lod; this.reach = n > most ? Math.max(3, this.reach * 0.93) : n < most * 0.85 ? Math.min(NEAR, this.reach * 1.04) : this.reach;
+    seen.done(); glass.done(); const n = (seen.indices + glass.indices) / 3, most = TRIANGLES * this.lod; this.reach = n > most ? Math.max(0.12, this.reach * 0.93) : n < most * 0.85 ? Math.min(1, this.reach * 1.04) : this.reach;
   }
   /** The same for the sun: everything inside its box, one level coarser. */
   private shine(cam: THREE.OrthographicCamera): void {

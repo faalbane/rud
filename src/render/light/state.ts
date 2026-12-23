@@ -1,5 +1,6 @@
 /** The one light everything stands in: a set of uniforms shared by reference by every material of the game. setLight() changes the time of day for all of them at once; no shader is ever rebuilt for it. */
 import * as THREE from 'three';
+import { BLAST } from '../fx3/lamps.ts';
 import { PRESETS, type LightName, type LightPreset } from './presets.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), v4 = (x = 0, y = 0, z = 0, w = 0) => new THREE.Vector4(x, y, z, w);
@@ -28,26 +29,35 @@ export const LIGHT = {
   tTown: { value: plain as THREE.Texture },
   /** Shadow of the sun: two depth maps with hardware comparison. uShadowM: world -> plane of light (metres), z towards the sun. Per map: C = centre x, y, texels per metre, half its size in texels; D = z of the near plane, 1 / depth, 1 = in use, metres per texel. */
   tShadow: { value: null as THREE.Texture | null }, uShadowM: { value: new THREE.Matrix3() }, uShadowC: { value: [v4(), v4()] }, uShadowD: { value: [v4(), v4()] },
-  /** In orbit: x 1, y sine of how far the horizon lies below eye level, z share of the sun that reaches the ship. */
+  /** In orbit: x 1, y sine of how far the horizon lies below eye level. w 1 while the street is being photographed for the mirrors. */
   uPlanet: { value: v4() },
+  /** The layer of cumulus (sky module): how far inside a cloud a point is, a tile that repeats. A: x 1 / tile (m), zw where it lies; B: x height of the flat bellies, y 1 / thickness of the layer, z metres they have grown, w 0..1 there are any. */
+  tCloud: { value: OPEN as THREE.Data3DTexture }, uCloudA: { value: v4(1 / 6144, 0, 0, 0) }, uCloudB: { value: v4(1250, 1 / 600, 0, 0) },
+  /** Explosions and fires, four at a time; the effects write them. */
+  ...BLAST,
   /** Seconds, runs slower in slow motion. */
   uTime: { value: 0 },
 };
+/** The part of it AIR_GLSL reads. */
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
 /** The part of the world that has a light volume; the sky module sets it when a place is loaded. */
 export const town = { x: 0, z: 60, half: 960, top: 340, version: 0 };
-export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; }
+export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; openTown(); }
+/** Whatever stood there is gone: all of the sky for everybody, until the light of the new town is known. */
+export function openTown(): void { LIGHT.tVolume.value = OPEN; LIGHT.tTown.value = plain; LIGHT.uVolB.value.set(2, 2, 2); }
 
 const D = Math.PI / 180, mix3 = (a: readonly number[], b: readonly number[], k: number): [number, number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 export const sunVector = (p: LightPreset, out = v()): THREE.Vector3 => out.set(Math.sin(p.az * D) * Math.cos(p.el * D), Math.sin(p.el * D), -Math.cos(p.az * D) * Math.cos(p.el * D));
 
+const LAMPS = [0.10, 0.062, 0.034];
 /** The same sky as rudSky() in glsl.ts, for the CPU. Keep the two in step. */
 export function skyAt(x: number, y: number, z: number, p: LightPreset, sun: THREE.Vector3, out: [number, number, number]): void {
   const h = Math.max(y, 0), hl = Math.hypot(x, z) + 1e-5, sl = Math.hypot(sun.x, sun.z) + 1e-5, s = ((x * sun.x + z * sun.z) / (hl * sl)) * 0.5 + 0.5, s4 = s * s * s * s, k = 1 - Math.exp(-h * (7.5 - 2.5 * s)), t = Math.min(1, Math.max(0, (h - 0.02) / 0.78)), up = t * t * (3 - 2 * t);
-  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5;
-  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow; }
+  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5; const lamps = p.night * Math.exp(-h * 9);
+  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow + LAMPS[i] * lamps; }
 }
 
 /** Directions all over the ball with their share of it and the nine smooth functions, once and for all. */
@@ -63,12 +73,15 @@ const NORM = (() => { const Y0 = 0.282095, Y1 = 0.488603, Y2 = 1.092548, Y3 = 0.
 const sum = new Float64Array(27), sky = [0, 0, 0], col: [number, number, number] = [0, 0, 0];
 /** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). About 0.05 ms. */
 function project(p: LightPreset, sun: THREE.Vector3): void {
+  // Clouds cover some of the blue with white: more light, less colour. Seen from below they are about half as bright as a sunlit sheet of paper.
+  const cover = p.clouds * 0.55, high = Math.max(0.15, sun.y), w0 = (p.sun[0] * high + p.horizon[0]) * 0.2, w1 = (p.sun[1] * high + p.horizon[1]) * 0.2, w2 = (p.sun[2] * high + p.horizon[2]) * 0.2;
+  const above = (x: number, y: number, z: number): void => { skyAt(x, y, z, p, sun, col); const k = cover * Math.min(1, y * 4); col[0] += (w0 - col[0]) * k; col[1] += (w1 - col[1]) * k; col[2] += (w2 - col[2]) * k; };
   sum.fill(0); sky.fill(0); const planet = LIGHT.uPlanet.value, edge = planet.x > 0.5 ? -planet.y : 0;
-  if (planet.x < 0.5) for (let o = 0; o < dirs.length; o += 13) if (dirs[o + 1] > 0) { skyAt(dirs[o], dirs[o + 1], dirs[o + 2], p, sun, col); const w = dirs[o + 1] * dirs[o + 3]; sky[0] += col[0] * w; sky[1] += col[1] * w; sky[2] += col[2] * w; }
+  if (planet.x < 0.5) for (let o = 0; o < dirs.length; o += 13) if (dirs[o + 1] > 0) { above(dirs[o], dirs[o + 1], dirs[o + 2]); const w = dirs[o + 1] * dirs[o + 3]; sky[0] += col[0] * w; sky[1] += col[1] * w; sky[2] += col[2] * w; }
   // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
   const up = planet.x > 0.5 ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = p.ground[0] / Math.PI * (sky[0] + p.sun[0] * up), e1 = p.ground[1] / Math.PI * (sky[1] + p.sun[1] * up), e2 = p.ground[2] / Math.PI * (sky[2] + p.sun[2] * up);
   for (let o = 0; o < dirs.length; o += 13) {
-    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) continue; else if (dirs[o + 1] > 0) skyAt(dirs[o], dirs[o + 1], dirs[o + 2], p, sun, col);
+    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) continue; else if (dirs[o + 1] > 0) above(dirs[o], dirs[o + 1], dirs[o + 2]);
     for (let i = 0; i < 9; i++) { const b = dirs[o + 4 + i]; sum[i * 3] += col[0] * b; sum[i * 3 + 1] += col[1] * b; sum[i * 3 + 2] += col[2] * b; }
   }
   const N = LIGHT.uSH.value; for (let i = 0; i < 9; i++) N[i].set(sum[i * 3] * NORM[i], sum[i * 3 + 1] * NORM[i], sum[i * 3 + 2] * NORM[i]);

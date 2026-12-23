@@ -1,0 +1,33 @@
+# All tests, each file on a machine of its own, plus types and the production build with its sizes. By hand: gh workflow run check.yml -f commit=<branch or sha>
+name: Check
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: "What to check", default: main }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { file: [codecs, contact, flight, net, places, referee, sim] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node --test --test-reporter=spec --import tsx tests/${{ matrix.file }}.test.ts
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+      - run: du -ab dist | sort -n | tail -60

@@ -17,6 +17,6 @@ export function makeStars(count: number, shared: Record<string, THREE.IUniform>)
     pos.set([v.x, v.y, v.z], i * 3); col.set([c[0], c[1], c[2], flux], i * 4);
   }
   const g = new THREE.BufferGeometry(), px = { value: 1 }; g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aStar', new THREE.BufferAttribute(col, 4));
-  const { uToBall, uUp, uSun, uMoon, uEye, uCity } = shared, m = new THREE.ShaderMaterial({ name: 'stars', uniforms: { uToBall, uUp, uSun, uMoon, uEye, uCity, uPx: px }, vertexShader: VERT, fragmentShader: 'varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }', depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false });
-  const mesh = new THREE.Points(g, m); mesh.frustumCulled = false; mesh.renderOrder = 901; mesh.matrixAutoUpdate = false; mesh.name = 'stars'; return { mesh, px };
+  const { uToBall, uUp, uSun, uMoon, uEye, uCity } = shared, m = new THREE.ShaderMaterial({ name: 'stars', uniforms: { uToBall, uUp, uSun, uMoon, uEye, uCity, uPx: px }, vertexShader: VERT, fragmentShader: 'varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }', transparent: true, blending: THREE.NoBlending, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false });
+  const mesh = new THREE.Points(g, m); mesh.frustumCulled = false; mesh.renderOrder = -998; /* right after the Earth and its black sky */ mesh.matrixAutoUpdate = false; mesh.name = 'stars'; return { mesh, px };
 }

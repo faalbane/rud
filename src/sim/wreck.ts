@@ -9,7 +9,7 @@ import type { RudSim, SampledInput } from './sim.ts';
 import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 /** The wreck falls faster than the city so that flings stay snappy (second value: after a crashbreaker). */
-const WRECK_G = 2.6, FLING_G = 4;
+const WRECK_G = 2.6, FLING_G = 4.6;
 /** Where the ship breaks: centre along local z, half length, tonnes, extra tonnes with a full tank. 0 = nose (the one you steer), 1 = middle, 2 = engines. */
 const CUT = [[-7.45, 4.55, 15, 13], [1, 3.9, 9, 0], [8.45, 3.55, 10, 0]] as const;
 /** What the nose keeps of its speed, m/s: through a building, and along a street. */
@@ -42,6 +42,7 @@ export class Wreck {
     if (kind === 'water') { sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 3 }); this.sunk = true; r.live = false; r.vel[0] = r.vel[1] = r.vel[2] = 0; return; }
     if (sp > MACH1 * 1.15) for (let k = 1; k < 6; k++) sim.boomTrail(x - dx * k * 30, y - dy * k * 30, z - dz * k * 30, sp / MACH1, k * 3); // its own noise catches up with it
     if (cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'silo') sim.siloHit(x, y, z, sp);
+    sim.phys.traffic.bang(x, z); sim.quote(x, y, z); sim.hazard.shed(x, y, z, v[0], v[2], fuel);
     const px = x + dx * (flat ? 0 : 5), py = Math.max(1.5, y + dy * (flat ? 0 : 5)), pz = z + dz * (flat ? 0 : 5);
     sim.detonate('impact', px, py, pz, (3 + 2.2 * norm) * bite, (34 + 12 * norm) * (0.55 + 0.45 * bite), false);
     if (flat && dy > -0.62) this.rail(x, z, v, y > 6);
@@ -157,7 +158,7 @@ export class Wreck {
   boom(i: SampledInput, b: Body, k: number): void {
     const sim = this.sim, p = b.pos, still = !i.sx && !i.sy; this.lastStruct = -1; this.shockAt = this.boomAt = sim.step; this.stuck = 0; sim.nearSilo(p[0], p[1], p[2]);
     sim.detonate('crashbreaker', p[0], Math.max(2, p[1]), p[2], 2.4 + 1.9 * k, 26 + 15 * k, false);
-    b.rb!.setGravityScale(FLING_G, true); const up = Math.sqrt(2 * GRAVITY * FLING_G * (still ? 24 : 24 + 14 * k)), side = 44, vx = (-this.hz * i.sx + this.hx * i.sy) / 7 * side, vz = (this.hx * i.sx + this.hz * i.sy) / 7 * side;
+    b.rb!.setGravityScale(FLING_G, true); const up = Math.sqrt(2 * GRAVITY * FLING_G * (still ? 16 : 9 + 9 * k)), side = 52, vx = (-this.hz * i.sx + this.hx * i.sy) / 7 * side, vz = (this.hx * i.sx + this.hz * i.sy) / 7 * side;
     sim.phys.setVel(b, b.vel[0] * 0.25 + vx, up, b.vel[2] * 0.25 + vz); b.kicked = sim.step; b.burning = true;
     b.rb!.setAngvel({ x: sim.rng.range(-5, 5), y: sim.rng.range(-3, 3), z: sim.rng.range(-5, 5) }, true);
   }
