@@ -17,10 +17,10 @@ export interface Probe {
 /** Up on the globe there is nothing to bump into. */
 export const OPEN: Probe = { roof: () => -Infinity, ray: () => 1, ground: () => -Infinity };
 
-/** Share of a picture (seen from p towards `to`) that is a wall nearer than d metres: fifteen feelers through the frame. `steep`: a roof seen from above does not count, that is where the hole is. */
-export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.Vector3, fov: number, aspect: number, d: number, steep = false): number {
+/** Share of a picture (seen from p towards `to`) that is a wall nearer than d metres: fifteen feelers through the frame. `steep`: a roof seen from above does not count, that is where the hole is. `most`: more than that is too much anyway, nobody needs to know how much more. */
+export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.Vector3, fov: number, aspect: number, d: number, steep = false, most = 1): number {
   let fx = to.x - p.x, fy = to.y - p.y, fz = to.z - p.z; const l = Math.hypot(fx, fy, fz) || 1; fx /= l; fy /= l; fz /= l; const h = Math.hypot(fx, fz) || 1e-3, rx = -fz / h, rz = fx / h, ux = -rz * fy, uy = h, uz = rx * fy, t = Math.tan((fov * Math.PI) / 360); let n = 0;
-  for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.4 * t * aspect, b = j * 0.62 * t, x = fx + rx * a + ux * b, y = fy + uy * b, z = fz + rz * a + uz * b, k = d / Math.hypot(x, y, z); const u = probe.ray(sim, p.x, p.y, p.z, p.x + x * k, p.y + y * k, p.z + z * k); if (u < 1 && (!steep || probe.roof(sim, p.x + x * (k * u + 0.5), p.y + y * (k * u + 0.5) + 2.5, p.z + z * (k * u + 0.5), 0.1) > -Infinity)) n++; }
+  for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.4 * t * aspect, b = j * 0.62 * t, x = fx + rx * a + ux * b, y = fy + uy * b, z = fz + rz * a + uz * b, k = d / Math.hypot(x, y, z); const u = probe.ray(sim, p.x, p.y, p.z, p.x + x * k, p.y + y * k, p.z + z * k); if (u < 1 && (!steep || probe.roof(sim, p.x + x * (k * u + 0.5), p.y + y * (k * u + 0.5) + 2.5, p.z + z * (k * u + 0.5), 0.1) > -Infinity) && ++n > most * 15) return n / 15; }
   return n / 15;
 }
 
@@ -59,8 +59,16 @@ export class PlaceProbe implements Probe {
   constructor(readonly layout: PlaceLayout) {
     const L = layout.structures, G = layout.grid; this.c = new Float64Array(L.length); this.s = new Float64Array(L.length);
     this.hull = new Float64Array(L.length * 5); L.forEach((d, i) => { this.hull.set([d.x, d.z, Math.hypot(d.nx * d.sx, d.nz * d.sz) / 2, d.y, d.y + d.ny * d.sy], i * 5); this.c[i] = Math.cos(d.yaw); this.s[i] = Math.sin(d.yaw); });
+    this.all = Int32Array.from(L, (_, i) => i); this.some = new Int32Array(L.length);
     this.x0 = G.x0 - 12; this.x1 = G.x0 + G.cols * G.pitch + 12; this.z0 = G.z0 - 12; this.z1 = G.z0 + G.rows * G.pitch + 12;
   }
+  /** Everybody asks about the same few blocks a thousand times a second: the houses that reach into a circle round the wreck, so that nobody has to walk through the whole town for every feeler. */
+  private all: Int32Array; private some: Int32Array; private count = 0; private fx = 0; private fz = 0; private fr = -1;
+  focus(x: number, z: number): void {
+    if (this.fr > 0 && (x - this.fx) ** 2 + (z - this.fz) ** 2 < 1600) return; const B = this.hull, R = 190; this.fx = x; this.fz = z; this.fr = R; this.count = 0;
+    for (let i = 0, k = 0; i < this.all.length; i++, k += 5) if ((B[k] - x) ** 2 + (B[k + 1] - z) ** 2 < (B[k + 2] + R) ** 2) this.some[this.count++] = i;
+  }
+  private close(x: number, z: number): boolean { return this.fr > 0 && (x - this.fx) ** 2 + (z - this.fz) ** 2 < this.fr * this.fr; }
   private inside(x: number, z: number): boolean { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1; }
   ground(x: number, z: number): number { return this.inside(x, z) ? rubbleTop(x, z) : shoreAt(this.layout.land, x, z) < -4 ? -3 : heightAt(this.layout.land, x, z); }
   /** Height of the houses that only exist for the eye: outside the block map, wherever the map says town, but not on the streets, which run on along the same lines. */
@@ -89,9 +97,9 @@ export class PlaceProbe implements Probe {
   private under(sim: SimView, c: SimView['clusters'][number], x: number, y: number, z: number, m: number): boolean { const r = this.bounds(c).r + m, u = x - c.pos[0], v = y - c.pos[1], w = z - c.pos[2]; return u * u + v * v + w * w < r * r * 1.2 && (this.hitsFalling(sim, c, x - m, y, z, x + m, y, z) < 1 || this.hitsFalling(sim, c, x, y, z - m, x, y, z + m) < 1 || this.hitsFalling(sim, c, x, y - m, z, x, y + m, z) < 1); }
   roof(sim: SimView, x: number, y: number, z: number, m: number): number {
     let top = -Infinity; for (const c of sim.clusters) if (!c.done && c.cells.length > 3 && this.under(sim, c, x, y, z, Math.max(m, 0.3))) top = Math.max(top, y + m);
-    const S = this.layout.structures, B = this.hull;
-    for (let i = 0, k = 0; i < S.length; i++, k += 5) {
-      const H = B[k + 4], q = B[k + 2] + m * 1.42, ex = x - B[k], ez = z - B[k + 1]; if (y > H + m || y < B[k + 3] - m || H <= top || ex * ex + ez * ez > q * q) continue;
+    const S = this.layout.structures, B = this.hull, few = m < 14 && this.fr > 0 && (x - this.fx) ** 2 + (z - this.fz) ** 2 < (this.fr - 20) ** 2, list = few ? this.some : this.all, N = few ? this.count : S.length;
+    for (let j = 0; j < N; j++) {
+      const i = list[j], k = i * 5, H = B[k + 4], q = B[k + 2] + m * 1.42, ex = x - B[k], ez = z - B[k + 1]; if (y > H + m || y < B[k + 3] - m || H <= top || ex * ex + ez * ez > q * q) continue;
       const d = S[i], c = this.c[i], s = this.s[i], lx = ex * c - ez * s, lz = ex * s + ez * c, hx = (d.nx * d.sx) / 2, hz = (d.nz * d.sz) / 2; if (Math.abs(lx) > hx + m || Math.abs(lz) > hz + m) continue;
       // The nearest cell to the point on each storey it could touch, and the ones the margin reaches into on either side.
       const i0 = clamp(Math.floor((lx - m) / d.sx + d.nx / 2), 0, d.nx - 1), i1 = clamp(Math.floor((lx + m) / d.sx + d.nx / 2), 0, d.nx - 1), k0 = clamp(Math.floor((lz - m) / d.sz + d.nz / 2), 0, d.nz - 1), k1 = clamp(Math.floor((lz + m) / d.sz + d.nz / 2), 0, d.nz - 1);
@@ -103,9 +111,9 @@ export class PlaceProbe implements Probe {
     return top;
   }
   ray(sim: SimView, ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): number {
-    let best = 1; const len = Math.hypot(bx - ax, by - ay, bz - az) || 1, S = this.layout.structures, B = this.hull, wx = bx - ax, wz = bz - az, l2 = wx * wx + wz * wz || 1, lo = Math.min(ay, by), hi = Math.max(ay, by);
-    for (let i = 0, k = 0; i < S.length; i++, k += 5) {
-      if (lo > B[k + 4] + EAVES || hi < B[k + 3]) continue; const ex = B[k] - ax, ez = B[k + 1] - az, q = B[k + 2]; let u = (ex * wx + ez * wz) / l2; u = u < 0 ? 0 : u > best ? best : u; const fx = ex - wx * u, fz = ez - wz * u; if (fx * fx + fz * fz > q * q) continue;
+    let best = 1; const len = Math.hypot(bx - ax, by - ay, bz - az) || 1, S = this.layout.structures, B = this.hull, wx = bx - ax, wz = bz - az, l2 = wx * wx + wz * wz || 1, lo = Math.min(ay, by), hi = Math.max(ay, by), few = this.close(ax, az) && this.close(bx, bz), list = few ? this.some : this.all, N = few ? this.count : S.length; /* a line between two points of a circle never leaves it */
+    for (let j = 0; j < N; j++) {
+      const i = list[j], k = i * 5; if (lo > B[k + 4] + EAVES || hi < B[k + 3]) continue; const ex = B[k] - ax, ez = B[k + 1] - az, q = B[k + 2]; let u = (ex * wx + ez * wz) / l2; u = u < 0 ? 0 : u > best ? best : u; const fx = ex - wx * u, fz = ez - wz * u; if (fx * fx + fz * fz > q * q) continue;
       const d = S[i]; if (d.id === skip) continue; const c = this.c[i], s = this.s[i], px = -ex * c + ez * s, pz = -ex * s - ez * c, vx = wx * c - wz * s, vz = wx * s + wz * c, py = ay - d.y, vy = by - ay, hx = (d.nx * d.sx) / 2, hz = (d.nz * d.sz) / 2, top = d.ny * d.sy, H = top + EAVES; let t0 = 0, t1 = best;
       if (Math.abs(vx) < 1e-9) { if (px < -hx || px > hx) continue; } else { const a = (-hx - px) / vx, b = (hx - px) / vx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
       if (Math.abs(vz) < 1e-9) { if (pz < -hz || pz > hz) continue; } else { const a = (-hz - pz) / vz, b = (hz - pz) / vz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
