@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Quality } from '../../types.ts';
 import { compose, type Job, type Made, type Part } from './compose.ts';
+import { STRAIT } from './places.ts';
 import WINDOWS from './windows.json';
 
 const DIR = `${import.meta.env.BASE_URL}assets/space3/`, STRIP = 1 << 20;
@@ -32,6 +33,8 @@ interface Upload { sheet: Sheet; made: Made; level: number; row: number; done():
 /** One close-up: a square of the Earth around a place, in radians from that place. */
 export interface Close { sheet: Sheet; /** Number of the place it shows, 0 = nothing. */ of: number; /** Being fetched for. */ next: number; /** 0..1, fades. */ on: number; goal: number; /** scale and offset of u and v over (longitude, latitude) in radians from the place. */ map: THREE.Vector4; km: number; }
 type Row = { km: number; file: string; box: [number, number, number, number] };
+/** tools/earth/pack.py home: degrees from the point STRAIT stands for. */
+const HOME: Row = { km: 1024, file: 'w/home', box: [-12, -8.5, 12, 8.5] };
 
 export class Maps {
   readonly day: Sheet; readonly facts: Sheet; readonly cloud: Sheet; readonly billow: Sheet; readonly ground: Sheet;
@@ -64,6 +67,8 @@ export class Maps {
     const f = (k: number, to: Part['to']): Part => ({ url: 'maps-2k.webp', to, band: [k, 4] }); let on = true; const pump = () => { if (!on) return; this.update(0, STRIP * 6); setTimeout(pump); }; pump();
     await Promise.all([this.fill(this.day, [{ url: 'day-2k.webp', to: 'rgb' }, { url: 'coast-4k.webp', to: 'a' }]), this.fill(this.cloud, [{ url: 'cloud-2k.webp', to: 'r' }]), this.fill(this.billow, [{ url: 'billow.webp', to: 'r' }], 1.6), this.fill(this.facts, [f(0, 'r'), f(1, 'g'), f(2, 'b'), f(3, 'a')])]); on = false;
   }
+  /** The sharper picture under the home screen; it goes where the place before has its own. */
+  home(): void { const c = this.close[3]; if (c.next === STRAIT) return; c.goal = 0; c.next = STRAIT; this.aim = 0; void this.window(c, STRAIT, HOME); }
   /** Everything that only makes it sharper. */
   async rest(): Promise<void> {
     await this.fill(this.ground, (['r', 'g', 'b', 'a'] as const).map((to, k) => ({ url: 'ground.webp', to, band: [k, 4] }))); if (this.low) return;
