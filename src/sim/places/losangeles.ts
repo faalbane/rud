@@ -17,7 +17,7 @@ function garage(b: Builder, c: number, r: number, hero: boolean): void {
 }
 function dress(b: Builder): void {
   // the tallest thing in town
-  b.claim(5, 3, 'plaza').add('glass', 0, 0, 5, 32, 5, 7.6, 7.4, 7.6, { name: 'AI Startup HQ', note: 'Pre-revenue. Pre-product. Post-building.', hero: true, tint: [0.1, 0.16, 0.24], worth: 1.5, mask: setback(5, 32, 5, [[0.62, 1], [0.88, 2]]) });
+  b.claim(5, 3, 'plaza').add('glass', 2, 13, 5, 32, 5, 7.6, 7.4, 7.6, { name: 'AI Startup HQ', note: 'Pre-revenue. Pre-product. Post-building.', hero: true, tint: [0.1, 0.16, 0.24], worth: 1.5, mask: setback(5, 32, 5, [[0.62, 1], [0.88, 2]]) });
   for (const [dx, dz] of [[-30, -30], [30, -30], [-30, 30], [30, 30]]) b.prop('billboardpost', dx, dz);
   b.zone('downtown', 'DOWNTOWN', 'Tall. Expensive. Leaning.', 0, 0, 120, 1, 'tower');
   b.claim(4, 4).add('concrete', -14, 0, 3, 30, 3, 7, 7.4, 7, { name: 'Luxury Condos (all vacant)', note: '0 residents displaced. 312 LLCs displaced.', hero: true, tint: [0.72, 0.7, 0.67], worth: 2.6 }); b.bldg('retail', 20, 0, 22, 58, 7.4, { name: 'Members-Only Salad Bar' });
@@ -47,7 +47,7 @@ function dress(b: Builder): void {
 export const LOS_ANGELES: Place = {
   def: {
     id: 'losangeles', n: 1, name: 'LOS ANGELES', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, turn: 0, squeeze: 8, seed: CITY.SEED, light: 'gold',
-    blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#D#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
+    blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#M#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
     legend, prices: 1, traffic: { density: 0.45, left: false, mix: {} }, medals: [100e6, 400e6, 1200e6],
     kits: [
       { kit: 'stadium', col: 1, row: 2 }, { kit: 'refinery', col: 8, row: 5 }, { kit: 'fireworks', col: 9, row: 3 }, { kit: 'tnt', col: 9, row: 4 }, { kit: 'reactor', col: 9, row: 2 }, { kit: 'grain', col: 8, row: 0 }, { kit: 'substation', col: 9, row: 1 },
@@ -55,7 +55,7 @@ export const LOS_ANGELES: Place = {
     ],
     roads: [{ kind: 'elevated', axis: 0, line: CITY.FREEWAY_Z, lo: -560, hi: 560, y: CITY.FREEWAY_Y, width: CITY.FREEWAY_W, lanes: 6, name: 'Elevated Freeway' }],
   },
-  x0: CITY.X0, z0: CITY.Z0, palms: true, flow: { 0: 'all', 2: 'all' }, queues: [[0, 4, 3, 6, 0.9], [2, 9, 1, 6, 0.62], [2, 6, 2, 4, 0.6], [2, 3, 2, 3, 0.5]],
+  x0: CITY.X0, z0: CITY.Z0, palms: true, flow: { 0: 'all', 2: 'all' }, queues: [[0, 4, 3, 6, 0.9], [2, 9, 1, 6, 0.62], [2, 6, 2, 4, 0.6], [2, 3, 2, 3, 0.5], [2, 5, 2, 4, 0.9]],
   signs: { course: 246, cash: [[0, 8, 0], [240, 20, 96]], x2: [-96, 8, 0], x4: [96, 8, -128], heartbreaker: [96, 8, -98], crashbreaker: [144, 8, 0] },
   dress,
 };
