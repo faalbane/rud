@@ -133,7 +133,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   /** On phones the buttons lie over the end of the page: what stands below the paper is seen whole, or only after scrolling. */
   const tuck = () => {
     const r = invoice.querySelector<HTMLElement>('.rank'), b = invoice.querySelector('.acts .big'); if (!r || !b) return; r.style.removeProperty('margin-top'); if (innerWidth >= innerHeight) return;
-    const a = r.getBoundingClientRect(), y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top - 10; if (y < end && y + a.height > end) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + end + 26 - y)}px`, 'important');
+    const a = r.getBoundingClientRect(), k = a.width / r.offsetWidth || 1 /* a tablet's zoom */, y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top; if (y < end && y + a.height > end - 10) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + (end + 16 - y) / k)}px`, 'important');
   };
   addEventListener('resize', tuck);
   const submitForm = (s: RunSummary) => {
