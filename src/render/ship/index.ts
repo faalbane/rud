@@ -4,7 +4,7 @@ import type { BodyState, Quality, SimEvent } from '../../types.ts';
 import { caster } from '../fx3/caster.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { volume } from './air.ts';
-import { hullMaterial, type HullState, loadPicture, loadShapes, MIDS, picture } from './hull.ts';
+import { hullMaterial, type HullState, loadPicture, loadShapes, MIDS, picture, sharpen } from './hull.ts';
 
 /** Refraction behind the engines, for post. */
 export interface Shimmer { x: number; y: number; z: number; radius: number; width: number; strength: number }
@@ -17,9 +17,10 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   const empty = new THREE.BufferGeometry(), make = (glow: { value: number }, shift: number): THREE.Mesh => { const m = new THREE.Mesh(empty, hullMaterial(u, glow, shift)); m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; };
   const body = make(bells, 0), pieces = MIDS.map((z) => make(torn, z)); for (const p of pieces) p.visible = false; const plume = volume(0, [7.5, 11.9, 40], low), sheath = volume(1, [4.2, -13.2, 16], low), cone = volume(2, [8.2, -7.3, 1.2], low), ship = new THREE.Group(); ship.add(body, plume.mesh, sheath.mesh, cone.mesh); object.add(ship, ...pieces);
   (c as { early?(o: THREE.Object3D): void }).early?.(object);
-  const [[whole], skin, form, mask] = await Promise.all([loadShapes('ship.glb'), loadPicture('skin.webp', true, aniso), loadPicture('form.webp', false, aniso), loadPicture('mask.webp', false, aniso)]);
+  const [[whole], skin, form, mask] = await Promise.all([loadShapes('ship.glb'), loadPicture('skin-s.webp', true, aniso), loadPicture('form-s.webp', false, aniso), loadPicture('mask-s.webp', false, aniso)]);
   body.geometry = whole; u.tSkin.value = skin; u.tForm.value = form; u.tMask.value = mask; pieces.forEach((p) => { p.geometry = whole; });
   void loadShapes('wreck.glb', true).then((g) => g.forEach((s, i) => { pieces[i].geometry = s; })).catch((e: unknown) => console.warn('[ship] pieces', e));
+  if (!low) void (async () => { for (const [slot, name] of [[u.tSkin, 'skin'], [u.tForm, 'form'], [u.tMask, 'mask']] as const) { const t = await sharpen(renderer, `${name}.webp`, slot === u.tSkin, aniso), old = slot.value; slot.value = t; old.dispose(); } })().catch((e: unknown) => console.warn('[ship] sharp pictures', e)); // 86 kB show the ship at once, the other 480 follow
 
   const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, at = new THREE.Vector3(), q = new THREE.Quaternion(), back = new THREE.Quaternion(); let time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, vapour = 0, embers = 0, wasWrecked = false;
   const place = (o: THREE.Object3D, b: { pos: readonly number[]; prev: readonly number[]; quat: readonly number[]; prevQuat: readonly number[] }, a: number): void => { o.position.set(b.prev[0], b.prev[1], b.prev[2]).lerp(at.set(b.pos[0], b.pos[1], b.pos[2]), a); o.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(q.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), a); };

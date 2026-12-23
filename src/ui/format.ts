@@ -13,7 +13,7 @@ export function moneyShort(n: number): string {
   return n >= 1e9 ? f(n / 1e9, 'B') : n >= 1e6 ? f(n / 1e6, 'M') : n >= 1e4 ? f(n / 1e3, 'K') : money(n);
 }
 /** $214 billion for signs and cards: at most three digits, a space before the letter so that it reads as a word. */
-export const insured = (n: number): string => { const [v, u] = n >= 1e9 ? [n / 1e9, 'B'] : n >= 1e6 ? [n / 1e6, 'M'] : [n / 1e3, 'K']; return `$${v >= 10 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')} ${u}`; };
+export const insured = (n: number): string => { if (n < 1e4) return money(n); const [v, u] = n >= 1e9 ? [n / 1e9, 'B'] : n >= 1e6 ? [n / 1e6, 'M'] : [n / 1e3, 'K']; return `$${v >= 10 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, '')} ${u}`; };
 /** "$120 million", "$1.2 billion": spoken, for the distance to a medal. */
 export function moneyWords(n: number): string {
   const f = (v: number, u: string) => `$${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, '')} ${u}`; return n >= 999.5e6 ? f(n / 1e9, 'billion') : n >= 1e6 ? f(n / 1e6, 'million') : money(Math.ceil(n));

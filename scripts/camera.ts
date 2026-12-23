@@ -3,7 +3,8 @@
  *   npx tsx scripts/camera.ts [filter] [--trace] [--tall] [--n 24]
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
  * share of the time it is hidden behind something and the same for the first 1.2 seconds, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
- * step (metres in one picture beyond what the wreck did), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
+ * step (metres in one picture, by itself or beyond what the wreck did, whichever is less), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
+ *   --places 3,6 [--each 5]: other places than New York and Los Angeles, and how many targets in each. --studio: the seven flights of the photo studio, __rud.dropIn(1..7).
  *   --special: the ring ship, the Moon, visitors, the sea (scripts/playtest.ts) instead of the landmarks of New York and Los Angeles.
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
  *   --tour: runs every crash, then the round of the damage after it.
@@ -11,6 +12,7 @@
  * Before it: how far from the middle of the picture the point is that the ship flies at (90 %, 1 = the edge), and the largest step of the camera as seen from the ship, metres and degrees, the change of worlds included.
  */
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { Film } from '../src/clip/film.ts';
 import { INPUT_EVERY, SHIP, SIM_DT } from '../src/config.ts';
@@ -41,6 +43,11 @@ const photo = sheet ? new Photographer() : null;
 type Hand = 'up' | 'off' | 'weave' | 'wild';
 export interface Plan { name: string; start: Start; at: [number, number, number]; burn: boolean; hand: Hand; bot?: (s: RecordingSim) => InputFrame }
 /** Dives at a point of the place and uses its crashbreakers. */
+/** The hand of __rud.dropIn(place) in src/hooks.ts, so that everything the photo studio takes can be looked into here. */
+const studio = (s: SimView): InputFrame => {
+  const R = s.rocket, o = { sx: 0, sy: 0, burn: false, boom: false }; if (s.sinceImpact >= 0) return { ...o, sy: 5, boom: s.boomReady && s.sinceImpact > 40 }; if (s.phase !== 'approach' && s.phase !== 'entry') return o;
+  const z = s.layout.zones.find((k) => k.id === 'downtown') ?? s.layout.zones[0], dx = z.x - R.pos[0], dz = z.z - R.pos[2]; return { ...o, sx: q7(-wrap(Math.atan2(-dx, -dz) - R.yaw) * 60), sy: q7((Math.atan2(12 - R.pos[1], Math.hypot(dx, dz)) - R.pitch) * 60), burn: s.phaseTime > 1.5 };
+};
 export function pilot(p: Plan): (s: SimView) => InputFrame {
   if (p.bot) return p.bot as (s: SimView) => InputFrame;
   let r = 1; const rnd = () => ((r = (r * 48271) % 2147483647) / 2147483647), wild = { x: 0, y: 0 };
@@ -53,11 +60,12 @@ export function pilot(p: Plan): (s: SimView) => InputFrame {
 }
 /** The landmarks and the ordinary streets of every place there is, in turns coasting and burning, with every kind of hand. */
 export function plans(): Plan[] {
-  const out: Plan[] = [], hands: Hand[] = ['up', 'weave', 'wild', 'off', 'up', 'wild']; for (const place of [2, 1]) {
+  if (has('--studio')) return [1, 2, 3, 4, 5, 6, 7].map((place): Plan => ({ name: `studio ${place}`, start: { drop: true, place }, at: [0, 0, 0], burn: false, hand: 'up', bot: studio }));
+  const out: Plan[] = [], hands: Hand[] = ['up', 'weave', 'wild', 'off', 'up', 'wild']; for (const place of has('--places') ? args[args.indexOf('--places') + 1].split(',').map(Number) : [2, 1]) {
     const s = createSim({ drop: true, place }); while (s.phase === 'orbit') s.tick({ sx: 0, sy: 0, burn: false, boom: false }); const L = s.layout, big = L.structures.filter((d) => d.name && d.ny * d.sy > 20).sort((a, b) => b.nx * b.ny * b.nz * b.sx * b.sy * b.sz - a.nx * a.ny * a.nz * a.sx * a.sy * a.sz), G = L.grid; s.free(); const seen = new Set<string>(); let n = 0;
     const add = (name: string, at: [number, number, number]) => { out.push({ name: `${place} ${name}`.slice(0, 22), start: { drop: n % 5 !== 0, place }, at, burn: n % 3 === 1, hand: hands[n % hands.length] }); n++; };
-    for (const z of L.zones) add(z.name ?? z.id, [z.x, 12, z.z]); for (const d of big) { if (n >= 13) break; if (seen.has(d.name!)) continue; seen.add(d.name!); add(d.name!, [d.x, d.ny * d.sy * 0.55, d.z]); }
-    add('street', [G.x0 + Math.floor(G.cols / 2) * G.pitch, 3, G.z0 + (Math.floor(G.rows / 2) + 0.5) * G.pitch]);
+    const most = num('--each', 13); for (const z of L.zones) if (n < most) add(z.name ?? z.id, [z.x, 12, z.z]); for (const d of big) { if (n >= most) break; if (seen.has(d.name!)) continue; seen.add(d.name!); add(d.name!, [d.x, d.ny * d.sy * 0.55, d.z]); }
+    if (n < most + 1) add('street', [G.x0 + Math.floor(G.cols / 2) * G.pitch, 3, G.z0 + (Math.floor(G.rows / 2) + 0.5) * G.pitch]);
   } return out;
 }
 
@@ -65,7 +73,7 @@ export function plans(): Plan[] {
 const groves = new Map<PlaceLayout, Grove>(); let boxes: Map<string, { name: string; box: number[] }[]> | null = null;
 function grow(l: PlaceLayout): PlaceLayout {
   if (!l.structures.length) return l; // the Moon has no gardeners
-  if (!boxes) { boxes = new Map(); const b = readFileSync(new URL('../public/assets/street/street.glb', import.meta.url)), J = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))) as { extras: { models: { n: string; b: number[] }[] } }; for (const m of J.extras.models) if (!boxes.has(m.n)) boxes.set(m.n, [{ name: m.n, box: m.b }]); }
+  if (!boxes) { boxes = new Map(); const b = gunzipSync(readFileSync(new URL('../public/assets/street/street.bin', import.meta.url))), J = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))) as { extras: { models: { n: string; b: number[] }[] } }; for (const m of J.extras.models) if (!boxes.has(m.n)) boxes.set(m.n, [{ name: m.n, box: m.b }]); }
   let g = groves.get(l); if (!g) { const w = plant(l, { shapes: boxes } as never); for (;;) { const r = w.next(); if (r.done) { const F = r.value.field; g = { data: F.data.slice(0, F.n * 16), flag: F.flag, shape: F.shape, n: F.n }; break; } } groves.set(l, g); } planted.of = l; planted.field = g; return l;
 }
 export interface Row { name: string; dist: number; near: number; far: number; share: number; small: number; off: number; hid: number; blind: number; wall: number; car: number; high: number; above: number; cuts: number; gap: number; jump: number; turn: number; stick: number; /** Share of the picture that is a wall nearer than 25 m, in the first 1.5 s; share of the time in which more than a third is a wall nearer than 12 m. */ front: number; boxed: number; ms: number; worst: number; dive: number; seat: number; look: number; at: number; total: number; why: string }
@@ -84,7 +92,7 @@ export function film(plan: Plan, trace: boolean): Row {
         for (const z of [-half, half]) for (const x of [-r, r]) for (const y of [-r, r]) { v.set(x, y, z).applyQuaternion(q).add(w).project(cam); if (v.z < 1) { lo = Math.min(lo, v.x); hi = Math.max(hi, v.x); } } const s = Math.max(0, (Math.min(hi, 1) - Math.max(lo, -1)) / 2); share.push(s); if (s < 0.12) small++; v.copy(w).project(cam); if (v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) off++;
         if ((1 - probe.ray(sim, p.x, p.y, p.z, w.x, w.y + 1, w.z)) * d > 5) { hid++; if (t - since < 1.5 && (1 - probe.ray(sim, p.x, p.y, p.z, hole.x, hole.y, hole.z)) * p.distanceTo(hole) > 5) blind++; } stick.push(Math.abs(wrap(Math.atan2(p.x - w.x, p.z - w.z) - (sim.aim ?? D.steer)))); above.push(p.y - w.y); }
       if (probe.roof(sim, p.x, p.y, p.z, 0.25) > -Infinity) { wall++; if (trace) console.log(`   ## wall +${(t - since).toFixed(2)}s eye=(${p.toArray().map((x) => x.toFixed(1))})`); } if (n % 3 === 0) { street.survey(sim.layout, sim, p.x, p.z, 14); if (street.top(p.x, p.y, p.z, 0) > -Infinity) car += 3; } high.push(p.y - probe.ground(p.x, p.z));
-      const T = Math.max(1e-3, t - lastCut); if (D.cut) { cuts++; if (cuts > 1) gap = Math.min(gap, T); lastCut = t; why.push(`${(t - since).toFixed(1)}:${(D as unknown as { crash: { why: string } }).crash.why}`); } else { const j = v.copy(p).sub(was).sub(dir.copy(w).sub(wreckWas)).length(); if (trace && j > 3) console.log(`   !! step ${j.toFixed(1)} at +${(t - since).toFixed(2)}s`); jump = Math.max(jump, j); turn.push((2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(wq)))) * D2) / dt); if (trace && turn[turn.length - 1] > 500) console.log(`   >> turn ${turn[turn.length - 1].toFixed(0)} deg/s at +${(t - since).toFixed(2)}s d=${d.toFixed(1)} v=${R.speed.toFixed(0)}`); }
+      const T = Math.max(1e-3, t - lastCut); if (D.cut) { cuts++; if (cuts > 1) gap = Math.min(gap, T); lastCut = t; why.push(`${(t - since).toFixed(1)}:${(D as unknown as { crash: { why: string } }).crash.why}`); } else { const j = Math.min(p.distanceTo(was), v.copy(p).sub(was).sub(dir.copy(w).sub(wreckWas)).length()); if (trace && j > 3) console.log(`   !! step ${j.toFixed(1)} at +${(t - since).toFixed(2)}s`); jump = Math.max(jump, j); turn.push((2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(wq)))) * D2) / dt); if (trace && turn[turn.length - 1] > 500) console.log(`   >> turn ${turn[turn.length - 1].toFixed(0)} deg/s at +${(t - since).toFixed(2)}s d=${d.toFixed(1)} v=${R.speed.toFixed(0)}`); }
       if (trace && (n % 12 === 1 || D.cut)) console.log(`   +${(t - since).toFixed(1)}s ts=${sim.timeScale.toFixed(2)} wreck=(${w.toArray().map((x) => x.toFixed(0))}) v=${R.speed.toFixed(0)} eye=(${p.toArray().map((x) => x.toFixed(1))}) d=${d.toFixed(1)} share=${((share[share.length - 1] ?? 0) * 100).toFixed(0)}% fov=${cam.fov.toFixed(0)} az=${(wrap(Math.atan2(p.x - w.x, p.z - w.z) - D.steer) * D2).toFixed(0)}${D.cut ? ' CUT ' + (D as unknown as { crash: { why: string } }).crash.why : ''}`);
     }
     was.copy(p); wq.copy(cam.quaternion); wreckWas.copy(w); if (!R.live && sim.sinceImpact > 0 && ++still > 60 * 14) break;

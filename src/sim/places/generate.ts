@@ -56,7 +56,7 @@ function quay(b: Builder, col: number, row: number): void {
 export function* generate(p: Place, land: LandField): Generator<void, PlaceLayout, void> {
   const b = new Builder(p, land), d = p.def, g = b.grid; let work = 0;
   p.dress(b); yield;
-  for (const k of d.kits) { KITS[k.kit](b, k); yield; }
+  for (const k of d.kits) { KITS[k.kit]!(b, k); yield; }
   for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
     const recipe = d.legend[b.letter(c, r)]; if (!recipe || b.claimed.has(c + g.cols * r)) continue; fill(b, recipe, c, r); if (++work % 14 === 0) yield;
   }

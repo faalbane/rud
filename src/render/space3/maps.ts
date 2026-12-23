@@ -45,7 +45,7 @@ export class Maps {
     const low = q.tier === 'low', high = q.tier === 'high' || q.tier === 'ultra', aniso = low ? 4 : 8, W = low ? 2048 : 4096, F = high ? 4096 : 2048;
     this.day = new Sheet(r, W, W / 2, 4, { srgb: true, wrap: 'x', aniso, fill: [60, 66, 50, 0] }); this.facts = new Sheet(r, F, F / 2, 4, { wrap: 'x', aniso, fill: [128, 128, 0, 180] });
     this.cloud = new Sheet(r, W, W / 2, 1, { wrap: 'x', aniso: 4, fill: [0] }); this.billow = new Sheet(r, 1024, 1024, 4, { wrap: 'xy', aniso: 4, fill: [128, 128, 128, 128] }); this.ground = new Sheet(r, 1024, 1024, 4, { wrap: 'xy', aniso, fill: [128, 128, 128, 128] });
-    const size = [high ? 2048 : 1024, low ? 1024 : 2048, low ? 1024 : 2048, high ? 2048 : 1024];
+    const size = [high ? 2048 : 1024, high ? 2048 : 1024, low ? 1024 : 2048, high ? 2048 : 1024];
     this.close = size.map((s, i) => ({ sheet: new Sheet(r, s, s, 4, { srgb: true, aniso, fill: [60, 66, 50, 128] }), of: 0, next: 0, on: 0, goal: 0, map: new THREE.Vector4(), km: [1024, 205, 41, 1024][i] }));
     try { if (typeof OffscreenCanvas === 'undefined') throw 0; this.worker = new Worker(new URL('./maps.worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<Made>) => { const f = this.wait.get(e.data.id); this.wait.delete(e.data.id); f?.(e.data); }; } catch { this.worker = null; }
     this.low = low; this.high = high;
@@ -55,7 +55,7 @@ export class Maps {
   private make(sheet: Sheet, parts: Part[], slopes?: number): Promise<Made> {
     const j: Job = { id: this.id++, w: sheet.w, h: sheet.h, channels: sheet.channels, parts: parts.map((p) => ({ ...p, url: new URL(DIR + p.url, location.href).href })), slopes }; for (const p of parts) if (!this.asked.includes(p.url)) this.asked.push(p.url);
     if (this.worker) { const w = this.worker; return new Promise((ok) => { this.wait.set(j.id, ok); w.postMessage(j); }); }
-    return compose(j, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true })!; }).catch((x) => ({ id: j.id, levels: [], bytes: 0, error: String(x) }));
+    return compose(j, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true })!; }).catch((x) => ({ id: j.id, levels: [], error: String(x) }));
   }
   /** File(s) into a texture; resolves when the last strip is on the card. */
   private async fill(sheet: Sheet, parts: Part[], slopes?: number, still: () => boolean = () => true): Promise<boolean> {
@@ -84,8 +84,8 @@ export class Maps {
   private async window(c: Close, n: number, row: Row | undefined): Promise<void> {
     if (!row) return; const still = () => c.next === n, made = this.make(c.sheet, [{ url: `${row.file}-day.webp`, to: 'rgb' }, { url: `${row.file}-coast.webp`, to: 'a' }]);
     while (c.on > 0 && still()) await new Promise((ok) => setTimeout(ok, 60)); const m = await made; if (!still()) return; if (m.error) { console.warn(`[space3] ${m.error}`); return; } // gone from the picture before the new one is written over it
-    c.of = 0; await new Promise<void>((done) => { this.up.push({ sheet: c.sheet, made: m, level: m.levels.length - 1, row: 0, done }); }); if (!still()) return;
-    c.sheet.open(); const [w, s, e, nn] = row.box, D = 180 / Math.PI; c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1;
+    const [w, s, e, nn] = row.box, D = 180 / Math.PI; c.of = 0; // opened by update() itself: a page that is being hurried along by a test does not come back here in time
+    this.up.push({ sheet: c.sheet, made: m, level: m.levels.length - 1, row: 0, done: () => { if (!still()) return; c.sheet.open(); c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1; } });
   }
   /** Once per frame: a few strips, and the fades. */
   update(dt: number, budget = STRIP): void {

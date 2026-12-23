@@ -9,7 +9,7 @@ import type { PlaceLayout } from '../../types.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
 import { KERB, Plots, townAt, wildY } from './height.ts';
-import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 
 const VERTEX = /* glsl */ `
 attribute vec4 aWhat; varying vec3 vW, vN; varying vec3 vK; flat varying float vPart;
@@ -17,13 +17,13 @@ ${HURT_GLSL}
 void main() { vec4 w = modelMatrix * vec4(position, 1.0); vPart = aWhat.w; vK = aWhat.xyz; if (vPart < 0.5 && uHurts > 0.5 && hurtEdge(w.xz, 2) < 0.99) w.y += dent(hurtLevel(w.xz, 2).a); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vW, vN, vK; flat varying float vPart; uniform int uStyle; uniform vec4 uRoad[6]; uniform int uRoads; uniform vec4 uRim; // metres from the middle: from 0 to 1 the picture of the Earth takes over
-${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}${GROUND_GLSL}
+${FILTER_GLSL}${MATERIAL_GLSL}${NOT_YET_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}${GROUND_GLSL}
 bool ice(vec4 l) { return l.b < 0.5 && dot(textureLod(tCover, vW.xz * uLand.x + 0.5, 0.0), vec4(1.0)) < 0.5; }
 void main() {
-  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN); int part = int(vPart + 0.5);
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y); vec3 N = normalize(vN); int part = int(vPart + 0.5); if (notYet(P)) discard;
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0), l = landAt(P); float shore = shoreOf(l), steep = length(N.xz) / max(N.y, 0.05);
   int la = M_concrete, lb = M_dirt; vec3 ta = vec3(1.0), tb = vec3(1.0), pc = vec3(0.74, 0.735, 0.71); vec2 pa = P, dax = dx, day = dy; float kb = 0.0, soft = 0.0, dark = 1.0, ro = 0.0, pk = 0.0, ao = 1.0, wall = 0.0, rim = 0.0, damp = 0.0;
-  if (part == 0) { Wild w = wild(P, l, steep, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; soft = w.soft; vec2 e = abs(P); float far = max(e.x, e.y); rim = max(smoothstep(uRim.x, uRim.y, far + (texture2D(tNoise, P / 610.0).r - 0.5) * 420.0 + (nB.g - 0.5) * 90.0), smoothstep(uRim.y - 40.0, uRim.y, far)); damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b);
+  if (part == 0) { Wild w = wild(P, l, steep, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; soft = w.soft; vec2 e = abs(P); float far = max(e.x, e.y); if (far > uRim.x - 260.0) rim = max(smoothstep(uRim.x, uRim.y, far + (textureLod(tNoise, P / 610.0, 1.0).r - 0.5) * 420.0 + (nB.g - 0.5) * 90.0), smoothstep(uRim.y - 40.0, uRim.y, far)); damp = smoothstep(0.6, -0.25, vW.y + 2.2 + (nA.r - 0.5) * 0.9) * (1.0 - l.b);
     for (int i = 0; i < uRoads; i++) { vec4 r = uRoad[i]; vec2 c = r.x < 0.5 ? P.yx : P; float x = abs(c.x - r.y), al = (c.y - r.z) * r.w; if (al < 0.0 || x > 9.5) continue; vec2 w = r.x < 0.5 ? fw.yx : fw; x += (nA.r - 0.5) * 0.35; // country roads go on to the horizon
       if (x < 7.1) { la = lb = ice(l) ? M_snow : M_asphaltOld; ta = tb = ice(l) ? vec3(0.78, 0.80, 0.84) : vec3(1.02); kb = 0.0; pk = ice(l) ? 0.0 : clamp(bar(x - 6.8, 0.06, w.x) + bar(x - (uStyle == 0 ? 0.165 : 0.0), 0.055, w.x) + bar(x - 3.43, 0.055, w.x) * dash(al, 12.0, 3.0, w.y), 0.0, 1.0); if (uStyle == 0 && x < 1.0) pc = vec3(0.62, 0.335, 0.03); } else if (!ice(l)) { float k = smoothstep(8.6, 7.8, x + (nA.g - 0.5) * 0.9); if (k > kb) { lb = M_gravel; tb = vec3(0.95, 0.88, 0.80); kb = k; soft = 0.0; } } } }
   else if (part == 1) { // quay wall: blocks of stone or cast concrete, green up to the high-water mark
