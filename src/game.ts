@@ -15,6 +15,7 @@ import { COND, loadFonts, PAINT, SANS } from './ui/fonts.ts';
 import { buzz } from './ui/buzz.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
+import { inkGrit } from './ui/invoice.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
 import { delivered, measured, spend, warmSome } from './ui/slam.ts';
 import { audioAssets, countAhead, createAudio, grave, loadAudioAssets, prepareAudio } from './audio/engine.ts';
@@ -79,7 +80,7 @@ export class Game implements GameHost, ReplayHost {
   private parked!: SimView; private last: Start = LAUNCH;
   private ctx!: FrameCtx; private events: SimEvent[] = NONE; private time = 0; private clock = 1; private wait = 0; private launched = 9; private asked = 0;
   private frozen = false; private raf = 0; private own = 0; private calm = 0; private heat = 0; private smudged = false; private auto: QualityTier = 'medium'; private ready = false; private physics: Promise<void> | null = null; private solid = false;
-  private shot = { score: 0, canvas: document.createElement('canvas'), at: 0, taken: false }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
+  private shot = { score: 0, canvas: document.createElement('canvas'), at: 0, taken: false, url: '' }; private inset = { t: 0, r: 0, b: 0, l: 0 }; private w = 1; private h = 1;
   private challenge: Challenge | null = null; /** The crash this page was opened with (#r=...): the menu keeps daring you to beat it. */ private linked: Challenge | null;
 
   constructor(private root: HTMLElement, private view: HTMLCanvasElement, private sheet: HTMLCanvasElement, private lobby: Lobby) { this.ink = sheet.getContext('2d')!; this.screens = lobby.screens; this.linked = lobby.link; }
@@ -181,7 +182,7 @@ export class Game implements GameHost, ReplayHost {
   // ── State machine ────────────────────────────────────────────────────────────────────────────
   private enter(to: State): void { this.state = to; document.documentElement.classList.toggle('crashing', to === 'crash'); const r = RULES[to]; this.input?.setEnabled(r.stick && !this.s?.feed); this.wait = 0; this.times.longest = 0; this.calm = 0; this.engine.governor.pause(); performance.mark(`rud:${to}`); }
   /** Nothing has happened yet. */
-  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.trip = -1; this.events = NONE; this.heat = this.shot.score = this.slack = this.halt = 0; this.awe = -1; this.shot.taken = false; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
+  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.trip = -1; this.events = NONE; this.heat = this.shot.score = this.slack = this.halt = 0; this.awe = -1; this.shot.taken = false; this.shot.url = ''; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
   private drop(): void { this.left = -9; this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; const counted = !s.feed && !this.frozen && !this.autopilot; this.left = counted ? 3 : -9; this.beatOf = home ? START.BEAT : START.AGAIN; if (home) this.director.launch(); else { this.director.reset('chase'); if (counted) this.director.close(START.AGAIN * 3); } this.launched = home || counted ? 0 : 9; poster.hide(0.25);
@@ -229,10 +230,13 @@ export class Game implements GameHost, ReplayHost {
     const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
     if (s.encore) { this.endReplay(); return; } const n = sim.place, replay = makeReplay(sim, s.name); if (!s.code) s.code = encodeReplay(replay);
     const best = prefs.own(classOf(sim.total))?.score ?? 0, bestHere = prefs.best(n)?.score, isBest = s.mine && sim.total > best; if (s.mine) prefs.keepBest(n, sim.total, sim.medal, s.code);
-    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: n, medal: sim.medal, ...(bestHere !== undefined && { bestHere }), still: this.shot.taken ? this.shot.canvas.toDataURL('image/jpeg', 0.86) : undefined };
+    const summary: RunSummary = { total: sim.total, damage: sim.damage, multiplier: sim.multiplier, stats: { ...sim.stats }, ledger: [...sim.ledger.values()], code: s.code, replay, isBest, best, mine: s.mine, name: s.name, place: n, medal: sim.medal, ...(bestHere !== undefined && { bestHere }), still: this.shot.taken ? this.photo() : undefined };
     this.summary = summary; this.enter('invoice'); this.screens.show('invoice', { summary, ...(this.challenge ? { challenge: this.challenge } : {}) });
   }
   summary: RunSummary | null = null;
+  private photo(): string { return (this.shot.url ||= this.shot.canvas.toDataURL('image/jpeg', 0.86)); }
+  /** What the bill needs besides numbers, done during the tour: once that is over, a whole screen has to appear in one picture. */
+  private *paper(s: Session): Work { yield; if (this.s === s && this.shot.taken) this.photo(); yield; inkGrit(); }
   /** What follows from what the simulation just did. */
   private follow(s: Session, dt: number): void {
     const { sim } = s, D = this.director, st = this.state;
@@ -241,7 +245,7 @@ export class Game implements GameHost, ReplayHost {
     }
     for (const e of this.events) if (e.t === 'arrive') { this.prepare(e.place); if (s.mine && e.place < 240) prefs.visit(e.place); performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
-    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, Math.min(10, 300 * dt)); /* a phone that draws 30 pictures a second has half as many to do it in */ if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; } } }
+    const over = settled(sim); if (over && (st === 'crash' || st === 'replay' || st === 'flight')) { this.wait += dt; if (sim.doom) { if (this.wait > 2.4) this.finish(); } else { D.prepareTour(sim, Math.min(10, 300 * dt)); /* a phone that draws 30 pictures a second has half as many to do it in */ if (this.wait > 0.55) { D.startTour(sim); this.enter('tour'); this.wait = 0.4; void this.stage.work.add('bill', 8, this.paper(s)).catch(() => {}); } } }
     else if (st === 'invoice' && s.encore && over && D.film && !D.tour && !sim.doom) { D.film = null; D.restOver(sim); }
     else if (st === 'tour' && !D.tour?.active) { this.wait -= dt; if (this.wait <= 0) this.finish(); }
   }
@@ -328,7 +332,7 @@ export class Game implements GameHost, ReplayHost {
     for (const e of this.events) this.heat += e.t === 'explosion' ? e.power * 1.2 * this.inView(e.pos) : e.t === 'cell' ? 0.12 * this.inView(e.pos) : e.t === 'cluster' ? Math.min(3, e.cells / 40) * this.inView(e.pos) : e.t === 'boom' ? 4 * this.inView(e.pos) : e.t === 'impact' ? 4 : 0;
     if (S.at > 0 || this.heat < Math.max(1.5, S.score * 1.15)) return;
     S.score = this.heat; S.at = 0.7; const c = S.canvas, w = 960, h = 540, { width: W, height: H } = this.view, asp = W / H, lit = asp < 1.2 ? 1 : 1 - this.engine.post.bars * Math.max(0, 1 - asp / 2.2) /* without the black bars, see post.ts */, k = Math.max(w / W, h / (H * lit)), cw = Math.round(w / k), ch = Math.round(h / k);
-    this.engine.snap.take({ x: (W - cw) >> 1, y: (H - ch) >> 1, w: cw, h: ch }, w, h, (i) => { if (c.width !== w) { c.width = w; c.height = h; } c.getContext('2d', PAINT)!.putImageData(i, 0, 0); S.taken = true; });
+    this.engine.snap.take({ x: (W - cw) >> 1, y: (H - ch) >> 1, w: cw, h: ch }, w, h, (i) => { if (c.width !== w) { c.width = w; c.height = h; } c.getContext('2d', PAINT)!.putImageData(i, 0, 0); S.taken = true; S.url = ''; });
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────────────────────────

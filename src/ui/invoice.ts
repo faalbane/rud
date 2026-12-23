@@ -45,6 +45,8 @@ function speedOf(v: number, place: number, doom: boolean): string {
   return z.endsWith('km') ? `${commas(v * 3.6)} km/h in a ${z.slice(0, 2)} zone` : `${commas(v * 2.23694)} mph in a ${z} zone`;
 }
 
+/** (toLocaleDateString first loads a calendar of all the world, 10 ms on a phone, in the picture in which the bill appears.) */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Same labels are billed together; the big tickets come first, then a couple of rows that are there purely to hurt. */
 export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): InvoiceModel {
   type Row = InvoiceRow & { /** How much its remark is worth: the paper has no room for all of them. */ grade: number };
@@ -63,7 +65,7 @@ export function invoiceModel(s: RunSummary, maxRows = 9, date = new Date()): Inv
   const noted = rows.filter((r) => r.note).sort((a, b) => b.grade - a.grade || b.value - a.value); for (const r of noted.slice(Math.ceil(maxRows * 0.6))) r.note = undefined;
   const hex = h.toString(16).toUpperCase().padStart(8, '0'), v = s.stats.impactSpeed, at = cap(publicPlace(s.stats.impactPlace || 'Unknown')), town = placeInfo(s.place)?.name;
   return {
-    claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: '2-digit' }),
+    claim: `RUD-${hex.slice(0, 4)}-${hex.slice(4)}`, date: `${MONTHS[date.getMonth()]} ${String(date.getDate()).padStart(2, '0')}, ${date.getFullYear()}`,
     holder: /^(ANON)?$/.test(s.name.trim()) ? 'Uninsured driver' : s.name.trim(), place: doom ? 'Classified' : at, town: doom || !town || at.includes(town) || at.length + town.length > 30 ? '' : `, ${town}`, speed: speedOf(v, s.place, doom),
     rows, rest: { count: left.reduce((n, r) => n + r.qty, 0), value: Math.max(0, s.damage - rows.reduce((n, r) => n + r.value, 0)) },
     subtotal: s.damage, multiplier: s.multiplier, total: s.total, rank: rankFor(s.total), hash: h, scale: scaleOf(s),
@@ -154,8 +156,8 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
 }
 
 let grit: HTMLCanvasElement | null = null;
-/** Worn-ink mask: white with blotches knocked out. */
-function inkGrit(): HTMLCanvasElement {
+/** Worn-ink mask: white with blotches knocked out. 1,500 of them: whoever knows that a stamp will be needed asks for it beforehand. */
+export function inkGrit(): HTMLCanvasElement {
   if (grit) return grit;
   const c = document.createElement('canvas'); c.width = 320; c.height = 160; const g = c.getContext('2d', PAINT)!; g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 160); g.globalCompositeOperation = 'destination-out'; let x = 7;
   const r = () => { x = Math.imul(x ^ (x >>> 13), 0x5bd1e995) >>> 0; x ^= x << 7; x >>>= 0; return x / 4294967296; };
