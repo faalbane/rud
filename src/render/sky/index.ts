@@ -15,7 +15,7 @@ import url from './sky.webp?url';
 const TILE = 6144, BASE = 1250, TALL = 600, FLOORS = 16;
 const VERT = /* glsl */ `in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vD; out vec2 vP;
 void main() { vP = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); vD = transpose(mat3(viewMatrix)) * vec3(position.x / projectionMatrix[0][0], position.y / projectionMatrix[1][1], -1.0); }`;
-const FRAG = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D;
+const FRAG = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D;
 #define texture2D texture
 in vec3 vD; in vec2 vP; out highp vec4 oC; uniform float uPart, uFloor; uniform sampler2D tHigh; uniform sampler3D tFine, tLit; uniform vec3 cameraPosition, uGround, uSH[9]; uniform vec4 uPlanet; ${AIR_GLSL}${CLOUD_GLSL}${CODE_GLSL}${DEPTH_GLSL}
 float h31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }

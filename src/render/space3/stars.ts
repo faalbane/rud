@@ -13,7 +13,7 @@ export function makeStars(count: number, shared: Record<string, THREE.IUniform>)
   for (let i = 0; i < count; i++) {
     const z = r() * 2 - 1, a = r() * Math.PI * 2, k = Math.sqrt(1 - z * z), band = i % 2 === 0; v.set(k * Math.cos(a), z, k * Math.sin(a));
     if (band) { v.addScaledVector(POLE, v.dot(POLE) * (Math.pow(r(), 2.2) * 0.55 - 1)); if (v.dot(CORE) < 0 && r() < 0.45) v.addScaledVector(CORE, -1.6 * v.dot(CORE)); v.normalize(); }
-    const flux = Math.min(9, (band ? 0.030 : 0.042) * Math.pow(Math.max(r(), 1e-5), -0.72)), t = r(), c = t < 0.10 ? [1, 0.66, 0.42] : t < 0.30 ? [1, 0.85, 0.68] : t < 0.70 ? [1, 0.97, 0.95] : [0.70, 0.81, 1];
+    const flux = Math.min(14, (band ? 0.055 : 0.080) * Math.pow(Math.max(r(), 1e-5), -0.72)), t = r(), c = t < 0.10 ? [1, 0.66, 0.42] : t < 0.30 ? [1, 0.85, 0.68] : t < 0.70 ? [1, 0.97, 0.95] : [0.70, 0.81, 1];
     pos.set([v.x, v.y, v.z], i * 3); col.set([c[0], c[1], c[2], flux], i * 4);
   }
   const g = new THREE.BufferGeometry(), px = { value: 1 }; g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aStar', new THREE.BufferAttribute(col, 4));

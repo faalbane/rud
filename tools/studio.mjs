@@ -33,10 +33,10 @@ const measure = async () => {
 let failed = 0; const table = [];
 for (const p of list) {
   if (Date.now() - T0 > LIMIT) { say(`out of time, skipped: ${p.page}`); failed++; continue; }
-  const cx = await browser.newContext({ viewport: { width: p.w ?? 1440, height: p.h ?? 789 }, deviceScaleFactor: p.dpr ?? 2, isMobile: !!p.phone && kind !== 'webkit', hasTouch: !!p.phone }), page = await cx.newPage(); page.on('pageerror', (e) => say('PAGE ERROR', String(e.stack ?? e).slice(0, 600))); page.on('console', (m) => { const t = m.text(); if (/FAILED|missing|ready|error|studio/i.test(t) || m.type() === 'error') say('page:', t.slice(0, 500)); });
+  const cx = await browser.newContext({ viewport: { width: p.w ?? 1440, height: p.h ?? 789 }, deviceScaleFactor: p.dpr ?? 2, isMobile: !!p.phone && kind !== 'webkit', hasTouch: !!p.phone }), page = await cx.newPage(); let broke; const dead = new Promise((_, no) => { broke = no; }); dead.catch(() => 0); page.on('pageerror', (e) => { say('PAGE ERROR', String(e.stack ?? e).slice(0, 600)); setTimeout(() => broke(new Error('the page broke before it was ready')), 12000); }); page.on('console', (m) => { const t = m.text(); if (/FAILED|missing|ready|error|studio/i.test(t) || m.type() === 'error') say('page:', t.replace(/\s*\n\s*/g, ' | ').slice(0, 900)); });
   await cx.route((u) => !/^(localhost|127\.0\.0\.1)$/.test(new URL(u).hostname), (r) => r.abort()); // nothing leaves the machine
   try {
-    const t = Date.now(); await page.goto(`http://localhost:${port}${p.page}`, { waitUntil: 'commit', timeout: 60000 }); await page.waitForFunction(p.ready ?? 'window.__ready === true', null, { timeout: 240000, polling: 100 }); say(`${p.page} ready in ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    const t = Date.now(); await page.goto(`http://localhost:${port}${p.page}`, { waitUntil: 'commit', timeout: 60000 }); await Promise.race([dead, page.waitForFunction(p.ready ?? 'window.__ready === true', null, { timeout: 240000, polling: 100 })]); say(`${p.page} ready in ${((Date.now() - t) / 1000).toFixed(1)} s`);
     for (const s of p.shots) {
       if (Date.now() - T0 > LIMIT) { say('out of time, skipped:', s.name); failed++; continue; }
       try {

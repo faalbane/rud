@@ -9,9 +9,9 @@ import { basisAt, DEG, smooth } from './geo.ts';
 import { SPOTS, spotOf } from './places.ts';
 
 const S = basisAt(GLOBE.START[0], GLOBE.START[1]);
-/** Over the launch point: 27 degrees up in the south-west. The first picture looks north by west (director/chase.ts), so the light comes over its left shoulder and the edge of the night crosses the horizon on its right. */
+/** Over the launch point: 25 degrees up in the south-west. The first picture looks north by west (director/chase.ts), so the light comes over its left shoulder and the edge of the night crosses the horizon on its right. */
 const at = (el: number, az: number): Vec3 => { const h = Math.cos(el * DEG), e = Math.sin(az * DEG) * h, n = Math.cos(az * DEG) * h, u = Math.sin(el * DEG); return [0, 1, 2].map((i) => S.e[i] * e + S.n[i] * n + S.u[i] * u) as Vec3; };
-export const START_SUN = at(27, 205), START_UP = S.u;
+export const START_SUN = at(25, 232), START_UP = S.u;
 /** Above it all: hard sun, black sky, and from below the light of the day side. */
 export const SPACE: LightPreset = { ...PRESETS.space, exposure: 1.1 };
 export class GlobeLight {

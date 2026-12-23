@@ -40,8 +40,8 @@ void main() {
   vec3 view = vec3(0.0), L = vec3(0.0);
   for (int i = 0; i < N; i++) {
     vec3 p = vec3(0.0, ro, 0.0) + d * (t0 + (float(i) + 0.5) * ds); float r = length(p), h = max(r - ER, 0.0), c = dot(p, sun) / r, dr = exp(-h / HR), dm = exp(-h / HM);
-    vec3 ext = BR * dr + vec3(BM * 1.1 * dm) + BO * max(0.0, 1.0 - abs(h - 25.0) / 15.0), seen = exp(-view - ext * ds * 0.5), T = seen * exp(-depth(h, c)); view += ext * ds;
-    float day = smoothstep(-0.20, 0.25, c); vec3 twice = mix(vec3(0.004, 0.007, 0.010), vec3(0.10, 0.115, 0.13), 1.0 - exp(-view.g * 1.5)) * day * day * seen; // light scattered more than once: little in thin air, most of it where the eye looks through hundreds of kilometres
+    vec3 ext = BR * dr + vec3(BM * 1.1 * dm) + BO * max(0.0, 1.0 - abs(h - 25.0) / 15.0), seen = exp(-view - ext * ds * 0.5), sunny = exp(-depth(h, c)), T = seen * sunny; view += ext * ds;
+    float day = smoothstep(-0.20, 0.25, c); vec3 twice = mix(vec3(0.004, 0.007, 0.010), vec3(0.10, 0.115, 0.13), 1.0 - exp(-view.g * 1.5)) * day * seen * sqrt(sunny) * vec3(1.05, 1.12, 1.25); // light scattered more than once: little in thin air, most of it where the eye looks through hundreds of kilometres
     L += ds * ((BR * dr * pr + vec3(BM * dm * pm)) * T + (BR * dr + vec3(BM * dm)) * twice);
   }
   pc_fragColor = vec4(L, dot(exp(-view), vec3(0.3, 0.45, 0.25)));

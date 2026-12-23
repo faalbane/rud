@@ -1,7 +1,7 @@
 /** Shaders of the vehicles. One vertex shader for all three programs: where a vehicle is, how it has been bent, which parts hang or are gone. */
 
 /** Numbers of a material's kind, see tools/cars/mats.py. */
-const KINDS = ['PLAIN', 'PAINTED', 'GLASSY', 'LENSY', 'HEADL', 'TAILL', 'TURN', 'BEACON', 'SKIN', 'TYRE', 'MESH', 'INSIDE', 'STRIPE', 'REVERSE', 'SCREENY', 'BAG'].map((k, i) => `#define K_${k} ${i}`).join('\n');
+const KINDS = ['PLAIN', 'PAINTED', 'GLASSY', 'LENSY', 'HEADL', 'TAILL', 'TURN', 'BEACON', 'SKIN', 'TYRE', 'MESH', 'INSIDE', 'STRIPE', 'REVERSE', 'SCREENY', 'BAG', 'SEAM'].map((k, i) => `#define K_${k} ${i}`).join('\n');
 
 export const VERTEX = /* glsl */ `
 #include <batching_pars_vertex>
@@ -84,11 +84,11 @@ void main() {
   // ── what it is made of ──
   uint rgb = uint(c2.z); vec3 paint = vec3(float((rgb >> 16) & 255u), float((rgb >> 8) & 255u), float(rgb & 255u)) / 255.0; paint *= paint * (paint * 0.305306011 + 0.682171111) + 0.012522878;
   vUv = aUv; if (kind == K_SKIN && A.b < 0.95 && A.r > 0.99) { float k = floor(seed * 3.999); vUv = k > 2.5 ? vec2(0.002, 0.127) : aUv + vec2(0.0, k * 0.125); } // three firms, or none
-  vA = vec4(kind == K_PAINTED || (kind == K_SKIN && A.r > 0.99) ? paint : A.rgb, A.w); vB = vec4(B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
+  vA = vec4(kind == K_PAINTED || kind == K_SEAM || (kind == K_SKIN && A.r > 0.99) ? paint : A.rgb, A.w); vB = vec4(B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
   if (slot >= 0) { brake = bR.x; blink = bR.y; on *= bR.z; } else { if (mode == 2) brake = sin(t * (0.25 + 0.3 * seed) + seed * 60.0) > -0.35 ? 1.0 : 0.0; if (mode == 0) on = 0.0; if (mode == 1 && fract(seed * 17.0) < 0.05) blink = right == (fract(seed * 31.0) < 0.5) && fract(t * 1.4 + seed) < 0.5 ? 1.0 : 0.0; if (c3.x > 0.5) blink = max(blink, c3.x > 1.5 ? 1.0 : 0.0); }
-  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, aInfo.z / 255.0, gHit, along); if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
+  vL = vec4(brake, blink, on, slot >= 0 ? (o.z < 0.0 ? mod(bR.w, 2.0) : floor(bR.w * 0.5)) : 0.0); vW = w; vN = n; vO = o; vS = vec4(aPos.w, aInfo.z / 255.0, gHit, along); if (burnt > 0.4) vC.z = 1.0; else if (part == 20) vC.z = bS.x > 0.75 ? vC.z : min(vC.z, 0.43); // laminated: a windscreen goes white before it goes
   #endif
 }`;
 
@@ -101,7 +101,8 @@ void main() {
   Surf s = rudSurf(vA.rgb, N); s.rough = vA.w; s.metal = vB.x; s.coat = vB.y; s.ao = vS.y; float near = 1.0 - smoothstep(14.0, 40.0, dist), seed = vB.w;
   vec3 a = abs(vN); vec2 uv = a.x > max(a.y, a.z) ? vO.zy : a.y > a.z ? vO.xz : vO.xy; vec3 grit = texture2D(tGrit, uv * 0.55 + seed).rgb;
   if (inner && kind == K_PAINTED) { s.albedo = vec3(0.035); s.rough = 0.8; s.coat = 0.0; s.ao *= 0.6; } // the back of the sheet metal: lining, sound proofing
-  else if (kind == K_PAINTED) { s.albedo *= 1.0 + (texture2D(tGrit, uv * 9.0).g - 0.5) * 0.5 * near * smoothstep(0.02, 0.2, dot(vA.rgb, vec3(0.33))); }
+  else if (kind == K_PAINTED && fract(seed * 11.7) > 0.35) { float light = dot(vA.rgb, vec3(0.33)); s.metal = 0.45; s.rough = 0.40; s.albedo *= 1.1 + (texture2D(tGrit, uv * 9.0).g - 0.5) * 0.7 * (1.0 - smoothstep(3.0, 9.0, dist)) * smoothstep(0.01, 0.1, light); } // two of three are metallic: the flakes show from close by
+  else if (kind == K_SEAM) { s.albedo = mix(vec3(0.004), vA.rgb * 0.7, smoothstep(2.0, 11.0, dist) * 0.72); s.coat = 0.5; s.rough = 0.6; }
   else if (kind == K_TYRE) { float r = vUv.y, tread = step(0.40, r) * step(r, 0.66); s.albedo *= 0.8 + 0.5 * grit.r; s.albedo *= 1.0 - tread * 0.7 * step(0.5, fract(vUv.x * 64.0 + abs(r - 0.53) * 9.0)) * near; }
   else if (kind == K_MESH) { vec2 q = vO.xy * vec2(46.0, 80.0); q.x += step(1.0, mod(q.y, 2.0)) * 0.5; vec2 f = abs(fract(q) - 0.5); float hole = smoothstep(0.42, 0.34, max(f.x, f.y)); s.albedo = mix(vec3(0.03), vec3(0.002), hole * near); s.rough = 0.4; s.ao *= mix(1.0, 0.3, hole * near); }
   else if (kind == K_STRIPE) { float k = floor(seed * 31.99); s.albedo = texture2D(tSkin, (vUv + vec2(mod(k, 8.0), floor(k / 8.0))) * vec2(0.125, 0.03125)).rgb; }
@@ -111,11 +112,13 @@ void main() {
   if (kind == K_HEADL) s.emit += vec3(9.0, 8.6, 7.6) * vL.z * lamp; else if (kind == K_TAILL) { vec2 f = fract(vO.xy * 60.0); s.albedo *= 0.75 + 0.5 * f.x * near; s.emit += vec3(1.6, 0.05, 0.02) * (vL.x * 1.2 + vL.z * 0.35) * lamp; } else if (kind == K_TURN) s.emit += vec3(2.4, 0.85, 0.05) * vL.y * lamp;
   else if (kind == K_BEACON) { float f = fract(uTime * 1.9 + seed), on = vO.x < 0.0 ? step(f, 0.5) : step(0.5, f); s.emit += vA.rgb * 22.0 * on * step(0.25, fract(f * 6.0)) * step(0.5, vL.y + step(0.02, vC.x)) * (1.0 - smoothstep(0.5, 0.7, vC.x)) * (1.0 - vC.y); }
   // road dirt from below, dust from above
-  if (!inner && kind != K_INSIDE) { float low = smoothstep(0.62, 0.12, vO.y + (grit.r - 0.5) * 0.35) * (0.25 + 0.75 * fract(seed * 3.7)), top = smoothstep(0.75, 1.0, vN.y) * 0.10 * grit.r, d = clamp(low * 0.75 + top, 0.0, 0.85); s.albedo = mix(s.albedo, vec3(0.13, 0.112, 0.09), d); s.rough = mix(s.rough, 0.9, d); s.coat *= 1.0 - d; s.metal *= 1.0 - d; }
+  if (!inner && kind != K_INSIDE) { float low = smoothstep(0.62, 0.12, vO.y + (grit.r - 0.5) * 0.35) * (0.25 + 0.75 * fract(seed * 3.7)), top = smoothstep(0.75, 1.0, vN.y) * (0.035 + 0.05 * grit.g) * (0.4 + 1.2 * fract(seed * 5.3)), d = clamp(low * 0.75 + top, 0.0, 0.85); s.albedo = mix(s.albedo, vec3(0.13, 0.112, 0.09), d); s.rough = mix(s.rough, 0.9, d); s.coat *= 1.0 - d; s.metal *= 1.0 - d; }
   float hit = vS.z; if (hit > 0.02 && !inner) { // scratched to the primer and to the metal, creases catch the light
-    float e = hit * 1.15 + grit.g * 0.55 - 0.72, primer = smoothstep(0.0, 0.08, e), bare = smoothstep(0.16, 0.24, e); if (kind == K_PAINTED) { s.albedo = mix(mix(s.albedo, vec3(0.25, 0.235, 0.22), primer), vec3(0.42), bare); s.metal = mix(s.metal, 1.0, bare); s.coat *= 1.0 - primer; s.rough = mix(s.rough, 0.42, primer); }
-    float h = texture2D(tGrit, uv * 0.9 + 0.37).b; vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); s.normal = normalize(abs(det) * N - g * 0.035 * hit * near); }
-  float b = vC.y; if (b > 0.02) { float m = smoothstep(0.0, 0.25, b * 1.25 - grit.r * 0.45), rust = smoothstep(0.55, 0.95, b + grit.g * 0.35 - 0.25), ash = smoothstep(0.62, 0.8, grit.r + 0.35 * smoothstep(0.5, 1.0, N.y) - 0.25) * smoothstep(0.6, 0.95, b); vec3 c = mix(vec3(0.012, 0.011, 0.010), vec3(0.17, 0.062, 0.026) * (0.5 + grit.r), rust * step(float(kind == K_TYRE), 0.5)); c = mix(c, vec3(0.30, 0.285, 0.27), ash * 0.6); s.albedo = mix(s.albedo, c, m); s.rough = mix(s.rough, 0.95, m); s.metal *= 1.0 - m; s.coat *= 1.0 - m; }
+    float h = texture2D(tGrit, uv * 0.9 + 0.37).b, streak = texture2D(tGrit, uv * vec2(0.11, 1.7) + 0.2).g; // streaks along the car, chips, and the paint cracks off where the sheet is folded
+    s.coat *= 1.0 - 0.75 * smoothstep(0.2, 0.7, hit); s.rough = mix(s.rough, 0.62, smoothstep(0.2, 0.7, hit) * float(s.metal < 0.9)); float e = min(hit, 0.72) * 0.72 + max(grit.g, streak) * 0.72 + (1.0 - h) * 0.17 * hit - 0.90, primer = smoothstep(0.0, 0.05, e), bare = smoothstep(0.13, 0.20, e); if (kind == K_PAINTED) { s.albedo = mix(mix(s.albedo, vec3(0.20, 0.188, 0.175), primer), vec3(0.30), bare); s.metal = mix(s.metal * (1.0 - primer), 0.8, bare); s.coat *= 1.0 - primer; s.rough = mix(mix(s.rough, 0.68, primer), 0.5, bare); } vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); s.normal = normalize(abs(det) * N - g * 0.035 * hit * near); }
+  float b = vC.y; if (b > 0.02) { float big = texture2D(tGrit, uv * 0.17 + seed * 3.1).r, m = smoothstep(0.0, 0.25, b * 1.25 - grit.r * 0.45), up = smoothstep(0.3, 0.9, N.y), hot = smoothstep(0.5, 0.95, b), bare = float(kind == K_PAINTED); // soot first; where it burnt longest the metal is bare: rust on the sides, pale and chalky on top
+    float rust = hot * bare * smoothstep(0.34, 0.56, big * 0.7 + grit.r * 0.45 - up * 0.10 - smoothstep(0.45, 0.15, vO.y) * 0.3), pale = hot * bare * smoothstep(0.46, 0.66, texture2D(tGrit, uv * 0.31 + 0.43).r * 0.7 + grit.r * 0.3 + up * 0.14);
+    vec3 c = mix(vec3(0.011, 0.010, 0.0095) * (0.6 + grit.r), mix(vec3(0.050, 0.021, 0.012), vec3(0.21, 0.082, 0.032), grit.r * grit.r + grit.g * 0.3), rust); c = mix(c, vec3(0.27, 0.255, 0.24) * (0.65 + 0.6 * grit.r), pale * 0.85); s.albedo = mix(s.albedo, c, m); s.rough = mix(s.rough, 0.95, m); s.metal *= 1.0 - m; s.coat *= 1.0 - m; }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }`;
 
@@ -125,7 +128,7 @@ ${KINDS}
 varying vec3 vW, vN, vO; varying vec4 vS; varying vec2 vUv; flat varying vec4 vA, vB, vC, vL; uniform sampler2D tGrit; uniform float uTime;
 void main() {
   int kind = int(vB.z + 0.5);
-  if (vB.z < 0.5) { vec2 q = abs(vUv * 2.0); float k = (1.0 - smoothstep(0.55, 1.0, length(max(q - 0.35, 0.0)) / 0.65 * 1.0)); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.72 * k * k * vS.w); return; }
+  if (vB.z < 0.5) { vec2 q = abs(vUv * 2.0); float k = 1.0 - smoothstep(0.10, 1.0, length(max(q - 0.62, 0.0)) / 0.38); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.62 * k * k * vS.w); return; }
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); if (dot(N, V) < 0.0) N = -N; float nv = max(dot(N, V), 0.0), F = 0.04 + 0.96 * pow(1.0 - nv, 5.0), broken = vC.z; vec3 grit = texture2D(tGrit, (abs(vN.x) > 0.6 ? vO.zy : vO.xy) * 1.4 + vB.w).rgb;
   float tint = kind == K_LENSY ? 0.06 : vA.x < 0.01 ? 0.88 : 0.30; vec3 body = kind == K_LENSY ? vec3(0.3) : vec3(0.012, 0.016, 0.015); float milk = 0.0;
   if (broken > 0.01) { float gone = smoothstep(0.45, 0.8, broken) * 1.4 - grit.g * 0.4, rim = vS.x; if (gone > 0.3 && rim > 0.018 + 0.05 * grit.g * grit.r) discard; float web = smoothstep(0.35, 0.75, grit.g + broken * 0.5); milk = web * smoothstep(0.0, 0.3, broken) * 0.75; }
