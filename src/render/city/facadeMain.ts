@@ -1,5 +1,8 @@
 /** GLSL: composition of each building style, roofs and broken cross-sections, plus the entry point rudShade(). */
+import { ART_GLSL } from './structTextures.ts';
+
 export const FACADE_MAIN = /* glsl */ `
+${ART_GLSL}
 #define ON(set, bit) ((((set) >> (bit)) & 1) == 1)
 vec2 slopeN; // facade-plane drift per metre of depth
 
@@ -46,19 +49,19 @@ void wallFacade() {
   if (mully > 1.0) inner *= 1.0 - lines(pq.y * mully, 0.36 * fy * mully, pw.y * mully) * span(pq.y, 0.5 / mully, 1.0 - 0.5 / mully, pw.y);
   else if (mully > 0.0) inner *= 1.0 - span(pq.y, mully - 0.5 * fy, mully + 0.5 * fy, pw.y);
   vec4 r = hh4(int(id.x), int(id.y) + (gnd ? 500 : 0), gSid * 8 + gFace);
-  float broken = step(r.y, gDmg * 0.95) * step(0.02, gDmg);
+  vec2 sm = shattered(pq * ps, ps, r, gHurt ? dmgAt((id + 0.5) * vec2(bay, fh)) : 0.0); float broken = sm.y;
   vec3 rad; float rw = bay, rh = fh - 0.25;
-  if (gnd && gk != 3) { rad = shopfront(vec2(q.x * bay, q.y * fh), vec3(bay, fh, 5.5), id, gk); if (broken > 0.0) rad *= 0.12; }
+  if (gnd && gk != 3) { rad = shopfront(vec2(q.x * bay, q.y * fh), vec3(bay, fh, 5.5), id, gk); rad *= 1.0 - 0.8 * broken; }
   else {
     vec4 wt = winTex(vec2(U, V), w); float lit = (g.y < 0.5 ? wt.r : wt.g) * g.z; if (g.y > 0.5) wt.b = 0.18 + 0.5 * wt.b * wt.b;
     vec2 rp = vec2(q.x * bay, q.y * fh);
     rad = pane(rp, vec3(rw, rh, 4.2 + 2.0 * r.z), id + (gnd ? 77.0 : 0.0), wt, lit, g.x, c8.rgb, 0.016, broken);
   }
-  float gl = glass * inner, frame = glass - gl; vec3 fcol = kind == 5 ? vec3(0.72) : gnd ? vec3(0.045) : c9.rgb;
+  float gl = glass * inner, frame = glass - gl, white = sm.x * (1.0 - sm.y); rad = mix(rad, milky(rad), white); vec3 fcol = kind == 5 ? vec3(0.72) : gnd ? vec3(0.045) : c9.rgb;
   // night lamp pools on the pavement wall
-  vec3 alb = wall * (1.0 - open) + rev * reveal + fcol * frame + vec3(0.012) * gl;
+  vec3 alb = wall * (1.0 - open) + rev * reveal + fcol * frame + mix(vec3(0.012), vec3(0.62, 0.70, 0.72), white) * gl;
   S.emi += rad * gl; S.alb = alb; float gg = gl;
-  S.rough = mix(S.rough, 0.07, gg); S.metal *= 1.0 - open; S.env *= 1.0 - gg; S.n = normalize(mix(vec3(0.0, 0.0, 1.0), S.n, gg)); S.h -= open * min(rv, 0.05);
+  S.rough = mix(S.rough, mix(0.07, 0.55, white), gg); S.metal *= 1.0 - open; S.env *= 1.0 - gg * (1.0 - white); gWin = open; S.n = normalize(mix(vec3(0.0, 0.0, 1.0), S.n, gg)); S.h -= open * min(rv, 0.05);
   S.ao *= 1.0 - 0.45 * reveal; S.sun *= 1.0 - 0.8 * reveal - 0.35 * frame;
   if (gnd && gk == 1) S.emi += alb * lampColor(r.y) * 0.5 * exp(-abs(y - 3.7) * 1.4) * (1.0 - glass) * mains(0.3, 0.0);
 }
@@ -72,7 +75,7 @@ void curtainWall() {
   vec2 fin = fins(U, 0.5 * m.z / mod1, lobby ? 0.3 : c8.w, mod1, slopeN.x, wx);
   float span0 = pulse(V, 0.0, sp, wy), tr = lines(V, 0.032 / fh, wy) + lines(V - sp, 0.026 / fh, wy);
   if (lobby) tr = lines(V * 2.0, 0.04 / fh, wy * 2.0);
-  vec2 id = floor(vec2(U, V)); vec4 r = hh4(int(id.x), int(id.y), gSid * 8 + gFace); float broken = step(r.y, gDmg * 0.95) * step(0.02, gDmg);
+  vec2 id = floor(vec2(U, V)); vec4 r = hh4(int(id.x), int(id.y), gSid * 8 + gFace); vec2 sm = shattered(vec2(fract(U) * mod1, fract(V) * fh), vec2(mod1, fh), r, gHurt ? dmgAt((id + 0.5) * vec2(mod1, fh)) : 0.0); float broken = sm.y, white = sm.x * (1.0 - sm.y);
   vec3 rad;
   if (lobby) rad = shopfront(fract(vec2(U, V)) * vec2(mod1, fh), vec3(mod1, fh, 7.5), id, 2) * mix(1.0, 0.12, broken);
   else {
@@ -81,9 +84,10 @@ void curtainWall() {
     vec4 rt = winTex(vec2(U, V) / vec2(rm, 1.0), vec2(wx / rm, wy)); float lit = mix(rt.r, wt.r, 0.35) * g.z; wt.b = rt.b;
     rad = pane(rp, vec3(rm * mod1, fh - 0.15, 5.0 + 2.0 * r.z), id, wt, lit * (1.0 - span0), g.x, c8.rgb, 0.011, broken);
     vec3 box = c8.rgb * 0.10 + 0.006; // spandrel: same coat, dull back panel
-    rad += (box - 0.0) * span0 * 0.25;
+    rad += box * span0 * 0.25;
   }
-  float solid = 0.0; vec3 alb = vec3(0.012);
+  rad = mix(rad, milky(rad), white);
+  float solid = 0.0; vec3 alb = mix(vec3(0.012), vec3(0.62, 0.72, 0.75), white); alb = mix(alb, vec3(0.34, 0.31, 0.24) * (0.5 + 0.6 * noiseAt(gUV * 0.4).g), broken * span0); gWin = 1.0; // behind a lost spandrel: insulation
   if (gVar == 2 && !lobby) { solid = span0; alb = mix(alb, metal * (0.85 + 0.3 * r.x) * (1.0 - 0.5 * lines(U, 0.01, wx)), solid); }
   if (gVar == 3) { // white megaframe every structural bay
     float fr = max(lines(gUV.x / gCw, 0.055, gFp.x / gCw), lines(y / gSz.y, 0.055, gFp.y / gSz.y)); vec2 dd = fins(gUV.x / gCw, 0.055, 0.5, gCw, slopeN.x, gFp.x / gCw); solid = max(max(solid, fr), dd.x); alb = mix(alb, metal * (0.8 + 0.3 * noiseAt(gUV * 0.05).r), solid); fin *= 0.35; S.ao *= 1.0 - 0.3 * dd.y;
@@ -91,14 +95,14 @@ void curtainWall() {
   }
   float lineCov = clamp(tr, 0.0, 1.0) * (1.0 - fin.x) * (1.0 - fin.y), cov = clamp(fin.x + fin.y + lineCov, 0.0, 1.0) * (1.0 - solid);
   vec3 mcol = (metal * fin.x + metal * 0.55 * fin.y + metal * 0.7 * lineCov) / max(fin.x + fin.y + lineCov, 1e-3);
-  S.emi += rad * (1.0 - cov) * (1.0 - solid); S.alb = mix(alb, mcol, cov); S.rough = mix(mix(0.06, 0.4, solid), 0.35, cov); S.metal = 0.5 * cov + 0.4 * solid; S.env *= max(cov, solid); S.h += fin.x * 0.04;
+  S.emi += rad * (1.0 - cov) * (1.0 - solid); S.alb = mix(alb, mcol, cov); S.rough = mix(mix(mix(0.06, 0.5, max(white, broken)), 0.4, solid), 0.35, cov); S.metal = 0.5 * cov + 0.4 * solid; S.env *= max(max(cov, solid), white); S.h += fin.x * 0.04;
   S.n = normalize(mix(S.n, vec3(0.0, 0.0, 1.0), max(cov, solid)));
   S.n = normalize(S.n + vec3(fin.y * -sign(slopeN.x) * 0.9, 0.0, 0.0));
 }
 
 void warehouseFacade() {
   float y = gUV.y, cx = gUV.x / gCw, wx = gFp.x / gCw; int gk = int(P(7).w); vec3 c9 = P(9).rgb;
-  vec3 wall = wallMat(gVar == 1 ? 3 : 4, gTint); vec4 r = hh4(gC.x, gC.z, gSid * 8 + gFace); vec3 alb = wall;
+  vec3 wall = wallMat(gVar == 1 ? 3 : gVar == 2 ? 7 : 4, gTint); vec4 r = hh4(gC.x, gC.z, gSid * 8 + gFace); vec3 alb = wall;
   alb = mix(alb, vec3(0.33, 0.32, 0.31) * (0.8 + 0.4 * noiseAt(gUV * 0.08).r), 1.0 - smoothstep(0.9 - gFp.y, 0.9 + gFp.y, y)); // block plinth
   alb = mix(alb, c9, span(y, gDim.y - 1.5, gDim.y - 0.5, gFp.y) * 0.8);
   if (gC.y == 0 && gk == 3 && r.x < 0.72) { // dock door
@@ -112,14 +116,21 @@ void warehouseFacade() {
     S.emi += lampColor(0.1) * 6.0 * span(f, gCw * 0.5 - 0.25, gCw * 0.5 + 0.25, gFp.x) * span(y, 5.0, 5.2, gFp.y) * mains(r.z, 0.0);
     float cone = exp(-abs(f - gCw * 0.5) * 0.7) * smoothstep(5.2, 4.9, y) * smoothstep(0.0, 5.0, y); S.emi += alb * lampColor(0.1) * 1.1 * cone * mains(r.z, 0.0);
     S.h -= o * 0.05;
+  } else if (gVar == 2) { // turbine hall: one tall window per bay, the big shaft turning behind it
+    float W = gCw * 0.5, x = fract(gUV.x / W) * W, x0 = W * 0.17, x1 = W * 0.83, y0 = 2.2, y1 = gDim.y - 2.6; vec2 c = vec2(x - W * 0.5, y - (y1 - 1.1)); float arch = y > y1 - 1.1 ? 1.0 - smoothstep(W * 0.33 - gFp.x, W * 0.33 + gFp.x, length(c)) : span(x, x0, x1, gFp.x), o = arch * step(y0, y);
+    float fr = max(lines((x - x0) / 0.62, 0.05, gFp.x / 0.62), lines((y - y0) / 0.95, 0.04, gFp.y / 0.95)); vec2 id = vec2(floor(gUV.x / W), floor(y / 0.95)); vec4 q = hh4(int(floor((x - x0) / 0.62)) + int(id.x) * 9, int(id.y), gSid * 8 + gFace); float on = mains(0.3, 0.0), iz = 1.0 / max(-gRd.z, 0.08);
+    vec2 t = gUV + gRd.xy * iz * 5.0; vec3 e = vec3(1.0, 0.82, 0.55) * (0.35 + 0.75 * clamp(t.y / gDim.y, 0.0, 1.0)); float cas = length(vec2(fract(t.x / 13.0) * 13.0 - 6.5, t.y - 3.6) * vec2(0.55, 1.0)); if (cas < 3.1) e = mix(vec3(0.10, 0.34, 0.32), vec3(0.55, 0.42, 0.05), lines(t.x / 2.2, 0.06, 0.05)) * (0.4 + 0.9 * smoothstep(3.1, 0.6, length(vec2(cas * 0.6, 4.6 - t.y)))); e = mix(e, vec3(0.05), lines(t.y / 3.4 - 0.1, 0.03, 0.03) * 0.8);
+    vec2 sm = gHurt ? shattered(vec2(fract((x - x0) / 0.62) * 0.62, fract((y - y0) / 0.95) * 0.95), vec2(0.62, 0.95), q, dmgAt(gUV)) : vec2(0.0); float gl = o * (1.0 - fr); vec3 rr = reflect(gRd, normalize(vec3((q.xy - 0.5) * 0.03, 1.0))); float c1 = 1.0 - clamp(-gRd.z, 0.0, 1.0), F = (0.05 + 0.95 * c1 * c1 * c1 * c1 * c1) * (1.0 - sm.y);
+    alb = mix(alb, vec3(0.70, 0.67, 0.60), clamp(span(x, x0 - 0.3, x1 + 0.3, gFp.x) * span(y, y0 - 0.35, y1 + 0.25, gFp.y) - o, 0.0, 1.0)); alb = mix(alb, vec3(0.05), o * fr); alb = mix(alb, mix(vec3(0.02), vec3(0.62, 0.70, 0.72), sm.x), gl); gWin = o;
+    S.emi += (e * on * 1.15 * (1.0 - 0.7 * sm.x * (1.0 - sm.y)) * (1.0 - F) + cityMirror(rr, gFrame * rr) * F) * gl; S.rough = mix(S.rough, 0.1, gl); S.env *= 1.0 - gl;
   } else { // clerestory strip high in every level
     float cy = y - float(gC.y) * gSz.y, o = span(cy, gSz.y - 2.9, gSz.y - 1.8, gFp.y), U = gUV.x / 1.25; float pn = 1.0 - lines(U, 0.03, gFp.x / 1.25);
-    vec4 wt = winTex(vec2(U, float(gC.y)), vec2(gFp.x / 1.25, 0.2)); vec3 rad = pane(vec2(fract(cx) * gCw, cy), vec3(gCw, gSz.y, 9.0), vec2(floor(U), gC.y), wt, 0.25 + 0.6 * wt.r, 0.05, vec3(0.4), 0.02, step(r.y, gDmg));
+    vec4 wt = winTex(vec2(U, float(gC.y)), vec2(gFp.x / 1.25, 0.2)); vec3 rad = pane(vec2(fract(cx) * gCw, cy), vec3(gCw, gSz.y, 9.0), vec2(floor(U), gC.y), wt, 0.25 + 0.6 * wt.r, 0.05, vec3(0.4), 0.02, gHurt ? step(r.y * 0.9, dmgAt(gUV)) : 0.0);
     if (gVar == 1) { // data hall: louvres and rows of status LEDs
       float lv = span(cy, 1.6, gSz.y - 1.2, gFp.y) * span(fract(cx), 0.1, 0.9, wx); alb = mix(alb, vec3(0.10, 0.11, 0.12) * (0.5 + pulse(cy / 0.24, 0.0, 0.5, gFp.y / 0.24)), lv);
       vec2 g = vec2(gUV.x / 0.42, cy / 0.72); float led = pulse(g.x, 0.42, 0.6, gFp.x / 0.42) * pulse(g.y, 0.4, 0.5, gFp.y / 0.72); vec4 k = winTex(g, gFp / vec2(0.42, 0.72));
       S.emi += mix(vec3(0.1, 0.5, 1.0), vec3(0.2, 1.0, 0.5), step(0.8, k.a)) * led * lv * (0.3 + k.g) * (0.6 + 0.4 * sin(uT * 7.0 * k.a + k.r * 40.0)) * 5.0 * mains(k.a, 0.0); S.rough = 0.5;
-    } else { float gl = o * pn; alb = mix(alb, vec3(0.02), gl); S.emi += rad * gl; S.rough = mix(S.rough, 0.1, gl); S.env *= 1.0 - gl; }
+    } else { float gl = o * pn; alb = mix(alb, vec3(0.02), gl); S.emi += rad * gl; S.rough = mix(S.rough, 0.1, gl); S.env *= 1.0 - gl; gWin = o; }
   }
   S.alb = alb;
 }
@@ -193,7 +204,7 @@ void containerFace() {
   float per = 0.28, k = (longSide || top ? uv.x : uv.y) / per, w = (longSide || top ? gFp.x : gFp.y) / per; if (top) w = gFp.y / per;
   float hi = pulse(k, 0.0, 0.40, w), e1 = pulse(k, 0.40, 0.55, w), e2 = pulse(k, 0.85, 1.0, w), amp = longSide ? 1.0 : top ? 0.6 : 0.0; vec4 n = noiseAt(uv * 0.09 + r.zw * 9.0), st = noiseAt(vec2(uv.x * 0.9, uv.y * 0.06) + r.yz * 5.0);
   vec3 c = base * (1.0 + amp * (0.12 * hi + 0.32 * e2 - 0.38 * e1)) * (0.75 + 0.45 * n.r);
-  if (longSide) { vec2 lg = (uv - vec2(2.6, 0.75)) / vec2(7.0, 1.55); if (r.z > 0.35 && all(greaterThan(lg, vec2(0.0))) && all(lessThan(lg, vec2(1.0)))) { int s = 42 + int(r.w * 2.99); vec2 at = (vec2(s % 4, s / 4) + vec2(lg.x, 1.0 - lg.y)) * vec2(256.0, 64.0) / 1024.0; float ink = textureGrad(uSign, at, vec2(gFp.x / 7.0 * 0.25, 0.0), vec2(0.0, gFp.y / 1.55 * 0.0625)).g; c = mix(c, vec3(0.70, 0.69, 0.66) * (0.8 + 0.3 * n.g), ink * 0.92); } }
+  if (longSide) { vec2 lg = (uv - vec2(2.6, 0.75)) / vec2(7.0, 1.55); if (r.z > 0.35 && all(greaterThan(lg, vec2(0.0))) && all(lessThan(lg, vec2(1.0)))) { int s = 42 + int(r.w * 2.99); vec2 at = (vec2(s % 4, s / 4) + vec2(lg.x, 1.0 - lg.y)) * vec2(0.25, SIGN_V); float ink = textureGrad(uSign, at, vec2(gFp.x / 7.0 * 0.25, 0.0), vec2(0.0, gFp.y / 1.55 * SIGN_V)).g; c = mix(c, vec3(0.70, 0.69, 0.66) * (0.8 + 0.3 * n.g), ink * 0.92); } }
   else if (!top) { float bar = 0.0; for (int i = 0; i < 4; i++) bar += span(uv.x, 0.45 + float(i) * 0.68, 0.53 + float(i) * 0.68, gFp.x); c = mix(c, vec3(0.45), min(bar, 1.0) * 0.8); c *= 1.0 - 0.7 * span(uv.x, 1.50, 1.56, gFp.x); c = mix(c, vec3(0.75, 0.74, 0.70), span(uv.x, 1.75, 2.5, gFp.x) * span(uv.y, 1.75, 2.15, gFp.y) * 0.7); }
   vec2 e = min(uv, ext - uv); float edge = 1.0 - smoothstep(0.10, 0.10 + max(gFp.x, gFp.y) + 0.01, min(e.x, e.y)); c = mix(c, base * 0.7, edge); c *= 1.0 - 0.75 * (1.0 - smoothstep(0.0, 0.02 + max(gFp.x, gFp.y), min(e.x, e.y)));
   c = mix(c, vec3(0.17, 0.07, 0.03), smoothstep(0.55, 0.95, st.r * 0.6 + n.g * 0.3 + 0.18 * smoothstep(0.5, 0.0, min(uv.y, ext.y - uv.y))) * 0.7); S.alb = c; S.rough = 0.55; S.metal = 0.15; S.h += amp * hi * 0.03; S.n = normalize(S.n + vec3(longSide ? (e1 - e2) * 0.5 : 0.0, 0.0, 0.0));
@@ -204,7 +215,7 @@ void shipHull() {
   float y = gUV.y; vec4 n = noiseAt(gUV * vec2(0.02, 0.05)), st = noiseAt(vec2(gUV.x * 0.12, y * 0.012)); vec3 c = gTint * (0.8 + 0.4 * n.r); float pl = lines(gUV.x / 8.0, 0.003, gFp.x / 8.0) + lines(y / 2.6, 0.006, gFp.y / 2.6);
   c = mix(vec3(0.30, 0.05, 0.03) * (0.7 + 0.5 * n.r), c, smoothstep(4.6 - gFp.y, 4.6 + gFp.y, y)); c = mix(c, vec3(0.7), span(y, 4.6, 4.95, gFp.y)); c *= 1.0 - 0.35 * min(pl, 1.0); c = mix(c, vec3(0.7), span(y, 12.3, 12.7, gFp.y));
   c = mix(c, vec3(0.20, 0.08, 0.03), smoothstep(0.52, 0.8, st.r) * 0.7 * smoothstep(1.0, 9.0, y));
-  float fx = gFace == 4 ? gUV.x : gDim.x - gUV.x; vec2 lg = (vec2(gUV.x, y) - vec2(gFace == 4 ? 26.0 : gDim.x - 60.0, 6.4)) / vec2(34.0, 5.0); if (gFace > 3 && lg.x > 0.0 && lg.x < 1.0 && lg.y > 0.0 && lg.y < 1.0) { vec2 at = (vec2(0.0, 11.0) + vec2(lg.x, 1.0 - lg.y)) * vec2(0.25, 0.0625); c = mix(c, vec3(0.62), textureGrad(uSign, at, vec2(gFp.x / 34.0 * 0.25, 0.0), vec2(0.0, gFp.y / 5.0 * 0.0625)).g * 0.9); }
+  float fx = gFace == 4 ? gUV.x : gDim.x - gUV.x; vec2 lg = (vec2(gUV.x, y) - vec2(gFace == 4 ? 26.0 : gDim.x - 60.0, 6.4)) / vec2(34.0, 5.0); if (gFace > 3 && lg.x > 0.0 && lg.x < 1.0 && lg.y > 0.0 && lg.y < 1.0) { vec2 at = (vec2(0.0, 11.0) + vec2(lg.x, 1.0 - lg.y)) * vec2(0.25, SIGN_V); c = mix(c, vec3(0.62), textureGrad(uSign, at, vec2(gFp.x / 34.0 * 0.25, 0.0), vec2(0.0, gFp.y / 5.0 * SIGN_V)).g * 0.9); }
   S.alb = c; S.rough = 0.5; S.metal = 0.1; float deckLt = pulse(gUV.x / 8.0, 0.46, 0.54, gFp.x / 8.0) * span(y, 11.6, 12.0, gFp.y); S.emi += lampColor(0.2) * 5.0 * deckLt * mains(0.2, 0.0);
 }
 
@@ -213,7 +224,8 @@ void greenhouse() {
   vec3 d = vec3(gRd.xy, -gRd.z); vec3 c = vec3(0.0); float lit = mains(0.3, 0.0); vec3 grow = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.42, 0.72), step(0.5, fract(gSeed * 0.37)));
   for (int i = 0; i < 3; i++) { vec2 q = gUV + d.xy / max(d.z, 0.08) * (0.4 + 1.3 * float(i)); vec4 n = noiseAt(q * 0.045 + float(i) * 0.31), m = noiseAt(q * 0.17 + float(i)); float top = 1.0 + 3.6 * n.r + 1.2 * m.g; if (q.y < top) { vec4 lf = noiseAt(q * 0.6); c = mix(vec3(0.020, 0.085, 0.022), vec3(0.10, 0.17, 0.04), m.r) * (0.15 + 1.9 * m.g * lf.g) * (0.35 + 0.65 * q.y / top) * mix(vec3(1.0), grow, 0.6) * (2.0 - 0.5 * float(i)); break; } c = grow * mix(0.30, 0.16, clamp(q.y / 6.0, 0.0, 1.0)); }
   vec3 rr = reflect(gRd, vec3((hh4(int(floor(p.x)), int(floor(p.y)), gSid).xy - 0.5) * 0.03 * gNear, 1.0)); float c1 = 1.0 - clamp(-gRd.z, 0.0, 1.0), F = 0.05 + 0.95 * c1 * c1 * c1 * c1 * c1;
-  S.emi += (c * lit * (1.0 - F) + cityMirror(normalize(rr), gFrame * normalize(rr)) * F) * (1.0 - fr); S.alb = mix(vec3(0.02), vec3(0.72, 0.74, 0.72), fr); S.rough = 0.25; S.env *= fr;
+  vec2 sm = gHurt ? shattered(fract(p) * vec2(1.0, 1.5), vec2(1.0, 1.5), hh4(int(floor(p.x)), int(floor(p.y)), gSid + gFace), dmgAt(gUV)) : vec2(0.0); float white = sm.x * (1.0 - sm.y); F *= 1.0 - sm.y; gWin = 1.0;
+  S.emi += (c * lit * (1.0 - F) + cityMirror(normalize(rr), gFrame * normalize(rr)) * F) * (1.0 - fr) * (1.0 - 0.75 * white) + milky(vec3(0.3, 0.25, 0.2)) * white * (1.0 - fr) * 0.7; S.alb = mix(mix(vec3(0.02), vec3(0.62, 0.70, 0.72), white), vec3(0.72, 0.74, 0.72), fr); S.rough = 0.25; S.env *= fr;
 }
 
 /** Flat roofs: felt, ballast, white membrane, ponding water, walkway pads, helipads. gUV is in roof metres. */
@@ -244,49 +256,80 @@ void underside() {
   S.alb = c;
 }
 
-/** Vertical fracture through the building: slab edges with rebar, partition ends, and the rooms you were never meant to see. */
+/** Vertical fracture through the building, and the rooms you were never meant to see: poured slabs with rebar, steel deck on beams, or timber joists between brick walls. */
 void section(vec3 q) {
-  float fh = gSz.y / max(P(4).z, 1.0), y = gUV.y - float(gC.y) * gSz.y, u = gFace < 2 ? (gFace == 0 ? gSz.z - q.z : q.z) : (gFace == 4 ? q.x : gSz.x - q.x);
-  if (gStyle == 7) fh = gSz.y * 0.5; if (gStyle == 6 || gStyle == 11 || gStyle == 9 || gStyle == 16 || gStyle == 8 || gStyle == 17) fh = gSz.y; float fl = floor(y / fh), fy = y - fl * fh; int id = gC.y * 8 + int(fl); vec4 r = hh4(gC.x * 31 + gC.z, id, gSid), n = noiseAt(vec2(gUV.x * 0.11, float(id) * 0.37)), n2 = noiseAt(gUV * 0.33);
-  bool metal = gStyle == 6 || gStyle == 11 || gStyle == 16 || gStyle == 17; float th = metal ? 0.12 : gStyle == 9 ? 1.1 : 0.22, wob = (n2.g - 0.5) * 0.16, soot = smoothstep(0.35, 0.8, noiseAt(gUV * 0.045 + 0.3).r);
-  float slab = 1.0 - span(fy, th + wob, fh - th * 0.8 + wob * 0.7, gFp.y), wall = 0.0, xp = gCw * (0.3 + 0.4 * r.x); bool parts = !metal && gStyle != 7 && gStyle != 9 && gStyle != 8;
-  if (parts) wall = span(u, xp - 0.07, xp + 0.07, gFp.x) * step(0.18, r.y); float col = metal ? 0.0 : (1.0 - span(u, 0.34 + wob, gCw - 0.34 + wob, gFp.x)) * step(0.35, r.z);
-  vec3 lamp = lampColor(fract(r.w * 7.3)) * 0.8 * mains(r.x, 0.0) * step(0.5, r.w), a, e; float x0 = parts && u > xp ? xp : 0.0, x1 = parts && u <= xp ? xp : gCw; vec3 d = vec3(gRd.xy, -gRd.z);
+  bool metal = gStyle == 6 || gStyle == 11 || gStyle == 16 || gStyle == 17, frame = gMat == 1 && !metal, wood = (gMat == 3 || gMat == 4) && !metal, plain = gStyle == 7 || gStyle == 9 || gStyle == 8;
+  float fh = metal || gStyle == 9 || gStyle == 8 ? gSz.y : gStyle == 7 ? gSz.y * 0.5 : gSz.y / max(P(4).z, 1.0), y = gUV.y - float(gC.y) * gSz.y, u = gFace < 2 ? (gFace == 0 ? gSz.z - q.z : q.z) : (gFace == 4 ? q.x : gSz.x - q.x);
+  float fl = floor(y / fh), fy = y - fl * fh; int id = gC.y * 8 + int(fl); vec4 r = hh4(gC.x * 31 + gC.z, id, gSid), n = noiseAt(vec2(gUV.x * 0.11, float(id) * 0.37)), n2 = noiseAt(gUV * 0.33), g = noiseAt(gUV * 0.9);
+  float th = metal ? 0.12 : gStyle == 9 ? 1.1 : frame ? 0.16 : wood ? 0.07 : 0.30, wob = (n2.g - 0.5) * (wood || frame ? 0.05 : 0.18), soot = smoothstep(0.55, 0.95, noiseAt(gUV * 0.045 + 0.3).r) * 0.8;
+  float slab = 1.0 - span(fy, th + wob, fh - th * 0.8 + wob * 0.7, gFp.y), wall = 0.0, xp = gCw * (0.3 + 0.4 * r.x); bool parts = !metal && !plain;
+  if (parts) wall = span(u, xp - 0.07, xp + 0.07, gFp.x) * step(0.18, r.y); float col = metal || wood ? 0.0 : (1.0 - span(u, (frame ? 0.20 : 0.42) + wob, gCw - (frame ? 0.20 : 0.42) + wob, gFp.x)) * step(0.35, r.z);
+  if (wood) { int lo = gFace == 0 ? 4 : gFace == 1 ? 5 : gFace == 4 ? 1 : 0, hi = lo ^ 1; float t = gMat == 3 ? 0.42 : 0.16; col = max(ON(gExt, lo) ? 1.0 - smoothstep(t - gFp.x, t + gFp.x, u) : 0.0, ON(gExt, hi) ? smoothstep(gCw - t - gFp.x, gCw - t + gFp.x, u) : 0.0); } // end of the outer wall
+  vec3 lamp = lampColor(fract(r.w * 7.3)) * 0.9 * mains(r.x, 0.0) * step(0.45, r.w), a, e; float x0 = parts && u > xp ? xp : 0.0, x1 = parts && u <= xp ? xp : gCw; vec3 d = vec3(gRd.xy, -gRd.z);
 #ifdef RUD_LOW
-  a = vec3(0.30, 0.28, 0.25) * (0.35 + 0.5 * fract(r.y * 9.0)) * (0.4 + 0.6 * fy / fh); e = lamp * a * 0.8;
+  a = (wood ? vec3(0.42, 0.30, 0.22) : vec3(0.36, 0.34, 0.31)) * (0.35 + 0.5 * fract(r.y * 9.0)) * (0.4 + 0.6 * fy / fh); e = lamp * a * 0.8;
 #else
-  room(vec2(u - x0, fy), vec3(x1 - x0, fh, metal ? 7.0 : 2.4 + 3.6 * r.y), d, hh4(id, int(u > xp), gSid + 5), lamp, a, e); a *= 0.85;
+  room(vec2(u - x0, fy), vec3(x1 - x0, fh, metal ? 7.0 : 2.4 + 3.6 * r.y), d, hh4(id, int(u > xp), gSid + 5), lamp, a, e); a *= wood ? mix(vec3(1.0), vec3(1.05, 0.72, 0.52), step(0.5, r.x)) : vec3(0.92);
 #endif
-  if (metal) { a = mix(a * 0.5, vec3(0.20, 0.10, 0.06), 0.4 * n.r); float tr = max(lines(u / 2.5, 0.03, gFp.x / 2.5), max(lines((u + fy) / 2.5, 0.025, gFp.x / 2.5), lines((u - fy) / 2.5, 0.025, gFp.x / 2.5)) * step(fh - 1.6, fy)); a = mix(a, vec3(0.16, 0.11, 0.08), tr); e *= 1.0 - tr; }
-  vec3 agg = mix(vec3(0.34, 0.32, 0.30), vec3(0.52, 0.49, 0.45), smoothstep(0.1, 0.8, noiseAt(gUV * 0.9).b)) * (0.6 + 0.7 * n2.g), wallc = mix(vec3(0.62, 0.60, 0.56), gTint, 0.25);
-  float bar = pulse(gUV.x / 0.31, 0.36, 0.64, gFp.x / 0.31) * (1.0 - smoothstep(0.02, 0.06 + gFp.y, min(abs(fy - 0.05), abs(fy - fh + 0.09)))); agg = mix(agg, vec3(0.10, 0.045, 0.02), bar * 0.9);
-  float solid = max(max(slab, col), 0.0); a = mix(a, wallc, wall); e *= 1.0 - wall; a = mix(a, agg, solid); e *= 1.0 - solid; if (metal) a = mix(a, gTint * 0.6, slab);
-  a *= mix(1.0, 0.16, soot * 0.9); e *= 1.0 - 0.6 * soot; float ember = smoothstep(0.80, 0.97, n2.r * 0.55 + n.g * 0.5) * solid * exp(-max(0.0, uT - gFail) * 0.08); S.emi += e + vec3(3.4, 0.62, 0.07) * ember * step(gFail, uT) * (0.6 + 0.4 * sin(uT * 3.0 + n.r * 20.0));
-  S.alb = a; S.rough = 0.95; S.h += n2.g * 0.05 * solid; S.ao *= mix(0.65, 1.0, solid);
+  if (metal) { // a hall: racks of somebody's inventory under high-bay lamps
+    float iz = 1.0 / max(d.z, 0.1); vec2 t = vec2(gUV.x, fy) + d.xy * iz * 3.5, k = t / vec2(1.45, 1.55), o = fract(k); vec4 pr = hh4(int(floor(k.x)) + 90, int(floor(k.y)) + 90, gSid); float inside = step(0.0, t.y) * step(t.y, fh - 2.2), goods = step(0.10, o.x) * step(o.x, 0.90) * step(o.y, 0.35 + 0.55 * pr.y) * step(0.2, pr.z) * inside;
+    a = mix(vec3(0.10, 0.095, 0.09), mix(vec3(0.42, 0.30, 0.17), vec3(0.40) + 0.22 * cos(6.283 * (pr.x + vec3(0.0, 0.3, 0.6))), step(0.55, pr.w)) * 0.8, goods); a = mix(a, vec3(0.05, 0.12, 0.35), step(o.x, 0.06) * inside); a = mix(a, vec3(0.62, 0.24, 0.03), step(0.92, o.y) * inside);
+    vec2 bay = vec2((fract((gUV.x + d.x * iz * 5.0) / 5.0) - 0.5) * 5.0, fy + d.y * iz * 5.0 - fh + 1.6); float on = mains(r.x, 0.0) * step(0.25, r.w); e = a * vec3(1.0, 0.80, 0.55) * (0.25 + 0.9 * clamp(t.y / fh, 0.0, 1.0)) * on + vec3(1.0, 0.85, 0.62) * 3.0 * smoothstep(0.42, 0.25, length(bay * vec2(1.0, 1.6))) * on; }
+  if (metal) { a = mix(a, vec3(0.20, 0.10, 0.06), 0.25 * n.r); float tr = max(lines(u / 2.5, 0.03, gFp.x / 2.5), max(lines((u + fy) / 2.5, 0.025, gFp.x / 2.5), lines((u - fy) / 2.5, 0.025, gFp.x / 2.5)) * step(fh - 1.6, fy)); tr = max(tr, span(fy, fh - 1.75, fh - 1.5, gFp.y)); a = mix(a, vec3(0.46, 0.17, 0.075) * (0.6 + 0.6 * n2.g), tr); e *= 1.0 - tr; }
+  vec3 cut = mix(vec3(0.44, 0.41, 0.37), vec3(0.72, 0.68, 0.61), smoothstep(0.1, 0.8, g.b)) * (0.55 + 0.6 * n2.g), wallc = mix(vec3(0.72, 0.70, 0.65), gTint, 0.2);
+  if (wood) {
+    float jz = span(fy, fh - 0.40, fh - 0.10, gFp.y), jo = lines(u / 0.42, 0.075, gFp.x / 0.42), lath = span(fy, fh - 0.46, fh - 0.40, gFp.y); vec3 tim = vec3(0.66, 0.42, 0.20) * (0.6 + 0.6 * n2.g);
+    a = mix(a, vec3(0.05, 0.035, 0.025), jz); a = mix(a, tim, jz * jo); a = mix(a, vec3(0.66, 0.62, 0.55), lath); e *= 1.0 - max(jz, lath); cut = mix(tim, tim * 0.7, lines(u / 0.9 + r.x, 0.03, gFp.x / 0.9));
+    if (gMat == 3) { vec2 b = vec2(gUV.x / 0.25, gUV.y / 0.085), w = gFp / vec2(0.25, 0.085); b.x += 0.5 * mod(floor(b.y), 2.0); cut = mix(cut, mix(vec3(0.56, 0.51, 0.44), mix(vec3(0.62, 0.22, 0.10), gTint * 1.3, 0.3) * (0.6 + 0.7 * g.g), pulse(b.x, 0.06, 1.0, w.x) * pulse(b.y, 0.18, 1.0, w.y)), col); }
+  } else if (frame) { // composite deck on steel beams, sprayed grey, ceiling grid hanging off it
+    float bm = span(fy, fh - 0.62, fh - 0.12, gFp.y), fg = max(span(fy, fh - 0.62, fh - 0.55, gFp.y), span(fy, fh - 0.19, fh - 0.12, gFp.y)), tile = span(fy, fh - 0.98, fh - 0.93, gFp.y) * step(0.3, noiseAt(vec2(gUV.x * 0.06, float(id))).r);
+    a = mix(a, mix(vec3(0.30, 0.29, 0.28), vec3(0.50, 0.48, 0.45), fg) * (0.7 + 0.5 * n2.g), bm); a = mix(a, vec3(0.75), tile); e *= 1.0 - max(bm, tile); float du = length(vec2(fract(u / 5.1 + r.y) * 5.1 - 2.5, fy - fh + 1.35)); float dc = (1.0 - smoothstep(0.27 - gFp.y, 0.27 + gFp.y, du)) * step(r.z, 0.4), dl = 0.35 + 0.65 * smoothstep(0.27, -0.27, fy - fh + 1.35); a = mix(a, vec3(0.62, 0.64, 0.66) * dl, dc); e = mix(e, lamp * 0.30 * dl, dc); cut = mix(cut, vec3(0.42, 0.14, 0.06), col * 0.8);
+  } else if (!metal) { float bar = pulse(gUV.x / 0.31, 0.36, 0.64, gFp.x / 0.31) * (1.0 - smoothstep(0.03, 0.07 + gFp.y, min(abs(fy - 0.08), abs(fy - fh + 0.12)))); cut = mix(cut, vec3(0.30, 0.09, 0.03), max(bar, col * lines(u / 0.21, 0.09, gFp.x / 0.21) * 0.7) * 0.9); }
+  float solid = max(slab, col); a = mix(a, wallc, wall); e *= 1.0 - wall; a = mix(a, cut, solid); e *= 1.0 - solid; if (metal) a = mix(a, gTint * 0.8, slab);
+  a *= mix(1.0, 0.14, soot); e *= 1.0 - 0.6 * soot; float ember = smoothstep(0.80, 0.97, n2.r * 0.55 + n.g * 0.5) * solid * exp(-max(0.0, uT - gFail) * 0.08); S.emi += e + vec3(3.4, 0.62, 0.07) * ember * step(gFail, uT) * (0.6 + 0.4 * sin(uT * 3.0 + n.r * 20.0));
+  S.alb = a; S.rough = 0.95; S.h += n2.g * 0.05 * solid; S.ao *= mix(0.75, 1.0, solid);
   if (!metal && gNear > 0.0) { float cable = lines(u / 1.7 + (n2.r - 0.5) * 0.08 * fy, 0.008, gFp.x / 1.7) * step(fh * (0.25 + 0.6 * hh(int(floor(u / 1.7 + 0.5)), id, 2)), fy); S.alb *= 1.0 - 0.85 * cable * gNear; }
 }
 /** Horizontal fracture: a storey seen in plan. */
 void planCut() {
-  vec2 p = vL.xz; vec4 n = noiseAt(p * 0.045 + gSeed), m = noiseAt(p * 0.24), g = noiseAt(p * 0.9); vec4 r = hh4(gC.x, gC.z, gSid + gC.y * 3); vec2 q = p + gDim.xz * 0.5 - vec2(gC.xz) * gSz.xz;
-  vec3 floor_ = r.x < 0.4 ? vec3(0.13, 0.15, 0.19) : r.x < 0.7 ? vec3(0.24, 0.16, 0.10) : vec3(0.34, 0.33, 0.31), c = mix(vec3(0.36, 0.34, 0.32) * (0.6 + 0.6 * g.g), floor_ * (0.8 + 0.3 * m.g), smoothstep(0.42, 0.5, n.r));
-  float wl = max(span(q.x, gSz.x * r.y - 0.1, gSz.x * r.y + 0.1, gFp.x), span(q.y, gSz.z * r.z - 0.1, gSz.z * r.z + 0.1, gFp.y)); c = mix(c, vec3(0.6, 0.58, 0.54), wl * step(0.4, m.b)); c *= 0.6 + 0.35 * m.g + 0.25 * smoothstep(0.02, 0.12, m.b);
-  float soot = smoothstep(0.3, 0.75, noiseAt(p * 0.03 + 0.6).r); S.alb = c * mix(1.0, 0.14, soot); S.rough = 0.95; S.h += m.g * 0.06; S.ao *= 0.8;
+  vec2 p = vL.xz; vec4 n = noiseAt(p * 0.045 + gSeed), m = noiseAt(p * 0.24), g = noiseAt(p * 0.9); vec4 r = hh4(gC.x, gC.z, gSid + gC.y * 3); vec2 q = p + gDim.xz * 0.5 - vec2(gC.xz) * gSz.xz; bool wood = gMat > 2;
+  vec3 floor_ = wood ? vec3(0.44, 0.27, 0.13) * (0.7 + 0.5 * texture(uNoise, vec2(floor(p.x / 0.16) * 0.071, p.y * 0.04)).g) * (1.0 - 0.5 * lines(p.x / 0.16, 0.05, gFp.x / 0.16)) : r.x < 0.4 ? vec3(0.16, 0.19, 0.24) : r.x < 0.7 ? vec3(0.28, 0.20, 0.13) : vec3(0.42, 0.40, 0.37);
+  vec3 raw = wood ? mix(vec3(0.05, 0.035, 0.025), vec3(0.66, 0.42, 0.20) * (0.6 + 0.6 * m.g), lines(p.y / 0.42, 0.09, gFp.y / 0.42)) : gMat == 1 ? vec3(0.52, 0.53, 0.54) * (0.65 + 0.5 * pulse(p.x / 0.3, 0.1, 0.55, gFp.x / 0.3)) * (0.7 + 0.5 * m.g) : gMat == 0 ? vec3(0.40, 0.17, 0.09) * (0.5 + 0.6 * m.g) : mix(vec3(0.60, 0.57, 0.51) * (0.5 + 0.7 * g.g), vec3(0.30, 0.09, 0.03), max(lines(p.x / 0.42, 0.07, gFp.x / 0.42), lines(p.y / 0.42, 0.07, gFp.y / 0.42)) * smoothstep(0.36, 0.30, n.r));
+  vec3 c = mix(raw, floor_ * (0.8 + 0.3 * m.g), smoothstep(0.42, 0.45, n.r)); if (gMat == 0) c = raw;
+  float wl = max(span(q.x, gSz.x * r.y - 0.1, gSz.x * r.y + 0.1, gFp.x), span(q.y, gSz.z * r.z - 0.1, gSz.z * r.z + 0.1, gFp.y)); c = mix(c, vec3(0.7, 0.67, 0.62), wl * step(0.4, m.b)); c *= 0.6 + 0.35 * m.g + 0.25 * smoothstep(0.02, 0.12, m.b);
+  float soot = smoothstep(0.5, 0.9, noiseAt(p * 0.03 + 0.6).r); S.alb = c * mix(1.0, 0.18, soot); S.rough = 0.95; S.h += m.g * 0.06; S.ao *= 0.85;
 }
 
-/** Loose masonry: aggregate, a cracked skin of paint or tile, rebar stubs along the old floor line. */
+/** A loose lump of whatever it was: stone with rebar, a slab of brickwork, a bale of steel, a splintered floor, office with the glazing still on. */
 void chunkFace() {
   vec2 p = gUV; vec4 n = noiseAt(p * 0.06 + gSeed), m = noiseAt(p * 0.31 + 0.3), g = noiseAt(p * 1.1); float skin = smoothstep(0.50, 0.56, n.r + 0.25 * (m.g - 0.5)), fy = abs(fract(p.y / 3.7) - 0.5) * 3.7;
-  vec3 agg = mix(vec3(0.30, 0.28, 0.26), vec3(0.50, 0.47, 0.43), smoothstep(0.05, 0.7, g.b)) * (0.55 + 0.7 * m.g), paint = mix(vec3(0.60, 0.57, 0.52), gTint, 0.55) * (0.8 + 0.3 * m.r);
-  float bar = pulse(p.x / 0.42, 0.40, 0.62, gFp.x / 0.42) * (1.0 - smoothstep(0.03, 0.05 + gFp.y, min(abs(fy - 0.5), abs(fy - 0.68))));
-  S.alb = mix(mix(agg, vec3(0.13, 0.055, 0.025), bar), paint, skin) * (1.0 - 0.7 * (1.0 - smoothstep(0.0, 0.05, m.b))) * mix(1.0, 0.22, smoothstep(0.52, 0.85, noiseAt(p * 0.05 + 0.7).r)); S.rough = 0.95; S.h += textureLod(uNoise, p * 0.15, 3.0).r * 0.12;
+  vec3 raw = mix(vec3(0.40, 0.375, 0.34), vec3(0.64, 0.60, 0.54), smoothstep(0.05, 0.7, g.b)) * (0.55 + 0.7 * m.g), paint = mix(vec3(0.60, 0.57, 0.52), gTint, 0.55) * (0.8 + 0.3 * m.r); S.rough = 0.95;
+  if (gMat == 3) { vec2 b = vec2(p.x / 0.25, p.y / 0.085), w = gFp / vec2(0.25, 0.085); b.x += 0.5 * mod(floor(b.y), 2.0); raw = mix(vec3(0.50, 0.46, 0.40), mix(vec3(0.60, 0.21, 0.09), gTint * 1.3, 0.35) * (0.55 + 0.8 * m.g), pulse(b.x, 0.06, 1.0, w.x) * pulse(b.y, 0.18, 1.0, w.y)); skin = 0.0; }
+  else if (gMat == 4) { float bd = p.y / 0.24; raw = vec3(0.64, 0.42, 0.21) * (0.55 + 0.7 * texture(uNoise, vec2(p.x * 0.04, floor(bd) * 0.13)).g) * (1.0 - 0.55 * lines(bd, 0.05, gFp.y / 0.24)); skin *= 0.6; }
+  else if (gMat == 0) { raw = gTint * 1.1 * (0.5 + 0.6 * pulse(p.x / 0.3, 0.1, 0.5, gFp.x / 0.3)); raw = mix(raw, vec3(0.62, 0.63, 0.64), smoothstep(0.62, 0.7, m.g) * 0.7); raw = mix(raw, vec3(0.30, 0.12, 0.05), smoothstep(0.5, 0.7, n.r)); skin = 0.0; S.rough = 0.45; S.metal = 0.3; }
+  else { float bar = pulse(p.x / 0.42, 0.38, 0.64, gFp.x / 0.42) * (1.0 - smoothstep(0.04, 0.06 + gFp.y, min(abs(fy - 0.5), abs(fy - 0.72)))); raw = mix(raw, vec3(0.28, 0.085, 0.03), bar); if (gMat == 1) { paint = vec3(0.50, 0.60, 0.63) * (0.5 + 0.7 * (1.0 - smoothstep(0.0, 0.2, m.b))); S.rough = mix(0.95, 0.35, skin); } }
+  S.alb = mix(raw, paint, skin) * (1.0 - 0.7 * (1.0 - smoothstep(0.0, 0.05, m.b))) * mix(1.0, 0.25, smoothstep(0.62, 0.9, noiseAt(p * 0.05 + 0.7).r)); S.h += textureLod(uNoise, p * 0.15, 3.0).r * 0.12;
 }
 float bite(float s, float k) { float a = textureLod(uNoise, vec2(s * 0.017 + k * 0.37, k * 0.613), 1.0).r, b = textureLod(uNoise, vec2(s * 0.037 + k, 0.5 + k * 0.7), 0.0).g; return max(0.0, (a - 0.36) * 2.6 + (b - 0.5) * 0.7 + 0.10); }
+/** How far a hole eats into the face at position s along its edge. Every material tears its own way. */
+float tear(float s, float k, bool upright) {
+  if (gMat == 3) { float c = upright ? 0.51 : 0.5, i = floor(s / c), b = bite((i + 0.5) * c, k) * 1.25, st = upright ? 0.5 : 0.51; return (floor(b / st) + (upright && mod(i, 2.0) > 0.5 ? 0.5 : 0.0)) * st + 0.04; } // toothed, course by course
+  if (gMat == 4) { float i = floor(s / 0.24); return bite(s, k) * 0.8 + 1.1 * hh(int(i) + 300, int(k * 999.0), 1) * hh(int(i) + 300, int(k * 999.0), 2); } // splinters
+  if (gMat == 0) { float i = s / 1.1, f = fract(i); vec4 h = hh4(int(floor(i)) + 300, int(k * 999.0), 7); return h.x * h.x * 2.4 + (h.y < 0.5 ? f : 1.0 - f) * 1.3 * h.z; } // sheet by sheet, on the slant
+  return bite(s, k) * (gMat == 1 ? 0.7 : 1.0);
+}
+/** What still sticks out past a torn edge: rebar, mullions, girts, studs. over = metres past the edge. */
+bool stub(float over, float s, float k, float w, bool upright, bool skin) {
+  float per = gMat == 1 ? (skin ? (upright ? gSz.y / P(4).z : gCw / (gFace < 2 ? P(4).x : P(4).y)) : 2.5) : gMat == 0 ? 1.85 : gMat == 4 ? 0.61 : 0.42, wd = gMat == 1 ? 0.07 : gMat == 0 ? 0.09 : gMat == 4 ? 0.055 : 0.035, i = s / per; if (gMat == 3) return false;
+  float len = (gMat == 2 ? 0.5 : 0.9) + 1.7 * hh(int(floor(i + 0.5)) + 300, int(k * 999.0), 11); return over < len && lines(i, wd / per, w / per) > 0.42;
+}
 
 void rudShade() {
-  gSid = int(vId.x & 0xffffu); gSlot = int((vId.x >> 16) & 255u); gDmg = float(vId.x >> 24) / 255.0; gFace = int(vId.y >> 24); gC = ivec3(vId.y & 255u, (vId.y >> 8) & 255u, (vId.y >> 16) & 255u); gExt = int(vId.z & 63u); gDead = int(vId.z >> 6);
-  vec4 s1 = P(1), s2 = P(2), s3 = P(3); gStyle = int(s1.w); gSz = s2.xyz; gDim = s1.xyz * s2.xyz; gSeed = s2.w; gTint = s3.rgb; gFail = s3.w; gVar = int(P(9).w) & 15; gHeli = int(P(9).w) > 15; gK = int(s1.y) - 1;
-  vec3 dL = fwidth(vL), rd = normalize(vRay), q = vL + vec3(gDim.x, 0.0, gDim.z) * 0.5 - vec3(gC) * gSz;
+  gSid = int(vId.x & 0xffffu); gSlot = int((vId.x >> 16) & 255u); gDmg = float(vId.x >> 24) / 255.0; gFace = int(vId.y >> 24); gC = ivec3(vId.y & 255u, (vId.y >> 8) & 255u, (vId.y >> 16) & 255u); gExt = int(vId.z & 63u); gDead = int(vId.z >> 6) & 63; bool merged = ((vId.z >> 12) & 1u) == 1u;
+  vec4 s1 = P(1), s2 = P(2), s3 = P(3), s13 = P(13); gStyle = int(s1.w); gN = ivec3(s1.xyz); gSz = s2.xyz; gDim = s1.xyz * s2.xyz; gSeed = s2.w; gTint = s3.rgb; gFail = s3.w; gVar = int(P(9).w) & 15; gHeli = int(P(9).w) > 15; gK = int(s1.y) - 1; gMat = int(s13.y); gHurt = s13.w > 0.5; gWin = 0.0;
   vec3 T = gFace == 0 ? vec3(0.0, 0.0, -1.0) : gFace == 1 ? vec3(0.0, 0.0, 1.0) : gFace == 5 ? vec3(-1.0, 0.0, 0.0) : vec3(1.0, 0.0, 0.0), N = gFace == 0 ? vec3(1.0, 0.0, 0.0) : gFace == 1 ? vec3(-1.0, 0.0, 0.0) : gFace == 2 ? vec3(0.0, 1.0, 0.0) : gFace == 3 ? vec3(0.0, -1.0, 0.0) : gFace == 4 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 0.0, -1.0), B = gFace == 2 || gFace == 3 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+  vec3 half_ = vec3(gDim.x, 0.0, gDim.z) * 0.5; if (merged) { gC = clamp(ivec3(floor((vL + half_ - N * 0.05) / gSz)), ivec3(0), gN - 1); ivec4 t = cellTexel(gC); gExt = t.a & 63; gDmg = float(t.b) / 255.0; }
+  vec3 dL = fwidth(vL), rd = normalize(vRay), q = vL + half_ - vec3(gC) * gSz;
   gW = gFace < 2 ? gDim.z : gDim.x; gCw = gFace < 2 ? gSz.z : gSz.x; gUV = vec2(dot(vL, T) + gW * 0.5, vL.y); gFp = vec2(dot(dL, abs(T)), dot(dL, abs(B))); if (B.z > 0.5) gUV.y = vL.z + gDim.z * 0.5;
   gRd = vec3(dot(rd, T), dot(rd, B), min(dot(rd, N), -0.02)); slopeN = gRd.xy / max(-gRd.z, 0.12); float foot = max(gFp.x, gFp.y);
 #ifdef RUD_LOW
@@ -295,32 +338,42 @@ void rudShade() {
   gNear = 1.0 - smoothstep(0.16, 0.42, foot);
 #endif
   S.alb = vec3(0.4); S.emi = vec3(0.0); S.rough = 0.9; S.metal = 0.0; S.ao = 1.0; S.sun = 1.0; S.env = 1.0; S.h = 0.0; S.n = vec3(0.0, 0.0, 1.0);
-  bool facade = ON(gExt, gFace); float edge = 1e3, minD = 1e3;
+  bool facade = ON(gExt, gFace), stubs = false; float edge = 1e3, minD = 1e3; if (uChunk > 0.5 && vTorn > 0.02) facade = false;
   if (gDead != 0) { // chew every edge that borders a hole; both faces of an edge share the same profile
     for (int g = 0; g < 6; g++) {
       int ax = g >> 1, fx = gFace >> 1; if (ax == fx) continue; bool cg = ON(gDead, g); if (!(cg || (ON(gDead, gFace) && !facade && ON(gExt, g)))) continue; if (gStyle == 8 && g == 2) continue;
       float d = (g & 1) == 0 ? gSz[ax] - q[ax] : q[ax]; int along = 3 - ax - fx; ivec3 li = gC + ivec3(g == 0 || gFace == 0 ? 1 : 0, g == 2 || gFace == 2 ? 1 : 0, g == 4 || gFace == 4 ? 1 : 0); li[along] = 0;
-      float b = bite(vL[along], hh(li.x + 64 * li.y, li.z + 64 * along, gSid)) * min(1.0, gSz.y / 6.0) * mix(1.0, 0.55, uChunk); edge = min(edge, d - b); minD = min(minD, d);
+      float k = hh(li.x + 64 * li.y, li.z + 64 * along, gSid), s = vL[along], b = tear(s, k, along == 1) * min(1.0, gSz.y / 6.0) * mix(1.0, 0.55, uChunk), ed = d - b;
+      if (ed < 0.0 && !(uChunk < 0.5 && cg && stub(-ed, along == 1 ? s : s + gDim[along] * 0.5, k, along == 1 ? gFp.y : gFp.x, along == 1, facade))) discard; if (ed < 0.0) stubs = true; edge = min(edge, ed); minD = min(minD, d);
     }
-    if (edge < 0.0) discard;
   }
-  if (uChunk > 0.5 && vTorn > 0.02) facade = false;
   gFrame = worldFrame(T, B, N);
-  if (!gl_FrontFacing) { S.alb = vec3(0.10, 0.09, 0.085) * (0.5 + noiseAt(q.xy * 0.2 + q.z * 0.13).r); S.ao = 0.5; S.n = vec3(0.0, 0.0, 1.0); return; }
-  if (facade) {
+  if (!gl_FrontFacing) { S.alb = (gMat > 2 ? vec3(0.17, 0.11, 0.07) : vec3(0.13, 0.12, 0.11)) * (0.5 + noiseAt(q.xy * 0.2 + q.z * 0.13).r); S.ao = 0.5; S.n = vec3(0.0, 0.0, 1.0); if (stubs) S.alb = vec3(0.12, 0.05, 0.025); return; }
+  if (stubs) { S.alb = gMat == 1 ? P(9).rgb * 1.3 + 0.05 : gMat == 4 ? vec3(0.66, 0.43, 0.21) : vec3(0.34, 0.12, 0.045); S.rough = 0.5; S.metal = gMat == 4 ? 0.0 : 0.4; }
+  else if (facade) {
     if (gFace == 2) roofTop(); else if (gFace == 3) underside();
     else if (gStyle == 0) curtainWall(); else if (gStyle == 6) warehouseFacade(); else if (gStyle == 7) parkingFacade(); else if (gStyle == 8) stadiumFacade(); else if (gStyle == 9) deckSide(); else if (gStyle == 11) containerFace();
     else if (gStyle == 12) { S.alb = vec3(0.02); S.emi = ledWall(gUV, gFp, gSeed) * mains(0.5, 0.0); }
     else if (gStyle == 13) { float s = span(gUV.y, gSz.y * 0.55, gSz.y * 0.75, gFp.y); S.alb = mix(vec3(0.75), gTint, step(gUV.y, gSz.y * 0.5)); S.rough = 0.35; S.emi = gTint * 3.0 * s * mains(0.3, 0.0) + S.alb * 0.12 * mains(0.3, 0.0); }
     else if (gStyle == 16) shipHull(); else if (gStyle == 17) greenhouse(); else wallFacade();
+    if (gHurt) { // cracks, then the skin comes off, then you see what it was made of
+      float d = dmgAt(gUV);
+      if (d > 0.04) {
+        vec3 alb = S.alb; float gone = 0.0, h = 0.0; vec2 p = gFace == 2 || gFace == 3 ? vL.xz + 200.0 : gUV + vec2(200.0, 0.0);
+        if (gMat == 2) gone = spall(p, d, gFp, alb, h); else if (gMat == 3) { if (gFace != 2) gone = unbrick(p, d, gFp, gTint, alb, h); else alb *= 1.0 - 0.8 * cracks(p, d); } else if (gMat == 0) gone = peel(p, d, gFp, alb, h, S.n); else if (gMat == 4) gone = strip(p, d, gFp, alb, h); else alb *= 1.0 - 0.6 * cracks(p, d);
+        float solid = 1.0 - gWin; gone *= solid; S.alb = mix(S.alb, alb, solid); S.h += h * solid; S.emi *= 1.0 - gone; S.rough = mix(S.rough, 0.92, gone); S.metal *= 1.0 - gone; S.ao *= 1.0 - 0.2 * gone;
+        float soot = smoothstep(0.62, 1.0, noiseAt(gUV * vec2(0.055, 0.02) + 0.4).r * 0.75 + d * 0.42); S.alb *= 1.0 - 0.8 * soot; S.emi *= 1.0 - 0.6 * soot * d;
+      }
+    }
     if (gFace != 2 && gFace != 3 && gStyle != 16) {
       S.ao *= mix(0.5, 1.0, smoothstep(0.0, 11.0, gUV.y)); float worldY = P(0).y + vL.y;
       vec4 fl = P(12); vec3 up = step(fl.xyz, vec3(gUV.y)) * exp(min(fl.xyz - gUV.y, 0.0) / 8.0); S.emi += S.alb * vec3(1.0, 0.66, 0.36) * fl.w * (up.x + up.y + up.z) * (0.55 + 0.45 * cos(gUV.x / gCw * 6.2832)) * mains(0.4, 0.0);
       S.emi += S.alb * (vec3(1.0, 0.52, 0.22) * 0.16 * exp(-worldY / 4.5) + vec3(0.7, 0.42, 0.30) * 0.030 * exp(-worldY / 38.0));
     }
-    float hurt = gDmg * smoothstep(0.25, 0.7, noiseAt(gUV * 0.05 + 0.4).r + gDmg * 0.35); S.alb *= 1.0 - 0.75 * hurt; S.emi *= 1.0 - 0.5 * hurt;
   } else if (uChunk > 0.5) chunkFace(); else if (gFace == 2 || gFace == 3) planCut(); else section(q);
-  float ch = 1.0 - smoothstep(0.0, 1.0, minD - 0.25 - 0.9 * noiseAt(gUV * 0.06).r); S.alb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12), ch * 0.85); S.emi *= 1.0 - 0.7 * ch; S.rough = mix(S.rough, 0.95, ch); // scorched rim
+  float lip = 1.0 - smoothstep(0.0, 0.16 + 0.5 * foot, edge), ch = (1.0 - smoothstep(0.0, 1.0, minD - 0.4 - 1.3 * noiseAt(gUV * 0.06).r)) * smoothstep(0.42, 0.62, noiseAt(gUV * 0.031 + 0.7).r);
+  S.alb *= mix(vec3(1.0), vec3(0.16, 0.13, 0.12), ch * 0.85); S.emi *= 1.0 - 0.7 * ch; S.rough = mix(S.rough, 0.95, ch); // scorched rim, in places
+  if (lip > 0.0 && !stubs && uChunk < 0.5) { vec3 c = gMat == 3 ? mix(vec3(0.70, 0.27, 0.12), gTint, 0.25) : gMat == 4 ? vec3(0.74, 0.52, 0.28) : gMat == 0 ? vec3(0.62) : gMat == 1 ? vec3(0.66, 0.74, 0.76) : vec3(0.74, 0.70, 0.63); S.alb = mix(S.alb, c, lip * 0.8); S.emi *= 1.0 - lip; } // the break itself is fresh
   S.emi += S.alb * rudSky(normalize(gFrame[2] + vec3(0.0, 0.42, 0.0))) * 0.34 * S.ao; // sky glow the hemisphere light lacks
 }
 `;

@@ -8,7 +8,7 @@ import { loadModels, makeSurfMaterial, makeSurfDepthMaterial } from '/src/render
 import { VEHICLES, PAINTS, PROPS, SATELLITES, AIRBORNE } from '/src/sim/catalog.ts';
 const q = new URLSearchParams(location.search), num = (k, d) => +(q.get(k) ?? d);
 const lib = await loadModels(), lod = num('lod', 0), keys = [...lib.all.keys()];
-const SETS = { vehicles: Object.keys(VEHICLES).map((k) => k + '@' + lod), props: Object.keys(PROPS).map((k) => `p_${k}@${lod}`), space: [...Object.keys(SATELLITES).map((k) => 's_' + k), ...Object.keys(AIRBORNE).map((k) => 'a_' + k)], rocket: keys.filter((k) => k.startsWith('rocket')), debris: keys.filter((k) => /^(d_|r_|donut|crane)/.test(k)) };
+const SETS = { vehicles: Object.keys(VEHICLES).map((k) => k + '@' + lod), props: Object.keys(PROPS).map((k) => `p_${k}@${lod}`), space: [...Object.keys(SATELLITES).map((k) => 's_' + k), ...Object.keys(AIRBORNE).map((k) => 'a_' + k)], rocket: keys.filter((k) => k.startsWith('rocket')), debris: keys.filter((k) => /^(d_|r_|donut|crane)/.test(k)), ring: keys.filter((k) => /^(k_|s_truss)/.test(k)) };
 const set = q.get('set') ?? 'vehicles'; const names = (SETS[set] ?? set.split(',').flatMap((p) => keys.includes(p) ? [p] : keys.filter((k) => k.startsWith(p) && (!k.includes('@') || k.endsWith('@' + lod))))).filter((k) => lib.all.has(k));
 const views = (q.get('views') ?? '').split(',').filter(Boolean).map((v) => v.split(':').map(Number)); if (views.length) { const nn = names.splice(0); for (const k of nn) for (const _ of views) names.push(k); }
 const W = innerWidth, H = innerHeight, n = names.length, cols = num('cols', Math.ceil(Math.sqrt(n * W / H / 1.5))), rows = Math.ceil(n / cols), cw = W / cols, ch = H / rows;

@@ -10,6 +10,7 @@ import type { AirborneType, PropType, SatelliteType, VehicleType } from '../../t
 
 export type DebrisKind = 'slab' | 'rebar' | 'glass' | 'beam' | 'panel' | 'wheel' | 'brick';
 export type RooftopKind = 'ac' | 'watertank' | 'antenna' | 'dish' | 'vent' | 'helipad' | 'skylight';
+export type ShipPart = 'hab' | 'cargo' | 'drive' | 'hub' | 'spoke' | 'latch';
 export interface RocketModel {
   /** Whole intact rocket, nose = -Z, centred on z = 0. */
   body: THREE.BufferGeometry;
@@ -22,7 +23,10 @@ export interface RocketModel {
 export interface ModelLibrary {
   vehicle(type: VehicleType, lod: 0 | 1): THREE.BufferGeometry;
   prop(type: PropType, lod: 0 | 1): THREE.BufferGeometry;
-  satellite(type: SatelliteType): THREE.BufferGeometry;
+  /** r = SatelliteDef.r: a small 'station' is the hotel (a wheel), a big one the truss station. For 'ringship' see shipPart(). */
+  satellite(type: SatelliteType, r?: number): THREE.BufferGeometry;
+  /** The ring ship comes as a kit, see RingShip in space/ringship.ts. */
+  shipPart(part: ShipPart, lod: 0 | 1): THREE.BufferGeometry;
   airborne(type: AirborneType): THREE.BufferGeometry;
   donut(): THREE.BufferGeometry;
   rocket(): RocketModel;
@@ -33,25 +37,28 @@ export interface ModelLibrary {
   readonly all: ReadonlyMap<string, THREE.BufferGeometry>;
 }
 
-const PACKS = { rocket: 0.2, space: 0.2, city: 0.6 } as const; // file -> share of the progress bar
+const PACKS = { rocket: 0.2, space: 0.15, orbit: 0.15, city: 0.5 } as const; // file -> share of the progress bar
 
 export async function loadModels(onProgress?: (p: number) => void): Promise<ModelLibrary> {
   await MeshoptDecoder.ready;
   const all = new Map<string, THREE.BufferGeometry>(), done: Record<string, number> = {};
-  const extras = new Map<string, { offset?: number }>();
+  const extras = new Map<string, { offset?: number }>(); let turn: Promise<void> = Promise.resolve(); // unpacked one at a time
   await Promise.all((Object.keys(PACKS) as (keyof typeof PACKS)[]).map(async (name) => {
-    const res = await fetch(`${import.meta.env.BASE_URL}assets/models/${name}.glb`);
-    if (!res.ok) throw new Error(`models/${name}.glb: HTTP ${res.status}`);
-    const size = +(res.headers.get('content-length') ?? 0), chunks: Uint8Array[] = []; let got = 0;
-    const report = (p: number) => { done[name] = Math.min(p, 1); onProgress?.(Object.entries(PACKS).reduce((s, [k, w]) => s + w * (done[k] ?? 0), 0)); };
-    for (const rd = res.body!.getReader(); ;) { const { done: end, value } = await rd.read(); if (end) break; chunks.push(value); got += value.length; if (size) report(got / size * 0.95); }
-    parseGlb(await new Blob(chunks as BlobPart[]).arrayBuffer(), all, extras); report(1);
+    const report = (p: number) => { done[name] = Math.max(done[name] ?? 0, Math.min(p, 1)); onProgress?.(Object.entries(PACKS).reduce((s, [k, w]) => s + w * (done[k] ?? 0), 0)); };
+    const load = async (how?: RequestInit): Promise<ArrayBuffer> => {
+      const res = await fetch(`${import.meta.env.BASE_URL}assets/models/${name}.glb`, how); if (!res.ok) throw new Error(`models/${name}.glb: HTTP ${res.status}`);
+      const size = +(res.headers.get('content-length') ?? 0), chunks: Uint8Array[] = []; let got = 0;
+      for (const rd = res.body!.getReader(); ;) { const { done: end, value } = await rd.read(); if (end) break; chunks.push(value); got += value.length; if (size) report(got / size * 0.95); }
+      return new Blob(chunks as BlobPart[]).arrayBuffer();
+    };
+    // A connection that breaks off half-way through counts as well: once more, past the cache.
+    const buf = await load().catch(() => load({ cache: 'reload' })); await (turn = turn.then(async () => { parseGlb(buf, all, extras); report(1); await new Promise((ok) => setTimeout(ok)); }));
   }));
   const get = (k: string) => { const g = all.get(k); if (!g) throw new Error(`model "${k}" missing`); return g; };
   const parts = ['nose', 'tank', 'engine'];
   const rocket: RocketModel = { body: get('rocket:body'), sections: parts.map((p) => get('rocket:' + p)), sectionOffsets: parts.map((p) => extras.get('rocket:' + p)?.offset ?? 0) };
   return {
-    all, vehicle: (t, l) => get(`${t}@${l}`), prop: (t, l) => get(`p_${t}@${l}`), satellite: (t) => get('s_' + t), airborne: (t) => get('a_' + t), donut: () => get('donut'),
+    all, vehicle: (t, l) => get(`${t}@${l}`), prop: (t, l) => get(`p_${t}@${l}`), satellite: (t, r) => get(t === 'ringship' ? 'k_hub@1' : t === 'station' && (r ?? 26) > 20 ? 's_truss' : 's_' + t), shipPart: (p, l) => get(`k_${p}@${l}`), airborne: (t) => get('a_' + t), donut: () => get('donut'),
     rocket: () => rocket, debris: (k, v) => get(`d_${k}${v}`), rooftop: (k) => get('r_' + k), craneTop: () => get('cranetop'),
   };
 }

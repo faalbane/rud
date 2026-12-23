@@ -4,13 +4,15 @@
  *   tLight  rgb = irradiance of every street light, storefront and floodlight; a = sky visibility (ambient occlusion)
  *   tCity   r = roof height / 256, g = lit-window density, b = warm..cool, a = sun visibility (long building shadows)
  *   tDamage r = scorch, g = crater/rubble dust, b = water, a = embers (fade)
+ *   tSpill  r = metres inside a fuel pool / 8 + 0.5, g = heat of the burning fuel; redrawn from SimView.pools while they change
+ * Tyre marks, scrapes and glass litter are one instanced decal draw on top.
  * water.ts reuses tCity to mirror the skyline.
  */
 import * as THREE from 'three';
-import { CITY } from '../../config.ts';
+import { CITY, SIM_DT } from '../../config.ts';
 import { cellIndex } from '../../sim/city.ts';
 import { hash2 } from '../../sim/rng.ts';
-import type { BlockKind, CityLayout, Quality, SimEvent, SimView, StructureDef } from '../../types.ts';
+import type { BlockKind, CityLayout, FuelPool, Quality, SimEvent, SimView, StructureDef } from '../../types.ts';
 import { ENV_UNIFORMS, SKY_GLSL, SUN_DIR } from '../env.ts';
 import type { FrameCtx, RenderModule } from '../module.ts';
 
@@ -42,7 +44,53 @@ function fireBlast(x: number, y: number, z: number, power: number, radius: numbe
 }
 function clearBlast() { blast.external = false; blast.life.fill(0); for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); }
 
+// ───────────────────────────── Scars: what is left of a crash outside the baked maps ─────────────────────────────
+
+const SCARS = 8;
+/** x, z, radius of the hole, time it was made. tDamage ends at the edge of town; beyond it the ground works these out per pixel, and the plants per plant. */
+export const SCAR = { uScar: { value: Array.from({ length: SCARS }, () => new THREE.Vector4()) }, uScars: { value: 0 } }; let nextScar = 0;
+export function addScar(x: number, z: number, r: number, time: number): void {
+  const L = SCAR.uScar.value; for (let i = 0; i < SCAR.uScars.value; i++) { const s = L[i]; if (Math.hypot(s.x - x, s.y - z) < Math.max(s.z, r) * 0.8) { if (r > s.z) s.set(x, z, r, time); return; } } // the same bang, reported twice
+  L[nextScar].set(x, z, r, time); nextScar = (nextScar + 1) % SCARS; SCAR.uScars.value = Math.min(SCARS, SCAR.uScars.value + 1);
+}
+export function clearScars(): void { SCAR.uScars.value = nextScar = 0; }
+export const SCAR_GLSL = `\n#ifndef RUD_SCAR\n#define RUD_SCAR\nuniform vec4 uScar[${SCARS}]; uniform int uScars;\n#endif\n`;
+/** Needs tFbm, tDetail and uTime. Changes colour and slope; out: x = soot, y = heat (emitted light: scarFire). */
+export const SCAR_PAINT_GLSL = /* glsl */ `${SCAR_GLSL}
+vec2 scars(vec2 p, float fm, inout vec3 alb, inout vec2 bump, inout float rough) {
+  vec2 o = vec2(0.0); for (int i = 0; i < uScars; i++) {
+    vec4 s = uScar[i]; vec2 v = p - s.xy; float d = length(v), r = s.z; if (d > r * 4.4) continue; vec2 dir = v / max(d, 0.01); vec4 n = texture2D(tFbm, p / 7.0), m = texture2D(tFbm, p / 23.0 + 0.4), e = texture2D(tDetail, p / 6.0);
+    float ray = textureLod(tFbm, dir * 0.31 + s.xy * 0.013, 2.0).g * 0.6 + textureLod(tFbm, dir * 0.95 + s.xy * 0.007, 2.0).r * 0.4, reach = r * (1.45 + 5.5 * max(0.0, ray - 0.40)), q = d + (n.r - 0.5) * r * 0.45;
+    float throw_ = smoothstep(reach * 1.55, reach * 0.6, q), soot = smoothstep(reach * 1.25, reach * 0.55, q + (m.g - 0.5) * r * 0.7), bowl = smoothstep(r * 0.98, r * 0.70, q), lip = smoothstep(r * 0.34, 0.0, abs(q - r));
+    alb = mix(alb, vec3(0.150, 0.118, 0.088) * (0.55 + 0.9 * n.b), throw_ * 0.75); alb = mix(alb, vec3(0.011, 0.010, 0.009) * (0.6 + 1.2 * m.b), soot * (0.90 - 0.35 * lip)); alb = mix(alb, vec3(0.040, 0.031, 0.024) * (0.35 + 1.3 * n.b * e.b) * mix(0.35, 1.0, smoothstep(0.0, r * 0.8, d)), bowl);
+    bump += dir * (1.25 * smoothstep(r * 0.25, r * 0.85, d) * smoothstep(r * 1.02, r * 0.88, d) - 0.95 * smoothstep(r * 1.5, r * 1.02, d) * smoothstep(r * 0.92, r * 1.02, d)) + (n.rg - 0.5) * 0.45 * throw_ + (e.rg - 0.5) * 0.8 * max(bowl, throw_ * 0.4) * clamp(1.4 - fm * 2.0, 0.0, 1.0); rough = mix(rough, 0.9, throw_);
+    float age = uTime - s.w, hot = exp(-age / 14.0) * smoothstep(r * 1.5, r * 0.3, q); o = max(o, vec2(max(soot, bowl), hot)); }
+  return o;
+}
+vec3 scarFire(vec2 p, float hot) { if (hot < 0.004) return vec3(0.0); vec4 dt = texture2D(tDetail, p / 6.0); return vec3(9.0, 1.9, 0.22) * hot * (0.02 + 0.6 * smoothstep(0.50, 0.72, texture2D(tFbm, p / 13.0).r)) * (0.05 + 1.1 * smoothstep(0.25, 0.7, dt.a) + 1.7 * pow(smoothstep(0.50, 0.85, texture2D(tFbm, p / 1.9).b), 2.0)) * (0.8 + 0.2 * sin(uTime * 5.0 + dt.b * 40.0)); }
+`;
+
 // ───────────────────────────── GLSL shared by every ground-like material ─────────────────────────────
+
+/** Sphere test against the camera frustum, no allocation. */
+/** three's shared default shadow material picks its program by whatever was drawn before it, so the warm-up cannot reach every variant; own ones always can. */
+export const plainDepth = () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+
+export class Culler {
+  private p = new Float32Array(24); private m = new THREE.Matrix4(); x = 0; y = 0; z = 0;
+  /** Distances are multiplied by this: a long lens needs better LODs. */ zoom = 1;
+  update(c: THREE.PerspectiveCamera) {
+    const e = this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements; this.x = c.position.x; this.y = c.position.y; this.z = c.position.z; this.zoom = 1.7320508 / c.projectionMatrix.elements[5];
+    for (let i = 0; i < 6; i++) { const r = i >> 1, s = i & 1 ? 1 : -1, o = i * 4, a = e[3] + s * e[r], b = e[7] + s * e[4 + r], d = e[11] + s * e[8 + r], w = e[15] + s * e[12 + r], l = 1 / Math.sqrt(a * a + b * b + d * d); this.p[o] = a * l; this.p[o + 1] = b * l; this.p[o + 2] = d * l; this.p[o + 3] = w * l; }
+  }
+  /** Metres to the camera, in view or not. */
+  distance(x: number, y: number, z: number): number { return Math.hypot(x - this.x, y - this.y, z - this.z); }
+  /** Zoom-corrected distance to the camera, or -1 when out of view. */
+  see(x: number, y: number, z: number, r: number): number {
+    const p = this.p; for (let i = 0; i < 24; i += 4) if (p[i] * x + p[i + 1] * y + p[i + 2] * z + p[i + 3] < -r) return -1;
+    const dx = x - this.x, dy = y - this.y, dz = z - this.z; return Math.sqrt(dx * dx + dy * dy + dz * dz) * this.zoom;
+  }
+}
 
 export const NOISE_GLSL = /* glsl */ `
 #ifndef RUD_NOISE
@@ -417,7 +465,7 @@ void main() {
   vec2 w = vUv * size + vec2(${MAP.x0}.0, ${MAP.z0}.0); float dz = abs(w.y - ${CITY.FREEWAY_Z}.0) - 13.0; float deck = abs(w.x) < 560.0 ? mix(0.14, 1.0, smoothstep(-7.0, 9.0, dz)) : 1.0;
   gl_FragColor = vec4(0.0, 0.0, 0.0, pow(a / 10.0, 0.8) * deck);
 }`;
-/** Damage stamps. type 0 scorch blast, 1 crater, 2 skid/scrape, 3 dust, 4 water. */
+/** Damage stamps. type 0 scorch blast, 1 crater, 2 skid/scrape, 3 dust, 4 water, 5 a big one: soot thrown outwards in streaks. */
 const STAMP_FS = /* glsl */ `
 ${NOISE_GLSL}
 varying vec2 vL, vH; varying vec4 vA; varying vec3 vC; uniform sampler2D tFbm;
@@ -429,8 +477,20 @@ void main() {
   else if (vA.x < 1.5) { float c = smoothstep(0.62, 0.42, jag), dust = smoothstep(1.0, 0.45, jag) * 0.5; o = vec4(smoothstep(1.0, 0.2, jag) * 0.8, max(c, dust), 0.0, vA.z * smoothstep(0.6, 0.0, jag)); }
   else if (vA.x < 2.5) { float w = smoothstep(1.0, 0.45, abs(q.x) + (n.g - 0.5) * 0.5) * smoothstep(1.0, 0.8, abs(q.y)); o = vec4(w * (0.55 + 0.6 * n.b), 0.18 * w, 0.0, vA.z * w); }
   else if (vA.x < 3.5) { o.g = smoothstep(1.0, 0.0, jag) * 0.55; }
-  else { o.b = smoothstep(1.0, 0.6, jag); }
+  else if (vA.x < 4.5) { o.b = smoothstep(1.0, 0.6, jag); }
+  else { vec4 n3 = texture2D(tFbm, vec2(an * 0.477465, r * 0.10 + sd * 3.0)); float ray = smoothstep(0.38, 0.72, n3.g * 0.62 + n2.g * 0.40), reach = mix(0.40, 1.0, ray * ray), s = smoothstep(reach, reach * 0.25, r + (n.r - 0.5) * 0.12); // long streaks between clean gaps
+    o = vec4(s * (0.75 + 0.5 * n.b), max(smoothstep(0.26, 0.16, jag), 0.42 * smoothstep(0.95, 0.35, r) * (1.0 - 0.7 * ray)), 0.0, vA.z * smoothstep(0.42, 0.0, jag) * 0.8); }
   gl_FragColor = clamp(o, 0.0, 1.0) * k;
+}`;
+
+/** Fuel pools. aA = -, radius now, heat, seed. Lobed, with one tongue running off to wherever the street falls. */
+const SPILL_FS = /* glsl */ `
+varying vec2 vL, vH; varying vec4 vA; uniform sampler2D tFbm;
+void main() {
+  float an = atan(vL.y, vL.x), r = length(vL), g = vA.w * 6.2832; vec4 n = texture2D(tFbm, vec2(cos(an), sin(an)) * 0.11 + vA.w), m = texture2D(tFbm, vL / 21.0 + vA.w * 7.0);
+  float sd = vA.y * (0.62 + 0.62 * n.r) - r; vec2 d = vec2(cos(g), sin(g)), q = vec2(dot(vL, d), dot(vL, vec2(-d.y, d.x)) + 1.4 * sin(dot(vL, d) * 0.45 + g)); float w = 1.0 - length(vec2(q.x - clamp(q.x, 0.0, vA.y * 1.5), q.y)); sd = max(sd, w);
+  sd += (m.g - 0.5) * 1.6; 
+  gl_FragColor = vec4(clamp(0.5 + sd / 8.0, 0.0, 1.0), vA.z * step(0.0, sd + 0.6), 0.0, 1.0);
 }`;
 
 const LAMP_ARM = 2.3, LAMP_H = 8;
@@ -443,11 +503,13 @@ export function lampColor(x: number, z: number, id: number, out: [number, number
 }
 
 export interface CityMaps {
-  uniforms: Record<'tDetail' | 'tFbm' | 'tBlocks' | 'tLight' | 'tCity' | 'tDamage' | 'uPond', THREE.IUniform>;
+  uniforms: Record<'tDetail' | 'tFbm' | 'tBlocks' | 'tLight' | 'tCity' | 'tDamage' | 'tSpill' | 'uPond', THREE.IUniform>;
   /** Bakes on the first call, then flushes queued stamps and extinguished lamps. Cheap when idle. */
   sync(r: THREE.WebGLRenderer, sim: SimView | null): void;
   lampOut(propId: number): void;
   stamp(type: number, x: number, z: number, hx: number, hz: number, yaw: number, strength: number, ember: number, seed: number): void;
+  /** Redraw the fuel pools. Call every frame; does nothing while they do not change. */
+  spill(r: THREE.WebGLRenderer, pools: readonly FuelPool[] | undefined, step: number): void;
   cityDirty(): void;
   reset(): void;
 }
@@ -479,7 +541,7 @@ function buildMaps(layout: CityLayout, quality: Quality): CityMaps {
   const low = quality.tier === 'low', L = low ? 1024 : 2048, W = low ? 576 : 1152, D = low ? 480 : 960;
   const rt = (w: number, h: number, type: THREE.TextureDataType, mips: boolean, wrap: THREE.Wrapping = THREE.ClampToEdgeWrapping) => new THREE.WebGLRenderTarget(w, h, { type, depthBuffer: false, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: wrap, wrapT: wrap, anisotropy: mips ? (low ? 2 : 8) : 1 });
   const detail = rt(512, 512, THREE.UnsignedByteType, true, THREE.RepeatWrapping), fbm = rt(512, 512, THREE.UnsignedByteType, true, THREE.RepeatWrapping);
-  const light = rt(L, L, THREE.HalfFloatType, true), heightRT = rt(W, D, THREE.UnsignedByteType, false), city = rt(W, D, THREE.UnsignedByteType, false), damage = rt(L, L, THREE.UnsignedByteType, true);
+  const light = rt(L, L, THREE.HalfFloatType, true), heightRT = rt(W, D, THREE.UnsignedByteType, false), city = rt(W, D, THREE.UnsignedByteType, false), damage = rt(L, L, THREE.UnsignedByteType, true), spillRT = rt(L, L, THREE.UnsignedByteType, false);
   const blocks = new THREE.DataTexture(Uint8Array.from(layout.blocks, (k) => KINDS.indexOf(k)), CITY.COLS, CITY.ROWS, THREE.RedFormat); blocks.needsUpdate = true;
 
   const cam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, -1, 1);
@@ -492,6 +554,7 @@ function buildMaps(layout: CityLayout, quality: Quality): CityMaps {
   const sun = quad(SUN_FS, { tH: { value: heightRT.texture }, uSun: { value: SUN_DIR }, uStep: { value: low ? 2 : 1 } });
   const ao = quad(AO_FS, { tH: { value: heightRT.texture } }, { blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor });
   const stamps = splatMesh(256, STAMP_FS, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }, { tFbm: { value: fbm.texture } });
+  const spills = splatMesh(24, SPILL_FS, { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, { tFbm: { value: fbm.texture } }); let spillKey = -1;
   const cool = quad('void main(){ gl_FragColor = vec4(0.0, 0.0, 0.0, 2.0 / 255.0); }', {}, { blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
 
   collectLights(layout, lights);
@@ -521,13 +584,15 @@ function buildMaps(layout: CityLayout, quality: Quality): CityMaps {
     if (sim) for (let i = 0; i < colOf.length; i++) heights.height(i, colHeight(colOf[i].s, colOf[i].ix, colOf[i].iz, sim.cellAlive));
     draw(r, heights.scene, heightRT, true); draw(r, sun, city);
   };
+  /** These private scenes are out of reach of the engine's warm-up, so each program draws once here (into a map that is cleared next) and not at the first bang. */
+  let warmed = false; const warm = (r: THREE.WebGLRenderer) => { if (warmed) return; warmed = true; for (const s of [stamps, spills]) { const n = s.n; s.n = 1; draw(r, s.scene, damage); s.n = n; } draw(r, cool, damage); };
   const bakeLight = (r: THREE.WebGLRenderer) => { light.texture.generateMipmaps = false; draw(r, lights.scene, light, true); light.texture.generateMipmaps = true; draw(r, ao, light); };
 
   return {
-    uniforms: { tDetail: { value: detail.texture }, tFbm: { value: fbm.texture }, tBlocks: { value: blocks }, tLight: { value: light.texture }, tCity: { value: city.texture }, tDamage: { value: damage.texture }, uPond: { value: findPond(layout) } },
+    uniforms: { tDetail: { value: detail.texture }, tFbm: { value: fbm.texture }, tBlocks: { value: blocks }, tLight: { value: light.texture }, tCity: { value: city.texture }, tDamage: { value: damage.texture }, tSpill: { value: spillRT.texture }, uPond: { value: findPond(layout) } },
     sync(r, sim) {
       const t = ENV_UNIFORMS.uTime.value;
-      if (!baked) { baked = true; pass.value = 0; draw(r, noise, detail); pass.value = 1; draw(r, noise, fbm); bakeCity(r, null); bakeLight(r); draw(r, empty, damage, true); }
+      if (!baked) { baked = true; pass.value = 0; draw(r, noise, detail); pass.value = 1; draw(r, noise, fbm); bakeCity(r, null); bakeLight(r); warm(r); draw(r, empty, damage, true); draw(r, empty, spillRT, true); spillKey = -1; }
       if (lightDirty) { lightDirty = false; bakeLight(r); }
       if (lampOff.n) { draw(r, lampOff.scene, light); lampOff.n = 0; }
       if (stamps.n) { draw(r, stamps.scene, damage); stamps.n = 0; }
@@ -536,6 +601,12 @@ function buildMaps(layout: CityLayout, quality: Quality): CityMaps {
     },
     lampOut(id) { if (!dark.has(id)) { dark.add(id); lampSplat(lampOff, id, -LAMP_E); } },
     stamp(type, x, z, hx, hz, yaw, strength, emb, seed) { stamps.push(x, z, hx, hz, yaw, type, strength, emb, seed, 0, 0, 0); if (emb > 0) { if (ember <= 0) lastCool = ENV_UNIFORMS.uTime.value; ember = 27; } },
+    spill(r, pools, step) {
+      let key = 0; if (pools) for (const p of pools) if (p.state !== 'out' && p.y < 5) { const age = step - p.since; key += (p.id + 1) * (p.state === 'burning' ? 7919 + age : Math.min(age, SPREAD)); } // settled pools do not change the key
+      if (key === spillKey || !baked) return; spillKey = key; spills.n = 0;
+      if (pools) for (const p of pools) if (p.state !== 'out' && p.y < 5) { const R = poolRadius(p, step); spills.push(p.x, p.z, R * 2.2 + 3, R * 2.2 + 3, 0, 0, R, poolHeat(p, step), hash2(p.id, 61), 0, 0, 0); }
+      draw(r, spills.n ? spills.scene : empty, spillRT, true); spills.n = 0;
+    },
     cityDirty() { dirtyCity = true; },
     reset() {
       if (dark.size) lightDirty = true; dark.clear(); lampOff.n = stamps.n = 0; ember = 0; dirtyCity = false; lastCity = -1e3;
@@ -544,6 +615,11 @@ function buildMaps(layout: CityLayout, quality: Quality): CityMaps {
   };
 }
 const LAMP_E = 8.5;
+/** Steps a spill keeps spreading. */
+const SPREAD = 260;
+const poolRadius = (p: FuelPool, step: number) => { const a = (step - p.since) * SIM_DT; return p.state === 'burning' ? p.r * (0.82 + 0.22 * smooth01(a / 0.7) - 0.75 * smooth01((a - 2.6) / 2.2)) : p.r * (0.2 + 0.8 * (1 - Math.exp(-a / 0.6))); };
+const poolHeat = (p: FuelPool, step: number) => { if (p.state !== 'burning') return 0; const a = (step - p.since) * SIM_DT; return Math.min(1, a / 0.35) * (1 - 0.8 * smooth01((a - 2.8) / 1.8)); };
+const smooth01 = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 /** Window density and hue used for reflections: [0..1, 0 warm .. 1 cool]. */
 function glowOf(s: StructureDef): [number, number] {
@@ -593,24 +669,26 @@ const LIGHTS_BEGIN = () => THREE.ShaderChunk.lights_fragment_begin.replace('getD
 
 /**
  * MeshStandardMaterial (so shadows, scene lights and fog just work) whose surface comes from groundSurf().
- * FAR: land outside the baked maps (terrain.ts) which passes its own 'pre' GLSL that sets gP (district-local position), gSouth and may discard.
+ * FAR: land outside the baked maps (terrain.ts) which passes its own 'pre' GLSL that sets gP (district-local position), gSouth and may discard. 'skip' = where the
+ * street surface would be painted over completely; scars take the place of tDamage.
  */
-export function groundMaterial(maps: CityMaps, quality: Quality, far?: { pars: string; pre: string; post: string; uniforms: Record<string, THREE.IUniform> }): THREE.MeshStandardMaterial {
+export function groundMaterial(maps: CityMaps, quality: Quality, far?: { pars: string; pre: string; post: string; skip: string; uniforms: Record<string, THREE.IUniform> }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }), steps = quality.tier === 'low' ? 8 : quality.tier === 'medium' ? 12 : 16, march = quality.tier === 'low' ? '3.0, 0.50' : quality.tier === 'medium' ? '2.0, 0.38' : '1.6, 0.26'; // fewer steps, longer strides: always about 200 m
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, maps.uniforms, BLAST, { uTime: ENV_UNIFORMS.uTime }, far?.uniforms);
+    Object.assign(sh.uniforms, maps.uniforms, BLAST, { uTime: ENV_UNIFORMS.uTime }, far && SCAR, far?.uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp, vWn; attribute float aZone; flat varying float vZone;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = mat3(modelMatrix) * normal; vZone = aZone - 1.0;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp, vWn; flat varying float vZone; uniform float uTime; uniform sampler2D tLight, tDamage;\n${SKY_GLSL}${NOISE_GLSL}${GROUND_GLSL}${TRACE_GLSL}${BLAST_GLSL}${far?.pars ?? ''}\nfloat gSun = 1.0; vec4 gLight; Surf gS; vec3 gN, gEmit; float gScorch;`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp, vWn; flat varying float vZone; uniform float uTime; uniform sampler2D tLight, tDamage, tSpill;\n${SKY_GLSL}${NOISE_GLSL}${GROUND_GLSL}${TRACE_GLSL}${BLAST_GLSL}float gSun = 1.0; vec4 gLight; Surf gS; vec3 gN, gEmit, gFilm = vec3(1.0); float gScorch;\n${far ? SCAR_PAINT_GLSL + far.pars : ''}`)
       .replace('#include <map_fragment>', /* glsl */ `
         gEmit = vec3(0.0); gScorch = 0.0; gSouth = 1.0; gDamp = 0.0; gZone = vZone; vec2 gP = vWp.xz; vec2 wfw = max(abs(dFdx(vWp.xz)) + abs(dFdy(vWp.xz)), 0.002); float gFm = max(wfw.x, wfw.y);
         ${far ? far.pre : ''}
-        gS = groundSurf(gP, wfw);
+        ${far ? `if (${far.skip}) { gS.alb = vec3(0.1); gS.rough = 0.95; gS.puddle = gS.metal = gS.road = 0.0; gS.n = vec2(0.0); } else` : ''} gS = groundSurf(gP, wfw);
         vec3 gn = normalize(vWn); float flatK = smoothstep(0.55, 0.95, gn.y);
         if (gn.y < 0.6) { gS.alb = vec3(0.24, 0.232, 0.22) * (0.8 + 0.3 * texture2D(tFbm, vWp.xz / 5.0 + vWp.y).r); gS.puddle = 0.0; gS.rough = 0.55; }
         ${far ? `
         gLight = vec4(latticeLight(gP, gFm) * ${LAMP_E.toFixed(1)}, 0.62); vec2 muv = mapUV(vWp.xz); gSun = mix(0.8, 0.22, smoothstep(0.5, 6.0, gFm)); gS.rough = mix(gS.rough, 0.95, smoothstep(2.0, 12.0, gFm)); // roofs shade the streets
         ${far.post}
+        if (uScars > 0) { vec2 sc = scars(vWp.xz, gFm, gS.alb, gS.n, gS.rough); gScorch = sc.x; gS.puddle *= 1.0 - sc.x; gLight.rgb *= 1.0 - 0.8 * sc.x; gEmit = gEmit * (1.0 - sc.x) + scarFire(vWp.xz, sc.y); }
         ` : `
         vec2 muv = mapUV(vWp.xz); gLight = texture2D(tLight, muv);
         { vec2 ed = min(muv, 1.0 - muv) * vec2(${MAP.w}.0, ${MAP.d}.0); if (vWp.z > 300.0) ed.y = 99.0; float k = smoothstep(4.0, 46.0, min(ed.x, ed.y)); gLight = mix(vec4(latticeLight(gP, gFm) * ${LAMP_E.toFixed(1)}, 0.62), gLight, k); gSun = texture2D(tCity, muv).a; }
@@ -624,7 +702,16 @@ export function groundMaterial(maps: CityMaps, quality: Quality, far?: { pars: s
           gS.alb *= 1.0 - 0.6 * smoothstep(0.35, 0.8, dt.a) * max(cr, sc);
           gS.alb = mix(gS.alb, vec3(0.010, 0.009, 0.009) * (0.7 + nz.b), sc * 0.93); gS.rough = mix(gS.rough, 0.8, sc); gS.puddle *= (1.0 - sc) * (1.0 - du); gScorch = max(sc, du * 0.5);
           gS.puddle = max(gS.puddle, smoothstep(0.15, 0.5, dm.b + (nz.r - 0.5) * 0.4)); gS.metal *= 1.0 - sc;
-          float hot = dm.a * dm.a * (0.10 + 1.1 * smoothstep(0.42, 0.62, texture2D(tFbm, gP / 37.0).r)), fl = 0.7 + 0.3 * sin(uTime * 5.0 + nz.a * 40.0 + nz.g * 25.0); gEmit = vec3(9.0, 1.9, 0.22) * hot * fl * (0.12 + 1.6 * smoothstep(0.25, 0.7, dt.a) + 1.1 * smoothstep(0.55, 0.8, nz.b));
+          float hot = dm.a * dm.a * (0.05 + 0.6 * smoothstep(0.53, 0.74, texture2D(tFbm, gP / 23.0).r)), fl = 0.7 + 0.3 * sin(uTime * 5.0 + nz.a * 40.0 + nz.g * 25.0); gEmit = vec3(9.0, 1.9, 0.22) * hot * fl * (0.05 + 1.1 * smoothstep(0.25, 0.7, dt.a) + 1.7 * pow(smoothstep(0.50, 0.85, texture2D(tFbm, gP / 1.9).b), 2.0)); // coals and glowing cracks, not lava
+        }
+        vec2 sp = texture2D(tSpill, muv).rg;
+        if (sp.r > 0.30) { // spilled fuel: a black mirror with a rainbow where the film runs thin
+          vec4 nz = texture2D(tFbm, gP / 7.0), sw = texture2D(tFbm, gP / 19.0 + (texture2D(tFbm, gP / 31.0).rg - 0.5) * 0.5 + vec2(uTime * 0.002, 0.0)); float sd = (sp.r - 0.5) * 8.0 + (nz.g - 0.5) * 1.3 + (texture2D(tDetail, gP / 2.6).b - 0.5) * 0.12, k = clamp(0.5 + sd / max(gFm, 0.02), 0.0, 1.0);
+          gS.alb *= 1.0 - 0.5 * smoothstep(-0.5, 0.0, sd); // the asphalt soaks it up first
+          vec3 V = normalize(cameraPosition - vWp); float th = 0.75 / (0.32 + max(sd, 0.0)) + sw.r * 1.5 + 0.25 / (0.3 + V.y), thin = smoothstep(0.0, 0.12, sd) * (0.85 * smoothstep(1.7, 0.1, sd) + 0.6 * smoothstep(0.50, 0.68, sw.g)); // tight bands at the rim, lazy swirls inside
+          vec3 rb = mix(vec3(0.5), 0.5 + 0.5 * cos(6.2832 * (th * vec3(1.0, 1.16, 1.38) + vec3(0.0, 0.30, 0.62))), 0.8); gS.alb = mix(gS.alb, vec3(0.004) + rb * rb * 0.050 * thin, k); gFilm = mix(vec3(1.0), 0.42 + rb * thin * 1.15, k);
+          gS.puddle = max(gS.puddle, k); gS.metal *= 1.0 - k; gS.road *= 1.0 - k; gScorch *= 1.0 - k; gEmit *= 1.0 - k;
+          if (sp.g > 0.01) { float f1 = texture2D(tFbm, gP / 5.0 + vec2(uTime * 0.10, -uTime * 0.23)).r, f2 = texture2D(tFbm, gP / 1.9 - vec2(uTime * 0.31, uTime * 0.12)).g, fl = smoothstep(0.44, 0.80, f1 * 0.62 + f2 * 0.42) * smoothstep(0.30, 0.62, texture2D(tFbm, gP / 13.0 + uTime * 0.05).r); gEmit += k * sp.g * (vec3(1.1, 0.17, 0.015) + vec3(13.0, 3.3, 0.4) * fl * fl); gFilm *= 1.0 - 0.7 * k * sp.g; }
         }`}
         gS.puddle *= flatK; gS.alb *= 1.0 - 0.34 * gDamp * (1.0 - 0.7 * gScorch) - 0.2 * gS.puddle; gS.rough -= 0.12 * gDamp * (1.0 - gScorch); gS.rough = clamp(mix(gS.rough, 0.045, gS.puddle), 0.045, 1.0);
         { float ff = clamp(1.0 - gFm * 0.6, 0.0, 1.0); vec2 sl = gS.n * mix(1.0, 0.03, gS.puddle) * ff; gN = normalize(gn + vec3(-sl.x, 0.0, -sl.y)); gS.rough = min(1.0, gS.rough + (1.0 - ff) * 0.1); }
@@ -638,12 +725,12 @@ export function groundMaterial(maps: CityMaps, quality: Quality, far?: { pars: s
         { vec3 V = normalize(cameraPosition - vWp), R = reflect(-V, gN); R.y = max(abs(R.y), 0.012); R = normalize(R);
           float wet = clamp(1.25 - gS.rough * 1.5, 0.0, 1.0); vec3 sky = rudSky(R) * mix(1.0, gLight.a, 0.35 + 0.4 * gS.rough);
           ${far ? 'radiance = sky * 0.7 + gLight.rgb * 0.02;' : `vec4 tr = vec4(0.0); float dist = distance(cameraPosition, vWp);
-          if (wet > 0.06 && dist < 900.0) {
+          if (wet > 0.06 && dist < 900.0 && texture2D(tCity, muv).r < 0.012) { // (ground inside a footprint is only ever seen once the building is gone, before the next bake)
             vec2 rip = (texture2D(tFbm, vWp.xz / 5.0).rg - 0.5) * 0.05 * (1.0 - gS.puddle) + (texture2D(tFbm, vWp.xz / 1.7 + uTime * 0.013).rg - 0.5) * 0.008; // the mirror ray ignores the aggregate: that only modulates brightness
             vec3 Rs = reflect(-V, normalize(gn + vec3(rip.x, 0.0, rip.y))); Rs.y = max(abs(Rs.y), 0.01);
             tr = cityTrace(vWp + vec3(0.0, 0.05, 0.0), normalize(Rs), ${steps}, ${march}, mix(1.0, 0.6, gS.puddle)); tr.a *= smoothstep(900.0, 700.0, dist); tr.rgb *= mix(0.55 + 0.9 * texture2D(tDetail, gP / 2.6).b, 1.0, gS.puddle); }
           radiance = mix(sky, tr.rgb * 0.85, tr.a) + gLight.rgb * 0.045 * gS.rough;`}
-          radiance = radiance * wet + blastMirror(vWp, R, gS.rough) * wet * 0.6; }`)
+          radiance = (radiance * wet + blastMirror(vWp, R, gS.rough) * wet * 0.6) * gFilm; }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit;')
       // tCity.a already holds exact building shadows, so opt out of env.ts' statistical far-shadow guess
       .replace('#include <shadowmap_pars_fragment>', () => THREE.ShaderChunk.shadowmap_pars_fragment.replace('return mix(1.0, smoothstep(12.0, 62.0, vRudShadowW.y), c.x * c.y);', 'return 1.0;'))
@@ -719,32 +806,85 @@ function buildPortals(layout: CityLayout): THREE.Group {
     q(mouth, [-9.6, 0, 0.9], [9.6, 0, 0.9], [9.6, 5.2, 0.9], [-9.6, 5.2, 0.9]);
     for (const x of [-7.2, -2.6, 2.6, 7.2]) box(lightStrip, x - 1.3, x + 1.3, 5.02, 5.14, -0.9, -0.7);
   }
-  const conc = new THREE.Mesh(wall.geometry(), new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.78 })); conc.castShadow = conc.receiveShadow = true;
+  const conc = new THREE.Mesh(wall.geometry(), new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.78 })); conc.castShadow = conc.receiveShadow = true; conc.customDepthMaterial = plainDepth();
   const hole = new THREE.Mesh(mouth.geometry(), new THREE.MeshBasicMaterial({ color: 0x050403 })), lit = new THREE.Mesh(lightStrip.geometry(), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 2.1) }));
   out.add(conc, hole, lit); return out;
 }
 
 /** Raised, torn-up rim around ground impacts. */
-class Craters {
+/** Torn rims, on the flat or, with a height function, on a hillside. */
+export class Craters {
   readonly meshes: THREE.Mesh[] = []; private next = 0;
-  constructor(mat: THREE.Material) {
-    const S = 56, R = 13, idx: number[] = [];
+  constructor(mat: THREE.Material, n: number, private S: number, private R: number) {
+    const idx: number[] = [];
     for (let i = 0; i < S; i++) for (let j = 0; j < R - 1; j++) { const a = i * R + j, b = ((i + 1) % S) * R + j; idx.push(a, b, a + 1, a + 1, b, b + 1); }
-    for (let k = 0; k < 3; k++) { const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(S * R * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(S * R * 3), 3)); const m = new THREE.Mesh(g, mat); m.visible = false; m.frustumCulled = false; m.receiveShadow = m.castShadow = true; this.meshes.push(m); }
+    for (let k = 0; k < n; k++) { const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(S * R * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(S * R * 3), 3)); const m = new THREE.Mesh(g, mat); m.visible = false; m.frustumCulled = false; m.receiveShadow = true; this.meshes.push(m); }
   }
-  dig(x: number, z: number, radius: number, seed: number) {
-    const m = this.meshes[this.next++ % this.meshes.length], p = m.geometry.getAttribute('position') as THREE.BufferAttribute, S = 56, R = 13;
+  private at: [number, number, number][] = [];
+  /** Nothing much dug here yet? */
+  free(x: number, z: number, r: number): boolean { return !this.at.some((c) => Math.hypot(c[0] - x, c[1] - z) < Math.max(r, c[2]) * 0.8); }
+  dig(x: number, z: number, radius: number, seed: number, height?: (x: number, z: number) => number) {
+    this.at[this.next % this.meshes.length] = [x, z, radius];
+    const m = this.meshes[this.next++ % this.meshes.length], p = m.geometry.getAttribute('position') as THREE.BufferAttribute, { S, R } = this;
     for (let i = 0; i < S; i++) {
       const a = (i / S) * Math.PI * 2, spike = 0.65 + 0.75 * hash2(i * 13 + seed, 3), lobe = 1 + 0.16 * Math.sin(a * 3 + seed) + 0.1 * Math.sin(a * 5 + seed * 2);
       for (let j = 0; j < R; j++) {
         const u = j / (R - 1), rr = radius * lobe * (0.12 + 1.05 * u) + (hash2(i + seed * 7, j) - 0.5) * radius * 0.05, prof = Math.exp(-(((u - 0.62) / 0.15) ** 2)) + 0.25 * Math.exp(-(((u - 0.8) / 0.12) ** 2));
         const y = j === R - 1 ? -0.15 : 0.04 + prof * radius * 0.17 * spike + (hash2(i * 3 + seed, j * 5) - 0.5) * 0.09 * radius * prof;
-        p.setXYZ(i * R + j, x + Math.cos(a) * rr, y, z + Math.sin(a) * rr);
+        const X = x + Math.cos(a) * rr, Z = z + Math.sin(a) * rr; p.setXYZ(i * R + j, X, height ? y + height(X, Z) - (j === R - 1 ? 0.6 : 0) : y, Z);
       }
     }
     p.needsUpdate = true; m.geometry.computeVertexNormals(); m.visible = true;
   }
-  reset() { this.next = 0; for (const m of this.meshes) m.visible = false; }
+  reset() { this.next = this.at.length = 0; for (const m of this.meshes) m.visible = false; }
+}
+
+// ───────────────────────────── Litter: tyre marks, scrapes, broken glass, fuel on the freeway deck ─────────────────────────────
+
+const enum Litter { Skid, Scrape, Glass, Fuel }
+/** One draw. Every kind writes into its own ring of slots, so glass is never pushed out by tyre marks. */
+class Decals {
+  readonly mesh: THREE.Mesh; private a: Float32Array; private buf: THREE.InstancedInterleavedBuffer; private lo = 1e9; private hi = -1; private head: number[]; private range = { start: 0, count: 0 }; private used = 0; private g: THREE.InstancedBufferGeometry;
+  constructor(maps: CityMaps, private caps: readonly number[]) {
+    const n = caps.reduce((x, y) => x + y, 0), g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, -1, 0, 1, 1, 0, 1, 1, 0, -1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.a = new Float32Array(n * 12); this.buf = new THREE.InstancedInterleavedBuffer(this.a, 12, 1); this.buf.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 3; i++) g.setAttribute('i' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)); this.head = caps.map(() => 0); g.instanceCount = 0;
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // alpha belongs to the wetness mask
+      uniforms: { ...ENV_UNIFORMS, tFbm: maps.uniforms.tFbm, tLight: maps.uniforms.tLight, tCity: maps.uniforms.tCity },
+      vertexShader: /* glsl */ `attribute vec4 i0, i1, i2; varying vec2 vL, vM; varying vec3 vW; flat varying vec4 vK, vP; flat varying float vT;
+        void main() { // i0 = centre, yaw; i1 = half extents, kind, strength; i2 = two wheel offsets | radius, heat; leak; seed
+          float c = cos(i0.w), s = sin(i0.w); vL = position.xz * i1.xy; vec3 w = i0.xyz + vec3(vL.x * c + vL.y * s, 0.0, -vL.x * s + vL.y * c); vM = i1.xy; vT = i1.z; vK = vec4(i1.w, i2.w, 0.0, 0.0); vP = i2; vW = w;
+          vec4 mv = viewMatrix * vec4(w, 1.0), near = projectionMatrix * (mv + vec4(0.0, 0.0, 0.22, 0.0)); gl_Position = i1.w < 0.01 || mv.z < -230.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv; gl_Position.z = near.z / near.w * gl_Position.w; }`, // drawn a hand's breadth closer than it is: kerbs and camber
+      fragmentShader: /* glsl */ `varying vec2 vL, vM; varying vec3 vW; flat varying vec4 vK, vP; flat varying float vT; uniform sampler2D tFbm, tLight, tCity; uniform vec3 uSunDir, uSunColor; uniform float uTime; ${SKY_GLSL}${NOISE_GLSL}
+        void main() {
+          vec3 V = cameraPosition - vW; float dist = length(V), fade = smoothstep(230.0, 150.0, dist), fw = max(fwidth(vL.x), fwidth(vL.y)); V /= dist; vec2 uv = (vW.xz - vec2(${MAP.x0}.0, ${MAP.z0}.0)) / vec2(${MAP.w}.0, ${MAP.d}.0); vec4 n = texture2D(tFbm, vW.xz / 2.7), m = texture2D(tFbm, vW.xz / 11.0 + vK.y); vec4 o = vec4(0.0);
+          if (vT < 0.5) { // four wheels, each with the shoulders of the tread darker than the middle
+            float w = max(fw, 0.04), k = 0.0, x = abs(vL.x); for (int i = 0; i < 2; i++) { float d = x - (i == 0 ? vP.x : vP.y); k += bar(d, 0.105, w) * 0.65 + (bar(d - 0.085, 0.022, w) + bar(d + 0.085, 0.022, w)) * 0.5; }
+            float oil = vP.z * smoothstep(0.58, 0.72, texture2D(tFbm, vec2(vL.x / 2.3, vW.x * 0.11 + vW.z * 0.13) + vK.y).g * 0.6 + m.r * 0.4 - x * 0.16); o.a = clamp(min(k, 1.0) * vK.x * (0.45 + 0.9 * n.b) + oil * 0.85, 0.0, 0.92); o.rgb = vec3(0.004);
+          } else if (vT < 1.5) { // sheet metal on asphalt: a bundle of scratches, bright in the middle of each
+            float a = texture2D(tFbm, vec2(vL.x / 1.9 + vK.y, vL.y / 60.0)).b, b = texture2D(tFbm, vec2(vL.x / 0.7, vL.y / 41.0 + vK.y)).g, e = smoothstep(vM.x, vM.x * 0.55, abs(vL.x)), s = smoothstep(0.50, 0.64, a * 0.5 + b * 0.5) * e; o.a = clamp((0.30 * e + 0.6 * s) * vK.x, 0.0, 0.85); o.rgb = (texture2D(tLight, uv).rgb * 0.02 + 0.012) * s * smoothstep(0.62, 0.70, b) * vK.x;
+          } else if (vT < 2.5) { // glass: crumbs that flash when they face something bright
+            float r = length(vL / vM), dens = smoothstep(1.0, 0.1, r + (m.g - 0.5) * 0.7) * vK.x; vec3 e = texture2D(tLight, uv).rgb * 0.10 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.6 + uSunColor * 0.10 * texture2D(tCity, uv).a;
+            for (int i = 0; i < 3; i++) { float cs = i == 0 ? 0.034 : i == 1 ? 0.072 : 0.17; vec2 c = vW.xz / cs, id = floor(c), f = fract(c) - 0.5; float h = h21(id + float(i) * 71.0), g = h21(id + 13.7), lod = clamp(1.2 - fw / cs * 1.5, 0.0, 1.0); if (lod <= 0.0) continue;
+              float an = g * 6.28 + h * 50.0; vec2 q = vec2(f.x * cos(an) - f.y * sin(an), f.x * sin(an) + f.y * cos(an)); float tri = max(q.y, abs(q.x) * (0.8 + 0.9 * h) - q.y * (0.3 + 0.5 * g)), on = step(1.0 - dens * (i == 2 ? 0.13 : 0.42), h) * smoothstep(0.26, 0.20, tri) * lod, tw = pow(0.5 + 0.5 * sin(dot(V, vec3(h, g, h * g) * 190.0) + h * 40.0), 18.0);
+              o.rgb = mix(o.rgb, e * (0.18 + 0.35 * g) + (e * 5.0 + uSunColor * 0.2) * tw, on); o.a = max(o.a, on * 0.7); }
+            float av = dens * smoothstep(0.05, 0.30, fw) * (0.5 + n.b); o.rgb += e * av * 0.55; o.a = max(o.a, av * 0.25);
+          } else { // fuel up on the deck, where the ground shader cannot go
+            float sd = vP.x * (0.72 + 0.5 * m.r) - length(vL) + (n.g - 0.5) * 0.9, k = clamp(0.5 + sd / max(fw, 0.02), 0.0, 1.0), thin = smoothstep(1.4, 0.1, sd) * 0.8 + 0.6 * smoothstep(0.45, 0.65, n.r); vec3 rb = 0.5 + 0.5 * cos(6.2832 * ((0.75 / (0.32 + max(sd, 0.0)) + m.r * 1.5) * vec3(1.0, 1.16, 1.38) + vec3(0.0, 0.3, 0.62))), R = reflect(-V, normalize(vec3((n.r - 0.5) * 0.02, 1.0, (n.g - 0.5) * 0.02)));
+            float F = 0.04 + 0.96 * pow(1.0 - max(V.y, 0.0), 5.0), fl = smoothstep(0.44, 0.80, texture2D(tFbm, vW.xz / 5.0 + vec2(uTime * 0.10, -uTime * 0.23)).r * 0.62 + texture2D(tFbm, vW.xz / 1.9 - uTime * 0.2).g * 0.42);
+            o.rgb = (rudSky(R) * F * (0.3 + rb * (0.5 + 1.7 * thin)) + rb * rb * thin * 0.02 + vP.y * (vec3(1.5, 0.26, 0.03) + vec3(15.0, 4.4, 0.65) * fl * fl)) * k; o.a = 0.94 * k;
+          }
+          gl_FragColor = o * fade; }` });
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = -20; this.mesh.name = 'litter'; this.mesh.visible = false;
+  }
+  put(kind: Litter, x: number, y: number, z: number, yaw: number, hx: number, hz: number, strength: number, p = 0, q = 0, leak = 0, seed = 0): void { this.set(kind, this.head[kind], x, y, z, yaw, hx, hz, strength, p, q, leak, seed); this.head[kind] = (this.head[kind] + 1) % this.caps[kind]; }
+  set(kind: Litter, slot: number, x: number, y: number, z: number, yaw: number, hx: number, hz: number, strength: number, p = 0, q = 0, leak = 0, seed = 0): void {
+    let i = slot; for (let k = 0; k < kind; k++) i += this.caps[k]; const a = this.a, o = i * 12; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = yaw; a[o + 4] = hx; a[o + 5] = hz; a[o + 6] = kind; a[o + 7] = strength; a[o + 8] = p; a[o + 9] = q; a[o + 10] = leak; a[o + 11] = seed; this.lo = Math.min(this.lo, i); this.hi = Math.max(this.hi, i); this.used = Math.max(this.used, i + 1);
+  }
+  flush(): void {
+    this.mesh.visible = this.used > 0; this.g.instanceCount = this.used; if (this.hi < 0) return;
+    this.range.start = this.lo * 12; this.range.count = (this.hi - this.lo + 1) * 12; this.buf.updateRanges.length = 0; this.buf.updateRanges.push(this.range); this.buf.needsUpdate = true; this.lo = 1e9; this.hi = -1;
+  }
+  reset(): void { this.a.fill(0); this.head.fill(0); this.used = 0; this.lo = 0; this.hi = this.a.length / 12 - 1; }
 }
 
 // ───────────────────────────── Module ─────────────────────────────
@@ -754,41 +894,66 @@ export interface GroundModule extends RenderModule { setBlast: typeof setBlast; 
 export function createGround(layout: CityLayout, quality: Quality): GroundModule {
   const maps = cityMaps(layout, quality), object = new THREE.Group(), mat = groundMaterial(maps, quality);
   const base = new THREE.Mesh(buildGround(layout), mat); base.receiveShadow = true; base.frustumCulled = false;
-  const craters = new Craters(mat); object.add(base, buildPortals(layout), ...craters.meshes); object.name = 'ground';
+  const low = quality.tier === 'low', craters = new Craters(mat, 5, low ? 36 : 56, low ? 8 : 13), litter = new Decals(maps, low ? [260, 60, 50, 6] : [900, 160, 150, 8]); object.add(base, buildPortals(layout), litter.mesh, ...craters.meshes); object.name = 'ground';
   const inMap = (x: number, z: number) => Math.abs(x) < 576 && z > -480 && z < CITY.SHORE_Z;
-  const trail = { x: 1e9, z: 0 }, skid = new Float32Array(layout.vehicles.length * 2).fill(1e9); let seed = 1, dust = 0;
-  const S = maps.stamp, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const trail = { x: 1e9, z: 0 }, plough = { x: 1e9, z: 0 }, skid = new Float32Array(layout.vehicles.length * 2).fill(1e9); let seed = 1, dust = 0, panes = 0;
+  const S = maps.stamp, rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, V = layout.vehicles;
+  /** Something heavy dragging along the ground since the last call: a trench every few metres. */
+  const drag = (o: { x: number; z: number }, x: number, z: number, step: number, width: number, strength: number, hot: number) => {
+    const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz); if (d < step) return; if (d < 60) S(2, x - dx / 2, z - dz / 2, width * (0.8 + 0.4 * rnd()), d * 0.62, Math.atan2(dx, dz), strength, hot, rnd()); o.x = x; o.z = z;
+  };
+  /** Is there still a freeway at this spot? */
+  const decks = layout.structures.filter((s) => s.style === 'deck'), deckAt = (x: number, z: number, alive: Uint8Array) => {
+    for (const s of decks) { const c = Math.cos(s.yaw), n = Math.sin(s.yaw), dx = x - s.x, dz = z - s.z, ix = Math.floor((dx * c - dz * n) / s.sx + s.nx / 2), iz = Math.floor((dx * n + dz * c) / s.sz + s.nz / 2); if (ix >= 0 && ix < s.nx && iz >= 0 && iz < s.nz && alive[s.cell0 + cellIndex(s, ix, s.ny - 1, iz)]) return true; }
+    return false;
+  };
+  const glass = (x: number, y: number, z: number, r: number, k: number) => { if (panes < 10 && y > -1) { panes++; litter.put(Litter.Glass, x, y + 0.04, z, rnd() * 6, r, r, k, 0, 0, 0, rnd()); } };
 
   return {
     object, maps, setBlast,
     update(f) {
-      maps.sync(f.renderer, f.sim); dust = 0;
+      const sim = f.sim, city = (sim.world ?? 'city') === 'city'; object.visible = city; if (!city) return;
+      maps.sync(f.renderer, sim); maps.spill(f.renderer, sim.pools, sim.step); dust = panes = 0;
       if (!blast.external) for (let i = 0; i < BLASTS; i++) if (blast.life[i] > 0) { blast.life[i] = Math.max(0, blast.life[i] - f.dt / 1.7); const k = blast.life[i], fl = k * k * k * (0.85 + 0.15 * Math.sin(f.time * 37 + i * 9)) + 0.06 * k; BLAST.uBlastCol.value[i].copy(blast.peak[i]).multiplyScalar(fl); }
-      const r = f.sim.rocket;
-      if (r.wrecked && r.pos[1] < 5 && f.phase === 'crash' && inMap(r.pos[0], r.pos[2])) { // the wreck ploughs a trench
-        const dx = r.pos[0] - trail.x, dz = r.pos[2] - trail.z, d = Math.hypot(dx, dz);
-        if (d > 5) { if (d < 60) S(2, r.pos[0] - dx / 2, r.pos[2] - dz / 2, 2.6 + rnd(), d * 0.62, Math.atan2(dx, dz), 0.85, 0.5, rnd()); trail.x = r.pos[0]; trail.z = r.pos[2]; }
-      }
-      if (f.phase === 'crash') for (const b of f.sim.bodies) { // tyre and scrape marks
-        if (b.kind !== 'vehicle' || b.asleep || b.pos[1] > b.hy + 0.6) continue;
-        const i = b.ref * 2, dx = b.pos[0] - skid[i], dz = b.pos[2] - skid[i + 1], d = dx * dx + dz * dz; if (d < 9) continue;
-        if (d < 200 && inMap(b.pos[0], b.pos[2])) { const l = Math.sqrt(d); S(2, b.pos[0] - dx / 2, b.pos[2] - dz / 2, b.hx * 0.9, l * 0.6, Math.atan2(dx, dz), 0.28, b.burning ? 0.25 : 0, rnd()); }
+      const r = sim.rocket; if (r.wrecked && r.pos[1] < 5 && f.phase === 'crash' && inMap(r.pos[0], r.pos[2])) drag(trail, r.pos[0], r.pos[2], 5, 2.6, 0.85, 0.5);
+      if (sim.pools) { let k = 0; for (const p of sim.pools) if (p.y >= 5 && k < 6) { const R = p.state === 'out' ? 0 : poolRadius(p, sim.step); litter.set(Litter.Fuel, k++, p.x, (deckAt(p.x, p.z, sim.cellAlive) ? p.y : 0) + 0.05, p.z, 0, R * 1.5 + 1, R * 1.5 + 1, R > 0 ? 1 : 0, R, poolHeat(p, sim.step), 0, hash2(p.id, 61)); } }
+      if (f.phase === 'crash') for (const b of sim.bodies) {
+        if (b.asleep || b.hidden) continue; if (b.kind === 'ring') { if (b.pos[1] < 26 && inMap(b.pos[0], b.pos[2])) drag(plough, b.pos[0], b.pos[2], 7, 7, 0.9, 0.7); continue; }
+        if (b.kind !== 'vehicle' || b.pos[1] > b.hy + 0.6) continue; // tyre marks while it slides on its wheels, scratches on its side or roof
+        const i = b.ref * 2, dx = b.pos[0] - skid[i], dz = b.pos[2] - skid[i + 1], d = dx * dx + dz * dz; if (d < 2.6) continue;
+        if (d < 200 && inMap(b.pos[0], b.pos[2])) {
+          const l = Math.sqrt(d), q = b.quat, up = 1 - 2 * (q[0] * q[0] + q[2] * q[2]), cx = 1 - 2 * (q[1] * q[1] + q[2] * q[2]), cz = 2 * (q[0] * q[2] - q[1] * q[3]), side = Math.abs(cx * dz - cz * dx) / l, along = Math.sqrt(Math.max(0, 1 - side * side)), w = b.hx * 0.84 * side, z = b.hz * 0.6 * along, k = Math.min(1, Math.hypot(b.vel[0], b.vel[2]) / 11);
+          if (up > 0.8) litter.put(Litter.Skid, b.pos[0] - dx / 2, 0.05, b.pos[2] - dz / 2, Math.atan2(dx, dz), w + z + 0.5, l / 2 + 0.02, 0.25 + 0.6 * k, w + z, Math.abs(w - z), b.crumple > 0.45 ? Math.min(1, b.crumple) : 0, hash2(b.ref, 9));
+          else litter.put(Litter.Scrape, b.pos[0] - dx / 2, 0.05, b.pos[2] - dz / 2, Math.atan2(dx, dz), (up < -0.6 ? b.hx : b.hy) * 1.1, l / 2 + 0.05, 0.35 + 0.5 * k, 0, 0, 0, hash2(b.ref, 9));
+        }
         skid[i] = b.pos[0]; skid[i + 1] = b.pos[2];
       }
+      litter.flush();
     },
     onEvents(ev: readonly SimEvent[], f: FrameCtx) {
+      if ((f.sim.world ?? 'city') !== 'city') return; // the Moon and the end of the world have their own coordinates
       for (const e of ev) {
         if (e.t === 'impact') {
           const [x, y, z] = e.pos; fireBlast(x, y + 8, z, 2.4, 26); maps.cityDirty();
-          if (e.surface !== 'water' && inMap(x, z) && y < 14) { S(0, x, z, 34, 34, rnd() * 6, 1, 1, rnd()); S(1, x, z, 21, 21, rnd() * 6, 1, 1, rnd()); if (y < 6) craters.dig(x, z, 11, f.sim.step % 97); }
+          if (e.surface !== 'water' && inMap(x, z) && y < 14) { S(5, x, z, 46, 46, rnd() * 6, 1, 1, rnd()); S(1, x, z, 21, 21, rnd() * 6, 1, 1, rnd()); if (y < 6) craters.dig(x, z, 11, f.sim.step % 97); }
         } else if (e.t === 'slam') { const [x, y, z] = e.pos; if (y < 6 && inMap(x, z)) { const s = Math.min(e.strength, 3); S(1, x, z, 7 + s * 3, 7 + s * 3, rnd() * 6, 0.8, 0.6, rnd()); S(0, x, z, 11 + s * 4, 11 + s * 4, rnd() * 6, 0.7, 0.4, rnd()); } }
-        else if (e.t === 'boom') { const [x, y, z] = e.pos; fireBlast(x, y + 6, z, 2.2, 24); if (y < 16 && inMap(x, z)) { S(0, x, z, 30, 30, rnd() * 6, 1, 1, rnd()); if (y < 5) { S(1, x, z, 19, 19, rnd() * 6, 1, 1, rnd()); craters.dig(x, z, 9.5, f.sim.step % 89); } } }
-        else if (e.t === 'explosion') { const [x, y, z] = e.pos, k = 1 - y / (e.radius * 1.2); fireBlast(x, y + 4, z, Math.min(e.power * 0.55, 2.2), e.radius * 0.5); if (k > 0 && inMap(x, z)) S(0, x, z, e.radius * 0.8, e.radius * 0.8, rnd() * 6, Math.min(1, 0.45 + k * 0.6), 0.9 * k, rnd()); }
+        else if (e.t === 'boom') { const [x, y, z] = e.pos; fireBlast(x, y + 6, z, 2.2, 24); if (y < 16 && inMap(x, z)) { S(5, x, z, 38, 38, rnd() * 6, 1, 1, rnd()); if (y < 5) { S(1, x, z, 19, 19, rnd() * 6, 1, 1, rnd()); craters.dig(x, z, 9.5, f.sim.step % 89); } } }
+        else if (e.t === 'explosion' && e.kind !== 'lunar' && e.kind !== 'core') {
+          const [x, y, z] = e.pos, R = e.radius, k = 1 - y / (R * 1.2); fireBlast(x, y + 4, z, Math.min(e.power * 0.55, 2.2), R * 0.5); if (k <= 0 || !inMap(x, z) || e.kind === 'fuel') continue;
+          const big = e.kind === 'reactor' || (e.kind === 'tnt' && R > 28), hole = big ? R * 0.17 : e.kind === 'orbital' && y < 6 ? Math.min(9, R * 0.24) : 0;
+          if (big) S(5, x, z, R * 1.25, R * 1.25, rnd() * 6, 1, 1, rnd()); else S(e.kind === 'orbital' || e.kind === 'tnt' ? 5 : 0, x, z, R * 0.9, R * 0.9, rnd() * 6, Math.min(1, 0.45 + k * 0.6), 0.9 * k, rnd());
+          if (hole > 2.5) { S(1, x, z, hole * 1.9, hole * 1.9, rnd() * 6, 1, 1, rnd()); if (y < 14) craters.dig(x, z, hole, f.sim.step % 83 + Math.round(R)); }
+        } else if (e.t === 'ignite') { const [x, y, z] = e.pos; if (y < 5 && inMap(x, z)) S(0, x, z, e.radius * 1.5, e.radius * 1.5, rnd() * 6, 1, 0.55, rnd()); }
         else if (e.t === 'clusterEnd' || e.t === 'clusterHit') { const [x, , z] = e.pos; maps.cityDirty(); if (inMap(x, z)) { S(3, x, z, 30, 30, rnd() * 6, 1, 0, rnd()); S(1, x, z, 13, 13, rnd() * 6, 0.5, 0, rnd()); } }
-        else if (e.t === 'cell') { maps.cityDirty(); if (dust < 24 && inMap(e.pos[0], e.pos[2])) { dust++; S(3, e.pos[0] + e.vel[0] * 0.4, e.pos[2] + e.vel[2] * 0.4, 11, 11, rnd() * 6, 0.32, 0, rnd()); } }
+        else if (e.t === 'cell') {
+          maps.cityDirty(); const x = e.pos[0] + e.vel[0] * 0.4, z = e.pos[2] + e.vel[2] * 0.4; if (dust >= 24 || !inMap(x, z)) continue; dust++; S(3, x, z, 11, 11, rnd() * 6, 0.32, 0, rnd());
+          const st = layout.structures[e.s].style; if ((st === 'glass' || st === 'concrete' || st === 'retail') && e.c % (st === 'glass' ? 2 : 5) === 0) glass(x + e.vel[0] * 0.3, 0, z + e.vel[2] * 0.3, 5 + 5 * rnd(), 0.75);
+        } else if (e.t === 'shards') { const v = V[e.id]; glass(e.pos[0], Math.max(0, v && v.y > 5 ? v.y : 0), e.pos[2], 3 + rnd(), 1); }
+        else if (e.t === 'vehicle') { if (e.impulse > 0 && e.crumple > 0.3 && e.pos[1] < 3 && rnd() < 0.5) glass(e.pos[0], 0, e.pos[2], 2 + 1.5 * rnd(), 0.8); }
+        else if (e.t === 'contact') { if (e.mat === 'concrete' && e.strength > 0.35 && e.pos[1] < 3 && dust < 24 && inMap(e.pos[0], e.pos[2])) { dust++; const r = 4 + 7 * Math.min(1.5, e.strength); S(3, e.pos[0], e.pos[2], r, r, rnd() * 6, 0.55, 0, rnd()); } }
         else if (e.t === 'prop') { const p = layout.props[e.id]; if (p.type === 'lamp') maps.lampOut(e.id); else if (p.type === 'hydrant') S(4, p.x, p.z, 9, 9, rnd() * 6, 1, 0, rnd()); }
       }
     },
-    reset() { maps.reset(); craters.reset(); clearBlast(); trail.x = 1e9; skid.fill(1e9); seed = 1; },
+    reset() { maps.reset(); craters.reset(); litter.reset(); clearBlast(); trail.x = plough.x = 1e9; skid.fill(1e9); seed = 1; },
   };
 }

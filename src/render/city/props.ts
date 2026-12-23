@@ -10,16 +10,16 @@ import { ENV_UNIFORMS, SUN_DIR } from '../env.ts';
 import { makeSurfMaterial, type ModelLibrary } from '../models/index.ts';
 import type { FrameCtx, RenderModule } from '../module.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, LAYER_FX, fxBlending } from '../passes.ts';
-import { cityMaps, lampColor } from './ground.ts';
+import { Culler, cityMaps, lampColor } from './ground.ts';
 import { FOG_T_GLSL } from './terrain.ts';
-import { Bucket, Culler, STREAK_GLSL } from './traffic.ts';
+import { Bucket, STREAK_GLSL } from './traffic.ts';
 
 /** Height, contact radius when lying down, and how far away the model is worth drawing at all. */
 const SHAPE: Record<PropType, { h: number; r: number; far: number }> = {
   lamp: { h: 8.6, r: 0.2, far: 420 }, tree: { h: 7.4, r: 1.5, far: 2200 }, palm: { h: 9, r: 1.0, far: 1600 }, signal: { h: 8, r: 0.3, far: 420 }, hydrant: { h: 0.8, r: 0.18, far: 110 }, hotdog: { h: 2.3, r: 0.85, far: 300 }, mailbox: { h: 1.15, r: 0.28, far: 150 }, bench: { h: 0.9, r: 0.35, far: 170 },
   meter: { h: 1.4, r: 0.08, far: 110 }, trash: { h: 0.9, r: 0.28, far: 130 }, tubeman: { h: 6.6, r: 0.4, far: 800 }, umbrella: { h: 2.5, r: 0.7, far: 320 }, portapotty: { h: 2.5, r: 0.6, far: 300 }, billboardpost: { h: 3, r: 0.35, far: 350 }, planter: { h: 0.9, r: 0.4, far: 150 }, scooter: { h: 1.1, r: 0.15, far: 110 },
 };
-const LOD0: Record<Quality['tier'], number> = { low: 24, medium: 42, high: 60, ultra: 90 }, LOD1: typeof LOD0 = { low: 90, medium: 140, high: 200, ultra: 320 };
+const LOD0: Record<Quality['tier'], number> = { low: 15, medium: 38, high: 60, ultra: 90 }, LOD1: typeof LOD0 = { low: 60, medium: 140, high: 200, ultra: 320 };
 /** 8 s cycle from city.ts: north-south platoons cross in the first four seconds, east-west in the last four. */
 const SIGNAL_GLSL = /* glsl */ `
 uniform float uCycle;
@@ -120,7 +120,7 @@ export function createProps(layout: CityLayout, models: ModelLibrary, quality: Q
   const P = layout.props, N = P.length, object = new THREE.Group(); object.name = 'props'; let q = quality;
   const u = { uCycle: { value: 0 }, uWind: { value: 0 } }, types = [...new Set(P.map((p) => p.type))], sets = new Map<K, ReturnType<typeof propMaterials>>();
   const buckets: Bucket[] = [], distant: (Bucket | null)[] = [], sharp = quality.tier === 'high' || quality.tier === 'ultra', big = types.map((t) => SHAPE[t].h > 2.2);
-  types.forEach((t, i) => { const k = KIND[t] ?? K.Plain; let s = sets.get(k); if (!s) sets.set(k, (s = propMaterials(k, u))); const n = P.filter((p) => p.type === t).length; for (const l of [0, 1] as const) { const b = new Bucket(models.prop(t, l), s.mat, n, true, !l || t === 'tree' || t === 'palm', s.depth); b.mesh.name = `${t}@${l}`; buckets.push(b); object.add(b.mesh); }
+  types.forEach((t, i) => { const k = KIND[t] ?? K.Plain; let s = sets.get(k); if (!s) sets.set(k, (s = propMaterials(k, u))); const n = P.filter((p) => p.type === t).length; for (const l of [0, 1] as const) { const b = new Bucket(models.prop(t, l), s.mat, n, true, !l || (quality.tier !== 'low' && (t === 'tree' || t === 'palm')), s.depth); b.mesh.name = `${t}@${l}`; buckets.push(b); object.add(b.mesh); }
     const leafy = t === 'tree' || t === 'palm', b = leafy ? new Bucket(farFoliage(models.prop(t, 1), t === 'palm'), s.mat, n, true, sharp, s.depth) : null; if (b) object.add(b.mesh); distant.push(b); });
   const maps = cityMaps(layout, quality), halos = haloMesh(layout, u, maps.uniforms.tFbm); object.add(halos.mesh);
 
@@ -156,7 +156,7 @@ export function createProps(layout: CityLayout, models: ModelLibrary, quality: Q
   return {
     object,
     update(f: FrameCtx) {
-      object.visible = f.phase !== 'orbit'; if (!object.visible) return;
+      object.visible = f.phase !== 'orbit' && (f.sim.world ?? 'city') === 'city'; if (!object.visible) return;
       clock += f.dt; u.uWind.value = (u.uWind.value + f.dt) % 3600; u.uCycle.value = (f.sim.time - SIM_DT * (1 - f.alpha) + 8) % 8;
       const h = Math.min(f.dt, 0.05); if (h > 0) for (const id of order) { const o = loose.get(id)!; if (o.rest) continue; const n = h > 0.017 ? 2 : 1; for (let k = 0; k < n; k++) step(o, h / n); place(o); }
       cull.update(f.camera); const near = LOD0[q.tier], middle = LOD1[q.tier], range = q.tier === 'low' ? 0.6 : 1;
@@ -169,7 +169,7 @@ export function createProps(layout: CityLayout, models: ModelLibrary, quality: Q
       }
       for (const b of buckets) b.flush(); for (const b of distant) b?.flush();
     },
-    onEvents(ev: readonly SimEvent[]) { for (const e of ev) if (e.t === 'prop') knock(e.id, e.vel[0], e.vel[1], e.vel[2]); },
+    onEvents(ev: readonly SimEvent[], f: FrameCtx) { if ((f.sim.world ?? 'city') === 'city') for (const e of ev) if (e.t === 'prop') knock(e.id, e.vel[0], e.vel[1], e.vel[2]); },
     reset() { for (const o of loose.values()) pool.push(o); loose.clear(); order.length = 0; halos.reset(); },
     setQuality(n) { q = n; },
   };

@@ -22,10 +22,10 @@ export const CELL_VERT_PARS = /* glsl */ `
 ${STATE_GLSL}
 attribute uvec4 aCell; attribute float aFace;
 attribute vec3 cPos; attribute vec4 cQuat; attribute vec3 cHalf;
-uniform highp sampler2D uStruct; uniform float uChunk; uniform float uHalf;
+uniform highp sampler2D uStruct; uniform float uChunk;
 varying vec3 vL; varying vec3 vRay; varying float vTorn;
 flat varying uvec4 vId;
-vec4 SV(int i) { return texelFetch(uStruct, ivec2(i, int(aCell.x)), 0); }
+vec4 SV(int i) { return texelFetch(uStruct, ivec2(i, int(aCell.x & 0xffffu)), 0); }
 /** Shapes that are not boxes: stadium wedge, ship hull, petrol canopy. p is structure-local, p.y from 0. */
 vec3 deform(int style, vec3 p, vec3 dim, vec3 sz) {
   if (style == 8) {
@@ -42,17 +42,20 @@ vec3 deform(int style, vec3 p, vec3 dim, vec3 sz) {
 }
 `;
 
-/** Replaces beginnormal_vertex + begin_vertex. Writes objectNormal, transformed. */
+/**
+ * Replaces beginnormal_vertex + begin_vertex. Writes objectNormal, transformed. Loose chunks are boxes hewn into lumps. Everything else is a unit quad:
+ * aCell = structure | face << 16, first cell x y z, width | height << 8 (in cells) | merged << 16, global cell. Merged rectangles stand in for a whole
+ * untouched structure; the first cell it loses switches it to single faces.
+ */
 export const CELL_VERT_MAIN = /* glsl */ `
 vec4 s0 = SV(0), s1 = SV(1), s2 = SV(2);
-int face = int(aFace), ext = int(aCell.z), style = int(s1.w), slot = 0, dead = 0, dmg = 0;
+int face = 0, ext = 0, style = int(s1.w), slot = 0, dead = 0, dmg = 0, merged = 0;
 ivec3 cc = ivec3(int(aCell.y & 255u), int((aCell.y >> 8) & 255u), int((aCell.y >> 16) & 255u));
-vec3 dim = s1.xyz * s2.xyz, lp = (vec3(cc) + 0.5) * s2.xyz - vec3(dim.x, 0.0, dim.z) * 0.5, wp, wn = normal;
-vec2 cs = vec2(cos(s0.w), sin(s0.w)); vec3 bp = position, bn = normal;
+vec3 dim = s1.xyz * s2.xyz, wp, wn = normal; vec2 cs = vec2(cos(s0.w), sin(s0.w));
 vTorn = 0.0;
 if (uChunk > 0.5) {
-  dead = 63 ^ ext; dmg = 200;
-  vec3 p = position * 2.0; int sd = int(aCell.w);
+  face = int(aFace); ext = int(aCell.z); dead = 63 ^ ext; dmg = 200;
+  vec3 lp = (vec3(cc) + 0.5) * s2.xyz - vec3(dim.x, 0.0, dim.z) * 0.5, p = position * 2.0; int sd = int(aCell.w);
   for (int k = 0; k < 5; k++) {
     vec3 n = normalize(vec3(hh(sd, k, 1), hh(sd, k, 2), hh(sd, k, 3)) * 2.0 - 1.0 + 1e-4);
     float over = dot(p, n) - mix(0.5, 1.05, hh(sd, k, 4)); if (over > 0.0) { p -= n * over; vTorn += over * 3.0; }
@@ -64,13 +67,11 @@ if (uChunk > 0.5) {
   vL = lp + p * cHalf; wp = cPos + qrot(cQuat, p * cHalf); wn = qrot(cQuat, normal);
   vec4 qi = vec4(-cQuat.xyz, cQuat.w); vRay = qrot(qi, wp - cameraPosition);
 } else {
-  ivec4 st = cellState(int(aCell.w)); slot = st.r; dead = st.g; dmg = st.b;
-  if (uHalf > 0.5) {
-    vec3 c = deform(style, lp, dim, s2.xyz), n = vec3(bn.x * cs.x + bn.z * cs.y, bn.y, -bn.x * cs.y + bn.z * cs.x); c = vec3(s0.x + c.x * cs.x + c.z * cs.y, s0.y + c.y, s0.z - c.x * cs.y + c.z * cs.x); slotXf(slot, c, n);
-    if (dot(n, cameraPosition - c) < 0.0) { flipBox(bp, bn); face++; }
-  }
-  bool show = slot != SLOT_DEAD && (uHalf < 0.5 || dead == 0) && ((((ext | dead) >> face) & 1) == 1);
-  vL = lp + bp * s2.xyz;
+  face = int(aCell.x >> 16); merged = int(aCell.z >> 16); int ax = face >> 1, a = ax == 0 ? 2 : 0, b = ax == 1 ? 2 : 1; float out1 = (face & 1) == 0 ? 1.0 : 0.0;
+  vec3 g = vec3(cc); g[ax] += out1; g[a] += (face == 0 || face == 5 ? 1.0 - position.x : position.x) * float(aCell.z & 255u); g[b] += (face == 2 ? 1.0 - position.y : position.y) * float((aCell.z >> 8) & 255u);
+  vec3 bn = vec3(0.0); bn[ax] = out1 * 2.0 - 1.0; bool show = SV(13).z < 0.5;
+  if (merged == 0) { ivec4 st = cellState(int(aCell.w)); slot = st.r; dead = st.g; dmg = st.b; ext = st.a; show = slot != SLOT_DEAD && ((((ext | dead) >> face) & 1) == 1); }
+  vL = g * s2.xyz - vec3(dim.x, 0.0, dim.z) * 0.5;
   vec3 d = deform(style, vL, dim, s2.xyz);
   wp = vec3(s0.x + d.x * cs.x + d.z * cs.y, s0.y + d.y, s0.z - d.x * cs.y + d.z * cs.x);
   wn = vec3(bn.x * cs.x + bn.z * cs.y, bn.y, -bn.x * cs.y + bn.z * cs.x);
@@ -83,7 +84,7 @@ if (uChunk > 0.5) {
 #endif
   if (!show) { wp = vec3(0.0, -9999.0, 0.0); }
 }
-vId = uvec4(aCell.x | (uint(slot) << 16) | (uint(dmg) << 24), aCell.y | (uint(face) << 24), uint(ext) | (uint(dead) << 6), aCell.w);
+vId = uvec4((aCell.x & 0xffffu) | (uint(slot) << 16) | (uint(dmg) << 24), aCell.y | (uint(face) << 24), uint(ext & 63) | (uint(dead) << 6) | (uint(merged) << 12), aCell.w);
 `;
 
 export const NOISE_GLSL = /* glsl */ `
@@ -100,16 +101,76 @@ float lines(float x, float h, float w) { return pulse(x + 0.5, 0.5 - h, 0.5 + h,
 float span(float x, float a, float b, float w) { w = max(w, 1e-4); return clamp((x - a) / w + 0.5, 0.0, 1.0) * clamp((b - x) / w + 0.5, 0.0, 1.0); }
 `;
 
+/** What a beating does to a skin. Every function takes the position on the wall in metres, damage 0..1 and the pixel footprint, repaints alb, sinks h and returns how much of the skin is gone. Shared by cells and shells. */
+export const RUIN_GLSL = /* glsl */ `
+/** Crack network, wider where it hurts more. */
+float cracks(vec2 p, float d) {
+  vec2 q = p + (textureLod(uNoise, p * 0.07, 1.0).rg - 0.5) * 1.3; float a = texture(uNoise, q * 0.029).b, b = texture(uNoise, q * 0.083 + 0.37).b;
+  return clamp((1.0 - smoothstep(0.0, 0.03 + 0.05 * d, a)) * smoothstep(0.06, 0.3, d) + (1.0 - smoothstep(0.0, 0.05 + 0.06 * d, b)) * smoothstep(0.35, 0.8, d) * 0.7, 0.0, 1.0);
+}
+/** Concrete: cracks, then the cover comes off and the reinforcement shows, rusty on pale fresh stone. */
+float spall(vec2 p, float d, vec2 f, inout vec3 alb, inout float h) {
+  vec4 n = texture(uNoise, p * 0.043 + 0.21), m = texture(uNoise, p * 0.24); float v = n.r * 0.66 + m.g * 0.26 + n.b * 0.08, t = mix(1.04, 0.30, smoothstep(0.10, 1.0, d)), s = smoothstep(t, t + 0.02 + max(f.x, f.y) * 0.15, v);
+  vec3 raw = vec3(0.66, 0.62, 0.55) * (0.42 + 0.62 * m.g) * (0.75 + 0.35 * texture(uNoise, p * 0.9).b); float deep = smoothstep(t + 0.05, t + 0.10, v), bar = max(lines(p.x / 0.46, 0.06, f.x / 0.46), lines(p.y / 0.62, 0.04, f.y / 0.62));
+  raw = mix(raw * (1.0 - 0.35 * deep), vec3(0.27, 0.085, 0.028), bar * deep);
+  alb = mix(alb * (1.0 - 0.8 * cracks(p, d)), raw, s); alb = mix(alb, vec3(0.74, 0.70, 0.63), smoothstep(t - 0.045, t, v) * (1.0 - s) * 0.55); h -= s * 0.05 + deep * 0.03; return s;
+}
+/** Brickwork: comes out in courses, leaving stair-stepped holes down to the inner leaf. */
+float brickOut(vec2 id, float t) { vec2 c = vec2((id.x + 0.5 * mod(id.y, 2.0)) * 0.5, id.y * 0.255); return step(t, textureLod(uNoise, c * 0.05 + 0.13, 0.0).r * 0.78 + textureLod(uNoise, c * 0.31, 0.0).g * 0.22); }
+float unbrick(vec2 p, float d, vec2 f, vec3 tint, inout vec3 alb, inout float h) {
+  float t = mix(1.05, 0.30, smoothstep(0.10, 1.0, d)), row = floor(p.y / 0.255), x = p.x / 0.5 - 0.5 * mod(row, 2.0); vec2 id = vec2(floor(x), row), c = vec2((id.x + 0.5 * mod(row, 2.0)) * 0.5, row * 0.255);
+  float o = brickOut(id, t), up = brickOut(vec2(id.x + (mod(row, 2.0) < 0.5 ? (fract(x) < 0.5 ? -1.0 : 0.0) : (fract(x) < 0.5 ? 0.0 : 1.0)), row + 1.0), t), shade = (1.0 - up) * smoothstep(0.10, 0.255, fract(p.y / 0.255) * 0.255);
+  vec4 m = texture(uNoise, p * 0.24); vec2 b = vec2(p.x / 0.25, p.y / 0.085), w = f / vec2(0.25, 0.085); b.x += 0.5 * mod(floor(b.y), 2.0); float fc = pulse(b.x, 0.06, 1.0, w.x) * pulse(b.y, 0.18, 1.0, w.y);
+  vec3 inner = mix(vec3(0.46, 0.41, 0.35), mix(vec3(0.62, 0.23, 0.10), tint * 1.4, 0.25) * (0.6 + 0.7 * m.g), fc) * (1.0 - 0.75 * shade);
+  alb = mix(alb * (1.0 - 0.75 * cracks(c, d)), inner, o); h -= o * 0.05; return o;
+}
+/** Sheet metal: dented, scraped bright, then whole sheets peel off the girts. n = tilt of the dents. */
+float peel(vec2 p, float d, vec2 f, inout vec3 alb, inout float h, inout vec3 n) {
+  vec2 g = vec2(floor(p.x / 1.1), floor(p.y / 3.1)); vec4 r = hh4(int(g.x) + 91, int(g.y), 17), a = texture(uNoise, p * 0.05); float e = 0.035;
+  vec2 dent = vec2(a.r - texture(uNoise, (p + vec2(e * 20.0, 0.0)) * 0.05).r, a.r - texture(uNoise, (p + vec2(0.0, e * 20.0)) * 0.05).r) * 7.0; n = normalize(n + vec3(dent * smoothstep(0.05, 0.6, d), 0.0));
+  alb *= 1.0 + clamp((dent.x - dent.y) * 0.5, -0.5, 0.6) * smoothstep(0.05, 0.5, d); vec4 st = texture(uNoise, vec2(p.x * 0.11 + p.y * 0.07, p.y * 0.02)); alb = mix(alb, vec3(0.62, 0.63, 0.64), smoothstep(0.60, 0.72, st.g) * smoothstep(0.1, 0.6, d) * 0.8);
+  float lift = fract(p.y / 3.1) * 3.1, off = step(r.y * 0.9 + 0.12, d) * step(r.z * 1.2 * lift, 3.1 * d);
+  vec3 in_ = vec3(0.045, 0.04, 0.036); float girt = max(lines(p.y / 1.55, 0.06, f.y / 1.55), lines(p.x / 7.4, 0.02, f.x / 7.4)), wool = step(0.55, r.w) * step(0.45, texture(uNoise, p * 0.10 + r.xy).r);
+  in_ = mix(in_, vec3(0.62, 0.47, 0.16) * (0.5 + 0.6 * texture(uNoise, p * 0.4).g), wool); in_ = mix(in_, vec3(0.34, 0.12, 0.05), girt); alb = mix(alb, in_, off); h -= off * 0.05; return off;
+}
+/** Timber frame: siding gone board by board, then plywood, then studs with pink wool between them. */
+float strip(vec2 p, float d, vec2 f, inout vec3 alb, inout float h) {
+  vec2 g = vec2(floor(p.x / 2.3 + 0.37 * floor(p.y / 0.38)), floor(p.y / 0.38)); vec4 r = hh4(int(g.x), int(g.y), 23), m = texture(uNoise, vec2(p.x * 0.05, p.y * 0.7)); float off = step(r.x * 0.85 + 0.13, d), ply = step(hh(int(floor(p.x / 1.22)), int(floor(p.y / 2.44)), 5) * 0.75 + 0.38, d);
+  vec3 b = vec3(0.60, 0.40, 0.19) * (0.65 + 0.6 * m.g) * (1.0 - 0.5 * lines(p.x / 1.22, 0.01, f.x / 1.22) - 0.5 * lines(p.y / 2.44, 0.006, f.y / 2.44)); float stud = max(lines(p.x / 0.61, 0.09, f.x / 0.61), lines(p.y / 2.6, 0.02, f.y / 2.6));
+  vec3 deep = mix(vec3(0.70, 0.30, 0.34) * (0.35 + 0.8 * texture(uNoise, p * 0.3).g), vec3(0.72, 0.50, 0.26) * (0.7 + 0.4 * m.g), stud); alb = mix(alb * (1.0 - 0.5 * cracks(p, d)), mix(b, deep, ply), off); h -= off * 0.03; return off;
+}
+`;
+
 export const CELL_FRAG_PARS = /* glsl */ `
 ${NOISE_GLSL}
-uniform sampler2D uWin; uniform sampler2D uSign; uniform highp sampler2D uStruct; uniform highp sampler2D uXf; uniform float uT; uniform float uChunk;
+${RUIN_GLSL}
+uniform sampler2D uWin; uniform sampler2D uSign; uniform highp sampler2D uStruct; uniform highp sampler2D uXf; uniform highp sampler2D uCell; uniform float uT; uniform float uChunk;
 varying vec3 vL; varying vec3 vRay; varying float vTorn; flat varying uvec4 vId;
 
 struct Surf { vec3 alb; vec3 emi; float rough; float metal; float ao; float sun; float env; float h; vec3 n; };
 Surf S; bool gHeli;
-int gSid, gFace, gStyle, gExt, gDead, gSlot, gVar, gK; ivec3 gC; vec3 gDim, gSz, gTint, gRd, gPal; float gSeed, gFail, gDmg, gNear, gW, gCw; vec2 gUV, gFp; mat3 gFrame;
+int gSid, gFace, gStyle, gExt, gDead, gSlot, gVar, gK, gMat; ivec3 gC, gN; vec3 gDim, gSz, gTint, gRd; float gSeed, gFail, gDmg, gNear, gW, gCw, gWin; vec2 gUV, gFp; mat3 gFrame; bool gHurt;
 vec4 P(int i) { return texelFetch(uStruct, ivec2(i, gSid), 0); }
 vec4 noiseAt(vec2 p) { return texture(uNoise, p); }
+ivec4 cellTexel(ivec3 c) { int i = int(P(13).x) + c.x + gN.x * (c.z + gN.z * c.y); return ivec4(texelFetch(uCell, ivec2(i & 127, i >> 7), 0) * 255.0 + 0.5); }
+float cellDmg(ivec3 c, float own) { if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, gN))) return own; ivec4 t = cellTexel(c); return t.a == 255 ? own : t.r != gSlot ? 1.0 : float(t.b) / 255.0; }
+/** Damage at a point of this wall, smooth from cell to cell; a hole counts as 1. */
+float dmgAt(vec2 uv) {
+  if (!gHurt) return 0.0; if (uChunk > 0.5) return gDmg;
+  int ax = gFace >> 1, a = ax == 0 ? 2 : 0, b = ax == 1 ? 2 : 1; vec2 q = vec2(gFace == 0 || gFace == 5 ? gW - uv.x : uv.x, uv.y) / vec2(gSz[a], gSz[b]) - 0.5, f = fract(q); f = smoothstep(0.0, 1.0, f);
+  ivec3 c = gC; c[a] = int(floor(q.x)); c[b] = int(floor(q.y)); ivec3 da = ivec3(0), db = ivec3(0); da[a] = 1; db[b] = 1;
+  return mix(mix(cellDmg(c, gDmg), cellDmg(c + da, gDmg), f.x), mix(cellDmg(c + db, gDmg), cellDmg(c + da + db, gDmg), f.x), f.y);
+}
+/** Crazed glass: lets the room through as an even glow and catches the sky. */
+vec3 milky(vec3 rad) { return vec3(0.66, 0.76, 0.80) * (dot(rad, vec3(0.28)) + rad * 0.30 + rudSky(normalize(gFrame * vec3(0.2, 0.5, 0.8))) * 1.25 + 0.05); }
+/** A pane after d worth of shaking. x: white with cracks, y: fallen out. p = position in the pane (m), e = its size, r = its luck. */
+vec2 shattered(vec2 p, vec2 e, vec4 r, float d) {
+  float s = d * 1.3 - r.y * 0.85 - 0.04; if (s <= 0.0) return vec2(0.0);
+  vec2 v = p - e * (0.2 + 0.6 * r.xw), ed = min(p, e - p); float w = max(gFp.x, gFp.y), R = max(length(v), 0.03), a = atan(v.y, v.x) / 0.4833, sec = floor(a), web = 0.0; vec4 n = noiseAt(p * 0.21 + r.zw * 7.0);
+  web = lines(a + 0.3 * (n.r - 0.5), 0.012 / R + 0.02, w / (R * 0.48)) + lines(R / 0.30 + 0.5 * hh(int(sec) + 20, int(r.x * 900.0), 3) + abs(fract(a) - 0.5) * 0.3, 0.05, w / 0.30); web *= smoothstep(1.2 + s * 9.0, 0.2, R);
+  float dice = 1.0 - smoothstep(0.0, 0.22, noiseAt(p * 0.33 + r.xy).b), white = max(clamp(web, 0.0, 1.0) * 0.75, smoothstep(0.10, 0.16, s) * (0.50 + 0.5 * dice) * (0.75 + 0.4 * n.g));
+  float rim = min(ed.x, ed.y) - 0.28 * n.g, gone = step(0.92 - s * 2.0, n.r) * step(0.20, s) * step(s > 0.55 ? 0.07 : 0.0, rim); return vec2(white, gone);
+}
 
 /** Structure space to world, including the topple of the cluster it rides. */
 mat3 worldFrame(vec3 T, vec3 B, vec3 N) {

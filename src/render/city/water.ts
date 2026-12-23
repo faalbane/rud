@@ -10,7 +10,7 @@ import { hash2 } from '../../sim/rng.ts';
 import type { CityLayout, Quality, SimEvent } from '../../types.ts';
 import { ENV_UNIFORMS, SKY_GLSL } from '../env.ts';
 import type { RenderModule } from '../module.ts';
-import { LAYER_FX, fxBlending } from '../passes.ts';
+import { DEPTH_GLSL, DEPTH_UNIFORMS, LAYER_FX, fxBlending } from '../passes.ts';
 import { BLAST, BLAST_GLSL, NOISE_GLSL, TRACE_GLSL, cityMaps, setBlast } from './ground.ts';
 import { LAND_GLSL } from './terrain.ts';
 
@@ -81,13 +81,15 @@ void main() {
   gl_FragColor = vec4(rudFog(c, vWp, cameraPosition, 1.0), 0.0); // alpha 0 = no screen-space reflections on top of these
 }`;
 
-/** Little moored boats: hull, cabin, mast; one merged mesh. Buoys carry a blinking lamp drawn as an FX sprite. */
-function boats(): { mesh: THREE.InstancedMesh; lamps: THREE.Mesh } {
+/** Little moored boats: hull, cabin, mast; one merged mesh, and a plain one for everywhere but the quay. Buoys carry a blinking lamp drawn as an FX sprite. */
+function boats(): { near: THREE.InstancedMesh; far: THREE.InstancedMesh; lamps: THREE.Mesh } {
   const col = (g: THREE.BufferGeometry, c: number, e = 0) => { const k = new THREE.Color(c), n = g.getAttribute('position').count, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b, e], i * 4); const o = g.index ? g.toNonIndexed() : g; const b = new Float32Array(o.getAttribute('position').count * 4); for (let i = 0; i < b.length / 4; i++) b.set([k.r, k.g, k.b, e], i * 4); o.deleteAttribute('uv'); o.setAttribute('aTint', new THREE.BufferAttribute(b, 4)); return o; };
   const sh = new THREE.Shape(); sh.moveTo(0, -5.4); sh.quadraticCurveTo(1.75, -2.4, 1.65, 1.2); sh.lineTo(1.3, 4.6); sh.lineTo(-1.3, 4.6); sh.lineTo(-1.65, 1.2); sh.quadraticCurveTo(-1.75, -2.4, 0, -5.4);
-  const hull = new THREE.ExtrudeGeometry(sh, { depth: 1.25, bevelEnabled: true, bevelSize: 0.16, bevelThickness: 0.12, bevelSegments: 2, curveSegments: 8 }).rotateX(Math.PI / 2).translate(0, 1.15, 0);
+  const hull = new THREE.ExtrudeGeometry(sh, { depth: 1.25, bevelEnabled: true, bevelSize: 0.16, bevelThickness: 0.12, bevelSegments: 1, curveSegments: 5 }).rotateX(Math.PI / 2).translate(0, 1.15, 0);
   const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const g = mergeGeometries([col(hull, 0xd9dcdc), col(box(3.15, 0.1, 8.4, 0, 1.24, 0.4), 0x6b4a2c), col(box(2.1, 1.3, 3.1, 0, 1.9, 0.3), 0xe3e4e0), col(box(2.16, 0.5, 2.5, 0, 2.1, 0.35), 0x0c1218, 0.0), col(box(1.5, 0.42, 0.06, 0, 2.1, 1.88), 0xffb765, 2.6), col(new THREE.CylinderGeometry(0.06, 0.09, 10.5, 6).translate(0, 6.6, -1.4), 0xb9bdc0), col(new THREE.CylinderGeometry(0.05, 0.05, 4.2, 5).rotateX(Math.PI / 2).translate(0, 2.95, 0.6), 0xb9bdc0), col(new THREE.CylinderGeometry(0.22, 0.2, 3.9, 7).rotateX(Math.PI / 2).translate(0, 3.12, 0.6), 0x23456e)])!;
+  const plain = new THREE.ExtrudeGeometry(sh, { depth: 1.4, bevelEnabled: false, curveSegments: 2 }).rotateX(Math.PI / 2).translate(0, 1.25, 0), pole = (w: number, h: number, d: number, x: number, y: number, z: number) => { const b = box(w, h, d, x, y, z); b.setIndex([...b.index!.array].filter((_, i) => i < 12 || i >= 24)); return b; }; // no lids on a mast
+  const g1 = mergeGeometries([col(plain, 0xd9dcdc), col(box(2.1, 1.3, 3.1, 0, 1.9, 0.3), 0xc9ccca), col(pole(0.13, 10.5, 0.13, 0, 6.6, -1.4), 0xb9bdc0), col(box(0.42, 0.42, 3.9, 0, 3.12, 0.6), 0x23456e)])!;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.38 });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = ENV_UNIFORMS.uTime;
@@ -98,8 +100,8 @@ function boats(): { mesh: THREE.InstancedMesh; lamps: THREE.Mesh } {
   const spots: [number, number, number, number][] = []; // x, z, yaw, scale
   for (let i = 0; i < 26; i++) { const row = i % 2; spots.push([150 + Math.floor(i / 2) * 9.5, row ? 497 : 477, (row ? 0 : Math.PI) + (hash2(i, 4) - 0.5) * 0.08, 0.85 + 0.5 * hash2(i, 5)]); }
   for (let i = 0; i < 16; i++) spots.push([-120 + hash2(i, 6) * 900, 545 + hash2(i, 7) * 420, 0.6 + (hash2(i, 8) - 0.5) * 0.7, 0.9 + 0.9 * hash2(i, 9)]);
-  const mesh = new THREE.InstancedMesh(g, mat, spots.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  spots.forEach(([x, z, y, s], i) => mesh.setMatrixAt(i, M.compose(new THREE.Vector3(x, WATER_Y - 0.25, z), Q.setFromAxisAngle(up, y), new THREE.Vector3(s, s, s)))); mesh.frustumCulled = false; mesh.castShadow = false;
+  const make = (geo: THREE.BufferGeometry) => { const mesh = new THREE.InstancedMesh(geo, mat, spots.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  spots.forEach(([x, z, y, s], i) => mesh.setMatrixAt(i, M.compose(new THREE.Vector3(x, WATER_Y - 0.25, z), Q.setFromAxisAngle(up, y), new THREE.Vector3(s, s, s)))); mesh.computeBoundingSphere(); return mesh; };
 
   // anchor lights and channel buoys, each with its streak on the water
   const L: number[] = [], C: number[] = []; const lamp = (x: number, y: number, z: number, r: number, gr: number, b: number, blink: number) => { L.push(x, y, z, blink); C.push(r, gr, b); };
@@ -107,12 +109,13 @@ function boats(): { mesh: THREE.InstancedMesh; lamps: THREE.Mesh } {
   for (let i = 0; i < 9; i++) { lamp(-40 - i * 26, WATER_Y + 2.6, 640 + i * 330, 2.6, 0.12, 0.05, 1 + i * 0.37); lamp(210 + i * 34, WATER_Y + 2.6, 640 + i * 330, 0.1, 2.2, 0.5, 1.5 + i * 0.37); }
   const fg = new THREE.InstancedBufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0, -1, -1, 1, 1, -1, 1, -1, 1, 1, 1, 1, 1], 3)); fg.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7]);
   fg.setAttribute('aL', new THREE.InstancedBufferAttribute(new Float32Array(L), 4)); fg.setAttribute('aC', new THREE.InstancedBufferAttribute(new Float32Array(C), 3)); fg.instanceCount = L.length / 4;
-  const fm = new THREE.ShaderMaterial({ uniforms: ENV_UNIFORMS, vertexShader: `attribute vec4 aL; attribute vec3 aC; uniform float uTime; varying vec2 vQ; varying vec3 vC; varying float vS;
+  const fm = new THREE.ShaderMaterial({ uniforms: { ...ENV_UNIFORMS, ...DEPTH_UNIFORMS }, vertexShader: `attribute vec4 aL; attribute vec3 aC; uniform float uTime; varying vec3 vRay; varying float vZ; varying vec2 vQ; varying vec3 vC; varying float vS;
     void main() { vec3 p = aL.xyz; vS = position.z; if (vS > 0.5) p.y = 2.0 * ${WATER_Y.toFixed(1)} - p.y; vec4 mv = viewMatrix * vec4(p, 1.0); float d = -mv.z; float on = aL.w > 0.5 ? smoothstep(0.75, 0.95, sin(uTime * 2.4 + aL.w * 9.0)) : 1.0;
-      float r = max(0.8, d * 0.0028); vec2 q = vS > 0.5 ? vec2(r * 0.55, r * 4.0) : vec2(r); vQ = position.xy; vC = aC * on * exp(-d * 0.00022) * (vS > 0.5 ? 0.35 : 1.6) * smoothstep(2.0, 8.0, d); mv.xy += position.xy * q; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: 'varying vec2 vQ; varying vec3 vC; varying float vS; void main() { float r = dot(vQ, vQ); gl_FragColor = vec4(vC * (vS > 0.5 ? exp(-r * 4.0) : exp(-r * 22.0) * 5.0 + exp(-r * 4.5) * 0.35), 0.0); }' });
+      float r = max(0.8, d * 0.0028); vec2 q = vS > 0.5 ? vec2(r * 0.55, r * 4.0) : vec2(r); vQ = position.xy; vC = aC * on * exp(-d * 0.00022) * (vS > 0.5 ? 0.35 : 1.6) * smoothstep(2.0, 8.0, d); mv.xy += position.xy * q; vZ = d; vRay = (vec4(mv.xyz / max(d, 0.1), 0.0) * viewMatrix).xyz; gl_Position = projectionMatrix * mv; }`,
+    // a lamp is hidden by whatever stands before it; a streak lies on the water and nowhere else
+    fragmentShader: `${DEPTH_GLSL}varying vec3 vRay; varying float vZ; varying vec2 vQ; varying vec3 vC; varying float vS; void main() { float r = dot(vQ, vQ), z = rudSceneZ(), k = vS > 0.5 ? exp(-r * 4.0) * smoothstep(0.9 + z * 0.0006, 0.3 + z * 0.0003, abs(cameraPosition.y + vRay.y * z - (${WATER_Y.toFixed(1)}))) : (exp(-r * 22.0) * 5.0 + exp(-r * 4.5) * 0.35) * clamp((z - vZ) / (0.5 + vZ * 0.002) + 1.0, 0.0, 1.0); gl_FragColor = vec4(vC * k, 0.0); }` });
   fxBlending(fm); const lamps = new THREE.Mesh(fg, fm); lamps.frustumCulled = false; lamps.layers.set(LAYER_FX); lamps.renderOrder = -5;
-  return { mesh, lamps };
+  return { near: make(g), far: make(g1), lamps };
 }
 
 export interface WaterModule extends RenderModule { setBlast: typeof setBlast }
@@ -123,12 +126,15 @@ export function createWater(layout: CityLayout, quality: Quality): WaterModule {
   const g = new THREE.BufferGeometry(); const X = 17000, Z0 = -9000, Z1 = 17000; g.setAttribute('position', new THREE.Float32BufferAttribute([-X, 0, Z0, -X, 0, Z1, X, 0, Z1, X, 0, Z0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
   const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS(quality.tier === 'low' ? 10 : quality.tier === 'medium' ? 18 : 26), uniforms: { ...ENV_UNIFORMS, ...BLAST, tCity: maps.uniforms.tCity, tWave: { value: waveTexture() }, uRing: { value: rings } } });
   const sea = new THREE.Mesh(g, mat); sea.position.y = WATER_Y; sea.frustumCulled = false; sea.renderOrder = 5;
-  const b = boats(); object.add(sea, b.mesh, b.lamps); object.name = 'water';
+  const b = boats(); object.add(sea, b.near, b.far, b.lamps); object.name = 'water';
   const ring = (x: number, z: number, k: number) => rings[next++ % RINGS].set(x, z, ENV_UNIFORMS.uTime.value, Math.min(k, 1.6));
   return {
     object, setBlast,
-    update(f) { maps.sync(f.renderer, f.sim); },
-    onEvents(ev: readonly SimEvent[]) { for (const e of ev) if (e.t === 'splash') ring(e.pos[0], e.pos[2], 0.35 + e.strength * 0.5); else if (e.t === 'impact' && e.surface === 'water') ring(e.pos[0], e.pos[2], 1.6); },
+    update(f) {
+      object.visible = (f.sim.world ?? 'city') === 'city'; if (!object.visible) return; maps.sync(f.renderer, f.sim);
+      const c = f.camera.position; b.near.visible = Math.hypot(Math.max(0, Math.abs(c.x - 210) - 60), c.y, c.z - 487) < (quality.tier === 'low' ? 70 : 170); b.far.visible = !b.near.visible;
+    },
+    onEvents(ev: readonly SimEvent[], f) { if ((f.sim.world ?? 'city') === 'city') for (const e of ev) if (e.t === 'splash') ring(e.pos[0], e.pos[2], 0.35 + e.strength * 0.5); else if (e.t === 'impact' && e.surface === 'water') ring(e.pos[0], e.pos[2], 1.6); },
     reset() { for (const r of rings) r.w = 0; },
   };
 }

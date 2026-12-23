@@ -36,7 +36,7 @@ const L = buildCity(), scene = eng.scene, space = name === 'satellite';
 }
 window.onunhandledrejection = window.onerror = () => { window.__ready = true; };
 const models = await loadModels(), fx = createFx(L, models, eng.quality, eng.renderer); eng.add(fx); await fx.preload();
-const sim = { layout: L, phase: space ? 'orbit' : 'crash', phaseTime: 0, sinceImpact: 0, timeScale: 1, cellAlive: new Uint8Array(L.totalCells).fill(1), clusters: [], bodies: [], rocket: { pos: [0, 0, 0], prev: [0, 0, 0], vel: [0, 0, 0], wrecked: false, live: false, fuel: .8 } };
+const sim = { layout: L, phase: space ? 'orbit' : 'crash', phaseTime: 0, sinceImpact: 0, timeScale: 1, cellAlive: new Uint8Array(L.totalCells).fill(1), clusters: [], bodies: [], pools: [], orbital: [], meltdownIn: -1, world: space ? 'orbit' : 'city', stats: {}, rocket: { speed: 0, pos: [0, 0, 0], prev: [0, 0, 0], vel: [0, 0, 0], wrecked: false, live: false, fuel: .8 } };
 for (const s of L.structures) if (s.mask) for (let i = 0; i < s.cells; i++) if (!s.mask[i]) sim.cellAlive[s.cell0 + i] = 0;
 
 const street = [0, 0, 384], S5 = L.structures.find((s) => s.name.startsWith('Luxury Condos')), at = (x, y, z) => [x, y, z];
@@ -53,21 +53,32 @@ const R = {
   firework: [0, .25, .5, .8, 1.1, 1.5, 1.9].map((a, i) => ({ at: a, ev: [{ t: 'firework', pos: [-60 + i * 22, 2, 384], vel: [(i - 3) * 6, 78 + (i % 3) * 8, 0], hue: i / 7, fuse: 1.5 }] })),
   misc: [{ at: 0, ev: [{ t: 'slam', pos: [0, 1, 384], vel: [30, 0, -60], strength: 1 }, { t: 'contact', pos: [-14, .5, 388], strength: .8, mat: 'metal' }, { t: 'vehicle', id: 3, body: 1, pos: [12, .5, 392], vel: [10, 6, -12], impulse: 2, first: true }, { t: 'prop', id: L.props.find((p) => p.type === 'hydrant').id, pos: [-24, 0, 380], vel: [5, 5, 0] }] }],
   wreck: [{ at: 0, ev: [], wreck: 1 }],
+  tnt: boom('tnt', 75, [0, 6, 384]).concat([.35, .6, .75, 1.0, 1.4, 1.9].map((a, i) => ({ at: a, ev: [{ t: 'explosion', kind: 'tnt', pos: [-34 + i * 14, 3, 384 + (i % 3) * 14 - 14], radius: 13 + i, power: 1.4 }] }))), shed: boom('tnt', 34, [0, 4, 384]),
+  reactor: [{ at: 0, ev: [{ t: 'explosion', kind: 'reactor', pos: [0, 10, 300], radius: 120, power: 8.6 }] }], meltdown: [{ at: 0, ev: [{ t: 'meltdown', in: 3.4, pos: [0, 8, 384] }] }, { at: 3.4, ev: [{ t: 'explosion', kind: 'reactor', pos: [0, 10, 384], radius: 120, power: 8.6 }] }],
+  fuel: [{ at: 0, ev: [{ t: 'spill', pos: [0, 0, 384], radius: 16 }] }, { at: .2, ev: [{ t: 'ignite', pos: [0, 0, 384], radius: 16, seconds: 4.5 }, { t: 'explosion', kind: 'fuel', pos: [0, 1, 384], radius: 16, power: .8 }] }, { at: 1, ev: [{ t: 'ignite', pos: [24, 0, 392], radius: 9, seconds: 4.5 }, { t: 'explosion', kind: 'fuel', pos: [24, 1, 392], radius: 9, power: .8 }] }],
+  orbital: [{ at: 0, ev: [], piece: [0, 2, 384] }, { at: 1.5, ev: [{ t: 'orbitalHit', id: 0, sat: 0, pos: [0, 2, 384], energy: 3 }, { t: 'explosion', kind: 'orbital', pos: [0, 2, 384], radius: 34, power: 3.4 }] }],
+  sonic: [0, .06, .12].map((a, i) => ({ at: a, ev: [{ t: 'sonic', pos: [0, 14, 330 + i * 60], radius: 36, mach: 2.4 }] })), mach: [{ at: 0, ev: [], fly: 1 }, { at: .3, ev: [{ t: 'mach', n: 1, pos: [0, 40, 700] }] }],
+  shards: [{ at: 0, ev: [{ t: 'shards', pos: [0, 0, 384], radius: 6 }, { t: 'shards', pos: [-14, 0, 392], radius: 6 }] }],
+  quake: [{ at: 0, ev: [{ t: 'quake', pos: [0, 0, 384], strength: 1, seconds: 3 }] }], mint: [{ at: 0, ev: [{ t: 'explosion', kind: 'mint', pos: [0, 40, 384], radius: 40, power: 2 }] }], visitor: [{ at: 0, ev: [{ t: 'visitor', type: 'ufo', pos: [0, 60, 384], vel: [900, 0, 0] }] }], biped: [{ at: 0, ev: [{ t: 'biped', pos: [0, 0, 384], yaw: 1 }] }],
+  touch: [{ at: 0, ev: [['steel', 'steel'], ['steel', 'concrete'], ['brick', 'concrete'], ['steel', 'glass'], ['wood', 'steel'], ['asphalt', 'steel']].flatMap(([a, b], i) => [.3, .65, 1].map((k, j) => ({ t: 'contact', pos: [-30 + i * 12, .4, 372 + j * 14], strength: k, mat: 'metal', a, b, ram: i < 1 }))) }],
+  debris: [{ at: 0, ev: ['glass', 'concrete', 'brick', 'wood', 'steel'].flatMap((m, i) => { const S0 = L.structures.find((s) => s.mat === m && !['deck'].includes(s.style)); return S0 ? Array.from({ length: 6 }, (_, k) => ({ t: 'cell', s: S0.id, c: S0.cell0, pos: [-44 + i * 22, 18 + k * 3, 384], vel: [0, 6, 22], energy: 1.4, fate: 'dust' })) : []; }) }],
 };
-const CAM = { street: [[60, 24, 505], [0, 24, 384], 58], close: [[30, 12, 442], [0, 9, 384], 60], wide: [[120, 75, 640], [0, 48, 384], 52], far: [[-420, 190, 900], [0, 60, 384], 50], tour: [[-150, 70, 230], [0, 30, 384], 55], low: [[14, 5, 480], [0, 26, 384], 72], tower: [[-235, 90, 150], [S5.x, 105, S5.z], 58], dust: [[-225, 62, 150], [S5.x, 34, S5.z], 58], tank: [[270, 50, 330], [396, 62, 160], 62], sea: [[60, 20, 690], [0, 12, 560], 55], sky: [[0, 12, 600], [0, 95, 384], 65], space: [[40, 30, 170], [0, 0, 0], 60], top: [[0, 260, 560], [0, 0, 384], 55] };
-const out = document.getElementById('out'), g = out.getContext('2d'), step = 1 / num('fps', 30), DEF = { tower: 'tower', cells: 'tower', one: 'dust', collapse: 'dust', tank: 'tank', splash: 'sea', firework: 'sky', satellite: 'space', impact: 'wide', boom: 'wide', fireworks: 'wide', misc: 'close', foodtruck: 'close', vehicle: 'close', transformer: 'close' };
+const CAM = { street: [[60, 24, 505], [0, 24, 384], 58], close: [[30, 12, 442], [0, 9, 384], 60], wide: [[120, 75, 640], [0, 48, 384], 52], far: [[-420, 190, 900], [0, 60, 384], 50], tour: [[-150, 70, 230], [0, 30, 384], 55], low: [[14, 5, 480], [0, 26, 384], 72], city: [[-330, 130, 980], [0, 95, 330], 62], tower: [[-235, 90, 150], [S5.x, 105, S5.z], 58], dust: [[-225, 62, 150], [S5.x, 34, S5.z], 58], tank: [[270, 50, 330], [396, 62, 160], 62], sea: [[60, 20, 690], [0, 12, 560], 55], sky: [[0, 12, 600], [0, 95, 384], 65], space: [[40, 30, 170], [0, 0, 0], 60], fly: [[26, 46, 640], [0, 40, 700], 60], top: [[0, 260, 560], [0, 0, 384], 55] };
+const out = document.getElementById('out'), g = out.getContext('2d'), step = 1 / num('fps', 30), DEF = { tnt: 'wide', shed: 'street', reactor: 'city', meltdown: 'street', fuel: 'close', orbital: 'wide', sonic: 'street', mach: 'fly', shards: 'close', touch: 'close', debris: 'close', tower: 'tower', cells: 'tower', one: 'dust', collapse: 'dust', tank: 'tank', splash: 'sea', firework: 'sky', satellite: 'space', impact: 'wide', boom: 'wide', fireworks: 'wide', misc: 'close', foodtruck: 'close', vehicle: 'close', transformer: 'close', quake: 'city', mint: 'street', visitor: 'wide', biped: 'close' };
 const f = { sim, alpha: 1, dt: 0, realDt: 0, time: 0, camera: eng.camera, renderer: eng.renderer, quality: eng.quality, phase: sim.phase, focus: new THREE.Vector3() };
 if (space) eng.post.space = 1; eng.post.waves = fx.distortions; fx.prime(eng.camera); eng.render(f); fx.reset(); console.log('[fx] primed', performance.now() | 0);
 /** Play recipe `name` from t=0 and paste the requested moments into the sheet. */
 window.run = (name, times, cam, slow = 1) => {
   const [cp, ct, fov] = CAM[cam ?? DEF[name] ?? 'street']; eng.camera.position.set(...cp); eng.camera.fov = fov; eng.camera.lookAt(...ct); eng.camera.updateProjectionMatrix(); eng.camera.updateMatrixWorld(); f.focus.set(...ct);
-  fx.reset(); f.time = 0; f.dt = 0; sim.clusters.length = 0; sim.rocket.live = false; out.width = W * Math.min(cols, times.length); out.height = H * Math.ceil(times.length / cols); g.font = '14px monospace';
-  const todo = R[name].slice(), cost = []; let wreck = false, falling = false, ms = 0; fx.update(f); eng.render(f);
+  fx.reset(); f.time = 0; f.dt = 0; sim.clusters.length = sim.orbital.length = 0; sim.rocket.live = false; out.width = W * Math.min(cols, times.length); out.height = H * Math.ceil(times.length / cols); g.font = '14px monospace';
+  const todo = R[name].slice(), cost = []; let wreck = false, fly = false, falling = false, ms = 0; fx.update(f); eng.render(f);
   for (let i = 0; i < times.length; i++) {
     while (f.time < times[i] - 1e-6) {
-      while (todo.length && todo[0].at <= f.time + 1e-6) { const k = todo.shift(); fx.onEvents(k.ev, f); if (k.wreck) wreck = true; if (k.cluster !== undefined) falling = !!k.cluster; }
+      while (todo.length && todo[0].at <= f.time + 1e-6) { const k = todo.shift(); fx.onEvents(k.ev, f); if (k.wreck) wreck = true; if (k.fly) fly = true; if (k.piece) sim.orbital.push({ id: 0, sat: 0, r: 3, vel: [120, -170, -150], pos: k.piece.map((v, i) => v - [120, -170, -150][i] * 1.5), prev: [0, 0, 0], landed: false }); if (k.cluster !== undefined) falling = !!k.cluster; }
       f.dt = Math.min(step, times[i] - f.time); f.realDt = f.dt / slow; f.time += f.dt; const t = f.time;
       if (wreck) { const r = sim.rocket; r.wrecked = r.live = true; r.prev = r.pos.slice(); r.pos = [-60 + t * 60, 2.5 + Math.abs(Math.sin(t * 2)) * 12, 384 - t * 14]; r.vel = [60, 0, -14]; }
+      for (const p of sim.orbital) { p.prev = p.pos.slice(); p.pos = p.pos.map((v, i) => v + p.vel[i] * f.dt); if (p.pos[1] < 2) p.landed = true; }
+      if (fly) { const r = sim.rocket, z = 780 - t * 340; r.prev = r.pos.slice(); r.pos = [0, 40, z]; r.vel = [0, -20, -340]; r.speed = 340; eng.camera.position.set(34, 48, z + 46); eng.camera.lookAt(0, 40, z - 8); eng.camera.updateMatrixWorld(); }
       if (falling) { const y = -7 * t * t; if (!sim.clusters.length) sim.clusters.push({ id: 1, struct: S5.id, cells: Array.from({ length: 150 }, (_, i) => S5.cell0 + 100 + i), origin: [S5.x, 60, S5.z], pos: [S5.x, 60, S5.z], prev: [0, 0, 0], quat: [0, 0, 0, 1], prevQuat: [0, 0, 0, 1], vel: [0, 0, 0], done: false }); const c = sim.clusters[0]; c.pos = [S5.x, 60 + y, S5.z]; c.vel = [0, -14 * t, 0]; } else sim.clusters.length = 0;
       const a = performance.now(); fx.update(f); cost.push(performance.now() - a); eng.post.flash = fx.flash;
     }
@@ -76,15 +87,24 @@ window.run = (name, times, cam, slow = 1) => {
   }
   cost.sort((a, b) => a - b); return `${name}: update median ${cost[cost.length >> 1].toFixed(2)} p95 ${cost[cost.length * .95 | 0].toFixed(2)} max ${cost.at(-1).toFixed(2)} ms, ${eng.stats.calls} calls`;
 };
+/** Slow-motion pops: step `name` from t0 by `dt` and list the frames where some patch of the picture jumps and stays (or jumps back) instead of moving on smoothly. */
+window.pops = (name, t0, n, dt = .0036, cam) => {
+  window.run(name, [t0], cam); const c = document.createElement('canvas'); c.width = 96; c.height = 54; const x = c.getContext('2d', { willReadFrequently: true }), F = [], bad = []; x.imageSmoothingQuality = 'high'; const todo = R[name].filter((k) => k.at > t0);
+  for (let i = 0; i < n; i++) { while (todo.length && todo[0].at <= f.time) fx.onEvents(todo.shift().ev, f); f.dt = dt; f.realDt = 1 / 30; f.time += dt; fx.update(f); eng.post.flash = fx.flash; eng.render({ ...f, dt: 0 }); x.drawImage(eng.renderer.domElement, 0, 0, 96, 54); F.push(x.getImageData(0, 0, 96, 54).data); }
+  for (let i = 2; i < n; i++) { let m = 0, at = 0, sum = 0; for (let p = 0; p < F[i].length; p += 4) { const j = Math.abs(F[i][p + 1] - 2 * F[i - 1][p + 1] + F[i - 2][p + 1]); sum += j; if (j > m) { m = j; at = p / 4; } } bad.push([+(t0 + (i + 1) * dt).toFixed(3), m, at % 96, at / 96 | 0, +(sum / 5184).toFixed(2)]); }
+  return JSON.stringify(bad.sort((a, b) => b[1] - a[1]).slice(0, 10)) + ' median max ' + bad.map((b) => b[1]).sort((a, b) => a - b)[bad.length >> 1];
+};
+/** The bearing around a point from which the fewest buildings are in the way. */
+const clearView = (p) => { let best = 0, least = 1e9; for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2, d = num('d', 230); let n = 0; for (const s of L.structures) { const h = s.y + s.ny * s.sy, w = Math.max(s.nx * s.sx, s.nz * s.sz) * .6; for (let u = .15; u <= 1; u += .05) if (h > d * .42 * u && Math.hypot(p.x + Math.sin(a) * d * u - s.x, p.z + Math.cos(a) * d * u - s.z) < w) n += u > .9 ? 6 : 1; } if (n < least) { least = n; best = a; } } return best; };
 /** The real simulation: fall, steer (sx,sy during approach), crash, boom when ready; `times` are presented seconds since impact. */
 window.play = async (times, sx = 0, sy = 0, cam = 'chase', at = 0) => {
   const { createSim, initPhysics } = await import('/src/sim/sim.ts'); await initPhysics(); const s = createSim(L), DT = 1 / 60, t0 = performance.now(); out.width = W * Math.min(cols, times.length); out.height = H * Math.ceil(times.length / cols);
   while (s.phase !== 'crash' && s.step < 4000) { s.tick(s.phase === 'approach' ? { sx: s.phaseTime > at && s.phaseTime < at + 2 ? sx : 0, sy: s.phaseTime < 2 ? sy : 0, burn: true, boom: false } : { sx: 0, sy: 0, burn: false, boom: false }); if (s.phase !== 'crash') s.drain(); }
-  const g0 = { ...f, sim: s, phase: 'crash', time: 0 }, c = eng.camera, r = s.rocket, l = Math.hypot(r.vel[0], r.vel[2]) || 1, hx = r.vel[0] / l, hz = r.vel[2] / l, look = new THREE.Vector3(...r.pos), hit = look.clone(), cost = [], count = {}; let acc = 0, real = 0, boomAt = 0; fx.reset(); c.fov = 58; c.updateProjectionMatrix();
+  const g0 = { ...f, sim: s, phase: 'crash', time: 0 }, c = eng.camera, r = s.rocket, l = Math.hypot(r.vel[0], r.vel[2]) || 1, hx = r.vel[0] / l, hz = r.vel[2] / l, look = new THREE.Vector3(...r.pos), hit = look.clone(), cost = [], count = {}, ang = Q.has('ang') ? num('ang', 2.4) : clearView(hit, hx, hz); let acc = 0, real = 0, boomAt = 0; fx.reset(); c.fov = 58; c.updateProjectionMatrix();
   for (let i = 0; i < times.length; i++) {
     while (real < times[i]) {
       const dt = 1 / 30; real += dt; g0.realDt = dt; g0.dt = dt * s.timeScale; acc += g0.dt; while (acc >= DT) { if (s.boomReady && !boomAt) boomAt = real; s.tick({ sx: 0, sy: 2, burn: false, boom: boomAt > 0 && real > boomAt + 1 }); acc -= DT; } g0.alpha = acc / DT; g0.time += g0.dt; g0.phase = s.phase;
-      look.lerp(new THREE.Vector3(...r.pos), .2); if (cam === 'chase') c.position.set(look.x - hx * 95 - hz * 40, Math.max(28, look.y + 38), look.z - hz * 95 + hx * 40); else { const a = 2.4 + real * .12; c.position.set(hit.x + Math.sin(a) * 210, 95, hit.z + Math.cos(a) * 210); look.lerp(hit, .8); }
+      look.lerp(new THREE.Vector3(...r.pos), .2); if (cam === 'chase') c.position.set(look.x - hx * 95 - hz * 40, Math.max(28, look.y + 38), look.z - hz * 95 + hx * 40); else { const a = ang + real * .05, d = num('d', 230); c.position.set(hit.x + Math.sin(a) * d, d * .42, hit.z + Math.cos(a) * d); look.lerp(hit, .8); }
       c.lookAt(look.x, Math.max(8, look.y * .8), look.z); c.updateMatrixWorld(); g0.focus.copy(look); const ev = s.drain(); for (const e of ev) count[e.t] = (count[e.t] ?? 0) + 1;
       const a = performance.now(); fx.onEvents(ev, g0); fx.update(g0); cost.push(performance.now() - a); eng.post.flash = fx.flash * .6;
     }
@@ -93,5 +113,5 @@ window.play = async (times, sx = 0, sy = 0, cam = 'chase', at = 0) => {
   cost.sort((a, b) => a - b); return { median: cost[cost.length >> 1], p95: cost[cost.length * .95 | 0], max: cost.at(-1), count, place: s.stats.impactPlace, ms: performance.now() - t0, calls: eng.stats.calls };
 };
 if (Q.get('r')) console.log('[fx] ' + run(name, times, Q.get('cam')));
-window.fx = fx; window.__ready = true;
+window.fx = fx; window.f_ = () => f; window.eng_ = () => eng; window.__ready = true;
 </script>

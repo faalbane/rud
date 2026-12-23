@@ -1,23 +1,31 @@
 /** Per-structure facade parameters, packed into a float texture the cell shader reads (one row per structure). */
 import * as THREE from 'three';
-import type { CityLayout, StructStyle, StructureDef, Vec3 } from '../../types.ts';
+import type { CityLayout, Material, StructStyle, StructureDef, Vec3 } from '../../types.ts';
 import { hash2 } from '../../sim/rng.ts';
 
 export const STYLE_ID: Record<StructStyle, number> = {
-  glass: 0, concrete: 1, brick: 2, deco: 3, brutalist: 4, retail: 5, warehouse: 6, parking: 7, stadium: 8, deck: 9, tank: 10, container: 11, billboard: 12, canopy: 13, house: 14, crane: 15, ship: 16, greenhouse: 17,
+  glass: 0, concrete: 1, brick: 2, deco: 3, brutalist: 4, retail: 5, warehouse: 6, parking: 7, stadium: 8, deck: 9, tank: 10, container: 11, billboard: 12, canopy: 13, house: 14, crane: 15, ship: 16, greenhouse: 17, cooling: 18, dome: 19, silo: 20,
 };
-export const TEXELS = 13;
+/** How a cell breaks, as the shaders count it. */
+export const MAT_ID: Record<Material, number> = { steel: 0, fuel: 0, glass: 1, concrete: 2, asphalt: 2, dough: 2, brick: 3, wood: 4 };
+export const TEXELS = 14;
 /** Seconds value meaning "power never failed". */
 export const NEVER = 1e9;
 
 export const isTransformer = (s: StructureDef): boolean => s.style === 'canopy' && s.nx === 1;
 export const isColumn = (s: StructureDef): boolean => s.style === 'crane' && s.nz === 1;
+/** A brick stack: one cell per level, much taller than wide. */
+export const isStack = (s: StructureDef): boolean => s.style === 'brick' && s.nx === 1 && s.nz === 1 && s.ny > 3;
+/** Round concrete and steel things made of curved shells (structPlant.ts). */
+export const isShell = (s: StructureDef): boolean => s.style === 'cooling' || s.style === 'dome' || s.style === 'silo' || isStack(s);
 /** Structures whose cells are not drawn as boxes: the kit draws them. */
-export const kitOnly = (s: StructureDef): boolean => s.style === 'crane' || s.style === 'tank' || isTransformer(s);
+export const kitOnly = (s: StructureDef): boolean => s.style === 'crane' || s.style === 'tank' || isShell(s) || isTransformer(s);
+/** The TNT factory and its sheds. */
+export const isExplosives = (s: StructureDef): boolean => s.explosive?.kind === 'tnt';
 /** Cosmetic variant of a facade family. */
 export function variant(s: StructureDef): number {
   const r = hash2(s.seed, 5);
-  if (s.name === 'AI Startup HQ') return 1; if (s.name === 'Management Consultants') return 3; if (s.name === 'Crypto Exchange') return 0; if (s.name === 'Luxury Condos (all vacant)') return 1; if (s.name === 'Data Center') return 1;
+  if (s.name === 'AI Startup HQ') return 1; if (s.name === 'Management Consultants') return 3; if (s.name === 'Crypto Exchange') return 0; if (s.name === 'Luxury Condos (all vacant)') return 1; if (s.name === 'Data Center') return 1; if (s.name === 'Turbine Hall') return 2; if (isExplosives(s)) return 1;
   switch (s.style) {
     case 'glass': return Math.floor(r * 4);
     case 'concrete': return s.ny < 4 ? (r < 0.5 ? 2 : 1) : Math.floor(r * 3);
@@ -62,12 +70,12 @@ export function makeStructTexture(layout: CityLayout): THREE.DataTexture {
         if (s.style === 'ship') { bays = [3, 3]; win = [0.7, 1.1, 0.95, 0.06]; mull = [0, 0, 0.09, 3]; light = [0.06, 1, 1.5, 0]; vv = 0; }
         break;
       }
-      case 'brick': ground = R(8) < 0.7 ? Math.min(s.sy, 4.4) : fh; light = [0.05, 1, 1, R(8) < 0.7 ? 1 : 2]; coat = [0.3, 0.32, 0.34];
+      case 'brick': ground = R(8) < 0.7 ? Math.min(s.sy, 4.4) : fh; light = [0.05, 1, 1, R(8) < 0.7 ? 1 : 2]; if (isExplosives(s)) { ground = 0; light = [0.05, 1, 1.5, 0]; floors = 1; } coat = [0.3, 0.32, 0.34];
         if (v === 0) { bays = [3, 3]; win = [0.66, 0.8, 0.72, 0.22]; mull = [0, 0.52, 0.065, 1]; accent = R(4) < 0.5 ? [0.70, 0.68, 0.62] : [0.06, 0.09, 0.08]; } else { bays = [2, 2]; win = [0.42, 0.75, 0.5, 0.3]; mull = [4, 3, 0.05, 1]; accent = [0.04, 0.045, 0.045]; }
-        break;
+        if (isExplosives(s)) { win = [1.05, 2.3, 1.5, 0.3]; mull = [5, 7, 0.07, 1]; } break;
       case 'deco': bays = [3, 3]; ground = s.sy; win = [0.62, 1.15, 0.35, 0.42]; mull = [2, 0.5, 0.05, 2]; light = [0.06, 0, 1.0, 2]; accent = [0.13, 0.10, 0.07]; break;
       case 'retail': bays = [2, 2]; ground = Math.min(4.3, s.sy * 0.62); win = [0.7, 1.2, 1.0, 0.2]; mull = [2, 0, 0.06, 7]; light = [0.05, 0, 0.9, 1]; accent = R(4) < 0.4 ? [0.10, 0.10, 0.11] : lerp3(s.tint, [0.5, 0.42, 0.33], 0.6); if (s.name === 'Supercar Dealership') { light[3] = 4; accent = [0.5, 0.5, 0.5]; } break;
-      case 'warehouse': floors = 1; light = [0.05, 0, 0.8, 3]; accent = v === 1 ? [0.10, 0.30, 0.55] : R(4) < 0.5 ? [0.62, 0.30, 0.05] : [0.12, 0.22, 0.34]; break;
+      case 'warehouse': floors = 1; light = [0.05, 0, 0.8, 3]; accent = v === 1 ? [0.10, 0.30, 0.55] : v === 2 ? [0.62, 0.50, 0.06] : R(4) < 0.5 ? [0.62, 0.30, 0.05] : [0.12, 0.22, 0.34]; break;
       case 'house': floors = 1; bays = [2, 2]; win = [0.85, 0.95, 0.75, 0.08]; mull = [2, 0.5, 0.05, 5]; light = [0.05, 1, 1.15, 0]; break;
       case 'parking': floors = 2; vv = Math.floor(R(3) * 2); break;
       case 'stadium': floors = 1; break; case 'deck': floors = 1; break;
@@ -81,6 +89,7 @@ export function makeStructTexture(layout: CityLayout): THREE.DataTexture {
       const tiers: number[] = []; for (let iy = 1; iy < s.ny; iy++) { let lo = 0, hi = 0; for (let k = 0; k < s.nx * s.nz; k++) { lo += s.mask ? s.mask[k + s.nx * s.nz * (iy - 1)] : 1; hi += s.mask ? s.mask[k + s.nx * s.nz * iy] : 1; } if (hi < lo) tiers.push(iy * s.sy); }
       set(12, s.ny > 2 ? s.sy : 0, tiers[0] ?? 1e5, tiers[1] ?? 1e5, s.hero ? 0.85 : 0.5);
     } else set(12, 1e5, 1e5, 1e5, 0);
+    set(13, s.cell0, MAT_ID[s.mat], 0, 0); // z: some cell has gone, faces are drawn one by one · w: some cell is hurt
     if (s.style === 'stadium') { // share corners with the neighbouring wedge so the ring closes
       const i = stadium.indexOf(s), N = stadium.length, c = Math.cos(s.yaw), n2 = Math.sin(s.yaw), P = (sideA: number, out: number) => {
         const t = ((i + sideA) / N) * Math.PI * 2, wx = cx + (70 + out) * Math.cos(t) - s.x, wz = cz + (58 + out) * Math.sin(t) - s.z; return [wx * c - wz * n2, wx * n2 + wz * c];

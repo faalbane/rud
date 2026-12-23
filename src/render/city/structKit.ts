@@ -1,10 +1,12 @@
 /** Everything bolted onto the boxes: parapets, cornices, balconies, fire escapes, signs, plant rooms, cranes, tanks, gantries. Each part belongs to a cell and lives or falls with it. */
+import type * as THREE from 'three';
 import type { CityLayout, StructureDef, Vec3 } from '../../types.ts';
 import { cellIndex } from '../../sim/city.ts';
 import { Rng } from '../../sim/rng.ts';
-import { helipad, isColumn, isTransformer, STYLE_ID, variant } from './facadeStyles.ts';
+import { helipad, isColumn, isExplosives, isShell, isTransformer, STYLE_ID, variant } from './facadeStyles.ts';
 import { FLAG, KIND } from './structMaterials.ts';
-import { bladeSign, ROW_SIGNS } from './structTextures.ts';
+import { plant, ShellMesh } from './structPlant.ts';
+import { artSign, bladeSign, ROW_SIGNS } from './structTextures.ts';
 
 /** cyl = smooth, for tanks; pipe = eight-sided, for everything thinner than 3 m; cage = see-through boxes whose far sides show. */
 export type Shape = 'box' | 'wedge' | 'cyl' | 'pipe' | 'cone' | 'cage';
@@ -20,26 +22,28 @@ export class KitArrays {
   private grow(): void { const o = this as unknown as Record<string, Float32Array | Uint32Array>; this.cap *= 2; for (const [k, w] of [['pos', 3], ['scl', 3], ['rot', 4], ['col', 4], ['inf', 4]] as const) { const old = o[k], next = new (old.constructor as Float32ArrayConstructor)(this.cap * w); next.set(old as Float32Array); o[k] = next; } }
 }
 
-interface Opt { aux?: number; flags?: number; seed?: number; yaw?: number; pitch?: number; roll?: number; shape?: Shape }
+export interface Opt { aux?: number; flags?: number; seed?: number; yaw?: number; pitch?: number; roll?: number; shape?: Shape }
+/** Structure-local metres (x,z centred, y from base). */
+export type Add = (x: number, y: number, z: number, w: number, h: number, d: number, kind: number, c: Vec3, o?: Opt) => void;
+export type Beam = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number, kind: number, c: Vec3, flags?: number) => void;
 /** Face index -> outward normal (x,z) and the yaw that turns local +z outwards. */
 const FACE: Record<number, { nx: number; nz: number; yaw: number }> = { 0: { nx: 1, nz: 0, yaw: Math.PI / 2 }, 1: { nx: -1, nz: 0, yaw: -Math.PI / 2 }, 4: { nx: 0, nz: 1, yaw: 0 }, 5: { nx: 0, nz: -1, yaw: Math.PI } };
 const SIDES = [0, 1, 4, 5] as const;
 const WARM: Vec3 = [1, 0.62, 0.3], COOL: Vec3 = [0.85, 0.94, 1], STEEL: Vec3 = [0.42, 0.43, 0.44], DARK: Vec3 = [0.07, 0.07, 0.075], RED: Vec3 = [1, 0.06, 0.03];
 const mul = (c: Vec3, k: number): Vec3 => [c[0] * k, c[1] * k, c[2] * k];
 const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const HERO_SIGNS: Record<string, number> = { 'AI Startup HQ': 0, 'Crypto Exchange': 1, 'Management Consultants': 2, 'First National Bank of Oops': 3, 'Department of Permits': 4, 'Data Center': 5, 'Fireworks Warehouse': 6, 'Donut Diner': 7, 'Supercar Dealership': 8, 'Dying Mall': 9, 'NFT Gallery': 10, 'Gas Station': 11, 'Gas Station Sushi': 12, 'Members-Only Salad Bar': 13, 'Parking Garage': 14, 'Refinery Safety Office': 39 };
+const HERO_SIGNS: Record<string, number> = { 'AI Startup HQ': 0, 'Crypto Exchange': 1, 'Management Consultants': 2, 'First National Bank of Oops': 3, 'Department of Permits': 4, 'Data Center': 5, 'Fireworks Warehouse': 6, 'Donut Diner': 7, 'Supercar Dealership': 8, 'Dying Mall': 9, 'NFT Gallery': 10, 'Gas Station': 11, 'Gas Station Sushi': 12, 'Members-Only Salad Bar': 13, 'Parking Garage': 14, 'Refinery Safety Office': 39, 'TNT Factory': 49, 'Dynamite Shed': 50, 'Turbine Hall': 52 };
 const SHOP_SIGN: Record<string, string> = { 'Mattress Store': 'MATTRESSED', 'Vape Shop': 'VAPE NOOK', 'Nail Salon': 'NAILED IT', 'Third-Wave Coffee': 'COFFEE³', 'Axe Throwing Bar': 'AXE BAR', 'Boba Shop': 'BOBA BOBA', 'Pickleball Outlet': 'PICKLED', Laundromat: 'SUDS', Bodega: 'BODEGA', 'Self Storage': 'STORAGE', 'Fulfillment Center': 'FULFILLED', 'CrossFit Gym': 'SWOLE', 'Podcast Studio': 'OPEN LATE' };
 
-export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
-  const out: Record<Shape, KitArrays> = { box: new KitArrays(26000), wedge: new KitArrays(700), cyl: new KitArrays(300), pipe: new KitArrays(2000), cone: new KitArrays(100), cage: new KitArrays(6000) };
+export function buildKit(layout: CityLayout): Record<Shape, KitArrays> & { shells: THREE.BufferGeometry } {
+  const out: Record<Shape, KitArrays> = { box: new KitArrays(26000), wedge: new KitArrays(700), cyl: new KitArrays(300), pipe: new KitArrays(2000), cone: new KitArrays(100), cage: new KitArrays(6000) }, shells = new ShellMesh();
   let s!: StructureDef, r!: Rng, cy = 1, sy = 0, cell = 0, serial = 0;
-  /** Structure-local metres (x,z centred, y from base). */
-  const add = (x: number, y: number, z: number, w: number, h: number, d: number, kind: number, c: Vec3, o: Opt = {}): void => {
+  const add: Add = (x, y, z, w, h, d, kind, c, o = {}) => {
     const yaw = (s.yaw + (o.yaw ?? 0)) / 2, p = (o.pitch ?? 0) / 2, q = (o.roll ?? 0) / 2, a = Math.cos(yaw), b = Math.sin(yaw), e = Math.cos(p), f = Math.sin(p), g = Math.cos(q), i = Math.sin(q);
-    out[kind === KIND.lattice || kind === KIND.rail ? 'cage' : o.shape === 'cyl' && Math.max(w, d) < 3 ? 'pipe' : o.shape ?? 'box'].put(s.x + x * cy + z * sy, s.y + y, s.z - x * sy + z * cy, w, h, d, a * f * g + b * e * i, b * e * g - a * f * i, a * e * i - b * f * g, a * e * g + b * f * i, c[0], c[1], c[2], o.aux ?? 0, cell, kind, o.flags ?? 0, o.seed ?? serial++ * 7, s.id);
+    out[kind === KIND.lattice || kind === KIND.rail || kind === KIND.sticks ? 'cage' : o.shape === 'cyl' && Math.max(w, d) < 3 ? 'pipe' : o.shape ?? 'box'].put(s.x + x * cy + z * sy, s.y + y, s.z - x * sy + z * cy, w, h, d, a * f * g + b * e * i, b * e * g - a * f * i, a * e * i - b * f * g, a * e * g + b * f * i, c[0], c[1], c[2], o.aux ?? 0, cell, kind, o.flags ?? 0, o.seed ?? serial++ * 7, s.id);
   };
-  const beam = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number, kind: number, c: Vec3): void => {
-    const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz); add((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, t, t, L, kind, c, { yaw: Math.atan2(dx, dz), pitch: -Math.asin(dy / L) });
+  const beam: Beam = (ax, ay, az, bx, by, bz, t, kind, c, flags = 0) => {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz); add((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, t, t, L, kind, c, { yaw: Math.atan2(dx, dz), pitch: -Math.asin(dy / L), flags });
   };
   const has = (x: number, y: number, z: number): boolean => x >= 0 && y >= 0 && z >= 0 && x < s.nx && y < s.ny && z < s.nz && (!s.mask || s.mask[cellIndex(s, x, y, z)] === 1);
   /** Placement on a face: u along the wall from the cell centre, v above the cell base, d outwards. */
@@ -132,7 +136,7 @@ export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
   };
   /** Illuminated name on the roof edge, facing the approach and its opposite. */
   const heroSign = (): void => {
-    const i = HERO_SIGNS[s.name]; if (i === undefined) return; const y = s.ny * s.sy; let w = s.style === 'canopy' ? 7 : Math.min(s.nx * s.sx * (s.ny > 3 ? 0.92 : 0.6), s.ny > 10 ? 26 : 20), ix = s.nx >> 1, z = (s.nz * s.sz) / 2, iz = s.nz - 1; if (s.mask && s.ny > 10) { while (iz > 0 && !has(ix, s.ny - 1, iz)) iz--; z = (iz + 1 - s.nz / 2) * s.sz; w = Math.min(w, 20); }
+    const i = HERO_SIGNS[s.name]; if (i === undefined) return; const y = s.ny * s.sy; let w = s.style === 'canopy' ? 7 : Math.min(s.nx * s.sx * (s.ny > 3 ? 0.92 : 0.6), s.ny > 10 ? 26 : s.style === 'warehouse' ? 15 : 20), ix = s.nx >> 1, z = (s.nz * s.sz) / 2, iz = s.nz - 1; if (s.mask && s.ny > 10) { while (iz > 0 && !has(ix, s.ny - 1, iz)) iz--; z = (iz + 1 - s.nz / 2) * s.sz; w = Math.min(w, 20); }
     at(Math.min(ix, s.nx - 1), s.ny - 1, iz); const h = w / 4, lift = s.style === 'canopy' ? 0.3 : s.ny > 10 ? 2.2 : 1.4, aux = s.ny > 10 ? 5 : 4;
     add(0, y + lift + h / 2, z - 0.6, w, h, 0.5, KIND.sign, [1, 1, 1], { aux, seed: i }); for (const k of [-0.4, -0.13, 0.13, 0.4]) { add(k * w, y + (lift + h) / 2, z - 1.1, 0.18, lift + h, 0.18, KIND.metal, DARK); beam(k * w, y + lift + h * 0.8, z - 1.1, k * w, y, z - 1.1 - h * 0.5, 0.12, KIND.metal, DARK); }
     if (s.style === 'glass' || s.style === 'deco') { at(Math.min(ix, s.nx - 1), s.ny - 1, s.nz - 1 - iz); add(0, y + lift + h / 2, -z + 0.6, w, h, 0.5, KIND.sign, [1, 1, 1], { aux, seed: i, yaw: Math.PI }); }
@@ -145,7 +149,7 @@ export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
     if (s.style === 'glass' && (s.hero || r.chance(0.35))) cellsOf((ix, iy, iz) => { if (iy === s.ny - 1 || !has(ix, iy + 1, iz)) for (const f of SIDES) if (open(ix, iy, iz, f)) edge(ix, iy, iz, f, s.sy + 1.62, -0.1, 0.16, 0.2, KIND.light, s.name === 'Crypto Exchange' ? [1, 0.62, 0.12] : s.hero ? [0.35, 0.7, 1] : COOL); });
   };
 
-  const house = (): void => {
+  const house = (home = true): void => {
     const roofC = r.pick<Vec3>([[0.16, 0.13, 0.12], [0.22, 0.11, 0.08], [0.12, 0.14, 0.17], [0.20, 0.18, 0.14]]), up = (ix: number, iz: number) => has(ix, 1, iz); cellsOf((ix, iy, iz) => {
       if (has(ix, iy + 1, iz)) return; const x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, y = (iy + 1) * s.sy, o = 0.45, end = ix === 0 ? -o / 2 : ix === s.nx - 1 ? o / 2 : 0;
       if (iy === 1) for (const k of [-1, 1]) { const d = s.sz / 2 + o; add(x + end, y + 1.05, z + k * (d / 2), s.sx + o, 2.2, d, KIND.shingle, roofC, { shape: 'wedge', yaw: k < 0 ? Math.PI : 0 }); }
@@ -153,6 +157,7 @@ export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
       for (const f of SIDES) if (open(ix, iy, iz, f)) edge(ix, iy, iz, f, s.sy - 0.1, 0.18, 0.22, 0.3, KIND.plain, [0.72, 0.71, 0.68]);
       if (ix === 1 && iy === 1) add(x + 1.6, y + 1.6, z + 0.4, 0.9, 3.4, 0.9, KIND.brick, [0.36, 0.16, 0.11]);
     });
+    if (!home) return;
     const f = s.mask && s.mask[cellIndex(s, 0, 1, 1)] ? 4 : 5, iz = f === 4 ? 1 : 0; at(0, 0, iz); onFace(0, 0, iz, f, 0, 1.25, 0.03, 4.2, 2.4, 0.1, KIND.corrugated, [0.7, 0.69, 0.66]); onFace(0, 0, iz, f, 0, 2.75, 0.14, 0.4, 0.22, 0.2, KIND.light, WARM, { aux: 9 });
     at(1, 0, iz); onFace(1, 0, iz, f, 0, 2.75, 1, 4.4, 0.18, 2.1, KIND.plain, [0.7, 0.69, 0.66]); for (const k of [-2, 2]) onFace(1, 0, iz, f, k, 1.35, 1.9, 0.18, 2.7, 0.18, KIND.plain, [0.75, 0.74, 0.7]); onFace(1, 0, iz, f, 0, 0.15, 1, 4.4, 0.3, 2.1, KIND.concrete, [0.42, 0.41, 0.39]); onFace(1, 0, iz, f, 0, 1.3, 0.04, 1.05, 2.15, 0.1, KIND.plain, r.pick<Vec3>([[0.35, 0.04, 0.03], [0.03, 0.1, 0.2], [0.05, 0.16, 0.1], [0.4, 0.28, 0.03]])); onFace(1, 0, iz, f, 0.95, 2.3, 0.12, 0.2, 0.3, 0.18, KIND.light, WARM, { aux: 12 });
   };
@@ -172,7 +177,7 @@ export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
     const steps = 26, a0 = r.range(0, 6), sweep = 2.6, rise = h - 0.4, seg = (R * sweep) / steps, slope = Math.atan(rise / (R * sweep)); for (let i = 0; i < steps; i++) { const a = a0 + (i / steps) * sweep, y = 0.6 + (i / steps) * rise; add(Math.sin(a) * (R + 0.5), y, Math.cos(a) * (R + 0.5), seg * 0.8, 0.08, 1, KIND.metal, STEEL, { yaw: a }); add(Math.sin(a) * (R + 1), y + 0.55, Math.cos(a) * (R + 1), seg / Math.cos(slope) + 0.12, 1.0, 0.05, KIND.rail, STEEL, { yaw: a, roll: slope }); }
     for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.2832; add(Math.sin(a) * (R - 0.1), h + 0.65, Math.cos(a) * (R - 0.1), (R * 6.2832) / 20, 1.1, 0.07, KIND.rail, STEEL, { yaw: a }); if (i % 5 === 0) add(Math.sin(a) * R, h + 1.5, Math.cos(a) * R, 0.3, 0.25, 0.3, KIND.light, WARM, { aux: 16, flags: FLAG.beacon }); }
     add(Math.sin(a0 + 3.6) * (R + 0.6), 1.3, Math.cos(a0 + 3.6) * (R + 0.6), 0.7, 0.7, 6, KIND.metal, [0.5, 0.42, 0.1], { shape: 'cyl', yaw: a0 + 3.6, pitch: Math.PI / 2 }); add(Math.sin(a0 + 4.4) * R * 1.005, 3.2, Math.cos(a0 + 4.4) * R * 1.005, 2.6, 2.6, 0.12, KIND.hazard, [1, 1, 1], { yaw: a0 + 4.4 });
-    for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.2832, q = r.range(0.8, h * 0.42), lean = r.range(-0.15, 0.6); add(Math.sin(a) * (R + lean * q * 0.4), q / 2, Math.cos(a) * (R + lean * q * 0.4), (R * 6.4) / 18, q, 0.18, KIND.sheet, mul(c, 0.35), { yaw: a, pitch: lean, flags: FLAG.whenDead }); }
+    shells.burst(s, cell, R, h, c, r);
     add(0, 0.25, 0, R * 1.96, 0.5, R * 1.96, KIND.plain, [0.02, 0.018, 0.017], { shape: 'cyl', flags: FLAG.whenDead });
   };
   const column = (): void => {
@@ -213,15 +218,48 @@ export function buildKit(layout: CityLayout): Record<Shape, KitArrays> {
     const D = s.nz * s.sz, H = s.ny * s.sy, i = s.id; for (let ix = 0; ix < 2; ix++) { at(ix, 2, 1); const x = (ix - 0.5) * 9.6; add(x, H + 2.6, 2.2, 10.2, 0.35, 15, KIND.metal, [0.78, 0.79, 0.8], { pitch: 0.12 }); add(x, H + 2.15, -4.9, 10, 0.22, 0.3, KIND.light, COOL, { aux: 9 }); for (const k of [-3.2, 1.6]) { beam(x + k, H - 5, D / 2 + 0.6, x + k, H + 3.4, 9.4, 0.4, KIND.metal, [0.7, 0.7, 0.72]); beam(x + k, H - 1, D / 2 - 1.5, x + k, H + 3.1, -3.6, 0.3, KIND.metal, [0.7, 0.7, 0.72]); } }
     if (i % 4 === 1) { at(0, 2, 1); add(0, H + 9, D / 2 + 1, 1.1, 24, 1.1, KIND.lattice, [0.62, 0.62, 0.62]); add(0, H + 22, D / 2 + 0.6, 9, 5, 0.6, KIND.metal, DARK, { pitch: 0.3 }); for (let a = 0; a < 5; a++) for (let b = 0; b < 3; b++) add((a - 2) * 1.7, H + 20.4 + b * 1.6, D / 2 + 0.1 - b * 0.5, 1.2, 1.1, 0.16, KIND.light, [0.92, 0.97, 1], { aux: 42, pitch: 0.3 }); add(0, H + 25, D / 2 + 0.6, 0.5, 0.5, 0.5, KIND.beacon, RED, { aux: 34, flags: FLAG.beacon }); }
   };
+  /** Drying racks full of red sticks, on a trolley frame. Runs along local x. */
+  const rack = (x: number, z: number, L: number, yaw: number): void => { const c: Vec3 = [0.20, 0.15, 0.10]; for (const y of [1.05, 2.65]) { add(x, y, z, L, 1.35, 0.5, KIND.sticks, [0.80, 0.06, 0.035], { yaw }); add(x, y + 0.72, z, L + 0.3, 0.12, 0.9, KIND.timber, [1, 1, 1], { yaw }); } const cs = Math.cos(yaw), sn = Math.sin(yaw); for (const e of [-0.5, 0, 0.5]) add(x + cs * e * L, 1.75, z - sn * e * L, 0.16, 3.5, 0.9, KIND.metal, c, { yaw }); add(x, 3.62, z, L + 0.8, 0.1, 1.9, KIND.corrugated, [0.42, 0.40, 0.36], { yaw, pitch: 0.12 }); };
+  const crate = (x: number, y: number, z: number, q: number, yaw: number): void => add(x, y + q / 2, z, q, q, q, KIND.crate, mul([0.52, 0.34, 0.17], r.range(0.8, 1.2)), { yaw });
+  /** The incident board. It flips to 0 by itself. */
+  const board = (x: number, y: number, z: number, w: number): void => { add(x, y + w / 4, z, w, w / 2, 0.4, KIND.sign, [1, 1, 1], { aux: 2.6, seed: artSign('board') }); add(x, y + w / 2 + 0.3, z + 0.5, w * 0.9, 0.16, 0.5, KIND.light, WARM, { aux: 9 }); for (const k of [-0.36, 0.36]) { add(x + k * w, y + w / 4 - 0.6, z - 0.4, 0.3, w / 2 + 1.2, 0.3, KIND.metal, DARK); beam(x + k * w, y + w * 0.42, z - 0.4, x + k * w, y - 0.8, z - 0.4 - w * 0.22, 0.2, KIND.metal, DARK); } };
+  /** Kaboom & Sons: saw-tooth roofs glowing at the approach, crates by the wall, racks between the sheds. */
+  const explosives = (): void => {
+    const D = (s.nz * s.sz) / 2, W = (s.nx * s.sx) / 2, H = s.ny * s.sy, big = s.nx > 3, red: Vec3 = [0.40, 0.035, 0.02], stone: Vec3 = [0.50, 0.46, 0.40]; cellsOf((ix, iy, iz) => {
+      const x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, th = big ? 3.5 : 2.4;
+      if (iy === s.ny - 1) { add(x, H + th / 2, z, s.sx, th, s.sz, KIND.sheet, big ? [0.30, 0.31, 0.32] : [0.34, 0.30, 0.27], { shape: 'wedge', yaw: Math.PI }); add(x, H + th * 0.52, z + s.sz / 2 + 0.03, s.sx - 0.5, th * 0.74, 0.1, KIND.works, [1, 0.70, 0.36], { aux: 2.2 }); add(x, H + th + 0.08, z + s.sz / 2 - 0.1, s.sx, 0.22, 0.5, KIND.metal, DARK); }
+      for (const f of SIDES) if (open(ix, iy, iz, f)) { edge(ix, iy, iz, f, 0.6, 0.06, 1.2, 0.3, KIND.stone, stone); if (iy === s.ny - 1) edge(ix, iy, iz, f, H - 0.2, 0.12, 0.5, 0.45, KIND.stone, stone); onFace(ix, iy, iz, f, -width(f) / 2, s.sy / 2, 0.12, 0.8, s.sy, 0.34, KIND.brick, mul(s.tint, 0.9)); if (iy === 0 && !big && f === 4 && ix === s.nx >> 1) { onFace(ix, 0, iz, f, 0, 1.9, 0.12, 3.4, 3.8, 0.2, KIND.hazard, [1, 1, 1]); onFace(ix, 0, iz, f, 0, 1.75, 0.24, 2.7, 3.4, 0.16, KIND.corrugated, red); onFace(ix, 0, iz, f, 0, 4.3, 0.5, 0.5, 0.35, 0.5, KIND.beacon, RED, { aux: 30, flags: FLAG.beacon }); } }
+    });
+    at(s.nx >> 1, 0, s.nz - 1);
+    if (big) {
+      board(W * 0.5, H + 0.9, D + 0.6, 13); at(1, 0, s.nz - 1); add(-W * 0.45, H + 4.4, D + 0.5, 21, 5.25, 0.5, KIND.sign, [1, 1, 1], { aux: 4, seed: HERO_SIGNS[s.name] }); for (const k of [-0.42, 0, 0.42]) { add(-W * 0.45 + k * 21, H + 3, D + 0.1, 0.25, 6.6, 0.25, KIND.metal, DARK); beam(-W * 0.45 + k * 21, H + 6, D + 0.1, -W * 0.45 + k * 21, H, D - 3, 0.18, KIND.metal, DARK); }
+      for (let ix = 0; ix < s.nx; ix++) { if (ix === s.nx >> 1) continue; at(ix, 0, s.nz - 1); const x = (ix + 0.5 - s.nx / 2) * s.sx; for (let n = r.int(1, 3), i = 0; i < n; i++) { const q = r.range(1.5, 2.1), u = x + (i - (n - 1) / 2) * 2.35, v = D + 1.5 + r.range(0, 0.7); crate(u, 0, v, q, r.range(-0.2, 0.2)); if (r.chance(0.6)) crate(u + 0.2, q, v, q * r.range(0.7, 0.95), r.range(-0.4, 0.4)); } }
+      at(s.nx >> 1, 0, s.nz - 1); add(0, 2.6, D + 0.12, 5.6, 5.2, 0.2, KIND.hazard, [1, 1, 1]); add(0, 2.45, D + 0.24, 4.8, 4.8, 0.2, KIND.corrugated, red); add(0, 5.9, D + 1.4, 6.6, 0.25, 2.8, KIND.metal, DARK); add(0, 5.72, D + 1.4, 5.4, 0.08, 1.4, KIND.light, WARM, { aux: 7 }); add(-W * 0.55, 6.6, D + 0.2, 1, 1, 1, KIND.beacon, RED, { aux: 12, flags: FLAG.beacon });
+      // pipes from the boiler house to its stacks
+      for (const q of layout.structures) if (q.name === 'Factory Chimney' && Math.abs(q.x - s.x) < 60 && Math.abs(q.z - s.z) < 60) { const e = Math.sign(q.x - s.x), dz = q.z - s.z; at(e > 0 ? s.nx - 1 : 0, 0, s.nz - 1); beam(e * (W - 1), 7.4, D - 2, q.x - s.x - e * 1.6, 7.4, dz, 1.1, KIND.metal, [0.33, 0.28, 0.24]); }
+    } else {
+      add(0, H + 3.4, D + 0.35, 9.2, 2.3, 0.4, KIND.sign, [1, 1, 1], { aux: 3, seed: HERO_SIGNS[s.name] }); for (const k of [-3.6, 3.6]) add(k, H + 2, D, 0.2, 4, 0.2, KIND.metal, DARK);
+      const next = layout.structures.some((q) => q !== s && q.name === s.name && Math.abs(q.z - s.z) < 1 && q.x > s.x && q.x - s.x < 40); if (next) { at(s.nx - 1, 0, s.nz >> 1); for (const z of [-4.6, -0.2, 4.2]) rack(W + 5, z, 6.8, 0); }
+      at(0, 0, s.nz - 1); crate(-W + 1.4, 0, D + 1.5, 1.6, 0.1); crate(-W + 3.3, 0, D + 1.4, 1.5, -0.1); crate(-W + 2.2, 1.6, D + 1.4, 1.4, 0.25); at(s.nx - 1, 0, s.nz - 1); crate(W - 1.8, 0, D + 1.4, 1.7, -0.15);
+    }
+  };
+  const turbineHall = (): void => { // roof monitor, ridge vents, gantry doors
+    const H = s.ny * s.sy, W = s.nx * s.sx, D = s.nz * s.sz; cellsOf((ix, iy, iz) => { if (iy !== s.ny - 1 || iz !== s.nz >> 1) return; const x = (ix + 0.5 - s.nx / 2) * s.sx; add(x, H + 1.5, 0, s.sx, 3, D * 0.34, KIND.louvre, [0.42, 0.44, 0.46]); add(x, H + 3.1, 0, s.sx, 0.25, D * 0.40, KIND.metal, mul(s.tint, 0.7)); add(x, H + 1.5, D * 0.17 + 0.06, s.sx - 0.8, 1.5, 0.1, KIND.works, [1, 0.80, 0.52], { aux: 1.8 }); });
+    at(0, 0, s.nz - 1); add(-W * 0.36, 3.4, D / 2 + 0.16, 6.2, 6.8, 0.24, KIND.corrugated, [0.10, 0.22, 0.26]); add(-W * 0.36, 7.1, D / 2 + 0.3, 6.8, 0.5, 0.5, KIND.hazard, [1, 1, 1]);
+  };
+  const barn = (): void => { // load-bearing
+    const x = (0.5 - s.nx / 2) * s.sx, z = (s.nz * s.sz) / 2, white: Vec3 = [0.78, 0.76, 0.70]; house(false); for (const ix of [0, 1]) { at(ix, 0, s.nz - 1); const u = x + ix * s.sx, w = 2.5, h = 3.1; add(u, h / 2, z + 0.08, w * 2, h, 0.16, KIND.timber, [0.62, 0.16, 0.12]); for (const e of [-1, 1]) { beam(u + e * 0.12, 0.2, z + 0.24, u + e * (w - 0.1), h - 0.15, z + 0.24, 0.22, KIND.plain, white); beam(u + e * 0.12, h - 0.15, z + 0.24, u + e * (w - 0.1), 0.2, z + 0.24, 0.22, KIND.plain, white); add(u + e * (w - 0.05), h / 2, z + 0.2, 0.22, h, 0.12, KIND.plain, white); } add(u, h + 0.1, z + 0.2, w * 2 + 0.3, 0.24, 0.16, KIND.plain, white); }
+    at(0, 0, s.nz - 1); add(0, 4.2, z + 0.3, 5.2, 1.3, 0.2, KIND.sign, [1, 1, 1], { aux: 2.2, seed: (ROW_SIGNS as readonly string[]).indexOf('A BARN') });
+  };
   const boxes = (): void => { cellsOf((ix, iy, iz) => { if (has(ix, iy + 1, iz)) return; if (r.chance(0.12)) add((ix + 0.5 - s.nx / 2) * s.sx, (iy + 1) * s.sy + 0.05, (iz + 0.5 - s.nz / 2) * s.sz, 5.6, 0.12, 11, KIND.sheet, [0.04, 0.16, 0.3]); }); };
 
   for (s of layout.structures) {
-    r = new Rng(s.seed * 31 + 7); cy = Math.cos(s.yaw); sy = Math.sin(s.yaw);
+    r = new Rng(s.seed * 31 + 7); cy = Math.cos(s.yaw); sy = Math.sin(s.yaw); if (isShell(s)) { plant(s, shells, { add, beam, at, layout }); continue; } if (isExplosives(s)) { explosives(); continue; }
     switch (s.style) {
-      case 'house': house(); break; case 'deck': deck(); break; case 'tank': tank(); break; case 'crane': if (isColumn(s)) column(); else gantry(); break; case 'canopy': if (isTransformer(s)) transformer(); else { forecourt(); heroSign(); } break;
+      case 'house': if (s.name.startsWith('Barn')) barn(); else house(); break; case 'deck': deck(); break; case 'tank': tank(); break; case 'crane': if (isColumn(s)) column(); else gantry(); break; case 'canopy': if (isTransformer(s)) transformer(); else { forecourt(); heroSign(); } break;
       case 'ship': ship(); break; case 'greenhouse': glasshouse(); break; case 'parking': parking(); heroSign(); break; case 'stadium': stand(); break; case 'container': boxes(); break; case 'billboard': break;
-      default: building(); if (STYLE_ID[s.style] <= 6) { crown(); heroSign(); }
+      default: building(); if (STYLE_ID[s.style] <= 6) { crown(); heroSign(); } if (s.name === 'Turbine Hall') turbineHall(); if (s.name === 'Refinery Safety Office') { at(s.nx >> 1, 0, s.nz - 1); board(0, 3.0, (s.nz * s.sz) / 2 + 0.7, 8.4); }
     }
   }
-  return out;
+  return { ...out, shells: shells.build() };
 }
