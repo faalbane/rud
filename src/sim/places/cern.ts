@@ -12,6 +12,8 @@ const legend: Record<string, Recipe> = {
   T: { kind: 'city', plan: 'quad', mix: [['brick', 5, 'mansard'], ['concrete', 2], ['glass', 1]], floors: [6, 9], cover: 0.92, tints: PLASTER, parked: 0.36 },
   h: { kind: 'suburb', plan: 'houses', mix: [['house', 1]], floors: [1, 2], cover: 0.62, tints: PLASTER, parked: 0.12 },
 };
+/** North-west corner of the block map. */
+const X0 = -432, Z0 = -1008;
 /** All eight wear the same colour: whoever sees the circle from above knows that they belong together. */
 const ORANGE: Vec3 = [0.74, 0.27, 0.07];
 /** The ring, clockwise from Point 1: block, what they call it, and what they say. */
@@ -30,8 +32,11 @@ function dress(b: Builder): void {
     b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 27 : 21, 15, main ? 1 : 3, 4.3, 10.5, main ? 0.95 : 0.7);
     b.zone(i ? `p${i}` : 'hall1', name.toUpperCase().replace(/^POINT \d: /, ''), i ? 'One of eight' : 'One of eight. They are connected', 0, 0, i ? 48 : 70, i ? 0.6 : 1, i ? 'atom' : 'star');
   }
-  // somebody planted a tree every eighteen metres above the tunnel. From up here it is a perfect circle
-  const all = streetsOf(b); b.at(0, 0); b.luck(2, 2); for (let k = 0; k < 163; k++) { const a = (k / 163) * 2 * PI, x = 92 + 467 * dsin(a), z = -458 + 467 * dcos(a); if (!all.some((s) => (s.axis === 0 ? Math.abs(z - s.line) < 13 && x > s.lo - 12 && x < s.hi + 12 : Math.abs(x - s.line) < 13 && z > s.lo - 12 && z < s.hi + 12))) b.prop('tree', x, z, b.rng.range(0, 6), 1.5); }
+  // above the tunnel they have begun to dig the next one: a strip of open earth, a perfect circle, trees along its edge and a convoy that has lost its foreman
+  const all = streetsOf(b), free = (x: number, z: number, m: number) => b.letter(Math.floor((x - X0) / 96), Math.floor((z - Z0) / 96)) === '.' && !all.some((s) => (s.axis === 0 ? Math.abs(z - s.line) < 10 + m && x > s.lo - 10 - m && x < s.hi + 10 + m : Math.abs(x - s.line) < 10 + m && z > s.lo - 10 - m && z < s.hi + 10 + m));
+  b.at(92, -458); b.luck(2, 2); for (let k = 0; k < 170; k++) { const a = (k / 170) * 2 * PI, x = 508 * dsin(a), z = 508 * dcos(a); if (free(92 + x, z - 458, 4)) b.prop('tree', x, z, b.rng.range(0, 6), 1.5); }
+  for (let k = 0; k < 128; k++) { const a = (k / 128) * 2 * PI, r = 459 + (k % 2) * 15, x = r * dsin(a), z = r * dcos(a); if (free(92 + x, z - 458, 9) && b.rng.chance(0.74)) b.car(b.rng.weighted([['mixer', 5], ['garbage', 3], ['boxtruck', 2], ['pickup', 3], ['semi', 1], ['forklift', 1]]), x, z, a + PI / 2); }
+  for (const k of [-1, 0, 1]) b.add('container', -432, 30 + k * 13, 1, 2, 1, 6.1, 2.8, 12.2, { name: 'Even Larger Collider, Site Office', note: k ? undefined : 'Ground: broken', tint: [0.85, 0.62, 0.1], hero: !k });
   fuse(ring, 1.15, true); // eight stations, a closed ring: from the last one back to the first
   const last = ring[7], first = ring[0]; last.explosive = { ...last.explosive!, lights: [...last.explosive!.lights!, { id: first.id, after: 1.15 }] }; first.explosive = { ...first.explosive!, lights: [...first.explosive!.lights!, { id: last.id, after: 1.15 }] };
 
@@ -81,7 +86,7 @@ export const CERN: Place = {
       { kind: 'runway', axis: 0, line: -16, lo: 546, hi: 900, y: 0, width: 26, lanes: 0, name: 'Runway 22' },
     ],
   },
-  x0: -432, z0: -1008, flow: { 0: [1, 2, 10, 12, 14], 2: [2, 5, 7, 10] }, queues: [[0, 11, 3, 6, 0.85], [2, 4, 10, 11, 0.85], [2, 6, 12, 14, 0.7], [0, 13, 6, 8, 0.75]],
+  x0: X0, z0: Z0, flow: { 0: [1, 2, 10, 12, 14], 2: [2, 5, 7, 10] }, queues: [[0, 11, 3, 6, 0.85], [2, 4, 10, 11, 0.85], [2, 6, 12, 14, 0.7], [0, 13, 6, 8, 0.75]],
   signs: { course: 75, cash: [[88, 34, 0], [-48, 8, 64]], x2: [48, 8, 48], x4: [137, 5, 170], heartbreaker: [144, 6, 150], crashbreaker: [-48, 8, -40] },
   dress,
 };
