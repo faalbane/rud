@@ -3,7 +3,9 @@
  * afterwards. Explosions are in blasts.ts, the building blocks in kit.ts, the particle systems in cloud.ts (flip-book sprites), streaks.ts, debris.ts and shock.ts.
  */
 import * as THREE from 'three';
-import { GRAVITY } from '../../config.ts';
+import { DIVE, GLOBE, GRAVITY } from '../../config.ts';
+import { airAt, KEEP, past as below, WAY } from '../../descent.ts';
+import { realHeight } from '../../fall.ts';
 import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle, StructureDef } from '../../types.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
@@ -45,8 +47,8 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
   const signs = new Signs(quality.tier === 'low' ? 32 : 56);
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
   const sheets = await loadSheets(renderer, quality.tier === 'low', files); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
-  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-  let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, wispAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
+  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), /** Where the lens has got to, as the lines in the air count it. */ drift = new THREE.Vector3(), v3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, wispAcc = 0, haste = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
   /** Scraps of cloud that rush past: water, so white even in a yellow sun. */ const CLOUD: RGB = [0.80, 0.90, 1.08];
@@ -82,7 +84,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
   const onEvents = (events: readonly SimEvent[], f: FrameCtx): void => {
     eye.copy(f.camera.position); if (f.sim.world === 'moon') return; // the Moon brings its own fire
     for (const e of events) switch (e.t) {
-      case 'phase': if (e.phase === 'approach') api.reset(); st.air = isCity(f.sim); break;
+      case 'phase': st.air = isCity(f.sim); break;
       case 'impact': {
         const [x, y, z] = e.pos, [vx, vy, vz] = e.vel, v = Math.hypot(vx, vy, vz) + 1, s = Math.min(1.35, Math.max(0.85, 0.7 + v / 700)) * (0.75 + 0.25 * Math.min(1, f.sim.rocket.fuel)), k = 46 / v; lastBig = st.time; st.dust = 14; st.rubble = 420;
         if (e.surface === 'water') { blasts.splash(x, z, 1.7 * s); detonate(x, y + 4, z, s * 0.5, vx * k * 0.5, 14, vz * k * 0.5, { ring: 0 }); break; }
@@ -128,15 +130,17 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
       case 'ignite': emitter(E.Pool, e.pos[0], e.pos[1], e.pos[2], 0, 0, 0, e.radius, e.seconds + 2); break;
       case 'sonic': { // the street gets a slap: dust and the last of the windows
         const [x, y, z] = e.pos, R = e.radius; front(x, y, z, R * 2.6, 340, 130, 0.45, Math.min(1.2, 0.7 + 0.2 * e.mach)); jolt(x, y, z, 0.16 * e.mach, 120); blasts.windows(layout, x, z, R * 1.8, 6 + 4 * e.mach, 340); if (y - ground.land(x, z) < R * 0.8 && st.dust > 4) { st.dust -= 2; skirt(x, z, 4, 4, 24, 4, 13, 3.6, STREET, 0.55); } papers(7, x, ground.land(x, z) + 0.6, z, 0, 11, 0, 26, 9); break; }
-      case 'mach': { const r = f.sim.rocket.pos; front(r[0], r[1], r[2], 46, 120, 60, 1.1, 0); kit.wave(r[0], r[1], r[2], 200, 0.4, 0.5); jolt(r[0], r[1], r[2], 0.3, 120); break; }
+      case 'mach': { if (airAt(realHeight(f.sim)) < 0.9) break; /* faster than a sound that nobody carries */ const r = f.sim.rocket.pos; front(r[0], r[1], r[2], 46, 120, 60, 1.1, 0); kit.wave(r[0], r[1], r[2], 200, 0.4, 0.5); jolt(r[0], r[1], r[2], 0.3, 120); break; }
       case 'splash': blasts.splash(e.pos[0], e.pos[2], Math.min(2, 0.35 + e.strength)); break;
       case 'firework': { const m = emitter(E.Shell, ...e.pos, ...e.vel, 1, e.fuse); m.r = e.hue; break; }
       case 'pickup': { if (e.space) break; const [x, y, z] = e.pos, c = ENAMEL[e.type], big = e.pos[1] > 300 ? 5 : 1, C: RGB = [2 + c[0] * 26, 2 + c[1] * 26, 2 + c[2] * 26]; spray(GLINT, 90, x, y, z, 0, 0.1, 0, 1, 8 * big, 34 * big, 0.6, 1.5, 0.12 * big, 0.03, GRAVITY * 0.6, 0.8, C, [9, 9, 9], 0, 4 * big); spray(SPARK, 60, x, y, z, 0, 0, 0, 1, 14 * big, 40 * big, 0.3, 0.8, 0.10 * big, 0.06, 6, 1.6, C, C, 0, 4 * big); light(x, y, z, 5000 * big * big, 0.35, c[0], c[1], c[2], 4 * big); break; }
       case 'silo': if (e.state === 'launch') { const [x, , z] = e.pos; skirt(x, z, 6, 9, 46, 8, 24, 9, STEAM, 0.95); } break;
-      case 'arrive': last.set(0, 0, 0); warm = false; rush.applyAxisAngle(UP, e.yaw); K.turn(e.yaw); break; // the world has been turned under us: the lines go on in the direction of the flight
+      case 'arrive': sweep(true); /* what flew about in orbit stays there */ last.set(0, 0, 0); warm = false; rush.applyAxisAngle(UP, e.yaw); K.turn(e.yaw); break; // the world has been turned under us: the lines go on in the direction of the flight
     }
     breakCells();
   };
+  /** Under way, over the town or still far above it. */
+  const falling = (s: SimView): boolean => isCity(s) && s.sinceImpact < 0;
   const isCity = (s: SimView): boolean => s.world === 'city' && s.phase !== 'orbit' && s.phase !== 'docking' && s.phase !== 'lunar';
 
   // ── Things that go on ─────────────────────────────────────────────────────────────
@@ -184,11 +188,11 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
     }
     S.mine = false;
     for (const o of sim.orbital ?? []) { if (o.landed || !st.air) continue; const p = mid(o, alpha); S.spot(LOOK.glow, p.x, p.y, p.z, o.r * 5, 9, 5.2, 2.6); S.spot(LOOK.flare, p.x, p.y, p.z, o.r * 3, 16, 14, 12); if (S.room > 0.2) { const q = puff(p.x, p.y, p.z, o.vel[0] * 0.05, o.vel[1] * 0.05, o.vel[2] * 0.05, o.r * 0.9, o.r * 3.6, rnd(3, 5), [0.5, 0.5, 0.52], 0.7, 0, 0.6); if (q) { q.soft = 0.5; q.drag = 2; } } for (let j = 0; j < 3; j++) K.add(SPARK, p.x, p.y, p.z, o.vel[0] * 0.4 + rnd(-12, 12), o.vel[1] * 0.4 + rnd(-12, 12), o.vel[2] * 0.4 + rnd(-12, 12), rnd(0.4, 1.1), 0.3, 0.1, 6, 0.8, 34, 17, 6, 20, 5, 1); }
-    if (sim.phase === 'approach') { // low through a street: the wake tears dust off the ground on both sides
-      const r = sim.rocket, x = r.pos[0], z = r.pos[2], h = r.pos[1] - ground.land(x, z), k = Math.min(1, (52 - h) / 34), fast = Math.min(1, Math.max(0, (r.speed - 290) / 260));
+    if (falling(sim)) { // low through a street: the wake tears dust off the ground on both sides
+      const r = sim.rocket, x = r.pos[0], z = r.pos[2], h = r.pos[1] - ground.land(x, z), k = Math.min(1, (52 - h) / 34), fast = Math.min(1, Math.max(0, (r.speed - 290) / 260)), real = realHeight(sim), clouds = below(real, WAY.shreds);
       if (fast > 0) { // speed: shreds of cloud come at the lens and pass it on all sides, and the whole ship shakes, the harder the thicker the air
-        st.shake = Math.max(st.shake, 0.56 * fast * (0.45 + 0.55 * Math.min(1, 380 / Math.max(120, h)))); wispAcc += dt * 15 * fast; const v = r.speed + 1, X = r.vel[0] / v, Y = r.vel[1] / v, Z = r.vel[2] / v, l = Math.hypot(X, Z) + 1e-3;
-        while (wispAcc > 1) { wispAcc -= 1; const a = rnd(0, TAU), q = rnd(9, 26), c = Math.cos(a) * q, u = Math.sin(a) * q, d = v * rnd(0.32, 0.46), px = r.pos[0] + X * d + (Z / l) * c - (X * Y / l) * u, py = r.pos[1] + Y * d + l * u, pz = r.pos[2] + Z * d - (X / l) * c - (Z * Y / l) * u; if (py < ground.top(px, pz) + 6) continue; const p = S.add(LOOK.dust, px, py, pz, 0, 0, 0, rnd(2.5, 6), rnd(5, 9), 0.95, 0); if (!p) continue; tint(p, CLOUD, 1); p.alpha = rnd(0.10, 0.24); p.soft = 1; p.fadeIn = 0.35; p.fadeOut = 0.8; p.drag = 0; p.wind = 0; p.f0 = rnd(0.3, 0.6); p.f1 = 0.9; p.rot = rnd(-3, 3); p.aspect = rnd(0.55, 0.9); p.erode = 0.3; }
+        st.shake = Math.max(st.shake, 0.56 * fast * airAt(real) * (0.45 + 0.55 * Math.min(1, 380 / Math.max(120, h)))); wispAcc += dt * 15 * fast * clouds; const v = Math.hypot(r.vel[0], r.vel[1], r.vel[2]) + 1, X = r.vel[0] / v, Y = r.vel[1] / v, Z = r.vel[2] / v, l = Math.hypot(X, Z) + 1e-3;
+        while (wispAcc > 1) { wispAcc -= 1; const a = rnd(0, TAU), q = rnd(9, 26), c = Math.cos(a) * q, u = Math.sin(a) * q, d = v * rnd(0.32, 0.46), px = r.pos[0] + X * d + (Z / l) * c - (X * Y / l) * u, py = r.pos[1] + Y * d + l * u, pz = r.pos[2] + Z * d - (X / l) * c - (Z * Y / l) * u; if (py < ground.top(px, pz) + 6) continue; const p = S.add(LOOK.dust, px, py, pz, 0, 0, 0, rnd(2.5, 6), rnd(5, 9), 0.95, 0); if (!p) continue; tint(p, CLOUD, 1); p.alpha = rnd(0.10, 0.24) * clouds; p.soft = 1; p.fadeIn = 0.35; p.fadeOut = 0.8; p.drag = 0; p.wind = 0; p.f0 = rnd(0.3, 0.6); p.f1 = 0.9; p.rot = rnd(-3, 3); p.aspect = rnd(0.55, 0.9); p.erode = 0.3; }
       } if (k > 0 && r.speed > 60) { wakeAcc += dt * 16 * k * Math.max(0.3, S.room); while (wakeAcc > 1) { wakeAcc -= 1; const side = Math.random() < 0.5 ? 1 : -1, L = Math.hypot(r.vel[0], r.vel[2]) + 1, nx = r.vel[2] / L, nz = -r.vel[0] / L; if (ground.water(x, z)) { const p = billow(x + nx * side * 5, z + nz * side * 5, nx * side * 14, nz * side * 14, 2.4, 7, 2.2, [0.74, 0.78, 0.80], 0.7 * k); if (p) p.soft = 0.6; drops(10, x + nx * side * 5, ground.land(x, z) + 0.5, z + nz * side * 5, nx * side * 0.4, 0.8, nz * side * 0.4, 0.4, 18, 1.6, 0.12); } else { billow(x + nx * side * 5 - r.vel[0] * 0.02, z + nz * side * 5 - r.vel[2] * 0.02, nx * side * 18 + r.vel[0] * 0.08, nz * side * 18 + r.vel[2] * 0.08, 2.2, rnd(6, 9), rnd(1.8, 2.8), STREET, 0.65 * k, 0, 0.6); if (Math.random() < 0.4) papers(2, x + nx * side * 5, ground.land(x, z) + 0.4, z + nz * side * 5, nx * side * 14 + r.vel[0] * 0.1, 9, nz * side * 14 + r.vel[2] * 0.1, 5, 1); grit(5, x + nx * side * 4, ground.land(x, z) + 0.3, z + nz * side * 4, nx * side * 0.5, 0.6, nz * side * 0.5, 0.5, 24, 1.4, [0.2, 0.18, 0.16], 0.06); } } } }
     for (const w of vents) if ((w.acc -= dt) < 0) { w.acc = w.steam ? 1.1 : 1.6; if ((w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 < 1100 * 1100 && ground.top(w.x, w.z) > w.y - 8 && S.room > 0.3) { const p = puff(w.x, w.y, w.z, WIND.x * 0.5, w.steam ? 7 : 5, WIND.z * 0.5, w.r * 0.8, w.r * 2.4, 9, w.steam ? STEAM : [0.5, 0.5, 0.5], w.steam ? 0.85 : 0.5, 0, 0.1); if (p) { p.drag = 0.2; p.buoy = 0.6; p.grow = 1.4; p.soft = 0.35; } } }
   };
@@ -199,7 +203,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
     for (let i = 0; i < LAMPS; i++) { const f = best[i]; if (f) { P[i].set(f.x, f.y, f.z, f.size); const w = Math.exp(-f.age * 30); C[i].set(f.r + (1 - f.r) * w, f.g + (0.88 - f.g) * w, f.b + (0.7 - f.b) * w).multiplyScalar(f.now); } else C[i].set(0, 0, 0); } const f = best[0]; blast.intensity = f ? f.now : 0; if (f) { blast.pos.set(f.x, f.y, f.z); blast.color.setRGB(f.r, f.g, f.b); }
   };
 
-  const sweep = (): void => { S.clear(); K.clear(); D.clear(); W.clear(); queue.length = 0; batch.length = 0; clusterOf.clear(); hotness.fill(0); for (const m of emitters) m.kind = E.Off; for (const f of flashes) { f.life = 0; f.now = 0; } for (const w of waves) w.strength = 0; for (const r of recent) r.on = false; for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); st.time = 0; st.shake = st.flash = 0; st.dust = 14; st.rubble = 420; lastBig = -9; warm = false; blasts.reset(); blast.intensity = 0; };
+  const sweep = (/** The flight goes on: only what lies about is swept away. */ on = false): void => { S.clear(); K.clear(on); D.clear(); W.clear(); queue.length = 0; batch.length = 0; clusterOf.clear(); hotness.fill(0); for (const m of emitters) m.kind = E.Off; for (const f of flashes) { f.life = 0; f.now = 0; } for (const w of waves) w.strength = 0; for (const r of recent) r.on = false; for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); st.time = 0; if (!on) st.shake = st.flash = haste = 0; st.dust = 14; st.rubble = 420; lastBig = -9; warm = false; blasts.reset(); blast.intensity = 0; };
   /** The browser compiles how explosions are made while the first ones are made, and that one frame would take 12 ms. So a dozen are thrown in the wings, small ones first and piece by piece. Every piece is swept away again before the next frame: nobody sees them. */
   let rehearsed = false; function* rehearse(l: PlaceLayout): Generator<void, void, void> {
     rehearsed = true; const B = l.bounds, x = (B.x0 + B.x1) / 2, z = (B.z0 + B.z1) / 2, y = 24, cam = new THREE.PerspectiveCamera(58, 1.78, 0.3, 3000); cam.position.set(x + 26, y + 6, z + 18); cam.lookAt(x, y, z); cam.updateMatrixWorld();
@@ -227,12 +231,15 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].at <= st.time) { const q = queue[i]; queue[i] = queue[queue.length - 1]; queue.pop(); q.fn(); }
       for (const m of emitters) if (m.kind !== E.Off) run(m, dt); follow(f, dt); lamps(dt); ground.refresh(sim);
       for (const w of waves) if (w.strength > 0) { w.age += dt; const u = w.age / w.life; if (u >= 1) { w.strength = 0; continue; } w.radius += w.speed * dt; w.width = 2 + w.radius * 0.05; w.strength = w.peak * (1 - u) * (1 - u); }
-      if (warm && realDt > 0) rush.copy(camera.position).sub(last).divideScalar(Math.max(realDt, 1e-3)); if (rush.lengthSq() > 4e6) rush.set(0, 0, 0); last.copy(camera.position); warm = true;
-      const v = rush.length(), low = st.air ? Math.min(1, 0.25 + 60 / Math.max(20, camera.position.y - ground.land(camera.position.x, camera.position.z))) : sim.rocket.burning ? Math.min(1, 0.4 + Math.max(0, v - 950) / 1100) /* in space they come with the speed, not with the key */ : 0.3, grit3 = sim.phase === 'crash' || sim.phase === 'settled' ? 0 : Math.max(Math.min(1, Math.max(0, (v - 45) / 160)) * low, st.air ? Math.min(1, Math.max(0, (v - 260) / 300)) : 0); // go fast enough and the air itself becomes lines
-      S.simulate(dt, realDt, f.time, st.air); over = sim.phase === 'settled' ? over + realDt : 0; if (over > 0) S.settle(realDt, over); S.build(camera, f.focus, sim.phase === 'crash' ? 0.72 : over > 0 ? Math.min(0.97, 0.6 + over * 0.12) : 0); K.shape(camera.aspect); K.update(dt, ground.land(f.focus.x, f.focus.z), st.air, grit3, rush, realDt > 0 ? dt / realDt : 1); D.update(dt); W.update(dt); signs.update(f.time, sim.pickupTaken, !st.air ? 0 : sim.phase === 'approach' ? 2 : sim.phase === 'crash' ? 1 : 0);
+      const r = sim.rocket, dive = falling(sim), real = realHeight(sim), up = GLOBE.SPEED + (r.speed - DIVE.SPEED) / KEEP, k = dive ? below(real, WAY.lines) : 0; v3.copy(camera.position).sub(last); if (warm && realDt > 0) rush.copy(v3).divideScalar(Math.max(realDt, 1e-3)); last.copy(camera.position); warm = true;
+      // high up a second of the way is a hundred kilometres. The lines run as fast as the ship flies, or they would be noise; after a cut they stand still
+      { const v = rush.length(), most = dive ? 1.1 * Math.max(DIVE.SPEED, up + (r.speed - up) * k) : 2_000; if (v > most) { rush.multiplyScalar(dive ? most / v : 0); v3.multiplyScalar(most / v); } drift.add(v3); K.travel(drift); }
+      const v = rush.length(), low = Math.min(1, 0.25 + 60 / Math.max(20, camera.position.y - ground.land(camera.position.x, camera.position.z))), burn_ = !r.burning || (st.air && !dive) ? 0 : Math.min(1, 0.4 + Math.max(0, (dive ? up : v) - 950) / 1100) * (1 - k); haste += (burn_ - haste) * (1 - Math.exp(-realDt * 7));
+      const grit3 = sim.phase === 'crash' || sim.phase === 'settled' ? 0 : Math.max(haste > 0.02 ? haste : 0 /* in space they come with the fire and go with it */, st.air ? Math.max(Math.min(1, Math.max(0, (v - 45) / 160)) * low, Math.min(1, Math.max(0, (v - 260) / 300))) * (dive ? below(real, WAY.streaks) : 1) : 0); // go fast enough and the air itself becomes lines, as many as there is air
+      S.simulate(dt, realDt, f.time, st.air); over = sim.phase === 'settled' ? over + realDt : 0; if (over > 0) S.settle(realDt, over); S.build(camera, f.focus, sim.phase === 'crash' ? 0.72 : over > 0 ? Math.min(0.97, 0.6 + over * 0.12) : 0); K.shape(camera.aspect); K.update(dt, ground.land(f.focus.x, f.focus.z), st.air, grit3, rush, realDt > 0 ? dt / realDt : 1); D.update(dt); W.update(dt); signs.update(f.time, sim.pickupTaken, !st.air ? 0 : dive ? 2 : sim.phase === 'crash' ? 1 : 0, dive ? below(real, WAY.coins) : 1);
       api.shake = st.shake; api.flash = st.flash; const s = api.stats; s.sprites = S.n; s.layers = S.layers; s.debris = D.count; s.fires = fires;
     },
-    reset: sweep,
+    reset: () => sweep(),
     prime(camera: THREE.PerspectiveCamera): void { const p = camera.getWorldDirection(v3).multiplyScalar(60).add(camera.position), { x, y, z } = p; eye.copy(camera.position); st.air = true; blasts.explode(layout, { t: 'explosion', kind: 'transformer', pos: [x, y, z], radius: 20, power: 1 }, -9); blasts.explode(layout, { t: 'explosion', kind: 'tank', pos: [x, y, z], radius: 30, power: 1 }, -9); K.motes.visible = true; for (let i = 0; i < 3; i++) S.simulate(0.05, 0.05, 0, true); S.build(camera, p, 0); K.update(0.05, 0, true, 0.5, new THREE.Vector3(100, 0, 0)); D.update(0.05); W.update(0.05); },
     setQuality(q: Quality): void { st.quality = q; st.q = TIER[q.tier].q; st.low = q.tier === 'low'; S.limit = TIER[q.tier].layers; },
   };

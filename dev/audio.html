@@ -4,6 +4,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { LAUNCH, SIM_DT } from '/src/config.ts';
+import { realHeight } from '/src/fall.ts';
 import { layoutOf } from '/src/sim/places/index.ts';
 import { createSim, initPhysics } from '/src/sim/sim.ts';
 import { Director } from '/src/render/director.ts';
@@ -37,17 +38,17 @@ const heard = [], loops = {}; { const { Voices } = await import('/src/audio/mixe
   const { Loop } = await import('/src/audio/mixer.ts'), set = Loop.prototype.set; Loop.prototype.set = function (now, gain, ...r) { set.call(this, now, gain, ...r); if (gain > 0.003) { const k = name.get(this.s), q = (loops[k] ??= {}), i = Math.floor(now * 2) / 2; q[i] = Math.max(q[i] ?? 0, +(gain * this.s.gain).toFixed(3)); } }; }
 /** Offline render of a scripted run. Returns samples plus what happened when. */
 window.renderRun = async (o = {}) => {
-  const marks = [], frames = fly(o), ctx = new OfflineAudioContext(2, 48000 * (o.max ?? 62), 48000), born = [], plays = {}, make = ctx.createBufferSource.bind(ctx); let t = 0;
+  const marks = [], /** [second, real metres above the ground, speed], ten a second: loud.py draws the way down from it. */ track = [], frames = fly(o), ctx = new OfflineAudioContext(2, 48000 * (o.max ?? 62), 48000), born = [], plays = {}, make = ctx.createBufferSource.bind(ctx); let t = 0;
   ctx.createBufferSource = () => { const b = make(), r = { on: t, off: 1e9 }, start = b.start.bind(b), stop = b.stop.bind(b); born.push(r); b.start = (at = 0, o, d) => { r.on = at; if (d !== undefined) for (const k in A.sounds) { const q = A.sounds[k]; if (q.buffer === b.buffer && o >= q.start - 1e-6 && o < q.start + q.dur) { const f = k.replace(/\d$/, ''); plays[f] = (plays[f] ?? 0) + 1; } } if (d !== undefined) r.off = at + d / b.playbackRate.value; d === undefined ? start(at, o) : start(at, o, d); }; b.stop = (at = 0) => { r.off = Math.min(r.off, at); stop(at); }; return b; };
   heard.length = 0; for (const k in loops) delete loops[k]; const eng = createAudio(ctx, A, only(o.solo), !!o.small); eng.output.connect(ctx.destination); eng.reset(0); let phase = '', tour = false, screen = 'run', n = 0, skip = o.skip ?? 0; const t0 = performance.now(); let simMs = 0, paper, told = 0;
   for (const f of frames) {
     n++; if (skip > 0) { skip -= f.realDt; continue; } if (t > (o.max ?? 62) - 0.1) break;
     const now = f.mode === 'menu' ? 'menu' : f.sim.phase; if (now !== phase) marks.push([+t.toFixed(2), (phase = now)]); if (f.tour && !tour) marks.push([+t.toFixed(2), (tour = true) && 'tour']); if (f.screen !== screen) marks.push([+t.toFixed(2), (screen = f.screen)]);
     for (const e of f.events) if (['lock', 'arrive', 'dry', 'wave', 'medal', 'impact', 'boom', 'boomReady', 'satellite', 'pickup', 'mach', 'sonic', 'dock', 'tli', 'tliDenied', 'meltdown', 'silo', 'failsafe', 'doom', 'orbitalHit', 'ignite', 'lunarHit', 'visitor', 'quake', 'biped'].includes(e.t)) marks.push([+t.toFixed(2), e.t]); else if (e.t === 'explosion' && ['tnt', 'reactor', 'core'].includes(e.kind)) marks.push([+t.toFixed(2), e.kind]);
-    const a = performance.now(); eng.update(f, t); if (f.ui) eng.ui(f.ui, t); if (f.screen === 'invoice') { paper ??= t; if (told === 0) eng.ui('print', t + 0.001); if (told === 1 && t > paper + 1.5) eng.ui(o.record ? 'record' : 'stamp', t); if (told < (t > paper + 1.5 ? 2 : 1)) told++; } simMs += performance.now() - a; t += f.realDt;
+    if (f.sim.sinceImpact < 0 && t >= track.length * 0.1) track.push([+t.toFixed(2), Math.round(realHeight(f.sim)), Math.round(f.sim.rocket.speed)]); const a = performance.now(); eng.update(f, t); if (f.ui) eng.ui(f.ui, t); if (f.screen === 'invoice') { paper ??= t; if (told === 0) eng.ui('print', t + 0.001); if (told === 1 && t > paper + 1.5) eng.ui(o.record ? 'record' : 'stamp', t); if (told < (t > paper + 1.5 ? 2 : 1)) told++; } simMs += performance.now() - a; t += f.realDt;
   }
   const built = performance.now() - t0, b = await ctx.startRendering(); let most = 0, when = 0; for (const x of born) { let k = 0; for (const y of born) if (y.on <= x.on && y.off > x.on) k++; if (k > most) { most = k; when = x.on; } }
-  window.last = [0, 1].map((c) => b.getChannelData(c).slice(0, Math.floor(t * 48000))); return { seconds: +t.toFixed(2), frames: n, marks, builtMs: Math.round(built), engineMs: Math.round(simMs), renderMs: Math.round(performance.now() - t0 - built), sources: born.length, voices: most, voicesAt: +when.toFixed(2), plays, heard: [...heard], loops: structuredClone(loops) };
+  window.last = [0, 1].map((c) => b.getChannelData(c).slice(0, Math.floor(t * 48000))); return { seconds: +t.toFixed(2), frames: n, marks, track, builtMs: Math.round(built), engineMs: Math.round(simMs), renderMs: Math.round(performance.now() - t0 - built), sources: born.length, voices: most, voicesAt: +when.toFixed(2), plays, heard: [...heard], loops: structuredClone(loops) };
 };
 /** Any sound through the master chain, alone. */
 window.renderOne = async (name, o = {}) => { const { Mixer, Voices } = await import('/src/audio/mixer.ts'); const s = A.sounds[name], ctx = new OfflineAudioContext(2, 48000 * (s.dur + 0.6), 48000), m = new Mixer(ctx), v = new Voices(m); m.out.connect(ctx.destination); v.play(s, 0.02, o); const b = await ctx.startRendering(); window.last = [b.getChannelData(0), b.getChannelData(1)]; return s.dur; };

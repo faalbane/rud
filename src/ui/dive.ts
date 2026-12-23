@@ -7,9 +7,9 @@ import type { HudFrame } from '../contracts.ts';
 import { visitorAt } from '../sim/visitors.ts';
 import type { PlaceLayout, StructureDef, Vec3, VisitorDef, Zone } from '../types.ts';
 import { isNowhere, placeInfo } from './atlas.ts';
-import { title } from './finale.ts';
+import { SANS } from './fonts.ts';
 import { insured, moneyWords } from './format.ts';
-import { CALM, GOLD, TAU, cased, clamp, corners, easeOut, lerp, pointer, smooth, text, type Ctx, type Stage } from './ink.ts';
+import { CALM, GOLD, TAU, cased, clamp, corners, pointer, smooth, text, wrap, type Ctx, type Stage } from './ink.ts';
 import { prefs } from './prefs.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -73,13 +73,13 @@ export class Dive {
     c.restore();
   }
 
-  /** "NEW YORK, GOLD $5.9 BILLION": large for a moment, then the same line keeps still in its corner. Returns the y below. age: seconds since the arrival. */
-  header(c: Ctx, st: Stage, f: HudFrame, age: number, a: number): number {
-    if (f.clip) return title(c, st, f, a);
-    const def = f.sim.layout.def, lost = isNowhere(f.sim.place), info = placeInfo(f.sim.place), { W, q, dpr, tall } = st; if (!def || a <= 0.01) return st.mt; const name = (info?.name ?? def.name).toUpperCase(), inn = easeOut(age / 0.3), hold = 1 - smooth((age - 1.7) / 0.5), max = W * (tall ? 0.78 : 0.42), z = Math.min((tall ? 7.4 : 7.6) * q * lerp(0.72, 1, hold), max / slamWidth(name)), s = z * 0.56, y = st.mt + z * 0.74, x = st.ml - (1 - inn) * 60;
-    c.save(); c.globalAlpha *= a * Math.min(1, age * 6); slam(c, dpr, name, x, y, z, 'sign'); let y1 = y + s * 1.08; const t2 = easeOut((age - 0.12) / 0.25); c.globalAlpha *= t2; const gold = def.medals[2] ?? 0, best = prefs.best(f.sim.place);
-    if (!lost && gold > 0) { const w = slam(c, dpr, 'GOLD ', x, y1, s, 'sign', { weight: 700 }); slam(c, dpr, moneyWords(gold).toUpperCase(), x + w, y1, s, 'cash'); if (best && !f.clip && !f.replay) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + 2, y1, t); } } else { const t = Math.max(14, s * 0.6); text(c, def.hint, x + 2, y1 - s * 0.7 + t * 0.78, t); }
-    c.restore(); st.take(0, 0, st.ml + slamWidth(name) * z + 12, y1 + 8); return y1;
+  /** "NEW YORK, GOLD $5.9 BILLION" in the corner where the little globe was; (x, y): that corner, right: at the right edge of the picture. It does not move, it only comes. Returns the y below. */
+  town(c: Ctx, st: Stage, f: HudFrame, a: number, x: number, y: number, right: boolean, max: number): number {
+    const def = f.sim.layout.def; if (!def || a <= 0.01) return y; const place = f.sim.place, { q, dpr } = st, name = (placeInfo(place)?.name ?? def.name).toUpperCase(), z = Math.min(5.5 * q, max / slamWidth(name)), s = z * 0.56, align = right ? 'right' as const : 'left' as const, gold = def.medals[2] ?? 0, best = f.replay ? null : prefs.best(place), y0 = y + z * 0.74; let y1 = y0 + s * 1.08, wide = slamWidth(name) * z;
+    c.save(); c.globalAlpha *= a; slam(c, dpr, name, x, y0, z, 'sign', { align });
+    if (!isNowhere(place) && gold > 0) { const sum = moneyWords(gold).toUpperCase(), w = slamWidth('GOLD ', { weight: 700 }) * s, all = w + slamWidth(sum) * s, x0 = right ? x - all : x; wide = Math.max(wide, all); slam(c, dpr, 'GOLD ', x0, y1, s, 'sign', { weight: 700 }); slam(c, dpr, sum, x0 + w, y1, s, 'cash'); if (best) { const t = Math.max(13, s * 0.52); y1 += t * 1.4; text(c, `Your best ${insured(best.score)}`, x + (right ? 0 : 2), y1, t, { align }); } }
+    else { const t = Math.max(14, s * 0.6); c.font = `500 ${t}px ${SANS}`; y1 += t * 0.78 - s * 0.7; for (const l of wrap(c, def.hint, max)) { wide = Math.max(wide, text(c, l, x + (right ? 0 : 2), y1, t, { align })); y1 += t * 1.22; } y1 -= t * 1.22; }
+    c.restore(); st.take(right ? x - wide - 12 : 0, 0, right ? st.W : x + wide + 12, y1 + 8); return y1;
   }
 
   /** Something is out there and the tracker cannot keep up: the box is always where it just was. */
