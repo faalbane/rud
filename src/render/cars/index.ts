@@ -16,7 +16,7 @@ import { loadPack, type CarType } from './pack.ts';
 import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
 import { Wrecks } from './wrecks.ts';
 
-const N = LIMITS.VEHICLES, NEAR = 45, MID = 140, TRIANGLES = 380_000;
+const N = LIMITS.VEHICLES, NEAR = 45, MID = 140, TRIANGLES = 300_000; // the last: full and middle level together; what is further away costs little and cannot be cut
 
 export async function createCars(c: StageCtx): Promise<PlaceModule> {
   const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true)]);
@@ -85,11 +85,11 @@ class Cars implements PlaceModule {
   /** Which vehicles are in the picture, and how closely one can see them. */
   private look(cam: THREE.PerspectiveCamera): void {
     const { planes: P, seen, glass, at, state, types } = this; this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const e = this.m.elements; for (let i = 0; i < 3; i++) { P[i * 2].setComponents(e[3] + e[i], e[7] + e[4 + i], e[11] + e[8 + i], e[15] + e[12 + i]).normalize(); P[i * 2 + 1].setComponents(e[3] - e[i], e[7] - e[4 + i], e[11] - e[8 + i], e[15] - e[12 + i]).normalize(); }
-    const eye = this.eye.setFromMatrixPosition(cam.matrixWorld), zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5774 / this.lod; seen.clear(); glass.clear();
+    const eye = this.eye.setFromMatrixPosition(cam.matrixWorld), zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5774 / this.lod; seen.clear(); glass.clear(); let close = 0;
     const level = (x: number, y: number, z: number, r: number): number => { for (let k = 0; k < 5; k++) { const p = P[k].normal; if (p.x * x + p.y * y + p.z * z + P[k].constant < -r) return -1; } const d = (Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * zoom; return d < this.reach * NEAR ? 0 : d < this.reach * MID ? 1 : d < 1500 ? 2 : -1; };
-    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const T = types[this.kind[i]], g = level(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], T.L * 0.5); if (g < 0) continue; const s = state[i] === 2 ? this.wrecks.slot[i] + 1 : 0; seen.add(T.solid[g], i, s, 0, g); glass.add(T.clear[g], i, s, 0, g); }
+    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const T = types[this.kind[i]], g = level(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], T.L * 0.5); if (g < 0) continue; const s = state[i] === 2 ? this.wrecks.slot[i] + 1 : 0; seen.add(T.solid[g], i, s, 0, g); glass.add(T.clear[g], i, s, 0, g); if (g < 2) close += T.solid[g][1] + T.clear[g][1]; }
     const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && level(p.x, p.y, p.z, 1) >= 0 && level(p.x, p.y, p.z, 1) < 2) seen.add(types[p.type].parts[p.part], p.from, Loose.row(i) + 1, p.part + 1, 0); }
-    seen.done(); glass.done(); const n = (seen.indices + glass.indices) / 3, most = TRIANGLES * this.lod; this.reach = n > most ? Math.max(0.12, this.reach * 0.93) : n < most * 0.85 ? Math.min(1, this.reach * 1.04) : this.reach;
+    seen.done(); glass.done(); const most = TRIANGLES * 3 * this.lod; this.reach = close > most ? Math.max(0.45, this.reach * 0.93) : close < most * 0.85 ? Math.min(1, this.reach * 1.04) : this.reach;
   }
   /** The same for the sun: everything inside its box, one level coarser. */
   private shine(cam: THREE.OrthographicCamera): void {
