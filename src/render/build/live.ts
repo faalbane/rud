@@ -23,7 +23,7 @@ const CLOTH = [pack(0.19, 0.055, 0.045), pack(0.09, 0.12, 0.17), pack(0.30, 0.26
 const H = Math.SQRT1_2, N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 export class Live {
-  version = 0; private alive = new Uint8Array(0); private cluster = new Uint16Array(0); private owner = new Uint16Array(0); private l: PlaceLayout | null = null; private slot = new Map<number, number>(); private slots = 0; private bodies = new Map<number, number>(); private nBodies = 0; private heaps = new Map<number, Heap>(); private growing: Heap[] = []; private seen: Store[] = []; private touched = false; private moved = false; private todo: number[] = []; /** Cells each building has lost. */ private lost = new Uint16Array(UNITS); private beams = new Map<number, Beam>(); readonly ruins: Ruins;
+  private alive = new Uint8Array(0); private cluster = new Uint16Array(0); private owner = new Uint16Array(0); private l: PlaceLayout | null = null; private slot = new Map<number, number>(); private slots = 0; private bodies = new Map<number, number>(); private nBodies = 0; private heaps = new Map<number, Heap>(); private growing: Heap[] = []; private seen: Store[] = []; private touched = false; private moved = false; private todo: number[] = []; /** Cells each building has lost. */ private lost = new Uint16Array(UNITS); private beams = new Map<number, Beam>(); readonly ruins: Ruins;
   constructor(private readonly pen: Pen, private readonly blocks: Block[], private readonly cells: Uint8Array, private readonly tCell: THREE.DataTexture, private readonly xf: Float32Array, private readonly tXf: THREE.DataTexture, private readonly rows: Float32Array, private readonly tRows: THREE.DataTexture, private readonly sw: number, private readonly view: View, patches: Patches | null, much: number) { this.ruins = new Ruins(pen, this.rows_(), patches, (x, z) => this.dry(x, z), much); }
   /** Bodies and ruins ride on the same rows of tXf; the last ones are kept for bodies. */
   private rows_(): Slots { return {
@@ -34,11 +34,11 @@ export class Live {
   load(l: PlaceLayout): void { let n = 0; for (const s of l.structures) n = Math.max(n, s.cell0 + s.cells); if (this.alive.length < n) { this.alive = new Uint8Array(n); this.cluster = new Uint16Array(n); this.owner = new Uint16Array(n); } l.structures.forEach((s, i) => this.owner.fill(i, s.cell0, s.cell0 + s.cells)); this.l = l; this.reset(); }
   reset(): void {
     if (!this.l) return; this.cells.fill(0); for (let i = 0; i < BODIES; i++) this.cells[(LOOSE + i) * 4] = 255; this.alive.fill(1); for (const b of this.blocks) { const { s } = b; if (s.mask) for (let i = 0; i < s.cells; i++) this.alive[s.cell0 + i] = s.mask[i]; b.broken = false; this.view.r[s.id] = b.r; this.rows[(s.id * this.sw + 3) * 4 + 3] = 0; }
-    this.cluster.fill(0); this.slot.clear(); this.slots = 0; this.bodies.clear(); this.nBodies = 0; this.heaps.clear(); this.growing.length = 0; this.lost.fill(0); this.beams.clear(); this.ruins.reset(); this.todo.length = 0; for (const s of Object.values(this.pen.st)) s.reset(); this.tCell.needsUpdate = this.tRows.needsUpdate = true; this.version++; this.view.dirty = true; this.view.unit(LAST, 0, 0, 0, 1e6); this.touched = false;
+    this.cluster.fill(0); this.slot.clear(); this.slots = 0; this.bodies.clear(); this.nBodies = 0; this.heaps.clear(); this.growing.length = 0; this.lost.fill(0); this.beams.clear(); this.ruins.reset(); this.todo.length = 0; for (const s of Object.values(this.pen.st)) s.reset(); this.tCell.needsUpdate = this.tRows.needsUpdate = true; this.view.dirty = true; this.view.unit(LAST, 0, 0, 0, 1e6); this.touched = false;
   }
   update(f: FrameCtx): void {
-    if (!this.l) return; this.scan(f.sim); this.pieces(f.sim, f.alpha); this.loose(f.sim, f.alpha, f.dt); this.grow(f.dt); this.ruins.update(f.sim, f.dt > 0 ? Math.max(f.dt, Math.min(f.realDt, 0.05)) : 0, f.camera.position, f.focus, f.realDt, f.alpha); if (this.ruins.added) { this.ruins.added = false; this.view.dirty = true; }
-    if (this.touched) { this.tCell.needsUpdate = true; this.touched = false; this.version++; } if (this.moved) { this.tXf.needsUpdate = this.view.loose = true; this.moved = false; }
+    if (!this.l) return; this.scan(f.sim); this.pieces(f.sim, f.alpha); this.loose(f.sim, f.alpha, f.dt); this.grow(f.dt); this.ruins.update(f.sim, f.dt > 0 ? Math.max(f.dt, Math.min(f.realDt, 0.05)) : 0, f.camera.position, f.focus, f.realDt, f.alpha); if (this.ruins.added) { this.ruins.added = false; this.view.soon = true; }
+    if (this.touched) { this.tCell.needsUpdate = true; this.touched = false; } if (this.moved) { this.tXf.needsUpdate = this.view.loose = true; this.moved = false; }
   }
 
   // ── cells ──
@@ -47,7 +47,7 @@ export class Live {
     for (let i = 0; i < n; i++) {
       if (a[i] === alive[i] && c[i] === cluster[i]) continue; if (!alive[i]) { cluster[i] = c[i]; continue; } if (!a[i]) { alive[i] = 0; cells[i * 4] = 255; } else { let k = 0; if (c[i]) { k = this.slot.get(c[i]) ?? 0; if (!k) { k = 1 + (this.slots++ % 254); this.slot.set(c[i], k); this.identity(k); } } cells[i * 4] = k; } cluster[i] = c[i]; todo.push(i);
     }
-    if (!todo.length) return; this.touched = this.view.dirty = true; const pen = this.pen; pen.live = true;
+    if (!todo.length) return; this.touched = this.view.soon = true; const pen = this.pen; pen.live = true;
     for (const i of todo) { const b = this.blocks[this.owner[i]]; if (b && !b.broken) this.split(b); } for (const i of todo) { const b = this.blocks[this.owner[i]]; if (!b) continue; if (b.walled) this.around(b, i); this.gone(b, i); } pen.live = false;
   }
   /** Counts what has fallen, and tells the ruins when a column has lost its foot. */
