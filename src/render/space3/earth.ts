@@ -76,10 +76,11 @@ void main() {
   if (cover <= 0.0) { if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
 
   float mu = dot(n, uSun), cv = max(-dot(n, D), 0.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
+  vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
   vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
-    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
-    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
+    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
+    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity)); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
     if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
@@ -109,8 +110,8 @@ void main() {
     }
   }
   if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
-    vec3 wp = cameraPosition + d * (T * uEye.w), r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
-    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); col = mix(col, far_, uCity);
+    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
+    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
   gl_FragColor = vec4(col, 1.0);

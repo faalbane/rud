@@ -5,13 +5,14 @@
  */
 import * as THREE from 'three';
 import { GLOBE } from '../../config.ts';
+import { ARRIVE_SCALE } from '../../sim/globe.ts';
 import { DEG, dot, EARTH, mix } from './geo.ts';
 import { PLACES_AT } from './places.ts';
 import type { FrameCtx } from '../module.ts';
 import type { Quat, Vec3 } from '../../types.ts';
 
-/** Scale at the moment of 'arrive', see design/PLAN.md: 2,240 m over the town are 900 m over the globe. */
-const ARRIVE = 256, STEP_UP = GLOBE.REAL / ARRIVE;
+/** At the moment of 'arrive' the height stays what it was: 1,400 m over the town are 900 m over the globe. */
+const ARRIVE = ARRIVE_SCALE, STEP_UP = GLOBE.REAL / ARRIVE;
 export class Eye {
   /** Straight up at the camera, ball space. */ readonly up: Vec3 = [0, 1, 0];
   /** Height of the camera over the sphere / its radius, and in real kilometres. */ e = 0.2; km = 1274;
@@ -32,7 +33,7 @@ export class Eye {
       const l = Math.sqrt(dx * dx + (R + h) * (R + h) + dz * dz), U = this.up; for (let i = 0; i < 3; i++) U[i] = (this.x[i] * dx + this.y[i] * (R + h) + this.z[i] * dz) / l;
       this.e = (h * (2 * R + h) + dx * dx + dz * dz) / ((l + R) * R);
     } else { // town: x and z are ways along the ground from its centre, so that the horizon stays level wherever one stands
-      const d = s.layout.def, squeeze = d.squeeze, k = this.k = squeeze >= ARRIVE ? 1 : Math.min(1, Math.max(0, Math.log(ARRIVE / S) / Math.log(ARRIVE / squeeze))), C = this.scaleCam = S * Math.pow(STEP_UP, 1 - k), B = PLACES_AT(s.place, d.lat, d.lon), t = d.turn * DEG, ct = Math.cos(t), st = Math.sin(t);
+      const d = s.origin ?? s.layout.def, squeeze = s.layout.def.squeeze, k = this.k = squeeze >= ARRIVE ? 1 : Math.min(1, Math.max(0, Math.log(ARRIVE / S) / Math.log(ARRIVE / squeeze))), C = this.scaleCam = S * Math.pow(STEP_UP, 1 - k), B = PLACES_AT(s.place, d.lat, d.lon), t = d.turn * DEG, ct = Math.cos(t), st = Math.sin(t);
       this.place = s.place; const ox = px * S + dx * C, oz = pz * S + dz * C, o = Math.sqrt(ox * ox + oz * oz), w = o / EARTH, cw = Math.cos(w), sw = Math.sin(w), ax = o > 1e-6 ? ox / o : 1, az = o > 1e-6 ? oz / o : 0;
       for (let i = 0; i < 3; i++) {
         const X = B.e[i] * ct - B.n[i] * st, Z = -(B.n[i] * ct + B.e[i] * st), out = X * ax + Z * az, side = X * -az + Z * ax, u = cw * B.u[i] + sw * out, along = cw * out - sw * B.u[i];

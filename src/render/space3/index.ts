@@ -39,7 +39,7 @@ export class Space implements PlaceModule {
   onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
-    const { eye, earth, maps } = this, u = earth.u, s = f.sim; eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    const { eye, earth, maps } = this, u = earth.u, s = f.sim; eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
     u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); u.uToBall.value.copy(eye.toBall); u.uUp.value.fromArray(U); u.uSun.value.fromArray(L);
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.set(L[0] - U[0] * up, L[1] - U[1] * up, L[2] - U[2] * up).normalize();
@@ -51,7 +51,7 @@ export class Space implements PlaceModule {
     if (spot) { const b = spot.basis.u; u.uAim.value.set(b[0], b[1], b[2], 0.75); }
     this.axes(maps.close[0].of || maps.close[1].of || maps.close[2].of, u.uQ.value, u.uAxes.value, u.uLat.value); this.axes(maps.close[3].of, u.uQo.value, u.uAxesO.value, u.uLatO.value);
     const [w, m, near, old] = maps.close; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
-    if (!s.globe) this.ground(s.layout.def.squeeze, s.layout.def.turn, s.layout.def.lat, s.layout.def.lon);
+    if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
   /** The eye and the axes of the world as seen from the middle of a place's close-ups. */
   private axes(n: number, q: THREE.Vector3, axes: THREE.Matrix3, lat: THREE.Vector2): void {
