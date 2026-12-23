@@ -1,0 +1,1 @@
+var e=e=>new e.constructor(0);function t(t){t.boundingSphere||t.computeBoundingSphere();for(let n of[...Object.values(t.attributes),t.index]){if(!n)continue;let t=n.data??n;t.onUpload(()=>{t.array=e(t.array)})}return t}function n(e){return e.onUpdate=()=>{e.image.data=null},e}function r(e,t){e.image.data=t,e.needsUpdate=!0}export{n,r,t};
