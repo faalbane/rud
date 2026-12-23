@@ -128,8 +128,8 @@ const CASES = {
   async lost(v) {
     for (const phase of PHASES) {
       const w = new Visitor(v.name, v.browser, v.say); try {
-        await w.open('/'); await w.to(phase); await sleep(400); const was = await w.state(); await w.do(() => window.__rud.stage.engine.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()); await w.until(`${phase}: says so`, () => /driver/.test(document.querySelector('.boot-in p')?.textContent ?? '') || !window.__rud, 8000);
-        await sleep(4200); await w.ready(60_000).catch(() => {}); const s = await w.state().catch(() => ({})); w.ok((phase === 'invoice' ? ['invoice'] : ['home', 'replay']).includes(s.state) && !s.fatal, `${phase}: starts again by itself (${was.state} > ${s.state})`); await w.clean(/lost|CONTEXT_LOST|WebGL/i);
+        await w.open('/'); await w.to(phase); await sleep(400); const was = await w.state(); await w.do(() => { window.__old = true; window.__rud.stage.engine.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); }); await w.until(`${phase}: says so`, () => /driver/.test(document.querySelector('.boot-in p')?.textContent ?? '') || !window.__rud, 8000);
+        for (const t0 = Date.now(); Date.now() - t0 < 20_000 && await w.do(() => window.__old === true).catch(() => true); ) await sleep(200); await w.ready(60_000).catch(() => {}); const s = await w.state().catch(() => ({})); w.ok((phase === 'invoice' ? ['invoice'] : ['home', 'replay']).includes(s.state) && !s.fatal, `${phase}: starts again by itself (${was.state} > ${s.state})`); await w.clean(/lost|CONTEXT_LOST|WebGL/i);
       } finally { await w.close(); }
     }
   },
