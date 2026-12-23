@@ -33,6 +33,8 @@ function some(m: Caster): Caster {
 
 /** Half sizes (m) a map may have; discrete, so that the edges of shadows do not crawl while the camera breathes. */
 const SIZES = [18, 24, 32, 44, 60, 82, 112, 150, 205, 280, 380, 520, 720, 960];
+/** From this half size on a map holds the whole town, seen from high up. A car would be two texels in it, and all cars together have more triangles than the rest: they stay out. */
+const WHOLE = 700;
 const pick = (want: number, now: number): number => { const s = SIZES.find((x) => x >= want) ?? SIZES[SIZES.length - 1]; return s > now || want < now * 0.68 ? s : now; };
 
 export class Shadows {
@@ -50,7 +52,7 @@ export class Shadows {
   constructor(private readonly r: THREE.WebGLRenderer, private readonly build: Builder) {
     this.gl = r.getContext() as WebGL2RenderingContext;
     // Drawing outside of render() is not something three allows; so the passes run while it believes it is drawing this one empty triangle.
-    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0); this.hook = new THREE.Mesh(g, this.plain); this.hook.frustumCulled = false; this.hook.onBeforeRender = () => { const w = this.work; this.work = null; w?.(); }; this.rig.add(this.hook); this.rig.matrixWorldAutoUpdate = false;
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0); this.hook = new THREE.Mesh(g, this.plain); this.hook.frustumCulled = false; this.hook.onBeforeRender = () => { const w = this.work; this.work = null; w?.(); }; this.rig.add(this.hook); this.rig.matrixWorldAutoUpdate = false; build.ask(this.hook, this.plain, this.none); // the first frame of all uses it, and would wait for the driver
   }
 
   /** Edge of one map in texels; 0 = no shadows. */
@@ -102,6 +104,7 @@ export class Shadows {
     const { r, gl, ball, t } = this, S = r.state, w = cam.right, h = cam.top, e = cam.matrixWorldInverse.elements;
     S.bindFramebuffer(gl.FRAMEBUFFER, into); S.viewport(this.v4.set(0, 0, size, size)); S.setScissorTest(false); S.buffers.depth.setMask(true); S.buffers.depth.setClear(1); gl.clear(gl.DEPTH_BUFFER_BIT); this.firsts = 0;
     for (const m of what) {
+      if (w >= WHOLE && m.parent?.name === 'cars') continue;
       if (m.frustumCulled) {
         const g = m.geometry; if (m.boundingSphere !== undefined) { if (m.boundingSphere === null) m.computeBoundingSphere!(); ball.copy(m.boundingSphere!); } else { if (g.boundingSphere === null) g.computeBoundingSphere(); ball.copy(g.boundingSphere!); }
         ball.applyMatrix4(m.matrixWorld); if (ball.radius < least) continue; t.copy(ball.center); const x = e[0] * t.x + e[4] * t.y + e[8] * t.z + e[12], y = e[1] * t.x + e[5] * t.y + e[9] * t.z + e[13]; if (Math.abs(x) - ball.radius > w || Math.abs(y) - ball.radius > h) continue;
@@ -124,7 +127,7 @@ export class Shadows {
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));
     for (const [m, d] of all) { this.build.ask(m, d, this.none); yield; } while (!all.every(([m, d]) => this.build.ready(m, d, this.none))) yield pause(8);
-    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); }
+    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); this.build.use(m, d, this.none); }
   }
   private tiny: WebGLFramebuffer | null = null;
   dispose(): void { this.configure(0); this.none.dispose(); this.plain.dispose(); }
