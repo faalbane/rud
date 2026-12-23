@@ -8,6 +8,7 @@ import { ANGLE, BIG, BLINDS, BRICK, CHAIR, CLUMP, DESK, FRAME, LUMP, PAPER, ROD,
 import { Ground } from './ground.ts';
 import { Shocks } from './shock.ts';
 import { DROP, EMBER, GLINT, SPARK, Streaks, WAKE } from './streaks.ts';
+import { rubbleAt } from '../rubble.ts';
 
 /** layers = how often the whole picture may be covered by smoke. */
 export const TIER: Record<QualityTier, { sprites: number; streaks: number; debris: number; layers: number; fires: number; q: number }> = {
@@ -64,7 +65,7 @@ export function makeKit(quality: Quality) {
   };
   /** Dust that stands on the ground and rolls: spreads flat, climbs walls, thins out. */
   const billow = (x: number, z: number, vx: number, vz: number, s0: number, s1: number, life: number, c: RGB, alpha = 0.92, delay = 0, prio = 0.8): Sprite | null => {
-    const p = S.add(LOOK.dust, x, ground.land(x, z) - 0.4, z, vx, 0, vz, s0, s1, life, prio); if (!p) return p; tint(p, c, rnd(0.92, 1.06)); p.age = -delay; p.drag = 0.95; p.wind = 0.35; p.grow = 2; p.hug = true; p.f0 = rnd(0.10, 0.22); p.f1 = 0.96; p.pace = 0.9; p.aspect = rnd(0.62, 0.9); p.fadeIn = Math.min(0.1, 0.12 / life); p.fadeOut = 0.5; p.erode = 0.8; p.alpha = alpha; p.soft = 0.12; return p;
+    const p = S.add(LOOK.dust, x, ground.land(x, z) - 0.4, z, vx, 0, vz, s0, s1, life, prio); if (!p) return p; tint(p, c, rnd(0.76, 0.94)); p.dark = 0.12; p.age = -delay; p.drag = 0.95; p.wind = 0.35; p.grow = 2; p.hug = true; p.f0 = rnd(0.10, 0.22); p.f1 = 0.96; p.pace = 0.9; p.aspect = rnd(0.62, 0.9); p.fadeIn = Math.min(0.1, 0.12 / life); p.fadeOut = 0.5; p.erode = 0.8; p.alpha = alpha; p.soft = 0.12; return p;
   };
   const glow = (look: Look, x: number, y: number, z: number, s0: number, s1: number, life: number, r: number, g: number, b: number, out = 0.1): Sprite | null => { const p = S.add(look, x, y, z, 0, 0, 0, s0, s1, life * 1.4, 2); if (p) { p.r = r; p.g = g; p.b = b; p.fadeIn = 0.01; p.fadeOut = out; p.soft = 1; p.real = 0.4; p.drag = 0; } return p; };
 
@@ -124,6 +125,7 @@ export function makeKit(quality: Quality) {
     n = Math.round(n * Math.min(1.1, st.q + 0.2)); const a0 = rnd(0, TAU); for (let i = 0; i < n; i++) { const a = a0 + ((i + rnd(-0.6, 0.6)) / n) * TAU, h = rnd(0, 1), el = up0 + (up1 - up0) * h * (0.45 + 0.55 * h), far = (0.28 + 0.95 * rnd(0, 1) * rnd(0.6, 1)) * (1.12 - 0.35 * h), X = Math.cos(a) * Math.cos(el) + fx, Y = Math.sin(el), Z = Math.sin(a) * Math.cos(el) + fz, l = 1 / Math.hypot(X, Y, Z); finger(x, y, z, X * l, Y * l, Z * l, long * far, wide * rnd(0.7, 1.2) * Math.sqrt(far + 0.25), life * (0.55 + 0.5 * far), c, heat); } // no two alike: a row of equal ones reads as palm trees
   };
   const burn = (x: number, y: number, z: number, size: number): void => {
+    const heap = rubbleAt(x, z); if (heap > 0.4) y = Math.max(y, ground.land(x, z) + heap); // on the rubble, not under it
     let n = 0, weakest: Emitter | null = null; for (const e of emitters) if (e.kind === E.Fire) { if ((e.x - x) ** 2 + (e.y - y) ** 2 + (e.z - z) ** 2 < (e.size + size) ** 2 * 1.2) { e.size = Math.min(12, Math.max(e.size, size)); return; } n++; if (!weakest || e.size < weakest.size) weakest = e; }
     if (n >= T.fires) { if (!weakest || weakest.size > size) return; weakest.kind = E.Off; } emitter(E.Fire, x, y, z, 0, 0, 0, size, 1e9);
   };

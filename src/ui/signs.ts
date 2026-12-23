@@ -85,7 +85,7 @@ export class Signs {
   /** Two short lines at (x, y), the first free spot of several. False if there is none. */
   private pair(c: Ctx, st: Stage, o: Words, z: number, spots: readonly [x: number, y: number, align: 'left' | 'right' | 'center'][]): boolean {
     const s = Math.max(12.5, z * 0.72), w = Math.max(slamWidth(o.name, { weight: 700 }) * z, slamWidth(o.sub, { weight: 700 }) * s), h = z + s * 1.1;
-    for (const [x, y, align] of spots) { const x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2; if (x0 < 6 || x0 + w > st.W - 6 || y < st.mt * 0.5 || y + h > st.H - st.mb * 0.5 || !st.free(x0 - 5, y - 3, w + 10, h + 6)) continue; slam(c, st.dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, x, y + z + s * 0.82, s, o.style, { weight: 700, align }); st.take(x0 - 5, y - 3, w + 10, h + 6); return true; }
+    for (const [px, y, align] of spots) { const x = align === 'center' ? clamp(px, 7 + w / 2, st.W - 7 - w / 2) : px, x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2; if (x0 < 6 || x0 + w > st.W - 6 || y < st.mt * 0.5 || y + h > st.H - st.mb * 0.5 || !st.free(x0 - 5, y - 3, w + 10, h + 6)) continue; slam(c, st.dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, x, y + z + s * 0.82, s, o.style, { weight: 700, align }); st.take(x0 - 5, y - 3, w + 10, h + 6); return true; }
     return false;
   }
   /** The Endurable: brackets round the real thing, and how to get on board once it is near. */

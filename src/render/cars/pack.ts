@@ -1,7 +1,7 @@
 /** cars.glb (tools/cars) -> one vertex buffer and one index buffer for every type and every level of detail. Halves are mirrored and wheels multiplied here, so the file stays small. */
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { once } from '../../boot/once.ts';
+import { free, once } from '../../boot/once.ts';
 
 /** Parts by number, as in tools/cars/mats.py. The first ten are the bits of BodyState.lost. */
 export const PART = { WHEEL: 0, BONNET: 4, BOOT: 5, FRONT: 6, REAR: 7, DOOR_L: 8, DOOR_R: 9, BODY: 10, MIRROR_L: 11, MIRROR_R: 12, ROOF: 13, DOOR_RL: 14, DOOR_RR: 15, COUNT: 26 } as const;
@@ -69,6 +69,7 @@ export async function loadPack(url: string): Promise<Pack> {
   face(paint, 0, 0, -1, [[-1, 0, 0], [1, 0, 0], [1, 1, 0], [-1, 1, 0]]); face(paint, 0, 0, 1, [[-1, 0, 5], [1, 0, 5], [1, 1, 5], [-1, 1, 5]]); face(paint, 0, 1, 0, [[-1, 1, 0], [1, 1, 0], [1, 1, 5], [-1, 1, 5]]);
   face(pane, 0, 0.8, -0.6, [[-1, 1, 1], [1, 1, 1], [1, 2, 2], [-1, 2, 2]]); face(paint, 0, 1, 0, [[-1, 2, 2], [1, 2, 2], [1, 2, 3], [-1, 2, 3]]); face(pane, 0, 0.7, 0.7, [[-1, 2, 3], [1, 2, 3], [1, 1, 4], [-1, 1, 4]]);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('aPos', new THREE.BufferAttribute(oP, 4, true)); geo.setAttribute('aNor', new THREE.BufferAttribute(oN, 2, true)); geo.setAttribute('aUv', new THREE.BufferAttribute(oU, 2, true)); geo.setAttribute('aInfo', new THREE.BufferAttribute(oF, 4, true)); /* as fractions: Direct3D 11 cannot read whole numbers as floats, and Chrome would compile everything a second time at the first car */ geo.setIndex(new THREE.BufferAttribute(oI, 1));
+  free(buf, pos, nor, uv, info, idx);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return { geometry: once(geo), types, mats, span, triangles: ni / 3, card: [c0, 6], beam: [c0, 12], far: [f0, 60] };
 }
 

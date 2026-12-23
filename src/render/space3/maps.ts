@@ -3,6 +3,7 @@
  * the player does ever waits for a picture. A better version of a map is written over the coarser one in the same texture; close-ups of a place fade in.
  */
 import * as THREE from 'three';
+import { free } from '../../boot/once.ts';
 import { turn } from '../../boot/warm.ts';
 import type { Quality } from '../../types.ts';
 import type { Made, Part } from './compose.ts';
@@ -37,6 +38,8 @@ interface Upload { sheet: Sheet; made: Made; level: number; skip: number; row: n
 export interface Close { sheet: Sheet; /** Number of the place it shows, 0 = nothing. */ of: number; /** Being fetched for. */ next: number; /** 0..1, fades. */ on: number; goal: number; /** scale and offset of u and v over (longitude, latitude) in radians from the place. */ map: THREE.Vector4; km: number; }
 type Row = { km: number; file: string; box: [number, number, number, number] };
 /** tools/earth/pack.py home: degrees from the point STRAIT stands for. */
+/** A town comes before it. */
+const SHARPER = 4;
 const HOME: Row = { km: 1024, file: 'w/home', box: [-12, -8.5, 12, 8.5] };
 
 export class Maps {
@@ -56,7 +59,7 @@ export class Maps {
   private put(sheet: Sheet, made: Made, done: () => void): void { const skip = Math.round(Math.log2(sheet.w * sheet.h * sheet.channels / made.levels[0].length) / 2); this.up.push({ sheet, made, level: made.levels.length - 1, skip, row: 0, done: () => { sheet.open(skip); done(); } }); }
   /** File(s) into a texture; resolves when the last strip is on the card. */
   private async fill(sheet: Sheet, what: Part[] | Promise<Made>): Promise<void> {
-    const made = await (Array.isArray(what) ? make({ w: sheet.w, h: sheet.h, channels: sheet.channels, parts: what }) : what); if (made.error) { console.warn(`[space3] ${made.error}`); return; }
+    const made = await (Array.isArray(what) ? make({ w: sheet.w, h: sheet.h, channels: sheet.channels, parts: what }, false, SHARPER) : what); if (made.error) { console.warn(`[space3] ${made.error}`); return; }
     await new Promise<void>((done) => this.put(sheet, made, done));
   }
   /** What the first picture needs. Nobody draws yet, so it brings its own clock for the uploads. */
@@ -79,7 +82,7 @@ export class Maps {
     for (let i = 0; i < 3; i++) if (c[i].of !== n) { c[i].goal = 0; c[i].next = n; void this.window(c[i], n, rows.find((q) => q.km === c[i].km)); } else { c[i].goal = 1; c[i].next = n; }
   }
   private async window(c: Close, n: number, row: Row | undefined): Promise<void> {
-    if (!row) return; const still = () => c.next === n, made = make({ w: c.sheet.w, h: c.sheet.h, channels: 4, parts: [{ url: `${row.file}-day.webp`, to: 'rgb' }, { url: `${row.file}-coast.webp`, to: 'a' }] });
+    if (!row) return; const still = () => c.next === n, twin = row !== HOME && c.sheet.w < 2048 ? '-s' : '', made = make({ w: c.sheet.w, h: c.sheet.h, channels: 4, parts: [{ url: `${row.file}-day${twin}.webp`, to: 'rgb' }, { url: `${row.file}-coast${twin}.webp`, to: 'a' }] }); // tools/webp/half.py
     while (c.on > 0 && still()) await new Promise((ok) => setTimeout(ok, 60)); const m = await made; if (!still()) return; if (m.error) { console.warn(`[space3] ${m.error}`); return; } // gone from the picture before the new one is written over it
     const [w, s, e, nn] = row.box, D = 180 / Math.PI; c.of = 0; // opened by update() itself: a page that is being hurried along by a test does not come back here in time
     this.put(c.sheet, m, () => { if (!still()) return; c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1; });
@@ -91,7 +94,7 @@ export class Maps {
     while (this.up.length && left > 0) {
       const u = this.up[0], { sheet: s, made } = u, at = u.level + u.skip, w = Math.max(1, s.w >> at), h = Math.max(1, s.h >> at), line = w * s.channels, rows = Math.min(h - u.row, Math.max(1, Math.floor(left / line))); if (rows * line > left && left < budget) break;
       s.bind(); s.put(at, u.row, w, rows, made.levels[u.level].subarray(u.row * line, (u.row + rows) * line)); left -= rows * line; u.row += rows;
-      if (u.row >= h) { u.row = 0; if (--u.level < 0) { this.up.shift(); u.done(); } }
+      if (u.row >= h) { u.row = 0; free(made.levels[u.level]); if (--u.level < 0) { this.up.shift(); u.done(); } }
     }
   }
   /** The three close-ups of this place are in the picture (or there are none). */

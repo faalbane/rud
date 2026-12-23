@@ -55,7 +55,7 @@ void main() {
   vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
-  vCol.a *= smoothstep(0.16, 0.62, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  float hot = min(1.0, vTop.w * 2.0 + vAnim.y); vCol.a *= smoothstep(0.16 + 0.30 * hot, 0.62 + 0.70 * hot, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
@@ -206,7 +206,7 @@ export class Cloud {
       if (p.opac < 0.003 || dep < s * 0.12 || dep < 1) continue; const ext = s * 1.9;
       if (Math.abs(x * rx + y * ry + z * rz) > dep * tw + ext * 1.3 || Math.abs(x * ux + y * uy + z * uz) > dep * th + ext * 1.8 || (s * s) / (dep * dep * th * tw) < 6e-7) continue;
       if (p.look < 5) {
-        if (S.gain > 0) p.thin = this.between(p, cx, cy, cz);
+        if (S.gain > 0) { p.thin = this.between(p, cx, cy, cz); if (p.glow > 0.12 && p.thin < 1) p.thin = Math.max(0, (p.thin - 0.36) / 0.64); } // smoke may stay as a veil; flames between the lens and the wreck go altogether, rags of them are worse than none
         // The one thing a player must never lose is himself. What rolls round the wreck, or between it and the lens, keeps its place and size in the picture but is drawn BEHIND the wreck: a dark ship before its own fire instead of a fire with a ship somewhere in it.
         if (hero > 0 && s > 2.2 && dep < sd + BEHIND) {
           const q = sd / dep, X = x * q - sx, Y = (y + (p.look ? s * 0.4 : 0)) * q - sy, Z = z * q - sz, r = s * q, over = 1 - ramp01((Math.sqrt(X * X + Y * Y + Z * Z) - r * 0.85) / (r * 0.4 + 7)), w = hero * over * ramp01((dep / sd - 0.28) / 0.3) * Math.min(1, (s - 2.2) / 1.6);
@@ -234,10 +234,10 @@ export class Cloud {
     this.layers = drawn; this.room = Math.min(1, Math.max(0, 1.6 - (1.3 * drawn) / this.limit)); const thin = drawn > this.limit * 1.4 ? Math.sqrt((this.limit * 1.4) / drawn) : 1; // beyond the budget even so: everything thins a little instead of popping
     for (let j = w, q = 0; j < m; j++, q += N) {
       const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], u = Math.max(0, p.age / p.life), book = p.look < 5, roll = !SHELF[p.look]?.floor, dk = 1 - p.dark * u;
-      // A large fire is white for its first few frames only, then the eye wants orange, black and structure; and nothing close to the lens may blind it.
+      // A large fire is white for its first few frames only, then the eye wants orange, black and structure; and nothing close to the lens may blind it. The glow of a large flash goes out as the lens gets into it: behind a satellite just hit it lay over the whole Earth like fog.
       const near = Math.min(1, Math.max(0, p.depth / (p.size * 1.6) - 0.2)), big = Math.min(1, Math.max(0, p.size / 7 - 0.6)), hot = (1 - big * (1 - (0.42 + 0.58 * Math.exp(-8 * Math.max(0, p.age))))) * (0.4 + 0.6 * near), size = book ? (p.size * p.wide) / SHELF[p.look].ext : Math.min(p.size, Math.max(1, p.depth) * th * (p.look === 6 ? 1.1 : p.look === 7 ? 0.75 : 1.7));
       out[q] = cx + (p.x - cx) * p.push; out[q + 1] = cy + (p.y - cy) * p.push; out[q + 2] = cz + (p.z - cz) * p.push; out[q + 3] = size * p.push; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
-      out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * p.thin : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
+      out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * p.thin : p.size > 16 ? 0.1 + 0.9 * ramp01((p.depth / p.size - 0.2) / 0.6) : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
       out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = Math.min(255, Math.floor(p.glow * (p.look === 0 ? 215 : 90) * hot * hot)) + p.seed * 0.99; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
       out[q + 24] = p.heat * Math.max(0, 1 - p.cool * u) * hot; out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? (p.slim > 0 ? 1.05 : Math.min(5, 1.6 + p.size * 0.035)) : 1;
     }

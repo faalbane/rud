@@ -81,7 +81,7 @@ void main() {
     int tint = (code >> 5) & 63; vec4 own = vec4(iA.w & 255u, (iA.w >> 8) & 255u, (iA.w >> 16) & 255u, iA.w >> 24) / 255.0; own.rgb *= own.rgb; vCol = tint < 3 ? vec4(ROW(sr, tint).rgb, 0.0) : tint < 5 ? own : uPal[tint]; vCol.rgb *= float((code >> 11) & 127) / 64.0; if (tint == 0 && ROW(sr, 6).w > 0.5) vCol.rgb *= houseHue(dice(ivec3((cell - int(ROW(sr, 8).w)) % int(ROW(sr, 5).x), int(ROW(sr, 5).w), 11))); vTrim = ROW(sr, 1).rgb; vAo = b.w;
     vI = ivec4(code & 31, mode, extra, int(state.w)); if ((code & 31) >= 24 && (code & 0x40000) != 0) { vUv = b.xy; if (mode == ${MODE.part}) { int k = int(iA.z >> 16); vUv = (vec2(k & 15, (k >> 4) & 15) + vUv) / vec2((k >> 8) & 15, k >> 12); } }
   #else
-    if ((code & 31) == 30 || (code & 31) == 12) GONE // railings are too thin for the shadow map; under a mound of rubble the ground would turn black between the crumbs
+    if ((code & 31) == 30 || (code & 31) == 12 || (code & 31) == 24) GONE // railings are too thin for the shadow map; under a mound of rubble the ground would turn black between the crumbs; letters would throw the shadow of the whole board
     t = n;
   #endif
 #endif
@@ -136,13 +136,13 @@ void main() {
         float fade = smoothstep(0.5, 0.12, lod), on = smoothstep(-0.01, 0.01, q.y - edge) * step(0.02, drop); vec3 cloth = mix(vec3(0.62, 0.60, 0.55), vec3(0.45, 0.42, 0.36), sh.z) * (0.86 + 0.14 * smoothstep(0.2, 0.5, abs(fract(q.y * 18.0) - 0.5)) * fade); if (rm > 4) { cloth = mix(vec3(0.60, 0.56, 0.48), mix(vec3(0.35, 0.16, 0.12), vec3(0.16, 0.22, 0.30), step(0.5, rr.x)), step(0.72, r.x)) * (0.8 + 0.2 * sin(q.x * 42.0) * fade); float side = abs(m.x - 0.5) * size.x; on = rr.z < 0.75 ? smoothstep(-0.01, 0.01, side - (0.2 + 0.5 * r.y) * 0.62) : on; }
         in_ = mix(in_, cloth * (sky * 0.75 + uSunColor * 0.3183099 * max(dot(N, uSunDir), 0.0) * 0.45 * rudSelf) + cloth * lamp * 0.22, on);
       }
-      float far = smoothstep(0.25, 0.9, lod); vec3 g = vC3.rgb;
+      float far = smoothstep(0.25, 0.9, lod), lies = smoothstep(0.25, 0.6, N.y); vec3 g = vC3.rgb;
       if (broken) { // shards stay in the frame: triangles of twelve directions round a point near the middle, each as long as its own dice
         vec2 c = m - 0.5 - 0.35 * (r.xy - 0.5); float w = atan(c.y * size.y, c.x * size.x) * 1.9099 + r.x * 6.0, t = fract(w), k = fract(sin(floor(w) * 12.99 + r.y * 78.2) * 43758.5), tip = 0.2 + 0.6 * fract(k * 7.3), rim = min(min(m.x, 1.0 - m.x) * size.x, min(m.y, 1.0 - m.y) * size.y);
-        pane *= step(rim, (0.05 + 0.9 * k * k) * min(t / tip, (1.0 - t) / (1.0 - tip))) * (1.0 - far); in_ *= 0.55;
+        pane *= step(rim, (0.05 + 0.9 * k * k * (1.0 - 0.75 * lies)) * min(t / tip, (1.0 - t) / (1.0 - tip))) * (1.0 - far); in_ *= 0.55;
       }
-      in_ *= mix(1.0, 0.10, smoothstep(0.25, 0.6, N.y)); // a piece of facade on its back has no room behind it, only rubble
-      vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
+      in_ *= mix(1.0, 0.10, lies); // a piece of facade on its back has no room behind it, only rubble
+      vec3 through = in_ * mix(vec3(1.0), g, 0.75) * mix(0.82, 0.34, vC2.w); s.emit = through * (gl * (1.0 - tr)) * mix(1.0, b.z, 0.5); float mirror = mix(0.055, 0.26, vC2.w) * (1.0 - 0.55 * lies); s.metal = pane; s.rough = mix(s.rough, 0.035 + 0.05 * far + 0.22 * lies, pane); s.albedo = mix(s.albedo, mix(vec3(1.0), g * 1.6, 0.4) * mirror, pane); s.ao = mix(s.ao, 0.35 + 0.65 * b.z, pane);
       s.normal = normalize(mix(s.normal, N, far * 0.6 * pane));
     }
   } else if (kind == ${KIND.roof} && vK.w > 99.0) { // tiles, shingle, sheet on a slope
@@ -158,12 +158,14 @@ void main() {
       vec3 finish = r.y < 0.4 ? mix(vec3(0.075, 0.09, 0.12), vec3(0.13, 0.115, 0.10), r.z) : r.y < 0.65 ? vec3(0.22, 0.135, 0.075) * (0.8 + 0.4 * fract(floor(m.x / 0.14) * 0.618)) : r.y < 0.85 ? vec3(0.19, 0.215, 0.20) : vec3(0.36, 0.35, 0.32) * (1.0 - 0.45 * step(0.485, max(g.x, g.y)));
       s.albedo = mix(finish * (0.75 + 0.5 * t.z), rubble * (0.8 + 0.4 * r.x), max(dust, wall)) * (1.0 - 0.75 * soot); s.normal = normalize(T * nn.x * (0.3 + dust) + B * nn.y * (0.3 + dust) + N); s.ao = 0.75 + 0.25 * t.z; }
     else {
-      float y = mod(m.y, high), part = vS.x * (0.36 + 0.28 * r.x), slab = max(step(y, 0.34 + e * 0.5), step(high - 0.16 - e * 0.35, y)), walls = max(step(abs(m.x - part), 0.10 + e * 0.12), max(step(m.x, 0.22 + e * 0.5), step(vS.x - 0.22 - e * 0.5, m.x))), solid = max(slab, walls);
-      vec3 brick = mix(vC0.rgb, uPal[25].rgb, 0.4) * texture(tMat, vec3(m / 2.5, 2.0)).z * 2.0, skin = mix(vec3(0.62, 0.60, 0.55), vec3(0.35, 0.42, 0.40), r.y); s.albedo = mix(brick, rubble, max(slab, step(abs(e), 0.06))); s.albedo = mix(s.albedo, skin, (1.0 - slab) * smoothstep(0.075, 0.095, abs(m.x - part)) * step(m.x, vS.x - 0.3) * step(0.3, m.x)); s.albedo *= 1.0 - 0.8 * soot; s.ao = 0.8;
-      if (solid < 0.5) { bool left = m.x < part; vec2 a = left ? vec2(0.0, part) : vec2(part, vS.x), p = vec2((m.x - a.x) / (a.y - a.x), clamp((y - 0.3) / (high - 0.45), 0.0, 1.0)); int rm = int(ROW(${BAY_ROW} + int(ROW(int(vC1.w), 16).x), 0).z); if (rm < 2) rm = r.z < 0.6 ? 0 : 1; else if (rm > 4 && rm < 9) rm = 5 + int(r.z * 3.99); if (!left) rm = rm > 4 && rm < 9 ? 5 + (rm + 1) % 4 : rm < 5 ? 3 : rm;
-        vec3 day = rudAmbient(vW, N) * (0.42 + 0.3 * fract(r.x * 7.31)); float nl = dot(N, uSunDir); if (nl > 0.0) day += uSunColor * (nl * rudShadow(vW, N) * 0.3); // what comes in: half the sky, and the sun from the sunlit floor
-        s.emit = room(p, into / vec3(a.y - a.x, high, 6.0), rm, day * 0.3183099 * (1.0 - 0.7 * soot), 0.0, log2(max(length(fwidth(vUv)) * 90.0, 1.0)), r.y > 0.5) * (0.55 + 0.45 * texture(tMat, vec3(m * 0.8, 0.0)).z * 2.0) * mix(1.0, t.z * 2.0, 0.25) * (0.72 + 0.28 * smoothstep(0.0, 0.25, min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y))));
-        s.emit *= mix(1.1, 0.42, deep * deep) * mix(vec3(1.0, 0.91, 0.76), vec3(0.76, 0.87, 0.94), fract(r.x * 3.7 + r.z)); s.albedo = vec3(0.004); s.normal = N; s.rough = 1.0; } // dark further in, and not every wall is white
+      vec3 q = fract(r.yzx * 9.7 + 0.31); bool wide = q.x > 0.5; // no two rooms broke the same way: in half of them no partition reaches the edge
+      float y = mod(m.y, high), part = vS.x * (0.30 + 0.40 * r.x), w = sin(m.x * 4.3 + q.z * 40.0), heap = 0.28 + e * 0.6 + max(q.y * 2.6 - 1.3, 0.0) * (0.55 + 0.35 * sin(m.x * 1.7 + q.y * 40.0) + 0.15 * w), slab = max(step(y, heap), step(high - 0.16 - e * 0.35, y));
+      float hung = step(q.z, 0.2) * step(abs(y - high + 0.2 + 2.9 * clamp(m.x / vS.x * 1.6 - r.x, 0.0, 1.0)), 0.13 + e * 0.2), wall_ = wide ? 0.0 : step(abs(m.x - part), 0.09 + e * 0.14) * step(y, high * (0.15 + 1.2 * q.z) + 0.4 * w + e), ends = max(step(m.x, (r.y > 0.6 ? 0.34 : 0.07) + e * 0.5), step(vS.x - m.x, (q.y > 0.6 ? 0.30 : 0.07) + e * 0.5)), solid = max(max(slab, hung), max(wall_, ends));
+      vec3 brick = mix(vC0.rgb, uPal[25].rgb, 0.4) * texture(tMat, vec3(m / 2.5, 2.0)).z * 2.0; s.albedo = mix(brick, rubble, max(max(slab, hung), step(abs(e), 0.06))) * (1.0 - 0.8 * soot); s.ao = 0.8;
+      if (solid < 0.5) { bool left = m.x < part; vec2 a = wide ? vec2(0.0, vS.x) : left ? vec2(0.0, part) : vec2(part, vS.x), p = vec2((m.x - a.x) / (a.y - a.x), clamp((y - 0.3) / (high - 0.45), 0.0, 1.0)); int rm = int(ROW(${BAY_ROW} + int(ROW(int(vC1.w), 16).x), 0).z); if (rm < 2) rm = r.z < 0.6 ? 0 : 1; else if (rm > 4 && rm < 9) rm = 5 + int(r.z * 3.99); if (!left) rm = rm > 4 && rm < 9 ? 5 + (rm + 1) % 4 : rm < 5 ? 3 : rm;
+        vec3 in_ = room(p, into / vec3(a.y - a.x, high, 6.0), rm, vec3(0.3183099 * (1.0 - 0.7 * soot)), 0.0, log2(max(length(fwidth(vUv)) * 90.0, 1.0)), r.y > 0.5); float nl = dot(N, uSunDir); // what comes in: half the sky, soon lost, and the sun as far as it reaches
+        vec3 day = rudAmbient(vW, N) * (0.30 + 0.55 * q.y * q.y) * mix(1.3, 0.16, smoothstep(0.0, 0.85, deep)); if (nl > 0.0) day += uSunColor * (nl * rudShadow(vW, N) * 0.42 * smoothstep(0.62, 0.05, deep));
+        s.emit = in_ * day * (0.45 + 0.65 * smoothstep(0.30, 0.62, texture(tMat, vec3(m * 0.31 + r.xy, 13.0)).z)) * mix(1.0, t.z * 2.0, 0.3) * mix(vec3(1.0, 0.90, 0.74), vec3(0.78, 0.88, 0.94), fract(r.x * 3.7 + r.z)); s.albedo = vec3(0.004); s.normal = N; s.rough = 1.0; } // dust in blotches, and not every wall is white
     }
   }
   gl_FragColor = vec4(rudShade(s, vW), 1.0);
@@ -179,7 +181,9 @@ void main() {
   if (m == 30) { vec2 w = fwidth(vUv) * 2.5, g = abs(fract(vUv * 2.5 / vec2(0.115, 4.0)) - 0.5); float bar = clamp((0.13 - g.x) / max(w.x / 0.115, 1e-4) + 0.5, 0.0, 1.0); if (mix(bar, 0.0, smoothstep(0.14, 0.55, w.x / 0.115)) < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
 #endif
   if (m < 24) {
-    bool mound = vI.y == ${MODE.ruin}; vec4 t = texture(tMat, vec3(vUv, mound ? 12.0 : float(m))); vec2 nn = t.xy * 2.0 - 1.0; if (mound) { vec4 u = textureGrad(tMat, vec3(vUv * 0.23 + 0.37, 12.0), dFdx(vUv) * 0.23, dFdy(vUv) * 0.23); nn += (u.xy * 2.0 - 1.0) * 1.3; t.z *= 0.35 + 0.65 * u.z * 2.0 * 0.5 + 0.18; } float own = m == 2 ? step(0.955, t.w) : 0.0; s.normal = normalize(T * nn.x + B * nn.y + N * sqrt(max(1.0 - dot(nn, nn), 0.05))); s.albedo = mix(col, vTrim, own * 0.62) * t.z * 2.0; s.rough = m == 2 ? 0.88 : t.w; s.metal = vCol.a > 1.0 ? 0.0 : vCol.a * step(3.0, float(m)) * 0.75;
+    bool mound = vI.y == ${MODE.ruin}; vec4 t = texture(tMat, vec3(vUv, mound ? 12.0 : float(m))); vec2 nn = t.xy * 2.0 - 1.0; if (mound) { vec4 u = textureGrad(tMat, vec3(vUv * 0.23 + 0.37, 12.0), dFdx(vUv) * 0.23, dFdy(vUv) * 0.23); nn += (u.xy * 2.0 - 1.0) * 1.3; t.z *= 0.35 + 0.65 * u.z * 2.0 * 0.5 + 0.18; } float px = max(fwidth(vUv.x), fwidth(vUv.y)), close = mound || m == 16 || m < 2 ? smoothstep(0.0018, 0.0006, px) : 0.0;
+    if (m == 16) nn *= 0.75; if (close > 0.0) { vec4 c = textureGrad(tMat, vec3(vUv.yx * 5.3 + 0.21, 16.0), dFdx(vUv.yx) * 5.3, dFdy(vUv.yx) * 5.3); nn = nn * (1.0 - 0.35 * close) + (c.yx * 2.0 - 1.0) * 0.75 * close; t.z *= 1.0 + (c.z - 0.5) * 0.8 * close; } // from two metres on: the grain of it, or it would be a blurred photograph
+    float own = m == 2 ? step(0.955, t.w) : 0.0; s.normal = normalize(T * nn.x + B * nn.y + N * sqrt(max(1.0 - dot(nn, nn), 0.05))); s.albedo = mix(col, vTrim, own * 0.62) * t.z * 2.0; s.rough = m == 2 ? 0.88 : t.w; s.metal = vCol.a > 1.0 ? 0.0 : vCol.a * step(3.0, float(m)) * 0.75;
     if ((m == 6 || m == 7 || m == 11 || m == 14 || m == 15 || m == 22) ) { float rust = smoothstep(0.72, 0.90, t.w); s.albedo = mix(s.albedo, vec3(0.17, 0.075, 0.035) * t.z * 2.0, 0.75 * rust); s.metal *= 1.0 - rust; }
     if (vI.y >= ${MODE.ruin}) { // what has come down: dust on whatever faces the sky, and in the mound crumbs of everything a building is made of (extra: share of brick, how much of it burnt)
       float st = stains(vW.xzy * 5.0); vec3 dust = mix(uPal[40].rgb, uPal[26].rgb * 1.15, clamp(st * 1.4 - 0.9, 0.0, 1.0)) * (0.36 + t.z * 0.95);
