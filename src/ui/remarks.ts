@@ -36,6 +36,8 @@ const BY_NAME: Record<string, string | readonly string[]> = {
   'Trading House': 'Trading: suspended', 'Very Polite Bank': 'It apologised first', 'Reinsurance Company': 'They insured us', 'Electronics, Twelve Floors': 'Twelve floors of discounts', 'Department Store': 'Household goods: ground floor. All of them', 'Business Hotel': 'Business is concluded', 'Cram School': 'Class dismissed', 'Apartment (11 m²)': 'It had a loft bed',
   'Karaoke, Nine Floors': 'One last song', 'Stationery Paradise': 'Staples: everywhere', 'Offices, Eight Tiny Floors': 'One tiny pile', 'Family Business, 14th Generation': 'There will be a 15th', 'Noodle Shop': 'Slurped', 'Pachinko Hall': 'All balls paid out', 'Convenience Store': 'Open again in 20 minutes', 'The Other Convenience Store': 'Open again in 19 minutes', 'Vending Machines, Wholesale': 'Exact change only', 'Pole Transformer': 'Now below the pole',
 };
+/** Said here in place of what the simulation has to say: these two are read under a picture that gets passed around. */
+const INSTEAD: Record<string, string> = { 'The Needle Building': 'Lost its point', 'The Wedge': 'Now in use as a doorstop' };
 /** Lines without an amount, one per bill at most. They cost nothing, so the sum still adds up. */
 const HOUSE: readonly (readonly [label: string, note?: string])[] = [
   ['Turn signal (not used)'], ['Attempts to brake (none)'], ['Residents (all evacuated)', 'Fine. Furious, but fine'], ['Apology (verbal)', 'Not accepted'], ['Parking, first 15 minutes', 'Validated'], ['Remorse (undeclared)'], ['Skid marks (none found)'], ['Your deposit', 'It was never coming back'],
@@ -52,6 +54,6 @@ const FINE: readonly string[] = [
 ];
 const pick = <T>(list: readonly T[], h: number): T => list[h % list.length];
 
-adjuster.remark = (it: Pick<LedgerItem, 'key' | 'label' | 'note'>, h: number) => { const own = ALWAYS[it.key] ?? (it.note ? undefined : BY_NAME[it.label]); return typeof own === 'object' ? pick(own, h >>> (it.label.length % 7)) : own ?? it.note; };
+adjuster.remark = (it: Pick<LedgerItem, 'key' | 'label' | 'note'>, h: number) => { const own = ALWAYS[it.key] ?? INSTEAD[it.label] ?? (it.note ? undefined : BY_NAME[it.label]); return typeof own === 'object' ? pick(own, h >>> (it.label.length % 7)) : own ?? it.note; };
 adjuster.house = (h: number) => pick(HOUSE, h >>> 9);
 adjuster.fine = (h: number) => pick(FINE, h >>> 5);
