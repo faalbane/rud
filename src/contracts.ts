@@ -115,7 +115,7 @@ export interface AudioEngine {
 /** Implemented by game.ts: deterministic frame-by-frame playback of a replay. */
 export interface ClipHost {
   /** Load a replay at a fixed output size and seek to a few seconds before impact. Returns clip length in seconds. */
-  begin(code: string, name: string, w: number, h: number, audio: BaseAudioContext | null): Promise<number>;
+  begin(code: string, name: string, w: number, h: number, audio: BaseAudioContext | null, /** Cancelled: rejects at once, end() then puts everything back. */ signal?: AbortSignal): Promise<number>;
   /** Render the next frame (advance 1/fps) and return the composited canvas (3D + HUD). `t` = clip time, also the audio clock. */
   frame(t: number, dt: number): HTMLCanvasElement;
   end(): void;

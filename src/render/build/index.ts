@@ -22,7 +22,6 @@ const METAL: Record<string, number> = { galv: 0.75, zinc: 0.6, steel: 0.4, lead:
 
 export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
   const root = new THREE.Group(), r = c.renderer, town = new Town(c.quality.tier === 'low'), { st } = town; root.name = 'buildings'; root.userData.town = town; // for dev/ and tools/
-  setRubble({ get all() { return town.live.ruins.all; }, height: (x, z) => town.live.ruins.height(x, z) });
   const none = { value: null as THREE.Texture | null }, tex = { tQuad: { ...none }, tFaceA: { ...none }, tFaceB: { ...none }, tMat: { ...none }, tRoom: { ...none }, tSign: { ...none } }, uPal = { value: Array.from({ length: 60 }, () => new THREE.Vector4()) }, uSink = { value: new THREE.Vector2(80, 45) };
   const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
   const wall = mat('build-wall', 'WALL', WALL_FRAGMENT), kit = mat('build-kit', 'KIT', KIT_FRAGMENT), cut = mat('build-cut', 'KIT CUT', KIT_FRAGMENT, { side: THREE.DoubleSide }), depth = rudDepth('build-depth', VERTEX, shared, 'void main() { gl_FragColor = vec4(1.0); }');
@@ -45,6 +44,7 @@ export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
 
   const a = await fetchAssets(r, c.quality); tex.tQuad.value = a.quads; tex.tFaceA.value = a.faceA; tex.tFaceB.value = a.faceB; tex.tMat.value = a.mats; tex.tRoom.value = a.rooms; tex.tSign.value = a.signs;
   for (const [n, [slot, x, y, z]] of Object.entries(a.palette)) uPal.value[slot].set(x, y, z, METAL[n] ?? 0); accents.forEach((v, i) => uPal.value[44 + i].set(v[0], v[1], v[2], 0)); town.arm(a);
+  setRubble({ get all() { return town.live.ruins.all; }, height: (x, z) => town.live.ruins.height(x, z) }); // not before there is a town.live: on a slow machine a crash asks earlier
   let q = c.quality; const mid = new THREE.Vector2(), half = new THREE.Vector2();
   return {
     object: root,
