@@ -22,6 +22,7 @@ import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
 import type { Lobby } from './boot/lobby.ts';
 import { sure } from './boot/net.ts';
+import { Echo } from './boot/echo.ts';
 import { Pacer } from './boot/pacer.ts';
 import { poster } from './boot/poster.ts';
 import { COST, Pulse } from './boot/pulse.ts';
@@ -251,9 +252,9 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Frame ────────────────────────────────────────────────────────────────────────────────────
   private loop = (): void => {
-    if (this.frozen || this.raf || document.hidden) return; this.pacer.start(performance.now());
+    if (this.frozen || this.raf || document.hidden) return; this.pacer.start(performance.now()); if (!isWebKit()) this.echo ??= new Echo(this.engine.renderer.getContext() as WebGL2RenderingContext); // Safari sends no more than its card takes, and a question to it holds up the page
     const f = (t: number) => {
-      this.raf = requestAnimationFrame(f); const t0 = performance.now(), P = this.pacer, step = P.tick(t, this.lazy); display.tick(P.raw); if (!step || this.clip) return; const { ms } = P, playing = this.state === 'flight' || this.state === 'crash' || this.state === 'tour';
+      this.raf = requestAnimationFrame(f); const t0 = performance.now(), P = this.pacer, step = P.tick(t, this.lazy, !this.clip && !!this.echo?.full(t)); display.tick(P.raw); if (!step || this.clip) return; const { ms } = P, playing = this.state === 'flight' || this.state === 'crash' || this.state === 'tour';
       this.pulse.note(this.was, ms, P.goal, this.own, this.hit, this.stage.work.did); this.gone = ms; this.beats[this.nth++ & 7] = ms; this.beat = Math.max(P.goal, third(this.beats)); if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
       if (playing) P.judge(this.was, this.own, this.engine.hold, this.engine.governor.helpless); this.engine.adapt(ms, this.own, playing, P.goal); this.frame(Math.min(0.1, step / 1000)); this.own = performance.now() - t0; // frames with work in them do not count, see Engine.hold
     };
@@ -261,7 +262,7 @@ export class Game implements GameHost, ReplayHost {
   };
   /** Which part of a run this is, for whoever compares pictures of the same kind. */
   private part(): string { const p = this.s?.sim.phase; return this.state === 'home' || this.state === 'invoice' || this.state === 'tour' ? this.state : p === 'entry' || p === 'approach' ? p : p === 'crash' || p === 'settled' ? 'crash' : 'orbit'; }
-  private readonly pacer = new Pacer(PHONE); private nth = 0; /** For the performance report: which part of a run the last picture belonged to, and seconds since the hit. */ private readonly pulse = new Pulse(); private was = 'home'; private hit = -1; /** When somebody last touched the page. */ private felt = 0;
+  private readonly pacer = new Pacer(PHONE); private echo?: Echo; private nth = 0; /** For the performance report: which part of a run the last picture belonged to, and seconds since the hit. */ private readonly pulse = new Pulse(); private was = 'home'; private hit = -1; /** When somebody last touched the page. */ private felt = 0;
   /** On a phone every picture is warmth, and a warm phone gets slow. Where nobody plays, half as many do: behind the bill, and behind the menu once it has not been touched for a while. */
   private get lazy(): boolean { return !this.clip && (this.state === 'invoice' || (this.state === 'home' && performance.now() - this.felt > 20_000)); }
   /** How much may be done behind this picture. */

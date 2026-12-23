@@ -78,4 +78,4 @@ export function thumbs(c: Ctx, st: Stage, f: HudFrame, gauge: Cockpit, stuck: bo
   c.restore();
 }
 /** Where the thumbs are: nothing else goes there. */
-export function keepThumbs(st: Stage, f: HudFrame): void { const b = burnButton(st.W, st.H, f.inset), q = stickHome(st.W, st.H, f.inset); st.take(b.x - b.r - 4, b.y - b.r - 22, b.r * 2 + 8, b.r * 2 + 26); st.take(q.x - q.r - 4, q.y - q.r - 4, q.r * 2 + 8, q.r * 2 + 8); }
+export function keepThumbs(st: Stage, f: HudFrame): void { const b = burnButton(st.W, st.H, f.inset), q = stickHome(st.W, st.H, f.inset); const word = 20 + Math.max(20, 3.2 * st.q) * 0.8; /* above() */ st.take(b.x - b.r - 4, b.y - b.r - word, b.r * 2 + 8, b.r * 2 + word + 4); st.take(q.x - q.r - 4, q.y - q.r - word, q.r * 2 + 8, q.r * 2 + word + 4); }

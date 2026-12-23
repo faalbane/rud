@@ -35,7 +35,7 @@ export const worldOf = (sim: { phase: Phase; world: World }): World => (sim.phas
 
 export class Scout {
   /** Steps recorded. After `done`, state of the world exists for steps 0..n-1. */
-  n = 0; done = false; impact = -1; doom = -1; lunar = -1; /** Step at which the globe becomes a city. */ arrive = -1;
+  n = 0; done = false; impact = -1; /** Step at which the wreck was gone: sunk. */ lost = -1; doom = -1; lunar = -1; /** Step at which the globe becomes a city. */ arrive = -1;
   /** The place it came down in. Empty until then. */ layout: PlaceLayout;
   readonly pos = new Float32Array(LONGEST * 3); readonly vel = new Float32Array(LONGEST * 3); readonly scale = new Float32Array(LONGEST);
   readonly phases: { step: number; phase: Phase }[] = []; readonly falls = new Map<number, Fall>(); readonly moments: Moment[] = [];
@@ -43,7 +43,7 @@ export class Scout {
   readonly ring: number[] = []; ringFrom = -1;
   /** Where smoke and dust will come from: x, y, z, radius, step. */
   readonly dirt: number[] = [];
-  private bills: { step: number; add: number; x: number; y: number; z: number }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
+  private bills: { step: number; add: number; x: number; y: number; z: number; /** Part of a house: its bill is written at its middle, whatever broke. */ house: boolean }[] = []; private raw: Moment[] = []; private cars: { step: number; x: number; z: number }[] = []; /** Waves on their way: the vehicle in front, how many. */ private leads = new Map<number, number>(); private sim: RecordingSim | null; private last = 0;
 
   constructor(from: Start | PlaceLayout, private frames: readonly InputFrame[]) { const sim = (this.sim = createSim(from)); this.layout = sim.layout; this.last = frames.length * INPUT_EVERY + 1200; }
 
@@ -58,7 +58,7 @@ export class Scout {
   private tick(): void {
     const sim = this.sim!, k = this.n * 3, R = sim.rocket; this.scale[this.n] = sim.timeScale; for (let i = 0; i < 3; i++) { this.pos[k + i] = R.pos[i]; this.vel[k + i] = R.vel[i]; }
     this.n++; sim.tick(replayInput(this.frames, sim.step)); for (const e of sim.drain()) this.note(e, sim);
-    if (this.impact < 0 && sim.sinceImpact >= 0) this.impact = this.n; if (this.doom < 0 && sim.doom) this.doom = this.n;
+    if (this.impact < 0 && sim.sinceImpact >= 0) this.impact = this.n; if (this.impact >= 0 && this.lost < 0 && !sim.rocket.live) this.lost = this.n; if (this.doom < 0 && sim.doom) this.doom = this.n;
     if (this.n % PATH === 0) for (const c of sim.clusters) if (!c.done) { const f = this.falls.get(c.id); if (f) f.path.push(c.pos[0], c.pos[1], c.pos[2]); }
     if (this.impact >= 0 && this.ring.length < 9000) for (const b of sim.bodies) if (b.kind === 'ring' && !b.hidden && !b.asleep) { if (this.ringFrom < 0) this.ringFrom = this.n; this.ring.push(b.pos[0], b.pos[1], b.pos[2]); }
     if (sim.phase === 'settled' || this.n >= Math.min(LONGEST, this.last)) { this.done = true; this.wrapUp(); this.dispose(); }
@@ -84,7 +84,7 @@ export class Scout {
       case 'orbitalHit': add('orbital', e.pos, 22, 3.5 + Math.min(4, Math.log10(1 + e.energy / 1e8)), e.id); break;
       case 'silo': if (e.state === 'launch') add('launch', e.pos, 30, 24); break;
       case 'slam': if (e.strength > 0.45) add('slam', e.pos, 16, 1 + e.strength * 1.6); break;
-      case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2] }); break;
+      case 'damage': if (e.key[0] !== 'b' || e.key === 'b:ship') this.bills.push({ step, add: e.add, x: e.pos[0], y: e.pos[1], z: e.pos[2], house: e.key[0] === 's' }); break;
     }
   }
 
@@ -108,11 +108,11 @@ export class Scout {
     this.raw.sort((a, b) => b.weight - a.weight); const must = (m: Moment) => m.kind === 'impact' || m.kind === 'moon' || m.kind === 'core' || m.kind === 'launch'; for (const m of this.raw) if (must(m) || !this.moments.some((q) => q.world === m.world && (Math.abs(q.step - m.step) < 26 || (Math.abs(q.step - m.step) < 60 && Math.hypot(q.pos[0] - m.pos[0], q.pos[2] - m.pos[2]) < 45)))) this.moments.push(m);
   }
 
-  /** Metres the rocket or the wreck covers between two steps. */
-  travel(from: number, to: number): number { let d = 0; const P = this.pos; for (let i = Math.max(1, from); i < Math.min(to, this.n); i++) { const k = i * 3; d += Math.min(12, Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2], P[k + 2] - P[k - 1])); } return d; }
+  /** Metres the rocket or the wreck covers between two steps; on its way to the bottom of the sea nobody sees it move. */
+  travel(from: number, to: number): number { let d = 0; const P = this.pos; for (let i = Math.max(1, from); i < Math.min(to, this.n, this.lost < 0 ? 1e9 : this.lost); i++) { const k = i * 3; d += Math.min(12, Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2], P[k + 2] - P[k - 1])); } return d; }
   /** The spot in the street where most money is lost between two steps, null if nothing much is. */
   dearest(from: number, to: number): { step: number; pos: Vec3 } | null {
-    const B = this.bills.filter((b) => b.step >= from + 14 && b.step < to - 14 && b.y < 30).sort((a, b) => b.add - a.add).slice(0, 40); let best = 3e6, at = -1; B.forEach((b, i) => { let v = 0; for (const q of B) if (Math.hypot(q.x - b.x, q.z - b.z) < 26) v += q.add; if (v > best) { best = v; at = i; } }); return at < 0 ? null : { step: B[at].step, pos: [B[at].x, 2.6, B[at].z] };
+    const B = this.bills.filter((b) => b.step >= from + 14 && b.step < to - 14 && b.y < 30 && !b.house).sort((a, b) => b.add - a.add).slice(0, 40); let best = 6e5, at = -1; B.forEach((b, i) => { let v = 0; for (const q of B) if (Math.hypot(q.x - b.x, q.z - b.z) < 26) v += q.add; if (v > best) { best = v; at = i; } }); return at < 0 ? null : { step: B[at].step, pos: [B[at].x, 2.6, B[at].z] };
   }
   /** Between two steps: where the `len` steps begin in which most gets broken, and the wreck is on its way. */
   busiest(from: number, to: number, len: number): number {

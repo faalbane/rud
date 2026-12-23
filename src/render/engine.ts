@@ -4,7 +4,7 @@ import { askable } from '../boot/driver.ts';
 import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
-import { Builder, encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight, type Work } from './light/index.ts';
+import { Builder, encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, shaded, Shadows, town, TownLight, type Work } from './light/index.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
@@ -116,8 +116,8 @@ export class Engine {
       this.governor.limit(px > 1 ? Math.max(0.7, 1 / px) : 0.8);
       w = Math.round(this.cssW * out); h = Math.round(this.cssH * out); scale = (px / out) * this.governor.scale;
     }
+    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)), fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale)); if (spec.direct) { w = iw; h = ih; }
     r.setPixelRatio(1); if (this.canvas.width !== w || this.canvas.height !== h) r.setSize(w, h, false);
-    const iw = Math.max(2, Math.round(w * scale)), ih = Math.max(2, Math.round(h * scale)), fw = Math.max(1, Math.round(iw * spec.fxScale)), fh = Math.max(1, Math.round(ih * spec.fxScale));
     drop(this.hdr); drop(this.fx); this.hdr = sceneTarget(iw, ih, spec.msaa); this.fx = fxTarget(fw, fh);
     DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = this.hdr.depthTexture;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h); { const M = this.chain.mats; this.chain.ask(M.small, M.final, M[this.chain.last], this.mirrors.material); }
@@ -145,7 +145,7 @@ export class Engine {
     near.alone = false; const toShip = c.distanceTo(ship); if (!this.renderer.shadowMap.enabled) { near.r = far.r = 0; return; }
     if (f.sim.world !== 'city') { near.at.copy(ship); near.r = Math.min(Math.max(20, toShip * 0.55), 60); far.r = 0; if (f.sim.world === 'moon') { far.at.copy(ship); far.r = 380; } return; }
     const d = Math.max(4, c.distanceTo(f.focus)), up = THREE.MathUtils.smoothstep(c.y, 20, 130), low = Math.min(d, 160); camera.getWorldDirection(fwd);
-    if (c.y > 130 && toShip < 130 && ship.y > 90) { near.at.copy(ship); near.r = 20; near.alone = ship.y > (this.quality.tier === 'low' ? 90 : town.top + 20); } else { near.r = Math.min(280, Math.max(24, 0.35 * THREE.MathUtils.lerp(low, d, up) + 14)); near.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(near.r * 0.8, d, up)); near.at.y = Math.max(0, Math.min(near.at.y, 60)); }
+    if (c.y > 130 && toShip < 130 && ship.y > 90) { near.at.copy(ship); near.r = 20; near.alone = !shaded(f.sim.layout.structures, ship, near.r); } else { near.r = Math.min(280, Math.max(24, 0.35 * THREE.MathUtils.lerp(low, d, up) + 14)); near.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(near.r * 0.8, d, up)); near.at.y = Math.max(0, Math.min(near.at.y, 60)); }
     far.r = Math.min(960, Math.max(150, near.r * 4, c.y * 1.25 + 160)); if (far.r > 700) far.at.set(town.x, 20, town.z); else { far.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(far.r * 0.6, d, up)); far.at.y = 20; }
   }
 

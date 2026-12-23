@@ -41,10 +41,10 @@ export class Pacer {
   /** The parts of a run in which that is so. */
   get halves(): string[] { return [...this.habits].filter(([, h]) => h.half).map(([k]) => k); }
 
-  /** The display wants a picture, at t (ms). Returns by how many ms the world moves on in it; 0 = this one is left out. lazy: nobody plays, half as many will do. */
-  tick(t: number, lazy = false): number {
+  /** The display wants a picture, at t (ms). Returns by how many ms the world moves on in it; 0 = this one is left out. lazy: nobody plays, half as many will do. full: the card has enough to do (boot/echo.ts). */
+  tick(t: number, lazy = false, full = false): number {
     this.raw = t - this.heard; this.heard = t; if (this.raw > 0) this.hear(this.raw); const B = this.beat, ms = t - this.then;
-    let n = this.gentle && B < 10.5 ? Math.max(1, Math.round(16 / B)) : 1; if (this.half && B * n < 20) n *= 2; if (lazy && this.gentle) n = Math.max(n, Math.round(33 / B)); if (ms <= 0 || ms < (n > 1 ? n - 0.25 : 0.35) * B) return 0;
+    let n = this.gentle && B < 10.5 ? Math.max(1, Math.round(16 / B)) : 1; if (this.half && B * n < 20) n *= 2; if (lazy && this.gentle) n = Math.max(n, Math.round(33 / B)); if (full || ms <= 0 || ms < (n > 1 ? n - 0.25 : 0.35) * B) return 0;
     this.then = t; this.ms = ms; this.goal = n * B; return this.even(ms);
   }
   /** Whole beats, as long as that is what it was. */

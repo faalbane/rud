@@ -20,6 +20,8 @@ export const CONE = rad(62);
 const AZ = [0, 12, -12, 25, -25, 38, -38, 50, -50, 61, -61].map(rad), EL = [0.1, 0.19, 0.32, 0.5, -0.22, 0.8], TRAILS = 3, ROUND = AZ.length * EL.length + TRAILS;
 /** The same for the picture of the hit. */
 const FRONT = [52, -52, 42, -42, 61, -61, 30, -30, 16, -16, 4, -4].map(rad);
+/** Every place from which the hit could be seen: what is wrong with it before anybody has looked at the town, metres, height, side. The best first: then most of the others need no looking at all, in the one frame that has the most to do anyway. */
+const STANDS = [27, 32, 23, 40, 52].flatMap((d) => [0.16, 0.32, 0.03, 0.52, -0.12].flatMap((el) => FRONT.map((az) => [Math.abs(Math.abs(az) - rad(52)) * 0.8 + Math.abs(el - 0.18) * 0.7 + Math.abs(d - 27) * 0.016, d, el, az] as const))).sort((a, b) => a[0] - b[0]);
 /** Metres: nearest, furthest, and how low the lens may go. */
 const NEAR = 10, FAR = 34, FLOOR = 1.35;
 /** Over a mound a good bit higher: from a metre above it, broken floor fills half of the picture. */
@@ -47,7 +49,7 @@ export class Crash {
 
   /** First contact. `from` = where the camera is now, behind the ship. If there is a good place beside it, the picture jumps there in the very frame of the hit. */
   begin(S: Scene, s: Subject, vel: Vec3, from: Rig, hit: readonly number[] = s.p.toArray()): void {
-    const h = Math.hypot(vel[0], vel[2]), l = Math.hypot(vel[0], vel[1], vel[2]) || 1; this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : s.yaw; this.since = this.dead = this.kick = this.hush = this.rested = this.fars = this.i = this.clock = this.blind = this.stuck = this.gap = this.idle = 0; this.hands = 9; this.axis.set(0, 0, 0); this.lag.set(0, 0, 0); this.best = 9; this.far = null; this.size = SHIP.LENGTH; this.hot = null; for (const q of this.interests) q.until = -1; for (const q of this.spots) q.v = 0;
+    const h = Math.hypot(vel[0], vel[2]), l = Math.hypot(vel[0], vel[1], vel[2]) || 1; this.heading = h > 5 ? Math.atan2(-vel[0], -vel[2]) : s.yaw; this.vain = this.since = this.dead = this.kick = this.hush = this.rested = this.fars = this.i = this.clock = this.blind = this.stuck = this.gap = this.idle = 0; this.hands = 9; this.axis.set(0, 0, 0); this.lag.set(0, 0, 0); this.best = 9; this.far = null; this.size = SHIP.LENGTH; this.hot = null; for (const q of this.interests) q.until = -1; for (const q of this.spots) q.v = 0;
     this.T.fromArray(hit); if (this.T.distanceTo(s.p) > 60) this.T.copy(s.p); this.T.y += 1; /* the hole, not the wreck: with two steps between two pictures that one is 15 m inside the house already */ this.V.set(0, 0, 0); this.lead.set(0, 0, 0); this.hub.jump(this.T); this.aim.jump(this.T); this.dodge.jump(this.a.set(0, 0, 0)); this.sway.jump(this.a); this.pullY.jump(0); this.pullP.jump(0); this.stage.copy(s.p); this.fov.jump(68); this.was.copy(from.p); this.trailN = 0; for (let k = 0; k < TRAIL; k++) this.mark(s.p.x - (vel[0] / l) * STEP * (TRAIL - k), s.p.y - (vel[1] / l) * STEP * (TRAIL - k), s.p.z - (vel[2] / l) * STEP * (TRAIL - k));
     this.polar(from.p); this.radius = this.length(S.aspect, 58); this.wantR = Math.min(this.r.x, 40); this.wantAz = this.az.x; this.wantEl = this.el.x; this.calm = 9; S.street.survey(S.sim.layout, S.sim, s.p.x, s.p.z, 60); this.score = 1; this.spot.copy(this.T); this.posed = this.impact(S, vel); if (this.posed) { this.jump('contact'); this.leap = true; }
   }
@@ -56,16 +58,28 @@ export class Crash {
    * one sees where the wreck will fall. No such place: then the seat behind the ship, which has just flown through there, stays.
    */
   private impact(S: Scene, vel: Vec3): boolean {
-    const { sim, probe, street, aspect } = S, T = this.T, P = this.a, H = this.b, sun = LIGHT.uSunDir.value, l = Math.hypot(vel[0], vel[1], vel[2]) || 1, ux = vel[0] / l, uy = vel[1] / l, uz = vel[2] / l; let best = 2.6; H.set(T.x + ux * 5, T.y + uy * 5, T.z + uz * 5);
-    const gap = (x: number, y: number, z: number) => (1 - probe.ray(sim, P.x, P.y, P.z, x, y, z)) * Math.hypot(x - P.x, y - P.y, z - P.z), seen = (k: number) => gap(T.x - ux * k, T.y - uy * k, T.z - uz * k) < 2.5;
-    for (const d of [27, 32, 23, 40, 52]) for (const el of [0.16, 0.32, 0.03, 0.52, -0.12]) for (const az of FRONT) {
-      let c = Math.abs(Math.abs(az) - rad(52)) * 0.8 + Math.abs(el - 0.18) * 0.7 + Math.abs(d - 27) * 0.016; if (c >= best) continue; const a = this.heading + az, k = Math.cos(el) * d; P.set(T.x + Math.sin(a) * k, T.y + Math.sin(el) * d, T.z + Math.cos(a) * k); const g = probe.ground(P.x, P.z) + 1.6; if (P.y < g) { c += (g - P.y) * 0.02; P.y = g; }
-      if (probe.roof(sim, P.x, P.y, P.z, 4) > -Infinity || street.top(P.x, P.y, P.z, 1.2) > -Infinity || !seen(8) || !seen(3)) continue;
-      if (probe.roof(sim, P.x, P.y, P.z, 8) > -Infinity) c += 0.5; c += clamp(gap(H.x, H.y, H.z) - 7, 0, 6) * 0.35; if (c >= best) continue; // the hole is on our side of the house, not behind the edge of its roof
-      c += street.between(P, T) * 0.7 + street.corner(P, T, Math.tan(rad(29)) * aspect) * 0.35 + (Math.sin(a) * sun.x + Math.cos(a) * sun.z) * -0.2 + (gap(T.x + Math.sin(this.heading) * 9, 1.5, T.z + Math.cos(this.heading) * 9) < 2.5 ? 0 : 0.3); if (c >= best) continue;
-      c += Math.max(0, walled(sim, probe, P, T, 58, aspect, 25) - 0.07) * 5; if (c >= best) continue; c += Math.max(0, walled(sim, probe, P, T, 58, aspect, d + 40, true) - 0.27) * 2.5; if (c < best) { best = c; this.wantAz = az; this.wantEl = Math.asin(clamp((P.y - T.y) / d, -1, 1)); this.wantR = d; }
-    }
+    const l = Math.hypot(vel[0], vel[1], vel[2]) || 1, u = this.d.set(vel[0] / l, vel[1] / l, vel[2] / l), A = this.ahead; let best = 2.6; const take = (k: number): void => { const c = this.judge(S, k, this.T, this.heading, u, best); if (c < best) { best = c; this.wantAz = STANDS[k][3]; this.wantEl = this.stand; this.wantR = STANDS[k][1]; } };
+    if (A.at.distanceTo(this.T) < 14 && A.k > 40) for (const q of A.top) take(q.k); A.k = 0; A.top.length = 0; A.at.set(0, -1e6, 0); // looked for on the way down: only to be judged again, the hit was a few metres beside where it was expected
+    if (best >= 2.6) for (let k = 0; k < STANDS.length && STANDS[k][0] < best; k++) take(k);
     this.i = 0; if (best < 2.6) this.score = 1; return best < 2.6;
+  }
+  /** What is wrong with watching a hit at T, flown in along u, from stand k; 9 = impossible, and once it is worse than `most` nobody asks any further. The angle above the hole, which the ground may have lifted, stays in `stand`. */
+  private judge(S: Scene, k: number, T: THREE.Vector3, heading: number, u: THREE.Vector3, most: number): number {
+    const { sim, probe, street, aspect } = S, P = this.a, H = this.b, sun = LIGHT.uSunDir.value, [flaw, d, el, az] = STANDS[k], a = heading + az, r = Math.cos(el) * d; let c = flaw; if (c >= most) return 9; H.set(T.x + u.x * 5, T.y + u.y * 5, T.z + u.z * 5);
+    const gap = (x: number, y: number, z: number) => (1 - probe.ray(sim, P.x, P.y, P.z, x, y, z)) * Math.hypot(x - P.x, y - P.y, z - P.z), seen = (k: number) => gap(T.x - u.x * k, T.y - u.y * k, T.z - u.z * k) < 2.5;
+    P.set(T.x + Math.sin(a) * r, T.y + Math.sin(el) * d, T.z + Math.cos(a) * r); const g = probe.ground(P.x, P.z) + 1.6; if (P.y < g) { c += (g - P.y) * 0.02; P.y = g; } this.stand = Math.asin(clamp((P.y - T.y) / d, -1, 1));
+    if (probe.roof(sim, P.x, P.y, P.z, 4) > -Infinity || street.top(P.x, P.y, P.z, 1.2) > -Infinity || !seen(8) || !seen(3)) return 9;
+    if (probe.roof(sim, P.x, P.y, P.z, 8) > -Infinity) c += 0.5; c += clamp(gap(H.x, H.y, H.z) - 7, 0, 6) * 0.35; if (c >= most) return 9; // the hole is on our side of the house, not behind the edge of its roof
+    c += street.between(P, T) * 0.7 + street.corner(P, T, Math.tan(rad(29)) * aspect) * 0.35 + (Math.sin(a) * sun.x + Math.cos(a) * sun.z) * -0.2 + (gap(T.x + Math.sin(heading) * 9, 1.5, T.z + Math.cos(heading) * 9) < 2.5 ? 0 : 0.3); if (c >= most) return 9;
+    c += Math.max(0, walled(sim, probe, P, T, 58, aspect, 25, false, (most - c) / 5 + 0.07) - 0.07) * 5; if (c >= most) return 9; return c + Math.max(0, walled(sim, probe, P, T, 58, aspect, d + 40, true, (most - c) / 2.5 + 0.27) - 0.27) * 2.5;
+  }
+  private stand = 0; private vain = 0;
+  /** What is known of the hit before it happens: where, how many of the stands have been looked at, the best few of them. */
+  private readonly ahead = { at: new THREE.Vector3(0, -1e6, 0), k: 0, top: [] as { k: number; c: number }[], u: new THREE.Vector3() };
+  /** A few tenths of a second before the hit one knows where it will be. The place to see it from is looked for now, a little in every picture: the frame of the hit has enough to do. */
+  expect(S: Scene, at: THREE.Vector3, along: THREE.Vector3): void {
+    const A = this.ahead; if (A.at.distanceTo(at) > 11 || A.u.dot(along) < 0.985) { A.at.copy(at); A.u.copy(along); A.k = 0; A.top.length = 0; S.street.survey(S.sim.layout, S.sim, at.x, at.z, 60); }
+    const h = Math.hypot(along.x, along.z), heading = h > 0.02 ? Math.atan2(-along.x, -along.z) : this.heading, t = performance.now(); while (A.k < STANDS.length && performance.now() - t < 0.9) { const k = A.k++, worst = A.top.length < 5 ? 2.6 : A.top[4].c, c = this.judge(S, k, A.at, heading, A.u, worst); if (c < worst) { A.top.push({ k, c }); A.top.sort((x, y) => x.c - y.c); if (A.top.length > 5) A.top.length = 5; } }
   }
   /** The camera starts in the middle of a crash (films, a scene that is already over): stand in the best place at once. */
   enter(S: Scene, s: Subject, heading: number): void { this.begin(S, s, [-Math.sin(heading) * 10, 0, -Math.cos(heading) * 10], this.rig); this.posed = false; this.V.copy(s.v); this.lead.copy(s.v); this.since = 9; this.size = 9; this.radius = this.length(S.aspect, 58); this.i = 0; this.calm = 9; this.choose(S, ROUND); this.jump('enter'); this.leap = true; }
@@ -134,7 +148,7 @@ export class Crash {
   // ── Choosing ──
   private think(S: Scene, dt: number): void {
     const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) { this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); if (this.gap < 3 && this.since > 0.16) this.wantR = damp(this.wantR, Math.max(NEAR + 3, this.radius), 3.4, dt); } else { this.idle = this.V.lengthSq() < 4 ? this.idle + dt : 0; if (this.idle > 0.8) { if (Math.abs(this.wantAz) > rad(48)) this.side = -Math.sign(this.wantAz); this.wantAz += this.side * rad(6) * dt; } // it lies still: walk around it
-      this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / 0.12)))); }
+      this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / (this.score < 1 && this.blind === 0 ? 0.24 : 0.12) /* it stands well: no hurry */)))); }
     const l = W.distanceTo(T), gap = (this.gap = (1 - probe.ray(sim, W.x, W.y, W.z, T.x, T.y, T.z)) * l); this.blind = gap > 3 ? this.blind + dt : Math.max(0, this.blind - 4 * dt);
     if (this.far) { this.move = false; if ((this.far.t += dt) > this.far.dur || (this.hands === 0 && this.far.t > 0.45 && this.far.dur < 9)) { /* whoever takes the wheel gets the wreck back at once */ this.far = null; this.rested = this.calm = 0; this.cut = true; this.why = 'back'; } return; }
     if (this.move) { this.move = false; this.hub.jump(T); street.survey(sim.layout, sim, T.x, T.z, 48); this.i = 0; this.wantAz = this.az.x; this.choose(S, ROUND); if (this.score < 8) this.jump('next'); return; }
@@ -181,7 +195,7 @@ export class Crash {
     const q = this.hot; if (q) { const A = Math.atan2(T.x - P.x, T.z - P.z), B = Math.atan2(q.at.x - P.x, q.at.z - P.z); cost += (smooth(Math.abs(wrap(A - B)), rad(16), rad(62)) - 0.5) * 0.9 * Math.min(1, this.hotW); }
     // Seen end on it is an egg, from the side it is a rocket. And the roof of a lorry is not what the lower third of the picture is for.
     if (!first) { const X = this.axis, d = this.c.copy(P).sub(L).normalize(), end = X.x * d.x + X.y * d.y + X.z * d.z; cost += end * end * 0.75 * (1 - smooth(fast, 8, 30)); } if (cost > this.best) return 9; for (const k of [4, 9]) { const h = rubbleTop(P.x + bx * k, P.z + bz * k); if (h > 0.8) cost += 0.5 * smooth(4.2 - P.y + h, 0, 3); } /* nor for the slab right before the lens */ cost += Math.max(0, street.cover(P, L, Math.tan(rad(29)) * S.aspect, Math.tan(rad(29))) - 0.05) * 3;
-    if (cost > this.best) return 9; cost += Math.max(0, walled(sim, probe, P, L, 58, S.aspect, 13) - 0.07) * (S.aspect < 1 ? 2.4 : 1.7); if (cost > this.best) return 9;
+    if (cost > this.best) return 9; { const k = S.aspect < 1 ? 2.4 : 1.7; cost += Math.max(0, walled(sim, probe, P, L, 58, S.aspect, 13, false, (this.best - cost) / k + 0.07) - 0.07) * k; } if (cost > this.best) return 9;
     return cost + this.danger(sim, probe, P);
   }
   /** Is something large coming down on this spot? */
@@ -194,12 +208,12 @@ export class Crash {
   /** Whatever comes at the lens: lean out of its way, over cars, beside everything else. The nearer it passes, the better the picture, so not a metre more than needed. Walls push too, from two metres on. */
   private lean(S: Scene, dt: number, rate: number, E: THREE.Vector3): void {
     const { sim, probe } = S, D = this.b.set(0, 0, 0), ev = this.hub.v; for (const b of sim.bodies) {
-      if (b.hidden || b.asleep || b.kind === 'rocket') continue; const x = b.pos[0] - E.x, y = b.pos[1] - E.y, z = b.pos[2] - E.z, d2 = x * x + y * y + z * z; if (d2 > 1600) continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, s2 = u * u + v * v + w * w, need = Math.max(b.hx, b.hy) + b.hz * 0.45 + 1.2; if (s2 < 9 && d2 > need * need) continue;
+      const x = b.pos[0] - E.x, y = b.pos[1] - E.y, z = b.pos[2] - E.z, d2 = x * x + y * y + z * z; if (d2 > 1600 || b.hidden || b.asleep || b.kind === 'rocket') continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, s2 = u * u + v * v + w * w, need = Math.max(b.hx, b.hy) + b.hz * 0.45 + 1.2; if (s2 < 9 && d2 > need * need) continue;
       const t = clamp(-(x * u + y * v + z * w) / Math.max(s2, 1e-3), 0, 0.5), mx = x + u * t, my = y + v * t, mz = z + w * t, m = Math.hypot(mx, my, mz); if (m > need) continue; const k = ((need - m) * (1 - t)) / Math.max(m, 0.3); D.x -= mx * k; D.z -= mz * k; D.y += b.pos[1] < E.y + 0.5 ? (need - m) * (1 - t) : -my * k * 0.3;
     }
     if (sim.rocket.live && this.since > 0.9 && !this.far) { // and what hangs between the lens and the wreck for longer than a blink: look past it
-      const T = this.T, X = T.x - E.x, Y = T.y - E.y, Z = T.z - E.z, L2 = X * X + Y * Y + Z * Z; for (const b of sim.bodies) {
-        if (b.hidden || b.kind === 'rocket') continue; const r = (Math.max(b.hx, b.hy) + b.hz) * 0.5; if (r < 0.7) continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, x = b.pos[0] - E.x + u * 0.15, y = b.pos[1] - E.y + v * 0.15, z = b.pos[2] - E.z + w * 0.15, t = (x * X + y * Y + z * Z) / L2; if (t < 0.08 || t > 0.8) continue;
+      const T = this.T, X = T.x - E.x, Y = T.y - E.y, Z = T.z - E.z, L2 = X * X + Y * Y + Z * Z, reach = (Math.sqrt(L2) + 12) ** 2; for (const b of sim.bodies) {
+        const far = (b.pos[0] - E.x) ** 2 + (b.pos[2] - E.z) ** 2; if (far > reach || b.hidden || b.kind === 'rocket') continue; const r = (Math.max(b.hx, b.hy) + b.hz) * 0.5; if (r < 0.7) continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, x = b.pos[0] - E.x + u * 0.15, y = b.pos[1] - E.y + v * 0.15, z = b.pos[2] - E.z + w * 0.15, t = (x * X + y * Y + z * Z) / L2; if (t < 0.08 || t > 0.8) continue;
         const px = x - X * t, py = y - Y * t, pz = z - Z * t, m = Math.hypot(px, py, pz), need = r + 0.8 + 2.4 * t; if (m >= need) continue; const k = (Math.min(5, (need - m) / (1 - t)) / Math.max(m, 0.4)) * (1 - smooth(Math.hypot(u, v, w), 14, 34)); D.x -= px * k; D.z -= pz * k; D.y -= py * k * (py < 0 ? 0.8 : 0.25);
       }
     }
@@ -214,7 +228,7 @@ export class Crash {
     const { sim, probe } = S, W = this.was, D = this.d, L = this.lag, floor = (p: THREE.Vector3) => { p.y = Math.max(p.y, probe.ground(p.x, p.z) + FLOOR + over(p.x, p.z)); }, free = (p: THREE.Vector3, m = 0.6) => probe.roof(sim, p.x, p.y, p.z, m) === -Infinity && !S.street.leaves(p.x, p.y, p.z, m * 0.5);
     if (this.cut) { L.set(0, 0, 0); floor(E); if (free(E)) return; } const caught = !free(W, 0.3), open = (p: THREE.Vector3) => free(p) && (caught || probe.ray(sim, W.x, W.y, W.z, p.x, p.y, p.z) >= 1);
     if (!this.cut) { L.multiplyScalar(Math.exp(-7 * dt)); const x = E.x + L.x, y = E.y + L.y, z = E.z + L.z; for (let i = 0; i < 5; i++) { D.set(i === 1 || i === 4 ? W.x : x, i === 3 ? W.y : y, i === 2 || i === 4 ? W.z : z); floor(D); if (open(D)) { L.copy(D).sub(E); E.copy(D); this.stuck = L.lengthSq() > 9 && i > 0 ? this.stuck + dt : 0; if (this.stuck < 0.4 || this.calm < CALM || this.far) return; break; } if (i === 4) { this.stuck += dt; L.copy(W).sub(E); E.copy(W); } } }
-    if (caught || (this.stuck >= 0.4 && this.calm > CALM && !this.far)) { this.i = 0; this.choose(S, ROUND); if (this.score < 8) { this.jump(caught ? 'caught' : 'wall'); L.set(0, 0, 0); this.place(this.az.x, this.el.x, this.r.x, E); floor(E); if (free(E)) return; } } if (!caught && !this.cut) return;
+    if ((caught || (this.stuck >= 0.4 && this.calm > CALM && !this.far)) && this.clock > this.vain) { this.i = 0; this.choose(S, ROUND); if (this.score >= 8) this.vain = this.clock + 0.12; /* nowhere to go: no need to ask again in the very next picture */ if (this.score < 8) { this.jump(caught ? 'caught' : 'wall'); L.set(0, 0, 0); this.place(this.az.x, this.el.x, this.r.x, E); floor(E); if (free(E)) return; } } if (!caught && !this.cut) return;
     for (let k = 1; k <= 9; k++) { D.lerpVectors(E, this.T, k / 10); floor(D); if (free(D)) { L.copy(D).sub(E); E.copy(D); this.cut = true; this.calm = 0; return; } }
     const top = probe.roof(sim, E.x, E.y, E.z, 0.6); if (top < E.y + 30) E.y = top + 1;
   }

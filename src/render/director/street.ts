@@ -5,16 +5,16 @@ import { VEHICLES } from '../../sim/catalog.ts';
 import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
 import { Squares } from './squares.ts';
-import { crowns } from './trees.ts';
+import { crowns, wares } from './trees.ts';
 
 /** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
 const W = 9, MOST = 1400;
 export class Street {
   private a = new Float64Array(W * MOST); /** Boxes in the list. */ n = 0;
   private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number, tree = 0): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; A[k + 8] = tree; }
-  private crown = (x: number, z: number, r: number, lo: number, hi: number): void => this.put(x, z, 1, 0, r, r, lo, hi, 1);
-  /** Everything within R metres. except = body that is the subject of the picture. */
-  survey(L: PlaceLayout, sim: SimView, x: number, z: number, R: number, except = -1): void {
+  private crown = (x: number, z: number, r: number, lo: number, hi: number): void => this.put(x, z, 1, 0, r, r, lo, hi, 1); private ware = (x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number): void => this.put(x, z, c, s, hx, hz, lo, hi);
+  /** Everything within R metres. except = body that is the subject of the picture. small = kiosks, cabinets, hedges too: for a lens at the kerb. */
+  survey(L: PlaceLayout, sim: SimView, x: number, z: number, R: number, except = -1, small = false): void {
     this.n = 0; const near = (a: number, b: number) => Math.abs(a - x) < R && Math.abs(b - z) < R;
     for (const b of sim.bodies) if (!b.hidden && b.id !== except && b.kind !== 'rocket' && near(b.pos[0], b.pos[2])) {
       const q = b.quat, fx = 2 * (q[0] * q[2] + q[1] * q[3]), fz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]), l = Math.hypot(fx, fz), flat = l > 0.5, big = Math.max(b.hx, b.hz); // on its wheels or on its roof: a box along its length; standing on end: whatever fits
@@ -23,6 +23,7 @@ export class Street {
     if (this.of !== L) this.learn(L); const { cars, props } = this;
     for (let e = 0, n = cars!.near(x, z, x, z, R); e < n; e++) { const v = L.vehicles[cars!.list[e]]; if (sim.vehicleAwake[v.id]) continue; const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
     const grown = crowns(L, x, z, R, this.crown); for (let e = 0, n = props!.near(x, z, x, z, R); e < n; e++) { const p = L.props[props!.list[e]]; if (sim.propGone[p.id] || !near(p.x, p.z)) continue; const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
+    if (small) wares(L, x, z, R, this.ware);
   }
   /** Who may be where: parked cars and things on the pavement at their place, traffic all along its lane. */
   private of: PlaceLayout | null = null; private cars: Squares | null = null; private props: Squares | null = null;
@@ -30,10 +31,10 @@ export class Street {
     this.of = L; this.cars = new Squares(L.vehicles.length, (i, b) => { const v = L.vehicles[i], x = v.mode && v.axis === 0, z = v.mode && v.axis === 2; b[0] = x ? v.lo : v.x; b[2] = x ? v.hi : v.x; b[1] = z ? v.lo : v.z; b[3] = z ? v.hi : v.z; });
     this.props = new Squares(L.props.length, (i, b) => { const p = L.props[i]; b[0] = b[2] = p.x; b[1] = b[3] = p.z; });
   }
-  /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
+  /** Top of whatever contains the point, everything grown by m, trunks of trees too; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {
     const A = this.a; let top = -Infinity;
-    for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m || y < A[k + 6] - m) continue; const dx = x - A[k], dz = z - A[k + 1], c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
+    for (let i = 0, k = 0; i < this.n; i++, k += W) { if (y > A[k + 7] + m) continue; const dx = x - A[k], dz = z - A[k + 1]; if (y < A[k + 6] - m) { if (A[k + 8] && dx * dx + dz * dz < (0.4 + 0.6 * m) ** 2) top = Math.max(top, A[k + 7]); /* its trunk */ continue; } const c = A[k + 2], s = A[k + 3]; if (Math.abs(dx * c - dz * s) < A[k + 4] + m && Math.abs(dx * s + dz * c) < A[k + 5] + m) top = Math.max(top, A[k + 7]); }
     return top;
   }
   /** Length of the longest thing on wheels (or in pieces) that has its middle within r metres of the point; 5 if there is none. */

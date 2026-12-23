@@ -16,6 +16,8 @@ export interface PipelineSpec {
   megapixels: number;
   /** Ceiling on the megapixels of the canvas. It has the display's own pixels, or nearly: the last lens (post.ts) scales the shaded picture up to it, edges kept sharp. */
   output: number;
+  /** The canvas is exactly as large as the shaded picture and gets it from the first full-size pass; the browser scales it to the display. For small cards without anti-aliasing, shade between things, mirrors and a lens. */
+  direct?: boolean;
   msaa: number;
   /** FX buffer size relative to the scene buffer. */
   fxScale: number;
@@ -25,7 +27,7 @@ export interface PipelineSpec {
   mirror: number; town: number;
 }
 export const PIPELINE: Record<QualityTier, PipelineSpec> = {
-  low:    { megapixels: 1.25, output: 5.2, msaa: 0, fxScale: 0.5, shadowNear: 2, shadowFar: 8, mirror: 64,  town: 512 },
+  low:    { megapixels: 1.25, output: 5.2, direct: true, msaa: 0, fxScale: 0.5, shadowNear: 2, shadowFar: 8, mirror: 64,  town: 512 },
   medium: { megapixels: 1.75, output: 5.2, msaa: 4, fxScale: 0.5, shadowNear: 1, shadowFar: 4, mirror: 128, town: 768 },
   high:   { megapixels: 3.4,  output: 8.3, msaa: 4, fxScale: 0.5, shadowNear: 1, shadowFar: 3, mirror: 128, town: 1024 },
   ultra:  { megapixels: 8.3,  output: 8.3, msaa: 4, fxScale: 1,   shadowNear: 1, shadowFar: 2, mirror: 256, town: 1024 },

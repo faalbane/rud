@@ -36,12 +36,13 @@ const SELF = 5.5, OPEN = 3;
 const CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
 /** Programs the driver may be working on at the same time while somebody is looking: it has threads of its own, but so have the browser, the physics and whoever unpacks our files. */
 const MANY = Math.max(3, Math.min(6, CORES - 2));
-/** The same for Direct3D, whose compilers have precedence over everything else in the machine: left to themselves they take all cores but one for as long as they are at it, and then no file gets through to the page. */
-const FEW = Math.max(1, Math.min(8, CORES - 2));
+/** The same for Direct3D, whose compilers have precedence over everything else in the machine: left to themselves they take all cores but one for as long as they are at it, and then no file gets through to the page, and no picture is asked for.
+ * Longest standstill with four cores: two at a time 0.15 s, three 0.4, four 1.3, six 2.2 to 3. So half as many as there are cores. (More than four cores: never measured, there is no such machine to be had.) */
+const FEW = Math.max(1, Math.min(8, CORES >> 1));
 /** The driver hears of the programs before anything else is done for them. What shadows are drawn with can wait until everything one looks at has been asked for. */
 const ASK = 0.4, SHADE = 10;
-/** When the full edition of a surface has its turn, unless its material says when (userData.plain): at once where there are cores for the rest as well, else when the whole town stands. */
-const FULL = CORES >= 8 ? 1 : 19;
+/** When the full edition of a surface has its turn, unless its material says when (userData.plain): after everything a first dive needs. With eight cores that is still in orbit, with fewer not before the whole town stands (when). */
+const FULL = 19;
 /** From this rank on nothing is urgent, unless the picture waits for it: pause between two first draws, ms. */
 const IDLE = 20, CALM = 350;
 /** Seconds to go from which on the town matters more than the smoothest flight. */

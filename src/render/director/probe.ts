@@ -18,10 +18,10 @@ export interface Probe {
 /** Up on the globe there is nothing to bump into. */
 export const OPEN: Probe = { roof: () => -Infinity, ray: () => 1, ground: () => -Infinity };
 
-/** Share of a picture (seen from p towards `to`) that is a wall nearer than d metres: fifteen feelers through the frame. `steep`: a roof seen from above does not count, that is where the hole is. */
-export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.Vector3, fov: number, aspect: number, d: number, steep = false): number {
+/** Share of a picture (seen from p towards `to`) that is a wall nearer than d metres: fifteen feelers through the frame. `steep`: a roof seen from above does not count, that is where the hole is. `most`: more than that is too much anyway, nobody needs to know how much more. */
+export function walled(sim: SimView, probe: Probe, p: THREE.Vector3, to: THREE.Vector3, fov: number, aspect: number, d: number, steep = false, most = 1): number {
   let fx = to.x - p.x, fy = to.y - p.y, fz = to.z - p.z; const l = Math.hypot(fx, fy, fz) || 1; fx /= l; fy /= l; fz /= l; const h = Math.hypot(fx, fz) || 1e-3, rx = -fz / h, rz = fx / h, ux = -rz * fy, uy = h, uz = rx * fy, t = Math.tan((fov * Math.PI) / 360); let n = 0;
-  for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.4 * t * aspect, b = j * 0.62 * t, x = fx + rx * a + ux * b, y = fy + uy * b, z = fz + rz * a + uz * b, k = d / Math.hypot(x, y, z); const u = probe.ray(sim, p.x, p.y, p.z, p.x + x * k, p.y + y * k, p.z + z * k); if (u < 1 && (!steep || probe.roof(sim, p.x + x * (k * u + 0.5), p.y + y * (k * u + 0.5) + 2.5, p.z + z * (k * u + 0.5), 0.1) > -Infinity)) n++; }
+  for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.4 * t * aspect, b = j * 0.62 * t, x = fx + rx * a + ux * b, y = fy + uy * b, z = fz + rz * a + uz * b, k = d / Math.hypot(x, y, z); const u = probe.ray(sim, p.x, p.y, p.z, p.x + x * k, p.y + y * k, p.z + z * k); if (u < 1 && (!steep || probe.roof(sim, p.x + x * (k * u + 0.5), p.y + y * (k * u + 0.5) + 2.5, p.z + z * (k * u + 0.5), 0.1) > -Infinity) && ++n > most * 15) return n / 15; }
   return n / 15;
 }
 
