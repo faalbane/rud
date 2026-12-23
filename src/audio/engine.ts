@@ -160,11 +160,11 @@ class Engine {
   private impact(e: Ev<'impact'>, f: AudioFrame, now: number): void {
     const wet = e.surface === 'water', { mix } = this; this.score.stop(now); if (!wet && f.sim.place > 0 && f.sim.place < 240) this.score.rush(now, 0, RUSH); if (this.riser) { this.d.v.kill(this.riser, now, 0.004); this.riser = null; }
     this.crashT = 0; this.wreck.begin(e.pos, e.surface); mix.duck(now, 0.94, 0.3, 0.35, 0.8, 0.75);
-    // One blow, always the same size, and over it what was hit: the ship itself is steel, the house has windows, and a wall comes down after the rest.
+    // One blow, always the same size, and over it what was hit: the ship itself is steel, the house has windows, and a wall comes down after the rest. The tanks go up a fifth of a second later: two low blows at once eat each other.
     const { d } = this, m = wet ? null : e.surface === 'building' ? (this.wreck.material(e.pos, f.sim) ?? 'concrete') : e.surface === 'vehicle' ? 'steel' : 'asphalt', o = { bus: 'hero' as Bus, prio: 8 };
     d.one('impact', now, { ...o, gain: wet ? 0.8 : 1.12, prio: 9, rate: wet ? 0.86 : d.rnd(0.97, 1.03) });
     if (wet) d.one('splash', now, { ...o, gain: 1.2, delay: 0.01, rate: 0.9 });
-    else { d.one(d.pick('rend'), now, { ...o, gain: m === 'steel' ? 0.95 : 0.7, delay: 0.05, rate: d.rnd(0.92, 1.05) }); if (m !== 'asphalt') d.one('shatter', now, { ...o, gain: m === 'glass' ? 0.72 : 0.45, delay: 0.09, rate: d.rnd(0.92, 1.05) }); if (m !== 'steel') d.one('rubble', now, { ...o, gain: m === 'glass' ? 0.4 : 0.6, delay: 0.16, rate: d.rnd(0.9, 1.05) }); }
+    else { d.one(d.pick('boomL'), now, { ...o, gain: 0.8, delay: 0.19, rate: d.rnd(0.84, 0.94) }); d.one(d.pick('rend'), now, { ...o, gain: m === 'steel' ? 1.15 : 0.95, delay: 0.05, rate: d.rnd(0.86, 0.98) }); if (m !== 'asphalt') d.one('shatter', now, { ...o, gain: m === 'glass' ? 0.55 : 0.3, delay: 0.09, rate: d.rnd(0.92, 1.05) }); if (m !== 'steel') d.one('rubble', now, { ...o, gain: m === 'glass' ? 0.75 : 0.95, delay: 0.14, rate: d.rnd(0.84, 0.98) }); }
     // Whoever was still driving has just seen it.
     const cars = f.sim.layout.vehicles.filter((c) => c.mode === 1 && Math.hypot(c.z - e.pos[2], c.x - e.pos[0]) < 260); for (let i = 0; i < Math.min(3, cars.length); i++) this.d.one(this.d.pick('screech'), now, { gain: 0.3, rate: this.d.rnd(0.85, 1.25), pan: this.d.rnd(-0.8, 0.8), bus: 'near', delay: 0.5 + i * this.d.rnd(0.3, 0.55), prio: 2 });
   }

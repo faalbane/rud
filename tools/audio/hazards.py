@@ -1,5 +1,7 @@
 """What things are made of and what sets them off: materials, cars into cars, falling glass, fuel, TNT, the power station, and flying faster than your own noise."""
 from dsp import *
+from crash import warm
+from real import air, body, pile, rec
 from sfx import SFX, sfx
 
 
@@ -33,8 +35,8 @@ def mach():
 @sfx('sonic', db=1)
 def sonic():
     """The same thing heard from the street: the bang arrives after the rocket has gone, then every window in the canyon."""
-    n = secs(1.9); x = 0.9 * lp(shock(n, 1231, 0.1), 5200, 2) + 0.95 * boom(n, 1233, 3800, 130, 0.14, 0.24, 4) + 0.6 * sub(n, 95, 36, 0.14, 0.3, 2.4)
-    w = grains(n, 1234, 60, lambda r: (grit(np.exp(r.uniform(np.log(420), np.log(1900))), r.uniform(0.01, 0.03), r), r.lognormal(-0.8, 0.7)), False, lambda s: min(1, s / 0.1) * np.exp(-s / 0.4)); return fade(np.tanh(echoes(x + 0.4 * norm(w), [(0.13, 0.32, 2000), (0.27, 0.24, 1200), (0.46, 0.15, 700)])), 0, 0.2)
+    n = secs(1.9); x = pile(n, (crack(secs(0.06), 1231, 0.008, 6), 0, -7.7), (rec('cannon_hit_0', 0.616, tau=0.12, hold=0.04), 0, -0.3), (rec('mechanical_explosion', 0.77, tau=0.3, hold=0.08), 0.004, 2.6), (body(105, 40, 0.06, 0.1, 0.4, 2.6), 0, -4.6), (air(1.4, 0.24, 1233, 64, 320), 0, 0.6), (rec('bfh1_glass_falling_02', 0.8, tau=0.5), 0.12, -8))
+    return fade(np.tanh(echoes(warm(x, 1.6), [(0.13, 0.205, 2000), (0.27, 0.144, 1200), (0.46, 0.093, 700)])), 0, 0.3)
 
 
 # ───────────────────────────── materials ─────────────────────────────
@@ -71,9 +73,9 @@ def tnt(seed):
 @sfx('siren', loop=True, db=-1)
 def siren():
     """The horn on the roof of the power station. Winds up, hangs there, lets go. Two of them, slightly out of agreement."""
-    n = secs(3.2); u = (tline(n) % 1.6) / 1.6; f = whole(214 + 186 * np.clip(u / 0.6, 0, 1) ** 0.65 - 186 * np.clip((u - 0.84) / 0.16, 0, 1) ** 2)
-    x = np.tanh(2.4 * (osc(f, 'saw') + 0.8 * osc(whole(f * 1.0065), 'saw', 0.3) + 0.45 * osc(whole(f * 1.4983), 'square', 0.6))); x = lap(x, lambda y: bp(y, 300, 2900, 1) + 0.8 * bp(y, 620, 1250, 2)); out = x.copy()
-    for d, g, c in [(0.21, 0.4, 1500), (0.43, 0.26, 900), (0.71, 0.16, 600)]: out += np.roll(lap(x, lambda y: lp(y, c, 1)), secs(d)) * g
+    n = secs(6.4); T = n / SR; u = tline(n) / T; e = np.where(u < 0.2, np.sin(np.pi / 2 * np.clip(u / 0.2, 0, 1)) ** 1.2, np.where(u < 0.7, 1.0, np.clip(np.cos(np.pi / 2 * np.clip((u - 0.7) / 0.3, 0, 1)), 0, 1) ** 1.5)); f = 221 + 289 * e; w = lambda y: y * round(y.mean() * T) / (y.mean() * T)
+    x = np.tanh(2.4 * (osc(w(f), 'square') + 0.7 * osc(w(f * 1.001), 'square', 0.3) + 0.4 * osc(w(f * 1.471), 'saw', 0.6))); x = lap(x, lambda y: lp(bp(y, 250, 3487, 1) + 0.74 * bp(y, 700, 1600, 1), 3487, 1)) * (0.25 + 0.75 * e); out = x.copy()
+    for d, g, c in [(0.21, 0.27, 1500), (0.43, 0.175, 900), (0.71, 0.108, 600)]: out += np.roll(lap(x, lambda y: lp(y, c, 1)), secs(d)) * g
     return np.tanh(out / out.std() * 0.5)
 
 

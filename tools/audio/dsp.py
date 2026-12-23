@@ -13,9 +13,6 @@ def tline(n): return np.arange(n) / SR
 def db(x): return 10 ** (x / 20)
 def exp_env(n, tau): return np.exp(-tline(n) / tau)
 def norm(x, peak=0.89): return x * (peak / (np.max(np.abs(x)) + 1e-12))
-def sat(x, drive=1.0): return np.tanh(x * drive) / np.tanh(drive) if drive > 0 else x
-
-
 def seg(n, pts):
     """Piecewise-linear curve through (time, value) points."""
     t, v = zip(*pts)

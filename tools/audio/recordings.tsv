@@ -38,7 +38,6 @@ bfh1_metal_hit_03	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/b
 bfh1_metal_hit_04	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_metal_hit_04.ogg	9888a711535c4474f8599dbb427f591858ecf1a2fd77d1ed86e4234631d82e92	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 bfh1_metal_hit_05	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_metal_hit_05.ogg	393a4e3c38aa1e3144fcc9972f68f25e38d1852e4793bbd9d0d88a467f319b6b	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 bfh1_metal_hit_06	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_metal_hit_06.ogg	f571aff29262c66954900922cd70d1de25e0acd924c5d71c4536137d3659993b	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
-bfh1_rock_breaking_01	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_rock_breaking_01.ogg	970cac3139e1530009ca87f8ee0dd800dc4da61917a5e62bdc83d475a9bf4da7	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 bfh1_rock_falling_01	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_rock_falling_01.ogg	9e58d2d3302c1bad27267cef6a2b3b47bb636f49f77d8e4b986ac81a26e80d7b	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 bfh1_rock_falling_02	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_rock_falling_02.ogg	c8421825c5e08e4bf4ed290232963aeffcf4e179c28d33a6714c5fb9704f799f	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
 bfh1_rock_falling_03	-10	75-cc0-breaking-falling-hit-sfx/sfx_breaking_and_falling/bfh1_rock_falling_03.ogg	16080f9bc90924b0e4ede52922529e30e34e72af32a505b39bdfc5ebcbb9248c	rubberduck	https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
@@ -94,8 +93,10 @@ loop_water_03	-10	40-cc0-water-splash-slime-sfx/water-splash-slime-sfx/loop_wate
 machine_01	-10	100-cc0-sfx/100-CC0-SFX_0/machine_01.ogg	9b4ee1e0737a99c63b1ada16766f22231484de244a5deb53986e93957634eff6	rubberduck	https://opengameart.org/content/100-cc0-sfx
 machine_09	-10	30-cc0-sfx-loops/sfx_loops/machine_09.ogg	d19a9b0c9683ba862df54ee5a8bfe1abf4db48c084c47a4d96b18112624c249f	rubberduck	https://opengameart.org/content/30-cc0-sfx-loops
 mechanical_explosion	-8	mechanical-explosion/mechanical_explosion.wav	13e9f713bd0d5921b223b01d29d68bb7625a1a1fbf1894af35ebfd5ef72c8632	Spring Spring	https://opengameart.org/content/mechanical-explosion
+metal_04	-10	100-cc0-sfx/100-CC0-SFX_0/metal_04.ogg	e5ac67a63335d849ffbc4a02fa60ceede0747e7854ebc3554c745b2d52f652cd	rubberduck	https://opengameart.org/content/100-cc0-sfx
 metal_05	-10	100-cc0-sfx/100-CC0-SFX_0/metal_05.ogg	b00d199e024b2d5f336bb3fee7ed2f890770caca739a497cb1bdc517119ea380	rubberduck	https://opengameart.org/content/100-cc0-sfx
 metal_06	-10	100-cc0-sfx/100-CC0-SFX_0/metal_06.ogg	5409b5a3a21e800b9dbfafe1ab0dfb219a53eca2a0654fa932ff04b4b5d4371b	rubberduck	https://opengameart.org/content/100-cc0-sfx
+metal_08	-10	100-cc0-sfx/100-CC0-SFX_0/metal_08.ogg	e563b1e5b137484250d70b800d2dab329dab601532f5aab9eef6db659d128a84	rubberduck	https://opengameart.org/content/100-cc0-sfx
 metal_10	-10	100-cc0-sfx/100-CC0-SFX_0/metal_10.ogg	b11b6242c609bd61f3286c76ef9e2045f7323fa8d0c771309dd9409a6be59de5	rubberduck	https://opengameart.org/content/100-cc0-sfx
 metal_11	-10	100-cc0-sfx/100-CC0-SFX_0/metal_11.ogg	8f52c3a878e87ea2abb8f7a9fba90d0ec32034393661ddf87ba2b2b086024195	rubberduck	https://opengameart.org/content/100-cc0-sfx
 metal_12	-10	100-cc0-sfx/100-CC0-SFX_0/metal_12.ogg	ec09cebdd44a49ab1b744e86b7f881bbfb16a0ebb79e36b9a1ae3bf9a1612366	rubberduck	https://opengameart.org/content/100-cc0-sfx
@@ -107,7 +108,6 @@ metal_hit_03	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_hit_03.
 metal_open_01	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_open_01.ogg	b68844e779fd0d4234bd2511d91db1c72cbf10fa9bc0bbd49f3be6bdb311eb6d	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 metal_sheet_01	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_01.ogg	114002a50404928b5e257d1d188d1da5f197c251868ef37182e9aba15bca7a72	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 metal_sheet_02	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_02.ogg	152604697b4a7e36f7b0644bb4ffc9fbb96831c2387313e9e14c732068420606	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
-metal_sheet_03	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_03.ogg	f7938996a1271dcd4e54e0b3fcbbbaa9960ec93dcc745dd4d0dbd7d300b0a9bc	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 metal_sheet_04	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_04.ogg	4c3a2db2940ce846d745fea57407dd8644e60dc15ecc203dee2d02713ebb2fd4	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 metal_sheet_05	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_05.ogg	cea32d672ee3bbc4098cdfc9c5984858071b2a8255ff2abd30e4c900822dfd7f	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 metal_sheet_06	-10	100-cc0-metal-and-wood-sfx/100-CC0-wood-metal-SFX/metal_sheet_06.ogg	d420000a04be527a1cbd6ddf9f9d4a77e7929c8941364b2dc575c1254204a8c2	rubberduck	https://opengameart.org/content/100-cc0-metal-and-wood-sfx
@@ -122,9 +122,7 @@ qubodup_megaswosh2	-12	wind-hit-time-morph/qubodup-timehitwind/qubodup-megaswosh
 rock_break_0	-9	breaking-rock/rock_break_0.ogg	b645f35d21194e7855dd4a5405b1e8e6bec070731b92df6abcb202676b8e9f2e	themightyglider	https://opengameart.org/content/breaking-rock
 rocket_engine_001	-4	rocket-engine/rocket_engine.001.wav	dc82ef86d6af2278d6592d20372737c32620f1c1957290c79f6643af5381f277	theMinesAreShakin	https://opengameart.org/content/rocket-engine
 saw	-10	30-cc0-sfx-loops/sfx_loops/saw.ogg	395788a09e2916c25caa1e45a06e955ff4429d811a3d63d3bed2a7b3764bf261	rubberduck	https://opengameart.org/content/30-cc0-sfx-loops
-scrape_1	-10	scrapes/scrapes/scrape-1.ogg	096ff47122bae2837ec8a8522a4465d894977f31e4eba5875dba73647d7ef0b5	AntumDeluge	https://opengameart.org/content/scrapes
 scrape_5	-10	scrapes/scrapes/scrape-5.ogg	6cc02fbf7055f572b4dc3f40ae469b26b3468fa938adc5db5169a96c55c98c02	AntumDeluge	https://opengameart.org/content/scrapes
-seagull_ambient_6	-10	solo-seagull-sound-effects/Seagull Ambient 6.wav	a3accbd61bf8d5b2aca82ef5ca5f3d0b9af66258fa9f27d37f2b5d88b05f0dba	Rango Mango	https://opengameart.org/content/solo-seagull-sound-effects
 seagull_ambient_7	-10	solo-seagull-sound-effects/Seagull Ambient 7.wav	4624277714b53ca8ec502389d5ff7a772c215429b4f51fda158b69667c1479b2	Rango Mango	https://opengameart.org/content/solo-seagull-sound-effects
 sfx100v2_air_01	-9	100-cc0-sfx-2/sfx_100_v2/sfx100v2_air_01.ogg	bb292a9fc082557e65199d01abe124459d910519b39c913ecb6c6f2207576d6f	rubberduck	https://opengameart.org/content/100-cc0-sfx-2
 sfx100v2_air_02	-9	100-cc0-sfx-2/sfx_100_v2/sfx100v2_air_02.ogg	c2d5d5f73b70c155797c1655bdd1850145a47606803e1d9b6dd9c59d35a6909a	rubberduck	https://opengameart.org/content/100-cc0-sfx-2
@@ -134,6 +132,7 @@ shot_01	-9	25-cc0-bang-firework-sfx/25-CC0-bang-sfx/shot_01.ogg	a846eefebbb08b6f
 shot_02	-9	25-cc0-bang-firework-sfx/25-CC0-bang-sfx/shot_02.ogg	4b9b62ff7f430d9d257a07efc54be8192c2e01668fe5e2461f217b2f8fe33a77	rubberduck	https://opengameart.org/content/25-cc0-bang-firework-sfx
 shot_03	-9	25-cc0-bang-firework-sfx/25-CC0-bang-sfx/shot_03.ogg	f3cfbf0af36a717ff9c8f58640f181db7b73266e8263591014d453c4e77c6418	rubberduck	https://opengameart.org/content/25-cc0-bang-firework-sfx
 slam_01	-10	100-cc0-sfx/100-CC0-SFX_0/slam_01.ogg	30aad7b563efd45dbd652247c1c45a809a4f0cac3f7ea13e68893104431c5dca	rubberduck	https://opengameart.org/content/100-cc0-sfx
+slam_02	-10	100-cc0-sfx/100-CC0-SFX_0/slam_02.ogg	a81f7be947b01821b9170df068f0dd4af63fb8ee695b4043cfaf1a31fcf5c929	rubberduck	https://opengameart.org/content/100-cc0-sfx
 slam_03	-10	100-cc0-sfx/100-CC0-SFX_0/slam_03.ogg	55ffcee85bae3555425a51b828891b6621fe1cbe792bf41e61f66a39b97345f0	rubberduck	https://opengameart.org/content/100-cc0-sfx
 slam_06	-10	100-cc0-sfx/100-CC0-SFX_0/slam_06.ogg	46852b9233249ea9c146f8f49780ab0cb585d6d509f56f4ab3ca46fd6f8648ed	rubberduck	https://opengameart.org/content/100-cc0-sfx
 slam_07	-10	100-cc0-sfx/100-CC0-SFX_0/slam_07.ogg	8e263749ef16492768db136acf87ee533d2472a85dda5f8898316d48b6785a94	rubberduck	https://opengameart.org/content/100-cc0-sfx
