@@ -39,7 +39,7 @@ export interface HudFrame {
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
   /** What the hands ask of the wreck right now, -1..1, y = away from the camera, and where in the world it is. Missing while a film is on. */
-  push?: { x: number; y: number; at: { x: number; y: number; z: number } };
+  push?: { x: number; y: number; at: { x: number; y: number; z: number }; /** No building between the lens and this point. */ sees(x: number, y: number, z: number): boolean };
 }
 export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; /** Time passed that nobody saw (a jump in a clip). */ skip(seconds: number): void; }
 
