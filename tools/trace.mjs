@@ -48,7 +48,7 @@ const busy = (l) => { const s = new Float64Array(Math.ceil(TO / 1e6) + 1); for (
 const main = lanes.filter((x) => /Renderer\/CrRendererMain/.test(x.name)).sort((a, b) => b.l.length - a.l.length)[0], gpu = lanes.filter((x) => /CrGpuMain/.test(x.name)).sort((a, b) => b.l.length - a.l.length)[0], pools = lanes.filter((x) => /GPU Process/.test(x.name) && x !== gpu && KEEP.test(x.name));
 console.log('lanes:', lanes.map((x) => `${x.name} ${x.l.length}`).slice(0, 40).join(', '));
 const m = main ? busy(main.l) : [], g = gpu ? busy(gpu.l) : [], p = pools.map((x) => busy(x.l));
-console.log('second   page   graphics   its other threads   (milliseconds busy of 1000)'); for (let i = Math.floor(FROM / 1e6); i < Math.min(TO / 1e6, 60); i++) console.log(`${String(i).padStart(4)} ${String(Math.round((m[i] ?? 0) / 1e3)).padStart(8)} ${String(Math.round((g[i] ?? 0) / 1e3)).padStart(10)}   ${p.map((x) => Math.round((x[i] ?? 0) / 1e3)).join(' ')}`);
+console.log('second   page   graphics   its other threads   (milliseconds busy of 1000)'); for (let i = Math.floor(FROM / 1e6); i < Math.min(TO / 1e6, 240); i++) console.log(`${String(i).padStart(4)} ${String(Math.round((m[i] ?? 0) / 1e3)).padStart(8)} ${String(Math.round((g[i] ?? 0) / 1e3)).padStart(10)}   ${p.map((x) => Math.round((x[i] ?? 0) / 1e3)).join(' ')}`);
 /** Time by name inside a stretch of a thread, without what lies deeper. */
 function own(l, a, b) { const sum = new Map(), stack = []; const leave = (until) => { while (stack.length && stack.at(-1)[0] + stack.at(-1)[1] <= until) { const e = stack.pop(); sum.set(e[2], (sum.get(e[2]) ?? 0) + e[1] - e[4]); if (stack.length) stack.at(-1)[4] += e[1]; } };
   for (const e of l) { if (e[0] < a) continue; if (e[0] >= b) break; leave(e[0]); stack.push([...e, 0]); } leave(Infinity); return [...sum.entries()].sort((x, y) => y[1] - x[1]); }
@@ -58,7 +58,10 @@ for (const [title, lane] of [['graphics process', gpu], ['page', main]]) {
   for (const e of big.slice(0, 90)) { const inside = own(lane.l, e[0], e[0] + e[1]).slice(0, 5).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', '), deep = lane.l.filter((x) => x[0] >= e[0] && x[0] < e[0] + e[1] && x[3] && x[1] > e[1] * 0.25).slice(-2).map((x) => `${x[2]}(${brief(x[3])})`).join(' '); console.log(`${(e[0] / 1e6).toFixed(2).padStart(7)} s ${String(Math.round(e[1] / 1e3)).padStart(6)} ms  ${inside}   ${deep}`); }
   console.log(`   all of it by name: ${own(lane.l, FROM, TO).slice(0, TOP).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}`);
 }
-for (const x of pools) console.log(`\n== ${x.name}: ${own(x.l, FROM, TO).slice(0, 6).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}`);
+for (const x of pools) {
+  console.log(`\n== ${x.name}: ${own(x.l, FROM, TO).slice(0, 6).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}`);
+  for (const e of outer(x.l).filter((e) => e[1] >= LONG && e[0] + e[1] >= FROM && e[0] <= TO).slice(0, 60)) console.log(`${(e[0] / 1e6).toFixed(2).padStart(9)} s ${String(Math.round(e[1] / 1e3)).padStart(6)} ms  ${own(x.l, e[0], e[0] + e[1]).slice(0, 3).map(([n, t]) => `${n} ${Math.round(t / 1e3)}`).join(', ')}   ${brief(e[3])}`);
+}
 
 // ---- our own functions
 const maps = new Map(), B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
