@@ -13,6 +13,15 @@ export type StructStyle =
   /** cooling = hyperboloid tower, a 3x3 ring of cells per level with a hollow middle. dome = reactor containment. silo = one very solid cylinder. */
   | 'cooling' | 'dome' | 'silo';
 
+/**
+ * navy: grey patrol ship (style 'ship', bow towards local -X, no flags, no guns to speak of). hangar, watchtower: the desert base.
+ * lattice: riveted iron tower on four splayed legs, the mask gives the taper (style 'crane'). spire: needle on top of a tower. pylon: stone or steel bridge tower with an arch. cable: main cable and hangers
+ * of a suspension bridge, one cell = one hanger bay. statue: large green robed figure on a plinth, generic. collider: experiment hall over a shaft, corrugated, painted with a large detector cross-section.
+ * mansard: six-storey limestone block with zinc roof, dormers and iron balconies. brownstone: row house with stoop, cornice and fire escape. walkup: tenement with fire escapes and a water tank.
+ * neon: narrow Tokyo building, every floor another sign (invented words). tiled: low house with a tiled roof. mission: white stucco, red tiles, arches. hall: iron and glass market hall. terminal: long low airport or cruise terminal.
+ */
+export type StructLook = 'navy' | 'hangar' | 'watchtower' | 'lattice' | 'spire' | 'pylon' | 'cable' | 'statue' | 'collider' | 'mansard' | 'brownstone' | 'walkup' | 'neon' | 'tiled' | 'mission' | 'hall' | 'terminal';
+
 /** What things are made of. Decides how they break and what they do to whatever they land on. */
 export type Material = 'steel' | 'glass' | 'concrete' | 'brick' | 'wood' | 'fuel' | 'asphalt' | 'dough';
 
@@ -49,8 +58,8 @@ export interface StructureDef {
   tint: Vec3;           // linear-ish 0..1 base colour of the facade
   seed: number;         // integer
   hero: boolean;        // named landmark: gets a label in the world and priority in the tally tour
-  /** navy: grey patrol ship (style 'ship', bow towards local -X, no flags, no guns to speak of). hangar, watchtower: the desert base. */
-  look?: 'navy' | 'hangar' | 'watchtower';
+  /** What it looks like beyond its style. */
+  look?: StructLook;
   cell0: number;        // index of this structure's first cell in the global cell arrays
   cells: number;        // nx*ny*nz
 }
@@ -176,7 +185,7 @@ export interface PlaceDef {
   /** Dollars for bronze, silver, gold. Written by scripts/medals.ts, never by hand. */
   medals: readonly [number, number, number];
 }
-export interface BlockRecipe { kind: BlockKind; /** Style and its share. */ mix: readonly (readonly [StructStyle, number])[]; /** Storeys, low to high. */ floors: readonly [number, number]; /** Share of the block that is built on. */ cover: number; tints: readonly Vec3[]; }
+export interface BlockRecipe { kind: BlockKind; /** Style, its share and what it looks like. */ mix: readonly (readonly [StructStyle, number, StructLook?])[]; /** Storeys, low to high. */ floors: readonly [number, number]; /** Share of the block that is built on. */ cover: number; tints: readonly Vec3[]; }
 export interface KitUse { kit: KitId; col: number; row: number; turn?: Turn; name?: string; note?: string; /** Factor on the kit's own prices. */ worth?: number; }
 export interface RoadUse { kind: 'bridge' | 'elevated' | 'runway'; axis: 0 | 2; line: number; lo: number; hi: number; y: number; width: number; lanes: number; name?: string; }
 /** What a structure is to the rest of the world: decides the consequences of losing it. */
