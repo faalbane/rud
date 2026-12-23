@@ -30,8 +30,6 @@ export const GLOBE: Table<GlobeView, 'ring' | 'lock'> = { at: 'v', atPrev: 'v', 
 export const RING: Table<NonNullable<GlobeView['ring']>> = { at: 'v', quat: 'v' };
 export const LOCK: Table<NonNullable<GlobeView['lock']>> = { place: 'n', angle: 'n', bearing: 'n', eta: 'n', reach: 'b' };
 export const ITEM: Table<LedgerItem, 'note'> = { key: 's', kind: 's', label: 's', value: 'n', pos: 'v', step: 'n', hero: 'b' };
-export const PIECE: Table<OrbitalPiece> = { id: 'n', sat: 'n', pos: 'v', prev: 'v', vel: 'v', r: 'n', landed: 'b' };
-export const POOL: Table<FuelPool> = { id: 'n', x: 'n', y: 'n', z: 'n', r: 'n', state: 's', since: 'n' };
 /** One small number for each cell, vehicle, prop, pickup ... of the place, or thing in space. */
 export type Lane = 'cellAlive' | 'cellCluster' | 'vehicleAwake' | 'vehicleWrecked' | 'vehicleGlass' | 'propGone' | 'pickupTaken' | 'spaceTaken' | 'satelliteHit' | 'airborneHit' | 'visitorHit' | 'lunarHit';
 export const LANES: { readonly [K in Lane]: SimView[K] extends Uint16Array ? 2 : 1 } = { cellAlive: 1, cellCluster: 2, vehicleAwake: 1, vehicleWrecked: 1, vehicleGlass: 1, propGone: 1, pickupTaken: 1, spaceTaken: 1, satelliteHit: 1, airborneHit: 1, visitorHit: 1, lunarHit: 1 };
@@ -42,6 +40,8 @@ export const BODY: { readonly [K in keyof Required<BodyState>]: 'moving' | 'rare
 };
 export const CLUSTER: { readonly [K in keyof Required<ClusterState>]: 'moving' | 'rare' } = { pos: 'moving', prev: 'moving', quat: 'moving', prevQuat: 'moving', vel: 'moving', done: 'moving', id: 'rare', struct: 'rare', origin: 'rare', cells: 'rare' };
 export const DENT: Table<Dent> = { x: 'n', y: 'n', z: 'n', nx: 'n', ny: 'n', nz: 'n', depth: 'n' };
+export const PIECE: Table<OrbitalPiece> = { id: 'n', sat: 'n', pos: 'v', prev: 'v', vel: 'v', r: 'n', landed: 'b' };
+export const POOL: Table<FuelPool> = { id: 'n', x: 'n', y: 'n', z: 'n', r: 'n', state: 's', since: 'n' };
 
 /** The same as a list, for whoever goes through it. */
 export type Rows = readonly (readonly [name: string, kind: Kind])[];

@@ -1,21 +1,23 @@
 /** The worker's side of a tape: writes down whatever is different from what it has told already. It compares and does not ask who changed what, so nothing in src/sim has to know about it, and the first tape of a run holds all that has happened until then. */
 import type { ClusterState, LedgerItem, SimEvent } from '../types.ts';
 import type { RecordingSim } from '../sim/sim.ts';
-import { code, DENT, DOCK, DOOM, END, FIN, GLOBE, ITEM, LANES, LOCK, NOTHING, ORIGIN, PIECE, POOL, RECORD, RING, ROCKET, rows, STATS, VIEW, type Lane, type Part, type Rows, type Tape } from './tape.ts';
+import { code, DOCK, DOOM, END, FIN, GLOBE, ITEM, LANES, LOCK, NOTHING, ORIGIN, RECORD, RING, ROCKET, rows, STATS, VIEW, type Lane, type Part, type Rows, type Tape } from './tape.ts';
 
-const T = { view: rows(VIEW), record: rows(RECORD), rocket: rows(ROCKET), stats: rows(STATS), origin: rows(ORIGIN), doom: rows(DOOM), dock: rows(DOCK), globe: rows(GLOBE), ring: rows(RING), lock: rows(LOCK), item: rows(ITEM), piece: rows(PIECE), pool: rows(POOL), dent: rows(DENT) };
+const T = { view: rows(VIEW), record: rows(RECORD), rocket: rows(ROCKET), stats: rows(STATS), origin: rows(ORIGIN), doom: rows(DOOM), dock: rows(DOCK), globe: rows(GLOBE), ring: rows(RING), lock: rows(LOCK), item: rows(ITEM) };
 /** Numbers kept of a body and of a cluster: 17 for where it is and how it moves, then the rest; a dent has seven, a cluster six more. */
 const MOVE = 17, REST = 12, DENTS = 4, BODY = MOVE + REST + 1 + DENTS * 7, CLUSTER = MOVE + 6;
 type Any = Readonly<Record<string, unknown>>;
 type Row3 = ArrayLike<number>;
 
-/** What the page has of one list of small numbers. */
-interface Told { list: Uint8Array | Uint16Array | null; has: Uint8Array | Uint16Array }
+type Small = Uint8Array | Uint16Array;
+/** What the page has of one list of small numbers; and both of them four bytes at a time, because nearly always nearly all of it is the same. */
+interface Told { list: Small | null; has: Small; now4: Uint32Array; has4: Uint32Array }
+const four = (a: Small): Uint32Array => (a.byteOffset % 4 ? new Uint32Array(0) : new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2));
 interface Shape { keys: string[]; parts: Part[] }
 
 export class Packer {
   private f = new Float64Array(16384); private n = 0; private words: string[] = []; private readonly known = new Map<string, number>(); private readonly shapes = new Map<string, Shape[]>(); private nShapes = 0; private readonly ids = new Map<Shape, number>();
-  private readonly lanes = new Map<Lane, Told>(Object.keys(LANES).map((k) => [k as Lane, { list: null, has: new Uint8Array(0) }]));
+  private readonly lanes = new Map<Lane, Told>(Object.keys(LANES).map((k) => [k as Lane, { list: null, has: new Uint8Array(0), now4: new Uint32Array(0), has4: new Uint32Array(0) }]));
   private bodies: unknown = null; private nBodies = 0; private B = new Float64Array(BODY * 128); private kinds: string[] = []; private mats: string[] = [];
   private clusters: unknown = null; private nClusters = 0; private C = new Float64Array(CLUSTER * 32); private cells: number[][] = [];
   private items: LedgerItem[] = []; private bill: { value: number; label: string; note: string | undefined; hero: boolean; step: number; x: number; y: number; z: number }[] = []; private frames = 0;
@@ -28,7 +30,7 @@ export class Packer {
     this.put(sim as unknown as Any, T.view); this.put(sim as unknown as Any, T.record); this.put(sim.rocket as unknown as Any, T.rocket); this.put(sim.stats as unknown as Any, T.stats); this.maybe(sim.origin, T.origin); this.maybe(sim.doom, T.doom); this.maybe(sim.dock, T.dock);
     const g = sim.globe; this.maybe(g, T.globe); if (g) { this.maybe(g.ring, T.ring); this.maybe(g.lock, T.lock); }
     for (const [name, told] of this.lanes) this.lane(told, sim[name]);
-    this.solids(); this.falling(); this.ledger(); this.all(sim.orbital, T.piece); this.all(sim.pools, T.pool);
+    this.solids(); this.falling(); this.ledger(); this.pieces(); this.puddles();
     const F = sim.frames; this.room(F.length - this.frames + 1); this.f[this.n++] = F.length - this.frames; for (; this.frames < F.length; this.frames++) this.f[this.n++] = code(F[this.frames]);
     for (const e of events) this.event(e as unknown as Any); this.num(END); this.num(FIN);
     const out = { buf: this.f.buffer as ArrayBuffer, n: this.n, words: this.words }; this.f = NONE; return out;
@@ -44,19 +46,17 @@ export class Packer {
   }
   /** Something that is not always there. */
   private maybe(o: unknown, t: Rows): void { this.num(o ? 1 : 0); if (o) this.put(o as Any, t); }
-  /** A handful of things of one kind, written down whole every time. */
-  private all(l: readonly unknown[], t: Rows): void { this.num(l.length); for (let i = 0; i < l.length; i++) this.put(l[i] as Any, t); }
 
   // ───────────── one small number for each cell, vehicle, tree ─────────────
   /** As runs of neighbours that have become the same: from, how many, what. A list that has been made anew (another place) begins with zeros on both sides. */
-  private lane(told: Told, now: Uint8Array | Uint16Array): void {
-    if (told.list !== now) { told.list = now; told.has = now instanceof Uint16Array ? new Uint16Array(now.length) : new Uint8Array(now.length); this.num(now.length); } else this.num(END);
-    const { has } = told; for (let i = 0; i < now.length; i++) {
-      const v = now[i]; if (v === has[i]) continue; const from = i; do has[i++] = v; while (i < now.length && now[i] === v && has[i] !== v);
-      this.room(3); this.f[this.n++] = from; this.f[this.n++] = i - from; this.f[this.n++] = v; i--;
-    }
-    this.num(END);
+  private lane(told: Told, now: Small): void {
+    if (told.list !== now) { told.list = now; told.has = now instanceof Uint16Array ? new Uint16Array(now.length) : new Uint8Array(now.length); told.now4 = four(now); told.has4 = four(told.has); this.num(now.length); } else this.num(END);
+    const { has, now4, has4 } = told, k = 4 / now.BYTES_PER_ELEMENT, n = now.length; let i = 0;
+    for (let w = 0; w < now4.length; w++) if (now4[w] !== has4[w]) { i = Math.max(i, w * k); const to = (w + 1) * k; while (i < to) i = now[i] === has[i] ? i + 1 : this.run(now, has, i, n); }
+    i = Math.max(i, now4.length * k); while (i < n) i = now[i] === has[i] ? i + 1 : this.run(now, has, i, n); this.num(END);
   }
+  /** Neighbours from i on that have become the same; says where they end. */
+  private run(now: Small, has: Small, i: number, n: number): number { const v = now[i], from = i; do has[i++] = v; while (i < n && now[i] === v && has[i] !== v); this.room(3); this.f[this.n++] = from; this.f[this.n++] = i - from; this.f[this.n++] = v; return i; }
 
   // ───────────── what moves ─────────────
   private solids(): void {
@@ -94,6 +94,16 @@ export class Packer {
       if (!same) { this.room(now.length + 2); this.f[this.n++] = i * 2 + 1; this.f[this.n++] = now.length; has.length = now.length; for (let k = 0; k < now.length; k++) this.f[this.n++] = has[k] = now[k]; }
     }
     this.nClusters = l.length; this.num(END);
+  }
+
+  // ───────────── a handful of things in space, a few puddles: all of them every time ─────────────
+  private pieces(): void {
+    const l = this.sim.orbital; this.room(l.length * 13 + 1); const { f } = this; let { n } = this; f[n++] = l.length;
+    for (let i = 0; i < l.length; i++) { const o = l[i], p = o.pos, q = o.prev, v = o.vel; f[n++] = o.id; f[n++] = o.sat; f[n++] = p[0]; f[n++] = p[1]; f[n++] = p[2]; f[n++] = q[0]; f[n++] = q[1]; f[n++] = q[2]; f[n++] = v[0]; f[n++] = v[1]; f[n++] = v[2]; f[n++] = o.r; f[n++] = +o.landed; } this.n = n;
+  }
+  private puddles(): void {
+    const l = this.sim.pools; this.room(l.length * 7 + 1); const { f } = this; let { n } = this; f[n++] = l.length;
+    for (let i = 0; i < l.length; i++) { const o = l[i]; f[n++] = o.id; f[n++] = o.x; f[n++] = o.y; f[n++] = o.z; f[n++] = o.r; f[n++] = this.word(o.state); f[n++] = o.since; } this.n = n;
   }
 
   // ───────────── what it costs ─────────────

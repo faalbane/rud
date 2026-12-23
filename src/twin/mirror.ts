@@ -6,9 +6,9 @@ import type { BodyKind, BodyState, CityLayout, ClusterState, Dent, DockView, Doo
 import { EMPTY } from '../sim/empty.ts';
 import { layoutOf, spaceLayout } from '../sim/places/index.ts';
 import type { RecordingSim } from '../sim/sim.ts';
-import { DOCK, DOOM, END, FIN, frame, GLOBE, ITEM, LANES, LOCK, NOTHING, ORIGIN, PIECE, POOL, RECORD, RING, ROCKET, rows, STATS, VIEW, type Lane, type Part, type Rows, type Tape } from './tape.ts';
+import { DOCK, DOOM, END, FIN, frame, GLOBE, ITEM, LANES, LOCK, NOTHING, ORIGIN, RECORD, RING, ROCKET, rows, STATS, VIEW, type Lane, type Part, type Rows, type Tape } from './tape.ts';
 
-const T = { view: rows(VIEW), record: rows(RECORD), rocket: rows(ROCKET), stats: rows(STATS), origin: rows(ORIGIN), doom: rows(DOOM), dock: rows(DOCK), globe: rows(GLOBE), ring: rows(RING), lock: rows(LOCK), item: rows(ITEM), piece: rows(PIECE), pool: rows(POOL) };
+const T = { view: rows(VIEW), record: rows(RECORD), rocket: rows(ROCKET), stats: rows(STATS), origin: rows(ORIGIN), doom: rows(DOOM), dock: rows(DOCK), globe: rows(GLOBE), ring: rows(RING), lock: rows(LOCK), item: rows(ITEM) };
 type Any = Record<string, unknown>;
 type Open<X> = { -readonly [K in keyof X]: X[K] };
 const v3 = (): Vec3 => [0, 0, 0], q4 = (): Quat => [0, 0, 0, 1];
@@ -38,7 +38,7 @@ export class Mirror implements RecordingSim {
     this.fill(this.rocket as unknown as Any, T.rocket); this.fill(this.stats as unknown as Any, T.stats); this.maybe(this.origin, T.origin); this.doom = this.maybe(this.some.doom, T.doom); this.dock = this.maybe(this.some.dock, T.dock);
     const g = this.maybe(this.some.globe, T.globe); if (g) { g.ring = this.maybe(this.some.ring, T.ring); g.lock = this.maybe(this.some.lock, T.lock); } this.globe = g;
     for (const [name, size] of LANE) this.lane(name, size);
-    this.solids(); this.falling(); this.bills(); this.all(this.orbital, T.piece, () => ({ id: 0, sat: 0, pos: v3(), prev: v3(), vel: v3(), r: 0, landed: false })); this.all(this.pools, T.pool, () => ({ id: 0, x: 0, y: 0, z: 0, r: 0, state: 'wet', since: 0 }));
+    this.solids(); this.falling(); this.bills(); this.pieces(); this.puddles();
     for (let k = this.f[this.n++]; k > 0; k--) this.frames.push(frame(this.f[this.n++]));
     this.happened(); if (this.f[this.n++] !== FIN || this.n !== t.n) throw new Error('twin: a tape that does not end where it should'); this.f = NONE;
   }
@@ -47,7 +47,6 @@ export class Mirror implements RecordingSim {
     const { f } = this; for (let i = 0; i < t.length; i++) { const name = t[i][0], k = t[i][1]; if (k === 'v') { const a = o[name] as number[]; for (let j = 0; j < a.length; j++) a[j] = f[this.n++]; } else { const v = f[this.n++]; o[name] = v === NOTHING ? undefined : k === 'n' ? v : k === 'b' ? v === 1 : this.words[v]; } }
   }
   private maybe<X>(box: X, t: Rows): X | null { if (!this.f[this.n++]) return null; this.fill(box as Any, t); return box; }
-  private all<X>(l: X[], t: Rows, make: () => X): void { const n = this.f[this.n++]; l.length = Math.min(l.length, n); while (l.length < n) l.push(make()); for (let i = 0; i < n; i++) this.fill(l[i] as Any, t); }
 
   private lane(name: Lane, size: 1 | 2): void {
     const { f } = this, fresh = f[this.n++]; if (fresh !== END) (this as unknown as Any)[name] = size === 2 ? new Uint16Array(fresh) : new Uint8Array(fresh); const a: Uint8Array | Uint16Array = this[name];
@@ -76,6 +75,15 @@ export class Mirror implements RecordingSim {
       const { pos: p, prev: q, quat: a, prevQuat: b, vel: v, origin: g } = c, n = this.n; p[0] = f[n]; p[1] = f[n + 1]; p[2] = f[n + 2]; q[0] = f[n + 3]; q[1] = f[n + 4]; q[2] = f[n + 5]; a[0] = f[n + 6]; a[1] = f[n + 7]; a[2] = f[n + 8]; a[3] = f[n + 9]; b[0] = f[n + 10]; b[1] = f[n + 11]; b[2] = f[n + 12]; b[3] = f[n + 13]; v[0] = f[n + 14]; v[1] = f[n + 15]; v[2] = f[n + 16];
       c.done = f[n + 17] === 1; g[0] = f[n + 18]; g[1] = f[n + 19]; g[2] = f[n + 20]; c.id = f[n + 21]; c.struct = f[n + 22]; this.n = n + 23;
     }
+  }
+
+  private pieces(): void {
+    const { f, orbital: l } = this; let { n } = this; const k = f[n++]; l.length = Math.min(l.length, k); while (l.length < k) l.push({ id: 0, sat: 0, pos: v3(), prev: v3(), vel: v3(), r: 0, landed: false });
+    for (const o of l) { const p = o.pos, q = o.prev, v = o.vel; o.id = f[n++]; o.sat = f[n++]; p[0] = f[n++]; p[1] = f[n++]; p[2] = f[n++]; q[0] = f[n++]; q[1] = f[n++]; q[2] = f[n++]; v[0] = f[n++]; v[1] = f[n++]; v[2] = f[n++]; o.r = f[n++]; o.landed = f[n++] === 1; } this.n = n;
+  }
+  private puddles(): void {
+    const { f, words, pools: l } = this; let { n } = this; const k = f[n++]; l.length = Math.min(l.length, k); while (l.length < k) l.push({ id: 0, x: 0, y: 0, z: 0, r: 0, state: 'wet', since: 0 });
+    for (const o of l) { o.id = f[n++]; o.x = f[n++]; o.y = f[n++]; o.z = f[n++]; o.r = f[n++]; o.state = words[f[n++]] as FuelPool['state']; o.since = f[n++]; } this.n = n;
   }
 
   private bills(): void {
