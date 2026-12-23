@@ -5,7 +5,7 @@ import { CRASH, GAME, SIM_DT } from '../src/config.ts';
 import type { InputFrame, SimEvent, VehicleType } from '../src/types.ts';
 import { VEHICLES } from '../src/sim/catalog.ts';
 import { laneX } from '../src/sim/city.ts';
-import { dive, type Dive } from '../src/sim/dive.ts';
+import { dive, rehearse, type Dive } from '../src/sim/dive.ts';
 import type { Body } from '../src/sim/physics.ts';
 import { layoutOf } from '../src/sim/places/index.ts';
 import { initPhysics, RudSim } from '../src/sim/sim.ts';
@@ -88,5 +88,8 @@ test('water takes vehicles, nowhere has ground as well, and is not worth much', 
   const c = s.phys.make(v.id, x, 0, z, 0); s.phys.solid(c); play(s, idle, 240); assert.equal(c.hidden, true); assert.equal(c.how, 'swimming'); assert.equal(s.vehicleWrecked[v.id], 1); s.free();
   const f = dive({ place: 241, at: [0, 0, 0], pitch: -0.4 }); play(f, hunter, 1e9, () => assert.ok(f.rocket.pos[1] > -1, 'on the ground')); assert.ok(f.damage < 450e6, `$${f.damage}`); f.free();
   const g = dive({ place: 242, at: [200, 0, -150], pitch: -0.4 }); play(g, hunter); assert.ok(g.damage < 100e6, `$${g.damage}`); assert.ok(g.crashSeconds < 9, 'and nobody has to look at a hole in the desert for long'); g.free();
+});
+test('a rehearsal goes through without anybody noticing, and changes nothing', () => {
+  const run = () => { const s = dive(named(1, 'data')); play(s, hunter, 200); const h = s.hash(); s.free(); return h; }, before = run(); let n = 0; for (const g = rehearse(241); !g.next().done; ) n++; assert.ok(n > 200, `${n} slices`); assert.equal(run(), before);
 });
 test('a flight that never ends is over after 280 seconds, for the price of the ship', () => { const s = new RudSim({ drop: false, place: 0 } as never); s.step = 280 * 60; for (let k = 0; k < 3 && s.settledStep < 0; k++) s.tick(none); assert.ok(s.settledStep > 0); assert.ok(s.ledger.has('b:ship')); assert.equal(s.stats.impactPlace, 'thin air'); assert.ok(GAME.SIM_VERSION === 3); s.free(); });
