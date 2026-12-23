@@ -121,7 +121,7 @@ export class Crash {
 
   // ── Choosing ──
   private think(S: Scene, dt: number): void {
-    const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) { this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); if (this.gap < 2) this.wantR = Math.max(26, this.wantR - 4 * dt); } else { this.idle = this.V.lengthSq() < 4 ? this.idle + dt : 0; if (this.idle > 0.8) { if (Math.abs(this.wantAz) > rad(48)) this.side = -Math.sign(this.wantAz); this.wantAz += this.side * rad(6) * dt; } // it lies still: walk around it
+    const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) { this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); if (this.gap < 2 && this.since > 0.5) this.wantR = Math.max(26, this.wantR - 9 * dt); } else { this.idle = this.V.lengthSq() < 4 ? this.idle + dt : 0; if (this.idle > 0.8) { if (Math.abs(this.wantAz) > rad(48)) this.side = -Math.sign(this.wantAz); this.wantAz += this.side * rad(6) * dt; } // it lies still: walk around it
       this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / 0.12)))); }
     const l = W.distanceTo(T), gap = (this.gap = (1 - probe.ray(sim, W.x, W.y, W.z, T.x, T.y, T.z)) * l); this.blind = gap > 5 ? this.blind + dt : Math.max(0, this.blind - 4 * dt);
     if (this.far) { this.move = false; if ((this.far.t += dt) > this.far.dur) { this.far = null; this.rested = this.calm = 0; this.cut = true; this.why = 'back'; } return; }
