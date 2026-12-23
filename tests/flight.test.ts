@@ -188,12 +188,14 @@ function over(place: number, x: number, y: number, z: number, yaw: number, pitch
   const s = new RudSim({ drop: true, place }); while (s.phase !== 'approach') s.tick(IDLE); const f = flightOf(s), r = s.rocket; r.pos[0] = r.prev[0] = x; r.pos[1] = r.prev[1] = y; r.pos[2] = r.prev[2] = z; f.yaw = yaw; f.pitch = pitch; f.speed = speed; f.helm.still(); s.drain(); return s;
 }
 test('coasting 230 up to 330 down, burning up to 800, and what a tank is good for', () => {
-  const s = diving(330); s.flight.pitch = -0.5; s.rocket.pos[1] = 9e5; for (let k = 0; k < 120; k++) s.tick(IDLE); near(s.flight.speed, DIVE.SPEED, 8, 'downhill'); s.flight.pitch = 0.6; s.run(IDLE, 6); near(s.flight.speed, DIVE.SLOW, 25, 'uphill'); assert.equal(s.rocket.fuel, 1);
-  const b = diving(330); b.rocket.pos[1] = 9e5; b.flight.pitch = -0.5; let t = 0; while (b.flight.speed < DIVE.BURN_SPEED - 8 && t < 12) { b.tick(BURN); t += SIM_DT; } near(t, 7, 0.8, 'seconds from 330 to 800'); b.run(BURN, 11 - t + 0.2); assert.equal(b.rocket.fuel, 0);
+  const fly = (s: Stand, i: InputFrame, seconds: number) => { for (let k = 0; k < seconds * 60; k++) { s.rocket.pos[1] = 1_000; s.tick(i); } };
+  const s = diving(330); s.flight.pitch = -0.5; fly(s, IDLE, 2); near(s.flight.speed, DIVE.SPEED, 8, 'downhill'); s.flight.pitch = 0.6; fly(s, IDLE, 6); near(s.flight.speed, DIVE.SLOW, 25, 'uphill'); assert.equal(s.rocket.fuel, 1);
+  const b = diving(330); b.flight.pitch = -0.5; let t = 0; while (b.flight.speed < DIVE.BURN_SPEED - 8 && t < 12) { fly(b, BURN, SIM_DT); t += SIM_DT; } near(t, 7, 0.8, 'seconds from 330 to 800'); fly(b, BURN, 11 - t + 0.2); assert.equal(b.rocket.fuel, 0);
 });
 test('it cannot stay up for ever: after twenty seconds the tank leaks, then the nose sinks; and whoever leaves is turned back', () => {
   const s = new RudSim({ drop: true, place: 2 }), e = until(s, 'impact', (q) => ({ ...IDLE, sy: q.phase === 'approach' && q.rocket.pitch < 0.1 ? 7 : 0 }), 70); assert.ok(e && s.time > 20 && s.time < 55, `down after ${s.time.toFixed(0)} s`); s.free();
   const a = new RudSim({ drop: true, place: 2 }); let far = 0, back = false; const B = layoutOf(2).bounds; while (a.sinceImpact < 0 && a.time < 60) { a.tick({ ...IDLE, sy: a.phase === 'approach' && a.rocket.pitch < 0.02 ? 5 : 0, burn: a.time > 1.5 && a.time < 9 }); const p = a.rocket.pos, d = Math.max(p[0] - B.x1, B.x0 - p[0], p[2] - B.z1, B.z0 - p[2]); if (d > far) far = d; else if (d < far - 200) back = true; } assert.ok(far < 6_000 && (back || far < 700), `strayed ${far.toFixed(0)} m`); a.free();
+  for (const burn of [false, true]) { const u = new RudSim({ drop: true, place: 2 }); let top = 0; while (u.sinceImpact < 0 && u.time < 14) { u.tick({ ...IDLE, burn, sy: u.phase === 'approach' ? 7 : 0 }); top = Math.max(top, u.rocket.pos[1]); } assert.ok(top > 1_500 && top < (burn ? 2_600 : 1_950), `as high as ${top.toFixed(0)} m over a place`); u.free(); }
 });
 
 // ───────────── an ordinary person at the keyboard ─────────────
