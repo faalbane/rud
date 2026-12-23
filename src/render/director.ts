@@ -48,7 +48,7 @@ export class Director {
   private place: PlaceProbe | null = null; private lunar: LunarProbe | null = null; private probe: Probe = OPEN; private known: SimView['layout'] | null = null;
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
   private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
-  private fresh = true; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
+  private fresh = true; private idle = 0; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
   /** What is left of the pose before a change of hands; melts away. */
   private soft = { p: new THREE.Vector3(), q: new THREE.Quaternion(), t: 9, w: 6 };
   private trauma = 0; private clock = 0; private hush = 0; private lens = { focus: 100, aperture: 0, shake: 1 };
@@ -60,7 +60,7 @@ export class Director {
   get tour(): TourState | null { return this.round.state; }
   /** New run: behind the ship (or on the home screen) with no memory of the last crash. */
   reset(mode: CameraMode = 'chase'): void {
-    this.mode = mode; this.cut = this.fresh = true; this.known = null; this.round.reset(); this.film = null; this.haze.reset(); this.hit = this.docking = false; this.leaving = -1; this.menuT = this.trauma = this.hush = this.weight = this.bangs = this.rush = this.lens.aperture = 0; this.lens.shake = 1; this.big.until = -1; this.soft.t = 9;
+    this.mode = mode; this.idle = 0; this.cut = this.fresh = true; this.known = null; this.round.reset(); this.film = null; this.haze.reset(); this.hit = this.docking = false; this.leaving = -1; this.menuT = this.trauma = this.hush = this.weight = this.bangs = this.rush = this.lens.aperture = 0; this.lens.shake = 1; this.big.until = -1; this.soft.t = 9;
   }
   /** LAUNCH: out of the home pose into the seat behind the ship. The run must begin where the home screen stood. */
   launch(): void { if (this.mode !== 'menu') { this.reset('chase'); return; } const t = this.menuT; this.reset('chase'); this.menuT = t; this.leaving = 0; }
@@ -136,6 +136,8 @@ export class Director {
       this.leaving += dt / LAUNCH; const u = ease(this.leaving), H = homePose(this.camera.aspect, this.menuT, this.home); this.q.setFromAxisAngle(UP, s.yaw); H.p.applyQuaternion(this.q); H.q.premultiply(this.q); const a = this.a.copy(H.p), b = this.b.copy(r.p).sub(s.p), la = a.length(), lb = b.length(); a.divideScalar(la); b.divideScalar(lb);
       this.r.setFromUnitVectors(a, b); this.q.identity().slerp(this.r, u); r.p.copy(a).applyQuaternion(this.q).multiplyScalar(lerp(la, lb, u)).add(s.p); r.q.slerp(H.q, 1 - u); r.fov = lerp(H.fov, r.fov, u); if (this.leaving >= 1) this.leaving = -1;
     }
+    // On the start line time stands still, the camera does not: a slow look round the ship, gone as soon as it sets off.
+    this.idle = damp(this.idle, sim.step ? 0 : 1, sim.step ? 5 : 1, dt); if (this.idle > 0.002) { const u = this.idle; this.q.setFromAxisAngle(UP, Math.sin(this.clock * 0.45) * 0.11 * u); r.p.sub(s.p).applyQuaternion(this.q).multiplyScalar(1 + Math.sin(this.clock * 0.31) * 0.03 * u).add(s.p); r.q.premultiply(this.q); }
     // Shadows and detail care about where we are going, not where we are.
     if (sim.world !== 'city') this.focus.copy(s.p); else { const t = s.f.y < -0.02 ? Math.min(2600, (s.p.y - 20) / -s.f.y) : 500; this.focus.copy(s.p).addScaledVector(s.f, t); const B = sim.layout.bounds; this.focus.set(clamp(this.focus.x, B.x0, B.x1), 20, clamp(this.focus.z, B.z0, B.z1)); if (heightOf(sim, s.p.y) < 120) this.focus.copy(s.p).addScaledVector(s.f, Math.min(t, 60)); }
   }
