@@ -5,7 +5,6 @@
  */
 import * as THREE from 'three';
 import { GLOBE } from '../../config.ts';
-import { ARRIVE_SCALE } from '../../sim/globe.ts';
 import { DEG, dot, EARTH, mix } from './geo.ts';
 import { Home } from './home.ts';
 import { PLACES_AT } from './places.ts';
@@ -13,7 +12,7 @@ import type { FrameCtx } from '../module.ts';
 import type { Quat, Vec3 } from '../../types.ts';
 
 /** At the moment of 'arrive' the height stays what it was: 1,400 m over the town are 900 m over the globe. */
-const ARRIVE = ARRIVE_SCALE, STEP_UP = GLOBE.REAL / ARRIVE;
+const ARRIVE = 81 /* until the pictures follow */, STEP_UP = GLOBE.REAL / ARRIVE;
 /** Straight up at the camera and the directions of the world's axes, in ball space; as a matrix: world directions to ball space. */
 export class Axes { readonly up: Vec3 = [0, 1, 0]; readonly x: Vec3 = [1, 0, 0]; readonly y: Vec3 = [0, 1, 0]; readonly z: Vec3 = [0, 0, 1]; readonly toBall = new THREE.Matrix3(); }
 export class Eye extends Axes {

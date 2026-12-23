@@ -1,6 +1,7 @@
 /** Fuel, speed and height. The gauge does not count litres: it shows how far you will still get, with a tick where the place you are heading for lies. */
-import { DIVE, ENTRY, GLOBE } from '../config.ts';
+import { ENTRY, GLOBE } from '../config.ts';
 import type { HudFrame } from '../contracts.ts';
+import { fallen, realHeight } from '../fall.ts';
 import type { SimView } from '../types.ts';
 import { commas } from './format.ts';
 import { GOLD, RED, clamp, lerp, text, type Ctx, type Stage } from './ink.ts';
@@ -16,8 +17,8 @@ const globeKmh = (v: number) => (ORBIT + Math.max(-2, (v - GLOBE.SPEED) / (GLOBE
 let last = ORBIT * 3600;
 /** km/h that somebody with a stopwatch on the real Earth would measure. During the entry it runs down from orbital speed to that of a falling rocket. */
 export function kmh(sim: SimView): number { const v = sim.rocket.speed; if (sim.globe) return (last = globeKmh(v)); if (sim.phase !== 'entry') return v * 3.6; const t = clamp(sim.phaseTime / ENTRY.DURATION); return Math.exp(lerp(Math.log(last), Math.log(Math.max(30, v * 3.6)), t)); }
-/** Kilometres above the ground, as in the picture: during the entry the town below is still the whole Earth, and its metres are real ones times `scale`. From the position: in the tick of the change altKm still holds the kilometres of the globe, which times the scale made 234,124 of them. */
-const above = (sim: SimView): number => (sim.phase === 'entry' ? ((Math.max(0, sim.rocket.pos[1]) / 1000) * sim.scale) / sim.layout.def.squeeze ** clamp(sim.phaseTime / DIVE.ENTRY_TIME) : sim.rocket.altKm);
+/** Kilometres above the ground: real ones up there, the town's own down here, and no step between them. */
+const above = (sim: SimView): number => realHeight(sim) / 1000 / (sim.globe ? 1 : sim.layout.def.squeeze ** fallen(sim));
 const height = (km: number): [string, string] => (km >= 100 ? [commas(Math.round(km)), 'km'] : km >= 10 ? [km.toFixed(1), 'km'] : [commas(Math.max(0, Math.round((km * 1000) / 10) * 10)), 'm']);
 
 export class Cockpit {

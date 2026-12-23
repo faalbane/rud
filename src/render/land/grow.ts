@@ -4,7 +4,7 @@
  * No imports from this folder, so that houses, trees and cars of the outer town can grow with it.
  */
 import * as THREE from 'three';
-import { ARRIVE_SCALE } from '../../sim/globe.ts';
+const ARRIVE_SCALE = 81; // until the pictures follow
 import type { SimView } from '../../types.ts';
 
 /** x: metres from the middle to where the town ends for the moment, y: width of its soft edge. 1e5 = it is complete. Shared, land fills it; spread it into your uniforms. */

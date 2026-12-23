@@ -197,8 +197,8 @@ export interface RoadUse { kind: 'bridge' | 'elevated' | 'runway'; axis: 0 | 2; 
 export type Role = 'power' | 'comms' | 'cooling' | 'paperwork' | 'silo';
 
 /**
- * Where a run begins. drop = false: the launch over the Atlantic (GLOBE.START), nose towards `place`; where you go from there is up to you. drop = true: at the top of the dive onto `place`
- * (retry, or a place you have been to before), a quarter of a second before 'entry'.
+ * Where a run begins. drop = false: the launch over the Atlantic (GLOBE.START), nose towards `place`; where you go from there is up to you. drop = true: in the middle of the fall onto `place`
+ * (retry, or a place you have been to before), GLOBE.DROP.HEIGHT over its roofs, on the line from the launch; phase 'entry' from the start.
  */
 export interface Start { readonly drop: boolean; readonly place: number; }
 
@@ -239,7 +239,7 @@ export interface GlobeView {
 
 // ───────────────────────────── Simulation ─────────────────────────────
 
-/** docking: the mini-game at the ring ship, in orbit space, back to 'orbit' afterwards. lunar: the secret branch out of orbit (flight to and over the Moon). doom: the planet is breaking up (DOOM_SHOW seconds). */
+/** orbit: on the globe. entry: from the edge of the air (72 km of the town's metres) to GLOBE.TOP, the town pulls the ship. approach: from there on it goes where the nose points. docking: the mini-game at the ring ship, in orbit space, back to 'orbit' afterwards. lunar: the secret branch out of orbit (flight to and over the Moon). doom: the planet is breaking up (DOOM_SHOW seconds). */
 export type Phase = 'orbit' | 'entry' | 'approach' | 'crash' | 'settled' | 'lunar' | 'doom' | 'docking';
 /** Which space rocket.pos and every event position is in. */
 export type World = 'orbit' | 'city' | 'moon';
@@ -387,8 +387,9 @@ export type SimEvent =
   | { t: 'settled'; total: number }
   /** On the globe: this place is now the one we are heading for (0 = none). */
   | { t: 'lock'; place: number }
-  /** The ship has come down from the globe: from now on positions are in the city space of `place`. A point p of the level frame is at Ry(yaw) * (p - from) + to; headings grow by yaw. The camera carries on without a cut. */
-  | { t: 'arrive'; place: number; from: Vec3; to: Vec3; yaw: number }
+  /** The ship is at the edge of the air: from now on positions are in the space of the town `place`, which is a true piece of the world (globe.ts). A direction v of the level frame is turn * v there (its up is not quite the town's: the Earth is round),
+   *  headings grow by yaw; lengths next to the ship stay what they were, the ship was at `from` and is at `to`. Nothing that anybody can see happens in this moment. */
+  | { t: 'arrive'; place: number; from: Vec3; to: Vec3; yaw: number; turn: Quat }
   /** The tank ran dry on the globe. */
   | { t: 'dry' }
   | { t: 'medal'; tier: 1 | 2 | 3 }
@@ -412,7 +413,7 @@ export interface SimView {
   /** Degrees: the point of the Earth that is (0, 0) of the city space, and how its axes are turned (PlaceDef.turn). For a real place the same as in layout.def, for "nowhere in particular" wherever the ship came down. */
   readonly origin?: { readonly lat: number; readonly lon: number; readonly turn: number };
   /** During the crash: the yaw of the aftertouch, after the wreck has been turned along its street. "Stick up" pushes towards (-sin aim, -cos aim). The camera stands behind it, otherwise up is not away. */ readonly aim?: number;
-  /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
+  /** Real metres per game metre: 637.1 on the globe, def.squeeze in a town. */ readonly scale: number;
   readonly start: Start;
   /** Seconds on the crash clock (15 at first contact, then 0), -1 before and after. Counts in seconds of the player, not of the slowed-down world. */ readonly crashLeft: number;
   /** Vehicles and buildings still to be wrecked before the next crashbreaker is ready; 0 = ready (boomReady), -1 = there will not be another. */ readonly boomIn: number;

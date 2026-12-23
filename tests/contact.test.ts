@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CRASH } from '../src/config.ts';
 import { dive } from '../src/sim/dive.ts';
+import { dcos, dsin } from '../src/sim/dmath.ts';
 import { initPhysics, RudSim } from '../src/sim/sim.ts';
 
 await initPhysics();
 
 test('arriving puts a whole place there, and nothing has happened to it yet', () => {
   const s = new RudSim(); s.drain(); s.arrive(1, [1, 2, 3], [4, 5, 6], 0.5); const e = s.drain(), L = s.layout;
-  assert.deepEqual(e, [{ t: 'arrive', place: 1, from: [1, 2, 3], to: [4, 5, 6], yaw: 0.5 }, { t: 'phase', phase: 'entry' }]); assert.equal(s.place, 1); assert.ok(L.structures.length > 100);
+  assert.deepEqual(e, [{ t: 'arrive', place: 1, from: [1, 2, 3], to: [4, 5, 6], yaw: 0.5, turn: [0, dsin(0.25), 0, dcos(0.25)] }, { t: 'phase', phase: 'entry' }]); assert.equal(s.place, 1); assert.ok(L.structures.length > 100);
   assert.equal(s.cellAlive.length, L.totalCells); assert.equal(s.vehicleAwake.length, L.vehicles.length); assert.equal(s.damage, 0); assert.equal(s.sinceImpact, -1); s.free();
 });
 test('the crash clock: fifteen seconds of the player, slow at first, slow while somebody steers', () => {
