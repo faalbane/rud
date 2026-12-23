@@ -46,7 +46,7 @@ export class Engine {
   private hdr!: THREE.WebGLRenderTarget; private fx!: THREE.WebGLRenderTarget; private shot: THREE.WebGLRenderTarget | null = null; private small: { hdr: THREE.WebGLRenderTarget; fx: THREE.WebGLRenderTarget; samples: number } | null = null;
   private cssW = 960; private cssH = 540; private dpr = 1; private fixed: { w: number; h: number } | null = null;
   private relit = true; private before: { p: LightPreset; sun: THREE.Vector3 } | null = null; private readonly lastSun = new THREE.Vector3();
-  private readonly solids: THREE.Mesh[] = []; private readonly near = { at: new THREE.Vector3(), r: 0 }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
+  private readonly solids: THREE.Mesh[] = []; private readonly near = { at: new THREE.Vector3(), r: 0, alone: false }; private readonly far = { at: new THREE.Vector3(), r: 0 }; private readonly fwd = new THREE.Vector3(); private readonly ship = new THREE.Vector3(); private readonly spot = new THREE.Vector3(); private readonly spotAt = new THREE.Vector3(1e9, 0, 0);
   private fallen = 0; private sinceTown = 1e9; private sinceSpot = 1e9; private turn = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
@@ -129,21 +129,21 @@ export class Engine {
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {
-    const C = this.shadows.casters, S = this.solids; C.length = S.length = 0;
-    for (const o of this.scene.children) { const n = o.name, keep = o.visible; if (hidden && SOLID.has(n)) o.visible = true; if (o.visible) this.walk(o, SOLID.has(n), (o.userData.mirror as boolean | undefined) ?? MIRRORED.has(n)); o.visible = keep; }
+    const C = this.shadows.casters, S = this.solids, ship = this.shadows.ship; C.length = S.length = ship.length = 0;
+    for (const o of this.scene.children) { const n = o.name, keep = o.visible; if (hidden && SOLID.has(n)) o.visible = true; const first = C.length; if (o.visible) this.walk(o, SOLID.has(n), (o.userData.mirror as boolean | undefined) ?? MIRRORED.has(n)); o.visible = keep; if (n === 'ship') for (let i = first; i < C.length; i++) ship.push(C[i]); }
   }
   private walk(o: THREE.Object3D, solid: boolean, mirrored: boolean): void {
-    if (o.userData.mirror === false) mirrored = false; const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
+    if (o.userData.mirror === false) mirrored = false; const m = o as THREE.Mesh; if (m.isMesh && o.layers.mask & 1) { this.encode(o); if (m.castShadow) this.shadows.casters.push(m); if (solid && o.userData.solid !== false && !(m.material as THREE.Material).transparent && o.name !== 'sky') this.solids.push(m); if (mirrored) o.layers.enable(LAYER_MIRROR); else o.layers.disable(LAYER_MIRROR); }
     for (const c of o.children) if (c.visible) this.walk(c, solid, mirrored);
   }
 
   /** Where the two shadow maps go: crisp around what the picture is about, wide around that; high up the wide one holds the whole town; in orbit there is only the ship. */
   private boxes(f: FrameCtx): void {
     const { near, far, fwd, ship, camera } = this, c = camera.position, a = f.sim.rocket.pos, b = f.sim.rocket.prev; ship.set(b[0] + (a[0] - b[0]) * f.alpha, b[1] + (a[1] - b[1]) * f.alpha, b[2] + (a[2] - b[2]) * f.alpha);
-    const toShip = c.distanceTo(ship); if (!this.renderer.shadowMap.enabled) { near.r = far.r = 0; return; }
+    near.alone = false; const toShip = c.distanceTo(ship); if (!this.renderer.shadowMap.enabled) { near.r = far.r = 0; return; }
     if (f.sim.world !== 'city') { near.at.copy(ship); near.r = Math.min(Math.max(20, toShip * 0.55), 60); far.r = 0; if (f.sim.world === 'moon') { far.at.copy(ship); far.r = 380; } return; }
     const d = Math.max(4, c.distanceTo(f.focus)), up = THREE.MathUtils.smoothstep(c.y, 20, 130), low = Math.min(d, 160); camera.getWorldDirection(fwd);
-    if (c.y > 130 && toShip < 130 && ship.y > 90) { near.at.copy(ship); near.r = 20; } else { near.r = Math.min(280, Math.max(24, 0.35 * THREE.MathUtils.lerp(low, d, up) + 14)); near.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(near.r * 0.8, d, up)); near.at.y = Math.max(0, Math.min(near.at.y, 60)); }
+    if (c.y > 130 && toShip < 130 && ship.y > 90) { near.at.copy(ship); near.r = 20; near.alone = ship.y > (this.quality.tier === 'low' ? 90 : town.top + 20); } else { near.r = Math.min(280, Math.max(24, 0.35 * THREE.MathUtils.lerp(low, d, up) + 14)); near.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(near.r * 0.8, d, up)); near.at.y = Math.max(0, Math.min(near.at.y, 60)); }
     far.r = Math.min(960, Math.max(150, near.r * 4, c.y * 1.25 + 160)); if (far.r > 700) far.at.set(town.x, 20, town.z); else { far.at.copy(c).addScaledVector(fwd, THREE.MathUtils.lerp(far.r * 0.6, d, up)); far.at.y = 20; }
   }
 
@@ -151,7 +151,7 @@ export class Engine {
   private lighting(f: FrameCtx): void {
     const { shadows, mirrors, town: T, spec } = this, city = f.sim.world === 'city', dt = f.realDt;
     if (this.relit) { this.relit = false; this.sun.color.copy(SUN_COLOR); this.sun.intensity = SUN_INTENSITY; this.hemi.color.copy(SKY_AMBIENT); this.hemi.groundColor.copy(GROUND_AMBIENT); this.hemi.intensity = AMBIENT_INTENSITY; this.sun.position.copy(SUN_DIR).multiplyScalar(1000); mirrors.renewSky(); if (city) T.renew(); this.spotAt.x = 1e9; }
-    this.boxes(f); shadows.update(this.near, this.far, spec.shadowNear, spec.shadowFar, this.shadowDirty);
+    this.boxes(f); shadows.patient = !this.eager; shadows.update(this.near, this.far, spec.shadowNear, spec.shadowFar, this.shadowDirty);
     // Fallen towers let the light in, but nobody counts the seconds until they do.
     this.sinceTown += dt; this.sinceSpot += dt; if (this.shadowDirty) this.fallen = Math.max(this.fallen, 0.001); this.shadowDirty = false; if (this.fallen > 0 && (this.fallen += dt) > 0.5 && this.sinceTown > 2) { this.fallen = 0; this.sinceTown = 0; if (city) { T.renew(); this.spotAt.x = 1e9; } }
     const c = this.camera.position; if (city && c.y < 90) { const d = c.distanceTo(f.focus), s = this.spot.copy(c).lerp(f.focus, Math.min(0.5, 9 / Math.max(d, 1))); s.y = Math.max(2.2, Math.min(s.y, 40)); if (s.distanceToSquared(this.spotAt) > 36 && this.sinceSpot > 0.7) { this.spotAt.copy(s); this.sinceSpot = 0; mirrors.renewStreet(s); } } else { mirrors.noStreet(); this.spotAt.x = 1e9; }

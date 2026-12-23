@@ -17,11 +17,11 @@ if (MAX > DYN) throw new Error('street: too many objects for 16 bits');
 export class Field {
   readonly data = new Float32Array(ROWS * 1024 * 4); readonly shape: (readonly Shape[])[] = []; readonly radius = new Float32Array(MAX); readonly mid = new Float32Array(MAX);
   /** Bit 0: a tree with a picture for the distance. Bit 1: gone (knocked over). Bit 2: leaves only up close. */ readonly flag = new Uint8Array(MAX);
-  /** Farthest distance it is drawn from, metres. */ readonly far = new Float32Array(MAX); n = 0;
+  /** Farthest distance it is drawn from, metres. */ readonly far = new Float32Array(MAX); /** How thick it is where it is thinnest: posts and signs are nothing in a shadow map with half a metre to a texel. 0 = it lies flat on the ground and throws no shadow at all. */ readonly thick = new Float32Array(MAX); n = 0;
   constructor(private store: Store) {}
   add(name: string, x: number, y: number, z: number, yaw: number, scale = 1, o: { tint?: readonly number[]; on?: number; ground?: number; far?: number } = {}): number {
     const s = this.store.shapes.get(name); if (!s || this.n >= MAX) return -1; const i = this.n++, k = i * 16, d = this.data, b = s[0].box, t = o.tint ?? WHITE; d[k] = x; d[k + 1] = y; d[k + 2] = z; d[k + 3] = scale; d[k + 4] = 0; d[k + 5] = Math.sin(yaw / 2); d[k + 6] = 0; d[k + 7] = Math.cos(yaw / 2); d[k + 8] = t[0]; d[k + 9] = t[1]; d[k + 10] = t[2]; d[k + 11] = rnd(Math.round(x * 10), Math.round(z * 10) + 5); d[k + 12] = 0; d[k + 13] = 0; d[k + 14] = o.on ?? 1; d[k + 15] = o.ground ?? y;
-    const w = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * scale; this.shape[i] = s; this.mid[i] = ((b[1] + b[4]) / 2) * scale; this.radius[i] = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 * scale + Math.hypot((b[0] + b[3]) / 2, (b[2] + b[5]) / 2) * scale; this.flag[i] = 0; this.far[i] = o.far ?? Math.min(900, 60 + w * 130); return i;
+    const w = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * scale; this.shape[i] = s; this.mid[i] = ((b[1] + b[4]) / 2) * scale; this.radius[i] = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 * scale + Math.hypot((b[0] + b[3]) / 2, (b[2] + b[5]) / 2) * scale; this.flag[i] = 0; this.thick[i] = b[4] - b[1] < 0.09 ? 0 : Math.min(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * scale; this.far[i] = o.far ?? Math.min(900, 60 + w * 130); return i;
   }
   tree(name: string, x: number, y: number, z: number, yaw: number, scale: number): number { const sp = SPECIES.indexOf(name.replace(/\d$/, '')), h = rnd(Math.round(x * 9), Math.round(z * 9)), g = 0.86 + 0.28 * h, i = this.add(name, x, y, z, yaw, scale, { tint: [g * (0.94 + 0.16 * rnd(Math.round(z * 5), 3)), g, g * 0.95], on: sp }); if (i >= 0 && sp >= 0) this.flag[i] = 1; return i; }
 }
