@@ -12,6 +12,7 @@ import { encodeReplay, makeReplay } from './sim/replay.ts';
 import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { loadFonts, PAINT } from './ui/fonts.ts';
+import { buzz } from './ui/buzz.ts';
 import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
@@ -263,7 +264,7 @@ export class Game implements GameHost, ReplayHost {
       if (this.curtain > 0) { if (this.curtain === 1 && s.sim.phase !== 'orbit' && S.ready !== s.sim.place && (this.dark += dt) < DARK) rate = 0; else this.curtain = Math.max(0, this.curtain - dt / 0.4); } // a film opens out of the dark, once there is something to see
       if (this.waiting && (this.autopilot || this.input.busy)) { this.waiting = false; performance.mark('rud:off'); }
       rate *= this.brake(s.sim, dt); if (this.halt > 0) { this.halt -= dt; if (!film) rate *= STILL; } this.awe = Math.max(-1, this.awe - dt); if (this.awe > 0 && !film) rate *= 1 - CATCH.SHARE * THREE.MathUtils.smoothstep(this.awe, 0, CATCH.SLOW); if (this.waiting) rate = 0; else if (this.launched < 1) { this.launched += dt / 0.5; rate *= 0.25 + 0.75 * THREE.MathUtils.smoothstep(this.launched, 0, 1); } // the ship sets off, it does not jump
-      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha; for (const e of this.events) if (e.t === 'impact' || e.t === 'boom') this.halt = BLOW; else if (e.t === 'satellite' && e.value > CATCH.WORTH && this.awe < -0.4) { this.halt = CATCH.STOP; this.awe = CATCH.SLOW; } else if (e.t === 'tli' && !film && !s.feed) this.trip = 0;
+      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha; if (!film && !s.feed && !settings.muted && touched()) buzz(this.events); for (const e of this.events) if (e.t === 'impact' || e.t === 'boom') this.halt = BLOW; else if (e.t === 'satellite' && e.value > CATCH.WORTH && this.awe < -0.4) { this.halt = CATCH.STOP; this.awe = CATCH.SLOW; } else if (e.t === 'tli' && !film && !s.feed) this.trip = 0;
     } else { this.events = NONE; if (this.state === 'home') this.head(this.billed || this.chosen(), dt, 0.5); }
     { const P = this.director.push, i = s && !s.film && s.sim.sinceImpact >= 0 && s.sim.phase === 'crash' ? s.input : NEUTRAL; P.x = i.sx / 7; P.y = i.sy / 7; } this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
     this.grab(sim, dt); if (s) this.follow(s, dt);
