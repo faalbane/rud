@@ -39,6 +39,8 @@ export interface StaticCity {
   tileGrid: Grid; tiles: number[][];             // map tile -> structures whose footprint is near it
   /** Vehicles parked on a roof, by supporting cell. */
   roofCars: Map<number, number[]>;
+  /** Structures with a road running through them high above the ground: decks, and the anchorages at their ends. */
+  carries: Uint8Array;
   /** Stadium section -> the sections either side of it. */
   ring: Map<number, number[]>;
 }
@@ -87,6 +89,11 @@ export function* prepareStatic(layout: CityLayout): Generator<void, StaticCity, 
     if (v.mode !== 0 || v.y < 5) continue; if (++work % 60 === 0) yield;
     const c = roofCell(S, solid, v.x, v.y, v.z); if (c < 0) continue;
     const l = roofCars.get(c); if (l) l.push(v.id); else roofCars.set(c, [v.id]);
+  }
+  const carries = (out.carries = new Uint8Array(S.length)), lanes = new Set<string>();
+  for (const v of layout.vehicles) {
+    if (!v.onDeck || !v.mode) continue; const at = v.axis ? v.x : v.z, k = `${v.axis} ${Math.round(at)} ${v.lo} ${v.hi} ${v.y}`; if (lanes.has(k)) continue; lanes.add(k);
+    for (const s of S) { const i = info[s.id], along = v.axis ? s.z : s.x, e = i.R, over = Math.abs(at - (v.axis ? s.x : s.z)) < e; if (over && s.y < v.y && s.y + i.height > v.y - 5 && along + e > v.lo && along - e < v.hi) carries[s.id] = 1; }
   }
   const bowl = S.filter((s) => s.style === 'stadium'); out.ring = new Map(); bowl.forEach((s, i) => out.ring.set(s.id, [bowl[(i + 1) % bowl.length].id, bowl[(i + bowl.length - 1) % bowl.length].id]));
   cache.set(layout, out); return out;

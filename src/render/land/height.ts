@@ -7,8 +7,6 @@ import { COVER, type BlockKind, type PlaceLayout } from '../../types.ts';
 export const KERB = 0.15;
 /** Half a street, corner radius of the kerb, width of the pavement. */
 export const HALF = 10, CORNER = 3, WALK = 4.5;
-/** Along a street, from the middle of the crossing: zebra crossing from, to; stop line. */
-export const ZEBRA: readonly [number, number] = [12.5, 15.9], STOP = 17.1;
 const TOWN = COVER.indexOf('town');
 
 /** What the ground of a tile is laid out as. The first nine are BlockKind; wild: open country; quay: the strip between a street and the water. */
@@ -41,9 +39,15 @@ export class Plots {
   private wish(c: number, r: number): number {
     const { l } = this, g = l.grid; if (c >= 0 && r >= 0 && c < g.cols && r < g.rows) { const ch = l.def.blocks[r]?.[c]; return ch === '~' || ch === '.' || ch === ',' || ch === ' ' || ch === undefined ? -1 : KINDS.indexOf(l.blocks[c + g.cols * r]); }
     const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch, at = (dx: number, dz: number) => COVER[coverAt(l.land, x + dx, z + dz)] === 'town' && shoreAt(l.land, x + dx, z + dz) > 16;
+    if (Math.max(Math.abs(x), Math.abs(z)) > landHalf(l.land) - 560 - 150 * hash(Math.floor(c / 3) * 5 + 1, Math.floor(r / 3) * 3 + l.seed)) return -1; // the last streets end here and there, long before the picture of the Earth takes over
     if (!at(0, 0) || !at(-46, -46) || !at(46, -46) || !at(-46, 46) || !at(46, 46)) return -1;
     let lo = 1e9, hi = -1e9; for (const dx of [-48, 0, 48]) for (const dz of [-48, 0, 48]) { const h = heightAt(l.land, x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (hi - lo > 26) return -1; // too steep for a street
-    const h = hash(c * 31 + 7, r * 17 + l.seed); return h < 0.05 ? 1 : h < 0.5 ? 6 : h < 0.62 ? 5 : 0;
+    return this.use(c, r);
+  }
+  /** Outside the plan a town has quarters of four to seven squares, each with one use: homes, old town, works. A park now and then. */
+  private use(c: number, r: number): number {
+    const { l } = this, D = 5, u = Math.floor(c / D), v = Math.floor(r / D); let best = 1e9, q = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = u + i, b = v + j, x = (a + 0.15 + 0.7 * hash(a * 7 + 3, b * 11 + l.seed)) * D, y = (b + 0.15 + 0.7 * hash(a * 13 + 5, b * 5 + l.seed)) * D, d = (c + 0.5 - x) ** 2 + (r + 0.5 - y) ** 2; if (d < best) { best = d; q = hash(a * 3 + 1, b * 29 + l.seed); } }
+    const g = l.grid, near = Math.max(-c, c - g.cols + 1, -r, r - g.rows + 1) < 4, h = hash(c * 31 + 7, r * 17 + l.seed); return h < 0.035 ? 1 : q < (near ? 0.35 : 0.62) ? 6 : q < 0.86 ? 0 : 5;
   }
   /** Around the block map, streets that end at the water have a quay there; where the plan says open country ('.') it is a beach. */
   private quay(c: number, r: number): boolean { const { l } = this, g = l.grid; if (l.def.blocks[r]?.[c] === '.' || c < -1 || r < -1 || c > g.cols || r > g.rows) return false; const x = g.x0 + (c + 0.5) * g.pitch, z = g.z0 + (r + 0.5) * g.pitch; let s = 1e9; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) s = Math.min(s, shoreAt(l.land, x + i * 24, z + j * 24)); return s < 3; }
@@ -73,9 +77,13 @@ export function groundY(l: PlaceLayout, x: number, z: number): number {
   }
   return wildY(l, x, z);
 }
-/** The squares outside the block map that streets lead around: middle, and what the plot is. */
-export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind }[] {
-  const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind }[] = [];
-  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows)) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind }); }
+/** Random number of a square, counted from the first one of the block map: the look of its ground. */
+export const diceOf = (l: PlaceLayout, c: number, r: number): number => hash(c * 13 + l.def.n, r * 7 + l.seed);
+/** The town does not end on a ruler: towards the rim of the land fewer and fewer plots are taken. h = a random number 0..1 of the plot; false = leave it empty. For houses, trees and cars outside the block map. */
+export const settled = (x: number, z: number, h: number): boolean => Math.max(Math.abs(x), Math.abs(z)) + 130 * Math.sin(x * 0.0063 + 1.7) * Math.sin(z * 0.0071 + 0.4) + 70 * Math.sin((x + z) * 0.0117 + 2.2) < 1150 + 330 * h;
+/** The squares outside the block map that streets lead around: middle, what the plot is, and whether the rows of parcels painted there run along z instead of x. */
+export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind; turn: boolean }[] {
+  const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind; turn: boolean }[] = [];
+  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows)) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind, turn: diceOf(l, C, R) <= 0.5 }); }
   return out;
 }

@@ -3,44 +3,42 @@
 <h2>Sound bench</h2><div id="fly"></div><h3>UI</h3><div id="ui"></div><h3>Sprites</h3><div id="board"></div><div id="log"></div>
 <script type="module">
 import * as THREE from 'three';
-import { SIM_DT } from '/src/config.ts';
-import { createSim, defaultCity, initPhysics } from '/src/sim/sim.ts';
+import { LAUNCH, SIM_DT } from '/src/config.ts';
+import { layoutOf } from '/src/sim/places/index.ts';
+import { createSim, initPhysics } from '/src/sim/sim.ts';
 import { Director } from '/src/render/director.ts';
 import { createAudio, loadAudioAssets } from '/src/audio/engine.ts';
 
-const L = defaultCity(), log = (t) => (document.querySelector('#log').textContent += t + '\n');
+const log = (t) => (document.querySelector('#log').textContent += t + '\n');
 await Promise.all([initPhysics(), loadAudioAssets(null)]); const A = await loadAudioAssets(null);
-const q7 = (v) => Math.max(-7, Math.min(7, Math.round(v)));
-window.process ??= { argv: [], env: {} }; const { bots } = await import('/scripts/playtest.ts'); // the scripted players used for balancing know every trick in the game
-/** The whole game without pictures: scripted pilot, real sim, real camera. bot: a player from scripts/playtest.ts, zone: just fly there. doom: end the world `after` seconds into the crash. clumsy: does not know how to dock. inject: [[seconds after impact (negative: into the approach), event], ...] for what no bot manages. from: silent fast-forward to that many real seconds before impact, the way a clip starts. */
-function* fly({ bot = '', zone = 'downtown', burn = true, booms = true, fps = 60, invoice = 6, orbitX = 0, orbitY = 0, short = false, doom = '', after = 2, from = 0, tour = !doom, clumsy = false, inject = [] } = {}) {
-  const z = L.zones.find((k) => k.id === zone), cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 20000), dir = new Director(cam), dt = 1 / fps; dir.reset('chase');
-  let brain = bot ? bots[bot].bot() : null; const pilot = (sim) => { const R = sim.rocket; if (clumsy && sim.phase === 'docking') return { sx: 0, sy: 0, burn: true, boom: false }; if (brain) return { ...brain(sim) };
-    if (sim.phase === 'approach') { const dx = z.x - R.pos[0], dy = 12 - R.pos[1], dz = z.z - R.pos[2]; let e = Math.atan2(-dx, -dz) - R.yaw; e -= Math.PI * 2 * Math.round(e / (Math.PI * 2)); return { sx: q7(-e * 60), sy: q7((Math.atan2(dy, Math.hypot(dx, dz)) - R.pitch) * 60), burn: burn && sim.phaseTime > 1.2, boom: false }; }
-    if (sim.sinceImpact >= 0) return { sx: 0, sy: 5, burn: false, boom: booms && sim.boomReady && sim.sinceImpact > 40 };
-    return { sx: q7((orbitX - R.pos[0]) * 0.2), sy: q7((orbitY - R.pos[1]) * 0.2), burn: burn && sim.phaseTime > 2 && sim.phaseTime < 3.5, boom: false }; };
-  let sim = createSim(L), acc = 0, wait = 0, screen = 'run', input = { sx: 0, sy: 0, burn: false, boom: false }, billed = 0, armed = doom !== '';
-  const tick = () => { if (sim.step % 3 === 0) input = pilot(sim); sim.tick(input); };
-  if (from) { while (sim.sinceImpact < 0) tick(); const stop = sim.step - Math.round(from * 60); sim.free(); sim = createSim(L); brain = bot ? bots[bot].bot() : null; while (sim.step < stop) tick(); sim.drain(); }
+window.process ??= { argv: [], env: {} }; const { bots, pilot } = await import('/scripts/playtest.ts'); // the scripted players used for balancing know every trick in the game
+/** The whole game without pictures: scripted player, real sim, real camera. bot: a player from scripts/playtest.ts; or place and zone: dive at the middle of that. doom: end the world `after` seconds into the crash. inject: [[seconds after impact (negative: into the dive), event], ...] for what no bot manages. */
+function* fly({ bot = 'New York, burning', place = 0, zone = '', launch = false, burn = true, fps = 60, invoice = 6, short = false, doom = '', after = 2, tour = !doom, inject = [] } = {}) {
+  const cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 20000), dir = new Director(cam), dt = 1 / fps; dir.reset('chase');
+  const z = zone && layoutOf(place).zones.find((k) => k.id === zone), brain = place ? pilot({ place, launch, burn, at: () => (z ? [z.x, 6, z.z] : [0, 30, 0]) }) : bots[bot].bot(), sim = createSim(brain.start ?? LAUNCH);
+  let acc = 0, wait = 0, screen = 'run', input = { sx: 0, sy: 0, burn: false, boom: false }, billed = 0, armed = doom !== '';
+  const tick = () => { if (sim.step % 3 === 0) input = { ...brain(sim) }; sim.tick(input); };
   const f = { sim, alpha: 0, dt, realDt: dt, time: 0, camera: cam, phase: 'orbit', focus: dir.focus, quality: {} };
   for (;;) {
     const scale = sim.timeScale; acc += dt * scale; while (acc >= SIM_DT) { tick(); acc -= SIM_DT; }
-    if (armed && sim.sinceImpact > after * 60) { armed = false; const S = L.structures.find((q) => q.style === 'silo'); if (doom === 'moon') sim.triggerDoom('moon', sim.rocket.pos[0], 0, sim.rocket.pos[2]); else sim.launch(doom, S); }
-    const events = [...sim.drain()]; while (inject.length && (inject[0][0] < 0 ? sim.phase === "approach" && sim.phaseTime > -inject[0][0] : sim.sinceImpact > inject[0][0] * 60)) events.push(inject.shift()[1]); f.alpha = acc / SIM_DT; f.dt = dt * scale; f.time += f.dt; f.phase = sim.phase; dir.update(f, events);
+    if (armed && sim.sinceImpact > after * 60) { armed = false; const S = sim.layout.structures.find((q) => q.style === 'silo'); if (doom === 'moon') sim.triggerDoom('moon', sim.rocket.pos[0], 0, sim.rocket.pos[2]); else sim.launch(doom, S); }
+    const events = [...sim.drain()]; while (inject.length && (inject[0][0] < 0 ? sim.phase === 'approach' && sim.phaseTime > -inject[0][0] : sim.sinceImpact > inject[0][0] * 60)) events.push(inject.shift()[1]); f.alpha = acc / SIM_DT; f.dt = dt * scale; f.time += f.dt; f.phase = sim.phase; dir.update(f, events);
     if (sim.phase === 'settled' && !dir.tour) { wait += dt; if (wait > 0.55) { if (tour) dir.startTour(sim, short); else { billed += dt; screen = 'invoice'; if (billed > invoice) return; } } } else if (dir.tour && !dir.tour.active) { billed += dt; if (billed > 0.4 && !short) screen = 'invoice'; if (billed > (short ? 0 : invoice)) return; }
     const m = cam.matrixWorld.elements, away = sim.phase === 'docking' || sim.phase === 'doom' || sim.world === 'moon', R = sim.rocket.pos; // the ear rides behind the ship wherever the director has no opinion yet
     yield { sim, events, mode: dir.mode, screen, cam: away ? { x: R[0], y: R[1] + 18, z: R[2] + 68, fx: 0, fy: -0.1, fz: -1 } : { x: m[12], y: m[13], z: m[14], fx: -m[8], fy: -m[9], fz: -m[10] }, realDt: dt, timeScale: scale, tour: dir.tour };
   }
 }
+/** solo: 'music' or 'fx' alone, to weigh them against each other. */
+const stem = (solo) => { if (!solo) return A; const hush = new AudioBuffer({ length: 32000 * 60, sampleRate: 32000 }), out = { ...A, sounds: { ...A.sounds } }; if (solo === 'music') for (const k in out.sounds) out.sounds[k] = { ...A.sounds[k], gain: 0 }; else for (const k of ['pulse', 'drive', 'hold', 'rush']) out[k] = { ...A[k], buffer: hush }; return out; };
 /** Offline render of a scripted run. Returns samples plus what happened when. */
 window.renderRun = async (o = {}) => {
   const marks = [], frames = fly(o), ctx = new OfflineAudioContext(2, 48000 * (o.max ?? 62), 48000), born = [], plays = {}, make = ctx.createBufferSource.bind(ctx); let t = 0;
   ctx.createBufferSource = () => { const b = make(), r = { on: t, off: 1e9 }, start = b.start.bind(b), stop = b.stop.bind(b); born.push(r); b.start = (at = 0, o, d) => { r.on = at; if (d !== undefined) for (const k in A.sounds) { const q = A.sounds[k]; if (q.buffer === b.buffer && o >= q.start - 1e-6 && o < q.start + q.dur) { const f = k.replace(/\d$/, ''); plays[f] = (plays[f] ?? 0) + 1; } } if (d !== undefined) r.off = at + d / b.playbackRate.value; d === undefined ? start(at, o) : start(at, o, d); }; b.stop = (at = 0) => { r.off = Math.min(r.off, at); stop(at); }; return b; };
-  const eng = createAudio(ctx, A); eng.output.connect(ctx.destination); eng.reset(0); let phase = '', tour = false, screen = 'run', n = 0, skip = o.skip ?? 0; const t0 = performance.now(); let simMs = 0;
+  const eng = createAudio(ctx, stem(o.solo)); eng.output.connect(ctx.destination); eng.reset(0); let phase = '', tour = false, screen = 'run', n = 0, skip = o.skip ?? 0; const t0 = performance.now(); let simMs = 0;
   for (const f of frames) {
     n++; if (skip > 0) { skip -= f.realDt; continue; } if (t > (o.max ?? 62) - 0.1) break;
     if (f.sim.phase !== phase) marks.push([+t.toFixed(2), (phase = f.sim.phase)]); if (f.tour && !tour) marks.push([+t.toFixed(2), (tour = true) && 'tour']); if (f.screen !== screen) marks.push([+t.toFixed(2), (screen = f.screen)]);
-    for (const e of f.events) if (['impact', 'boom', 'boomReady', 'satellite', 'pickup', 'mach', 'sonic', 'dock', 'tli', 'tliDenied', 'meltdown', 'silo', 'failsafe', 'doom', 'orbitalHit', 'ignite', 'lunarHit', 'visitor', 'quake', 'biped'].includes(e.t)) marks.push([+t.toFixed(2), e.t]); else if (e.t === 'explosion' && ['tnt', 'reactor', 'core'].includes(e.kind)) marks.push([+t.toFixed(2), e.kind]);
+    for (const e of f.events) if (['lock', 'arrive', 'dry', 'wave', 'medal', 'impact', 'boom', 'boomReady', 'satellite', 'pickup', 'mach', 'sonic', 'dock', 'tli', 'tliDenied', 'meltdown', 'silo', 'failsafe', 'doom', 'orbitalHit', 'ignite', 'lunarHit', 'visitor', 'quake', 'biped'].includes(e.t)) marks.push([+t.toFixed(2), e.t]); else if (e.t === 'explosion' && ['tnt', 'reactor', 'core'].includes(e.kind)) marks.push([+t.toFixed(2), e.kind]);
     const a = performance.now(); eng.update(f, t); if (f.screen === 'invoice' && !eng.printed) { eng.printed = true; const P = ctx.currentTime; void P; } simMs += performance.now() - a; t += f.realDt;
   }
   const built = performance.now() - t0, b = await ctx.startRendering(); let most = 0, when = 0; for (const x of born) { let k = 0; for (const y of born) if (y.on <= x.on && y.off > x.on) k++; if (k > most) { most = k; when = x.on; } }
@@ -57,7 +55,6 @@ let live = null, run = null; const on = () => { if (!live) { const ctx = new Aud
 const btn = (p, t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; document.querySelector(p).append(b); };
 for (const b of Object.keys(bots)) btn('#fly', b, () => { const { ctx, eng } = on(); eng.reset(ctx.currentTime); run = fly({ bot: b, invoice: 40 }); });
 for (const d of ['silo', 'moon']) btn('#fly', `End of the world: ${d}`, () => { const { ctx, eng } = on(); eng.reset(ctx.currentTime); run = fly({ doom: d, invoice: 40 }); });
-for (const z of L.zones) btn('#fly', `Fly: ${z.id}`, () => { const { ctx, eng } = on(); eng.reset(ctx.currentTime); run = fly({ zone: z.id, invoice: 40 }); });
 btn('#fly', 'Stop', () => { run = null; live?.eng.reset(live.ctx.currentTime); });
 let last = performance.now(), owe = 0; const loop = (t) => { requestAnimationFrame(loop); owe = Math.min(0.1, owe + (t - last) / 1000); last = t; while (run && owe >= 1 / 60) { owe -= 1 / 60; const f = run.next(); if (f.done) { run = null; break; } live.eng.update(f.value, live.ctx.currentTime); } }; requestAnimationFrame(loop);
 for (const u of ['hover', 'click', 'stamp', 'tick', 'cash', 'record', 'print']) btn('#ui', u, () => on().eng.ui(u));

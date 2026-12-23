@@ -18,16 +18,17 @@ import cv2
 import numpy as np
 from pack import pack
 from scipy import ndimage as nd
+from scipy.interpolate import PchipInterpolator
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 N, CELL, FINE = 128, 25.0, 5.0            # samples, metres apart, metres per pixel while working
-# dry, wet: circles (x, z, r) on top of the block map. rivers: width and course, for those that are too narrow for samples 25 m apart once they are squeezed. lift: how much of the real relief is left (1 = as steep as in nature, squeezed like everything else). rugged: hills where the picture is rugged, metres.
+# dry, wet: circles (x, z, r) on top of the block map. rivers: width and course, for those that are too narrow for samples 25 m apart once they are squeezed. coast: a shore from west to east where the map has one that reality keeps further south, sea beyond it. salt: a dry lake, everything brighter than this in the picture from space (cover 'ice': white, flat, nothing grows on it). rings: a strip of open earth in a circle (x, z, r, width) with nothing but fields inside and no wood close outside. lift: how much of the real relief is left (1 = as steep as in nature, squeezed like everything else). rugged: hills where the picture is rugged, metres.
 SHAPE = {
-    'losangeles': dict(lift=1.6, rugged=0, flat=[(-1587, 456, 1587, 1700, 'sea')], hills=[(1215, -330, 460, 70), (-1230, -520, 420, 60)]),
+    'losangeles': dict(lift=1.6, rugged=0, coast=[(-1600, 250), (-1480, 330), (-1390, 520), (-1290, 690), (-1130, 775), (-960, 760), (-850, 650), (-770, 520), (-660, 456), (640, 456), (800, 480), (1000, 560), (1250, 650), (1600, 830)], hills=[(1215, -330, 460, 70), (-1230, -520, 420, 60), (-1130, 470, 330, 74)]),
     'newyork': dict(dry=[(-143, 1020, 40), (356, 520, 32), (124, 536, 32)], lift=1.0),
     'sandiego': dict(lift=1.6),
-    'nevada': dict(lift=1.0, rugged=150),
-    'cern': dict(lift=1.0),
+    'nevada': dict(lift=1.0, rugged=150, salt=3300),
+    'cern': dict(lift=1.0, rings=[(92, -458, 467, 58)]),
     'paris': dict(lift=1.0, rivers=[(74, [(-430, 590), (-582, 582), (-700, 473), (-736, 273), (-727, 91), (-655, -182), (-509, -327), (-400, -491), (-309, -582), (-182, -690), (91, -836), (382, -1000), (700, -1600)]), (74, [(770, 260), (818, 330), (982, 491), (1200, 640), (1700, 900)])]),
     'tokyo': dict(lift=0.5),
 }
@@ -42,7 +43,7 @@ def place(name):
 
 def main(data, name, picture=None):
     d, x0, z0 = place(name)
-    s = {'dry': [], 'wet': [], 'rivers': [], 'lift': 1.0, 'rugged': 0, 'flat': [], 'hills': [], **SHAPE.get(name, {})}
+    s = {'dry': [], 'wet': [], 'rivers': [], 'rings': [], 'lift': 1.0, 'rugged': 0, 'salt': 0, 'coast': [], 'hills': [], **SHAPE.get(name, {})}
     z = np.load(f'{data}/{name}_41.npz')
     a, c, (w, so, e, n) = z['a'], z['c'], z['b']
     M = int(2 * 1600 / FINE)
@@ -61,9 +62,10 @@ def main(data, name, picture=None):
         lab, k = nd.label(~land if wet else land)
         area = nd.sum_labels(np.ones_like(lab), lab, np.arange(k + 1)) * FINE * FINE
         land = land | (area < size * 4)[lab] & (lab > 0) if wet else land & ~((area < size * 4)[lab] & (lab > 0))
-    for (ax, az, bx, bz, what) in s['flat']:
-        inside = (X > ax) & (X < bx)
-        land = np.where(inside, np.where((Z > az) & (Z < bz), what != 'sea', True), land)
+    if s['coast']:
+        line = PchipInterpolator(*np.array(s['coast'], float).T)(X)
+        out = np.clip((np.abs(X) - 700) / 200, 0, 1)                                     # straight where the quay is, ragged elsewhere
+        land = Z < line + out * (14 * np.sin(X / 47 + 1) + 9 * np.sin(X / 19) + 5 * np.sin(X / 8.3 + 2))
     for (width, line) in s['rivers']:
         for (ax, az), (bx, bz) in zip(line, line[1:]):
             q = np.clip(((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
@@ -121,6 +123,17 @@ def main(data, name, picture=None):
     kinds[..., 0] = np.where(land, 0, 9)
     cov = kinds.argmax(-1)
     cov = np.where(land & (cov == 0), 1, cov)
+    for (cx, cz, r, h) in s['hills']:          # nobody builds on the steep part: woods in the folds, scrub on the backs
+        wild = land & (cov == 1) & (np.hypot(X - cx, Z - cz) < r) & (high > 15)
+        cov = np.where(wild, np.where(nd.gaussian_filter(grain, 35 / FINE) < .1 * grain.std(), 2, 3), cov)
+    for (cx, cz, r, width) in s['rings']:
+        away = np.hypot(X - cx, Z - cz) - r
+        cov = np.where(land & (away < 0) & (cov != 1), 4, cov)
+        cov = np.where(land & (away < 150) & (cov == 2), 3, cov)
+        cov = np.where(land & (np.abs(away) < width / 2), 5, cov)
+    if s['salt']:
+        cov = np.where(land & (nd.gaussian_filter(grey, 40 / FINE) > s['salt']), 6, cov)
+        cov = np.where(land & (cov == 1), 5, cov)          # no lawns out here: what looks built-up from space is gravel
     legend = d['legend']
     for j, r in enumerate(rows):
         for i, ch in enumerate(r):

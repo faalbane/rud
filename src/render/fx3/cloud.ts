@@ -25,6 +25,7 @@ export class Sprite {
   /** Part of the book that is played, 0..1, and how the sprite's life runs through it. */
   f0 = 0; f1 = 1; pace = 1; mirror = 1; aspect = 1; drag = 0.8; buoy = 0; wind = 1; turb = 0; heat = 0; cool = 0;
   alpha = 1; fadeIn = 0.02; fadeOut = 0.6; r = 0.1; g = 0.1; b = 0.1; dark = 0; /** 0 = crisp lobes, 1 = mist */ soft = 0; erode = 0.8; prio = 1; seed = 0; hug = false; hue = 0; /** Share of real time in slow motion: flashes must not hang in the air. */ real = 0;
+  /** A finger instead of a ball: half width / half length (0 = round), lying along (ax, ay, az); size is then half its length. */ slim = 0; ax = 0; ay = 1; az = 0; wide = 1;
   size = 1; opac = 0; depth = 1e6; sun = -1; sky = 1; fire = 0; fx = 0; fy = 1; fz = 0; at = 0; next = 0; mix = 0; glow = 0;
 }
 const N = 28, TW = 32, TH = 18, CAST = 40, BURN = 20;
@@ -32,7 +33,7 @@ const N = 28, TW = 32, TH = 18, CAST = 40, BURN = 20;
 const VERT = /* glsl */ `
 attribute vec4 a0, a1, a2, a3, a4, a5, a6; uniform sampler2D tF; uniform vec3 uSH[9]; uniform vec4 uBlastPos[${LAMPS}]; uniform vec3 uBlastCol[${LAMPS}];
 varying vec4 vPos;
-flat varying vec4 vR0, vC0, vC1, vCol, vAnim, vLook, vMisc, vSun, vFire, vFireCol; flat varying vec3 vHaze, vTop, vSide, vLow; // up vector in the three .w; vMisc = haze, sun, corner of the second frame
+flat varying vec4 vR0, vC0, vC1, vCol, vAnim, vLook, vMisc, vSun, vFire, vFireCol; flat varying vec4 vHaze, vTop; flat varying vec3 vSide, vLow; // up vector in the three .w; vMisc = haze, sun, corner of the second frame; vHaze.w = height / width, vTop.w = how hot the heart still is
 ${AIR_GLSL}
 vec3 sh(vec3 n) { return max(uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * (n.x * n.y) + uSH[5] * (n.y * n.z) + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), 0.0); }
 void main() {
@@ -44,44 +45,47 @@ void main() {
     vec2 lo = min(vC0.xy - vC0.zw, vC1.xy - vC1.zw), hi = max(vC0.xy + vC0.zw, vC1.xy + vC1.zw); vPos.xy = mix(lo, hi, q * 0.5 + 0.5); l = vPos.xy - vec2(0.5, floored > 0.5 ? 0.0 : 0.5);
   } else vPos.xy = q;
   vec3 p = a0.xyz + (X * l.x + Y * l.y * a1.z) * a0.w, c = a0.xyz + Y * (floored * 0.3 * a0.w); vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; vPos.zw = vec2(-mv.z, (abs(a1.w) - 1.0) * a0.w + 0.3);
-  vCol = a2; vAnim = vec4(a3.z, a6.x, a6.y, a4.z); vLook = vec4(look, a6.z, a6.w, a4.y);
+  vCol = a2; vAnim = vec4(a3.z, a6.x, a6.y, fract(a4.z)); vLook = vec4(look, a6.z, a6.w, a4.y);
   vSun = vec4(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam), X.y);
   float s = a0.w * 0.4; vec3 col = a4.x * mix(vec3(1.0, 0.40, 0.10), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
-  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
-  dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col, toCam.y);
-  vTop = sh(vec3(0.0, 1.0, 0.0)) * a5.w; vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
-  vHaze = rudFog(vec3(0.0), c, cameraPosition, 1.0); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
+  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.32 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
+  dir /= dot(col, vec3(0.4)) + 1e-5; col /= 1.0 + max(col.r, max(col.g, col.b)) * 0.4; // the sun stays the stronger light: a cloud beside a fire keeps its own colour
+  vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
+  vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
+  vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
   vCol.a *= smoothstep(0.16, 0.62, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
 uniform sampler2D tA, tB, tM, tN; uniform vec3 uSunColor;
 varying vec4 vPos; // place in the book, distance, softness
-flat varying vec4 vR0, vC0, vC1, vCol, vAnim, vLook, vMisc, vSun, vFire, vFireCol; flat varying vec3 vHaze, vTop, vSide, vLow; // up vector in the three .w; vMisc = haze, sun, corner of the second frame
+flat varying vec4 vR0, vC0, vC1, vCol, vAnim, vLook, vMisc, vSun, vFire, vFireCol; flat varying vec4 vHaze, vTop; flat varying vec3 vSide, vLow; // up vector in the three .w; vMisc = haze, sun, corner of the second frame; vHaze.w = height / width, vTop.w = how hot the heart still is
 ${DEPTH_GLSL}
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; return fract(p * (p + p)); }
 float n1(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i + 1.0), f * f * (3.0 - 2.0 * f)); }
 /** Light from direction l (sprite space; shorter than 1 = partly from everywhere) through the baked response. */
 float six(vec3 l, vec3 pos, vec3 neg) { return dot(mix(neg, pos, step(0.0, l)), l * l); }
 /** Glowing soot: dull red, orange, yellow. Never white by itself, that is left to the camera. */
-vec3 ramp(float f, float hue) { vec3 c = vec3(15.0 * pow(f, 1.5), 5.6 * pow(f, 2.15), 1.5 * pow(f, 3.5)); return hue > 0.0 ? mix(c, vec3(3.0 * pow(f, 3.2), 11.0 * pow(f, 1.7), 9.6 * pow(f, 1.6)), hue) : c; }
+vec3 ramp(float f, float hue) { vec3 c = vec3(14.0 * pow(f, 1.85), 3.3 * pow(f, 2.4), 0.6 * pow(f, 4.0)); return hue > 0.0 ? mix(c, vec3(3.0 * pow(f, 3.2), 11.0 * pow(f, 1.7), 9.6 * pow(f, 1.6)), hue) : c; }
 vec2 look2(vec2 p, vec2 corner, vec4 c) { return corner + clamp((p - c.xy) / c.zw * 0.5 + 0.5, 0.006, 0.994) * vR0.zw; }
 void main() {
   vec2 P = vPos.xy; float soft = rudSoft(vPos.z, vPos.w) * smoothstep(0.5, 6.0, vPos.z); if (soft <= 0.0) discard; vec3 col, up = vec3(vSun.w, vFire.w, vFireCol.w); float a;
   if (vLook.x < 4.5) {
-    float t = vAnim.x; vec2 mr = texture2D(tM, look2(P, vR0.xy, vC0)).rg * 2.0 - 1.00392, mv = mr * abs(mr) * ${MOTION.toFixed(5)}, n0 = P * vLook.z + vAnim.w * vec2(7.31, 3.77);
+    float t = vAnim.x; vec2 mr = texture2D(tM, look2(P, vR0.xy, vC0)).rg * 2.0 - 1.00392, mv = mr * abs(mr) * ${MOTION.toFixed(5)}, n0 = P * vec2(1.0, vHaze.w) * vLook.z + vAnim.w * vec2(7.31, 3.77); float yy = 0.0; if (vHaze.w < 0.5) { yy = (P.y - vC0.y) / vC0.w; P.y = vC0.y + (P.y - vC0.y) * min(1.0, vHaze.w * 1.7); } // a finger: a strip of the cloud, not a squeezed one
     vec4 d1 = texture2D(tN, n0 - mv * (t * vLook.z)), d2 = texture2D(tN, n0 * 2.6 + 0.37); float h = d1.r * 0.62 + d2.r * 0.38; vec2 slope = (d1.gb - 0.5) * 1.3 + (d2.gb - 0.5) * 0.7, p = P + slope * (0.012 + 0.012 * vLook.y);
     vec2 u0 = look2(p - mv * t, vR0.xy, vC0), u1 = look2(p + mv * (1.0 - t), vMisc.zw, vC1);
-    vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t); float wisp = mix(h, d1.a, vLook.y), er = vAnim.z, D = A.a + (wisp - 0.52) * (0.20 + 0.30 * er + 0.12 * vLook.y) * smoothstep(0.02, 0.12, A.a) * (1.0 - A.a);
-    a = smoothstep(0.07 + er * 0.62, 0.24 + er * 0.70 + vLook.y * 0.42, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (a * vCol.a < 0.004) discard;
-    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); vec3 pos = vec3(A.r, A.b, B.g), neg = vec3(A.g, B.r, B.b); pos *= pos; neg *= neg;
+    vec4 A = mix(texture2D(tA, u0), texture2D(tA, u1), t); if (vHaze.w < 0.5) A.a *= 1.0 - smoothstep(0.25, 0.95, abs(yy) + (h - 0.5) * 0.9); float wisp = mix(h, d1.a, vLook.y), er = vAnim.z, D = A.a + (wisp - 0.52) * (0.20 + 0.30 * er + 0.12 * vLook.y) * smoothstep(0.02, 0.12, A.a) * (1.0 - A.a);
+    vec4 B = mix(texture2D(tB, u0), texture2D(tB, u1), t); float thick = smoothstep(0.08, 0.95, A.a), cell = 0.10 + 1.55 * smoothstep(0.77, 0.92, h), e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * cell * mix(0.10, 1.25, thick) + vTop.w * thick * cell * (1.0 - smoothstep(0.0, 1.0, length((P - vC0.xy) / vC0.zw))), melt = 0.24 * smoothstep(0.3, 1.0, e), burning = min(1.0, vAnim.y * 1.6 + vTop.w), cut = burning * (1.0 - vCol.a) * 0.85, whole = mix(vCol.a, smoothstep(0.0, 0.25, vCol.a), burning); e = 1.3 * (1.0 - exp(-e / 1.3)); // fire that has to make room breaks up into tongues: a thin pane of it over a blue sky would be pink
+    // where it glows it has no edge: one flame runs into the next; the thin rim is soot, not light
+    a = smoothstep(0.07 + er * 0.62 + cut, 0.24 + er * 0.70 + vLook.y * 0.42 + melt + cut, D); a *= mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, A.a), max(vLook.y, er * 0.6)); if (vLook.x > 3.5) a *= smoothstep(1.0, 0.82, abs(P.x - vC0.x) / vC0.z) * (0.35 + 0.75 * texture2D(tN, vec2(P.x * 3.1, P.y * 0.22) + vAnim.w).a); /* water falls in strands */ if (a * whole < 0.004) discard;
+    vec3 pos = vec3(A.r, A.b, B.g), neg = vec3(A.g, B.r, B.b); pos *= pos; neg *= neg;
     // The tile of billows leans the surface a little: that is what keeps a cloud hard-edged and full of folds when it fills the screen.
-    vec3 lean = vec3(-slope * 0.85, 0.0); float side = dot(pos + neg, vec3(1.0 / 6.0)), through = max(-vSun.z, 0.0), cav = 0.62 + 0.62 * h;
+    vec3 lean = vec3(-slope * 0.85 + vec2(0.0, yy * 0.8), 0.0); float side = dot(pos + neg, vec3(1.0 / 6.0)), through = max(-vSun.z, 0.0), cav = 0.62 + 0.62 * h;
     float sun = six(normalize(vSun.xyz + 1e-4), pos, neg) * (1.0 + dot(lean, vSun.xyz) * 1.6) + through * through * (1.0 - a * 0.85) * 0.8;
     vec3 lit = uSunColor * (vMisc.y * max(sun, 0.0) * 1.25);
-    lit += (vTop * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
+    lit += (vTop.rgb * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
     float fl = dot(vFire.xyz, vFire.xyz); lit += vFireCol.rgb * (six(vFire.xyz, pos, neg) + side * max(0.0, 1.0 - fl));
-    float e = B.a * B.a * ${GLOW.toFixed(2)} * vAnim.y * (0.45 + 1.05 * h); col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(min(e, 1.35), vLook.w) * a; a *= vCol.a; col *= vCol.a;
+    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(max(e, 0.0), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= whole; col *= whole; // a thin flame is yellower: red over a blue sky would come out pink
   } else {
     float r = length(P), edge = 1.0 - r; if (r >= 1.0) discard; a = 0.0;
     if (vLook.x < 5.5) col = vCol.rgb * edge * edge * (exp(-r * 6.0) + 0.10 * edge);
@@ -91,7 +95,7 @@ void main() {
       col = vCol.rgb * g * edge; }
     col *= vCol.a;
   }
-  col = col * vMisc.x + vHaze * a; gl_FragColor = vec4(col * soft, a * soft);
+  col = col * vMisc.x + vHaze.rgb * a; gl_FragColor = vec4(col * soft, a * soft);
 }`;
 
 export class Cloud {
@@ -117,7 +121,7 @@ export class Cloud {
 
   private fresh(p: Sprite, look: Look, x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, s1: number, life: number, prio: number): Sprite {
     p.look = look; p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.s0 = p.size = s0; p.s1 = s1; p.life = life; p.prio = prio; p.age = 0; p.grow = 3; p.rot = p.spin = 0; p.f0 = 0; p.f1 = 1; p.pace = 1; p.mirror = Math.random() < 0.5 ? -1 : 1; p.aspect = 1; p.drag = 0.8; p.buoy = 0; p.wind = 1; p.turb = 0;
-    p.heat = p.cool = p.dark = p.soft = p.hue = p.real = p.fire = 0; p.erode = 0.8; p.alpha = 1; p.fadeIn = 0.02; p.fadeOut = 0.6; p.r = p.g = p.b = 0.1; p.seed = Math.random(); p.hug = false; p.opac = 0; p.depth = 1e6; p.sun = -1; p.sky = 1; p.at = p.next = SHELF[look]?.at ?? 0; p.mix = p.glow = 0; return p;
+    p.heat = p.cool = p.dark = p.soft = p.hue = p.real = p.fire = 0; p.erode = 0.8; p.alpha = 1; p.fadeIn = 0.02; p.fadeOut = 0.6; p.r = p.g = p.b = 0.1; p.seed = Math.random(); p.hug = false; p.opac = 0; p.depth = 1e6; p.sun = -1; p.sky = 1; p.at = p.next = SHELF[look]?.at ?? 0; p.mix = p.glow = p.slim = 0; p.wide = 1; return p;
   }
   /** A new sprite with sane defaults, to be adjusted by the caller. When full, the least visible of a few steps aside; null when nothing less important is found. */
   add(look: Look, x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, s1: number, life: number, prio = 1): Sprite | null {
@@ -135,6 +139,14 @@ export class Cloud {
     }
   }
 
+  /** The crash is over (`since` seconds ago): what still hangs in the air from it goes fast, so that the bill can be read. Fires keep their smoke. */
+  settle(dt: number, since: number): void { const k = Math.exp(-dt * 0.42); for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look < 5 && p.age > since) p.alpha *= k; } }
+  /** What stands between two points: 0 = a free view, 1 = nothing to see. For whoever has to choose a place for a camera. */
+  thickness(a: THREE.Vector3, b: THREE.Vector3): number {
+    const X = b.x - a.x, Y = b.y - a.y, Z = b.z - a.z, l = X * X + Y * Y + Z * Z + 1e-3; let open = 1;
+    for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look > 4 || p.opac < 0.02) continue; const x = p.x - a.x, y = p.y + (p.look ? p.size * 0.35 : 0) - a.y, z = p.z - a.z, t = Math.min(1, Math.max(0, (x * X + y * Y + z * Z) / l)), R = p.size * 0.6, d = ((x - X * t) ** 2 + (y - Y * t) ** 2 + (z - Z * t) ** 2) / (R * R); if (d < 1) open *= 1 - p.opac * Math.min(1, (1 - d) * 1.6) * (1 - 0.6 * Math.max(0, p.age / p.life - 0.5)); }
+    return 1 - open;
+  }
   simulate(dt: number, realDt: number, time: number, air: boolean): void {
     const gr = this.ground; let i = 0;
     while (i < this.n) {
@@ -150,13 +162,13 @@ export class Cloud {
         p.vx = vx; p.vy = vy; p.vz = vz;
       }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt;
-      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } }
+      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } else if (p.hug && p.y > rest + size * 0.05) p.y = Math.max(rest + size * 0.05, p.y - (5 + size * 0.6) * dt); } // rolling dust is heavier than air: past an edge it pours down, its flat foot never hangs in the sky
       const a = (u < p.fadeIn ? u / p.fadeIn : 1) * (u > p.fadeOut ? 1 - (u - p.fadeOut) / (1 - p.fadeOut) : 1); p.opac = p.alpha * (p.look > 4 ? a * a * a : a); // light is far brighter than white: a linear fade would sit at white and then blink out
       const B = SHELF[p.look]; if (!B) continue;
       let w = p.f0 + (p.f1 - p.f0) * (p.pace === 1 ? u : Math.pow(u, p.pace)); const base = B.at;
       if (B.loop) { w = (p.age * 0.75 + p.seed) % 1; const f = w * B.n, k = Math.min(B.n - 1, f | 0); p.at = base + k; p.next = base + ((k + 1) % B.n); p.mix = f - k; }
       else { let k = p.at - base; while (k < B.n - 2 && FRAMES[(base + k + 1) * ROW + 8] < w) k++; const t0 = FRAMES[(base + k) * ROW + 8], t1 = FRAMES[(base + k + 1) * ROW + 8]; p.at = base + k; p.next = p.at + 1; p.mix = Math.min(1, Math.max(0, (w - t0) / (t1 - t0 + 1e-5))); }
-      p.glow = p.heat * (1 - p.cool * u) * FRAMES[p.at * ROW + 9];
+      p.glow = p.heat * Math.max(0, 1 - p.cool * u) * FRAMES[p.at * ROW + 9];
     }
   }
   /** 1 = nothing in the way, down to 1 - gain for smoke right in front of the subject. */
@@ -178,10 +190,11 @@ export class Cloud {
     this.nc = this.nb = 0; let cw = 0, bw = 0;
     for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look > 4 || p.opac < 0.15) continue; const w = p.opac * p.size, lift = p.look ? p.size * 0.5 : 0;
       if (w > 4 && (this.nc < CAST || w > cw)) { const k = (this.nc < CAST ? this.nc++ : (this.tick + i) % CAST) * 5; C[k] = p.x; C[k + 1] = p.y + lift; C[k + 2] = p.z; C[k + 3] = p.size * 0.8; C[k + 4] = Math.min(0.85, p.opac * (1 - p.soft * 0.5) * (1 - Math.max(0, p.age / p.life - 0.5) * p.erode)); cw = Math.max(cw * 0.98, w * 0.5); }
-      const h = p.glow * p.size * p.size * p.opac; if (h > 0.4 && (this.nb < BURN || h > bw)) { const k = (this.nb < BURN ? this.nb++ : (this.tick + i) % BURN) * 5; F[k] = p.x; F[k + 1] = p.y + lift * 0.6; F[k + 2] = p.z; F[k + 3] = h * 16; F[k + 4] = p.size * p.size * 0.35; bw = Math.max(bw * 0.98, h * 0.5); } }
+      const h = p.glow * p.size * p.size * p.opac; if (h > 0.4 && (this.nb < BURN || h > bw)) { const k = (this.nb < BURN ? this.nb++ : (this.tick + i) % BURN) * 5; F[k] = p.x; F[k + 1] = p.y + lift * 0.6; F[k + 2] = p.z; F[k + 3] = h * 8.5; F[k + 4] = p.size * p.size * 0.35; bw = Math.max(bw * 0.98, h * 0.5); } }
     this.tick++;
     for (let i = 0; i < n; i++) {
       const p = i < this.n ? this.all[i] : this.temps[i - this.n], s = p.size, x = p.x - cx, y = p.y - cy, z = p.z - cz, dep = x * fx + y * fy + z * fz; p.depth = dep;
+      if (p.slim > 0) { const a = p.ax * rx + p.ay * ry + p.az * rz, b = p.ax * ux + p.ay * uy + p.az * uz; p.rot = Math.atan2(b, a); p.wide = Math.max(p.slim, Math.sqrt(a * a + b * b)); p.aspect = p.slim / p.wide; }
       if (p.look < 5 && p.opac > 0 && (p.sun < 0 || (i + this.tick) % 3 === 0)) {
         const Y = p.y + (p.look ? s * 0.45 : 0), first = p.sun < 0, sun = this.ground.sun(p.x, Y + s * 0.3, p.z) * this.shade(p, Y, L.x, L.y, L.z), sky = 0.35 + 0.65 * this.shade(p, Y, 0, 1, 0); let q = 0, gx = 0, gy = 0, gz = 0;
         for (let j = 0, k = 0; j < this.nb; j++, k += 5) { const X = F[k] - p.x, Yy = F[k + 1] - Y, Z = F[k + 2] - p.z, r2 = X * X + Yy * Yy + Z * Z; if (r2 < s * s * 0.02) continue; const w = F[k + 3] / (r2 + F[k + 4] + s * s * 0.3), l = Math.sqrt(r2 + s * s * 0.3); q += w; gx += (X / l) * w; gy += (Yy / l) * w; gz += (Z / l) * w; }
@@ -195,8 +208,8 @@ export class Cloud {
     // Near to far over a coarse screen: what is behind solid smoke is never drawn, which is what keeps a close-up affordable.
     const veil = this.veil.fill(1); let w = m, drawn = 0;
     for (let j = m - 1; j >= 0; j--) {
-      const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], book = p.look < 5, x = p.x - cx, y = p.y - cy, z = p.z - cz, k = 1 / (Math.max(1, p.depth) * th); let hw = p.size, hh = p.size * p.aspect, lift = 0;
-      if (book) { const B = SHELF[p.look], q = p.at * ROW, sc = p.size / B.ext; hw = FRAMES[q + 6] * sc; hh = FRAMES[q + 7] * sc * p.aspect; lift = (FRAMES[q + 5] - (B.floor ? 0 : 0.5)) * sc * p.aspect; }
+      const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], book = p.look < 5, x = p.x - cx, y = p.y - cy, z = p.z - cz, k = 1 / (Math.max(1, p.depth) * th); let hw = p.size, hh = p.size * p.aspect, lift = 0; if (p.slim > 0) hw = hh = p.size * p.wide;
+      if (book) { const B = SHELF[p.look], q = p.at * ROW, sc = (p.size * p.wide) / B.ext; hw = FRAMES[q + 6] * sc; hh = FRAMES[q + 7] * sc * p.aspect; if (p.slim > 0) { const c = Math.abs(Math.cos(p.rot)), n = Math.abs(Math.sin(p.rot)), t = hw; hw = t * c + hh * n; hh = t * n + hh * c; } lift = (FRAMES[q + 5] - (B.floor ? 0 : 0.5)) * sc * p.aspect; }
       const X = (((x * rx + y * ry + z * rz) * k) / cam.aspect * 0.5 + 0.5) * TW, Y = ((x * ux + y * uy + z * uz + lift) * k * 0.5 + 0.5) * TH, hx = ((hw * k) / cam.aspect) * 0.5 * TW, hy = hh * k * 0.5 * TH, x0 = Math.max(0, Math.floor(X - hx)), x1 = Math.min(TW - 1, Math.floor(X + hx)), y0 = Math.max(0, Math.floor(Y - hy)), y1 = Math.min(TH - 1, Math.floor(Y + hy)); let open = x1 < x0 || y1 < y0;
       for (let b = y0; b <= y1 && !open; b++) for (let a = x0; a <= x1; a++) if (veil[a + b * TW] >= 0.04) { open = true; break; }
       if (!open) continue;
@@ -210,10 +223,12 @@ export class Cloud {
     this.layers = drawn; this.room = Math.min(1, Math.max(0, 1.6 - (1.3 * drawn) / this.limit)); const thin = drawn > this.limit * 1.4 ? Math.sqrt((this.limit * 1.4) / drawn) : 1; // beyond the budget even so: everything thins a little instead of popping
     for (let j = w, q = 0; j < m; j++, q += N) {
       const p = ia[j] < this.n ? this.all[ia[j]] : this.temps[ia[j] - this.n], u = Math.max(0, p.age / p.life), book = p.look < 5, roll = !SHELF[p.look]?.floor, dk = 1 - p.dark * u;
-      out[q] = p.x; out[q + 1] = p.y; out[q + 2] = p.z; out[q + 3] = book ? p.size / SHELF[p.look].ext : p.size; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
+      // A large fire is white for its first few frames only, then the eye wants orange, black and structure; and nothing close to the lens may blind it.
+      const near = Math.min(1, Math.max(0, p.depth / (p.size * 1.6) - 0.2)), big = Math.min(1, Math.max(0, p.size / 7 - 0.6)), hot = (1 - big * (1 - (0.42 + 0.58 * Math.exp(-8 * Math.max(0, p.age))))) * (0.4 + 0.6 * near), size = book ? (p.size * p.wide) / SHELF[p.look].ext : Math.min(p.size, Math.max(1, p.depth) * th * (p.look === 6 ? 1.1 : 1.7));
+      out[q] = p.x; out[q + 1] = p.y; out[q + 2] = p.z; out[q + 3] = size; out[q + 4] = roll ? Math.cos(p.rot) : 1; out[q + 5] = roll ? Math.sin(p.rot) : 0; out[q + 6] = p.aspect; out[q + 7] = p.mirror * (1.06 + p.soft * 0.14);
       out[q + 8] = p.r * dk; out[q + 9] = p.g * dk; out[q + 10] = p.b * dk; out[q + 11] = p.opac * (book ? thin * (S.gain > 0 ? this.between(p, cx, cy, cz) : 1) : 1); out[q + 12] = p.at; out[q + 13] = p.next; out[q + 14] = book ? p.mix : p.age; out[q + 15] = p.look;
-      out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = p.seed; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
-      out[q + 24] = p.heat * (1 - p.cool * u); out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? Math.min(5, 1.6 + p.size * 0.035) : 1;
+      out[q + 16] = p.fire; out[q + 17] = p.hue; out[q + 18] = Math.min(255, Math.floor(p.glow * (p.look === 0 ? 215 : 90) * hot * hot)) + p.seed * 0.99; out[q + 19] = Math.max(0, p.sun); out[q + 20] = p.fx; out[q + 21] = p.fy; out[q + 22] = p.fz; out[q + 23] = p.sky;
+      out[q + 24] = p.heat * Math.max(0, 1 - p.cool * u) * hot; out[q + 25] = p.erode * u * u; out[q + 26] = p.soft; out[q + 27] = book ? Math.min(5, 1.6 + p.size * 0.035) : 1;
     }
     m -= w; this.nt = 0; this.geo.instanceCount = m; this.mesh.visible = m > 0; if (m) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, m * N); this.buf.needsUpdate = true; }
   }

@@ -11,18 +11,20 @@
  */
 import { outdated } from '../boot/link.ts';
 import { poster } from '../boot/poster.ts';
+import { GAME } from '../config.ts';
 import './styles.css';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
+import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
 import { ATLAS, FIRST, isNowhere, placeInfo } from './atlas.ts';
 import { el } from './dom.ts';
-import { MEDALS, NAME_MAX, ago, commas, gapText, isRude, money, moneyWords, nextGoal, publicPlace, safeName, tally, tidyName } from './format.ts';
+import { MEDALS, NAME_MAX, ago, commas, gapText, goalShare, isRude, money, moneyWords, nextGoal, publicPlace, safeName, tally, tidyName } from './format.ts';
 import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
-import { inkGrit, invoiceModel, invoicePaper } from './invoice.ts';
+import { invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
 
 type Challenge = { name: string; score: number; code: string };
@@ -93,9 +95,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const ours = (s: RunSummary) => s.mine || flown.has(s.code) || prefs.own(classOf(s.total))?.code === s.code; let nameBox: HTMLInputElement | null = null;
   /** The distance to the next goal, which is what makes anybody press Retry. */
   const goals = (s: RunSummary): Node[] => {
-    const p = placeInfo(s.place); if (!p || isDoom(s.total)) return []; const [b, m, g] = p.medals, next = nextGoal(s.total, p.medals), top = Math.max(g, s.total) * 1.04;
-    const head = next ? el('h2', { class: 'goal' }, el('b', {}, moneyWords(next.missing)), ` to ${MEDALS[next.tier]}`) : el('h2', { class: 'goal' }, el('b', {}, 'Gold.'), ' Nothing left to prove');
-    const bar = el('div', { class: 'bar', role: 'img', 'aria-label': `Bronze ${money(b)}, silver ${money(m)}, gold ${money(g)}` }, el('i', { style: `width:${Math.min(100, (s.total / top) * 100)}%` }), ...[b, m, g].map((v, i) => el('span', { class: `mk ${'bsg'[i]}${s.total >= v ? ' got' : ''}`, style: `left:${(v / top) * 100}%` }, el('em', {}, moneyShortWord(v)))));
+    const p = placeInfo(s.place); if (!p || isDoom(s.total)) return []; const [b, m, g] = p.medals, next = nextGoal(s.total, p.medals), at = (v: number) => `${goalShare(v, p.medals) * 100}%`;
+    const head = next ? el('h2', { class: 'goal' }, el('b', {}, moneyWords(next.missing)), ` to ${MEDALS[next.tier]}`) : el('h2', { class: 'goal' }, el('b', {}, 'Gold.'), ' Now beat that');
+    const bar = el('div', { class: 'bar', role: 'img', 'aria-label': `Bronze ${money(b)}, silver ${money(m)}, gold ${money(g)}` }, el('i', { style: `width:${at(s.total)}` }), ...[b, m, g].map((v, i) => el('span', { class: `mk ${'bsg'[i]}${s.total >= v ? ' got' : ''}`, style: `left:${at(v)}` }, el('em', {}, moneyShortWord(v)))));
     return [head, bar];
   };
   const moneyShortWord = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1).replace(/\.0$/, '')} B` : `$${Math.round(n / 1e6)} M`);
@@ -133,10 +135,12 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   // ── Leaderboard ──
   const list = el('ol', { class: 'board-list', tabindex: '-1' }), sub = el('p', { class: 'board-sub' }); let loadId = 0;
   const KINDS: [Board, string][] = [['top', 'Everywhere'], ...ATLAS.map((p): [Board, string] => [p.n, p.name]), ['doom', 'Total Loss'], ['recent', 'Just in']], tabs = new Map(KINDS.map(([k, name]) => [k, btn('', () => void loadBoard(k), name)]));
-  const subs = (k: Board): string => (typeof k === 'number' ? placeInfo(k)?.hint ?? '' : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
-  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list));
+  const subs = (k: Board): string => (typeof k === 'number' ? ((p) => (p ? `${p.hint} Gold from ${moneyWords(p.medals[2])}.` : ''))(placeInfo(k)) : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
+  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves.'))));
   for (const t of tabs.values()) t.setAttribute('role', 'tab');
   const note = (title: string, body: string, ...kids: Node[]) => list.replaceChildren(el('li', { class: 'board-note' }, el('b', {}, title), body, el('br'), ...kids));
+  /** Far down the list of a place the board only knows the amounts: the run itself is fetched when somebody asks for it. */
+  const tape = async (e: BoardEntry) => { const code = e.code || (await (host.board as Partial<FullBoard>).code?.(e.id).catch(() => null)); if (code) watch({ code, name: safeName(e.name), score: e.score }); else toast('That tape is missing. Claims says it never existed.'); };
   const loadBoard = async (kind: Board) => {
     const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST; for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = 0; list.setAttribute('aria-busy', 'true');
     list.replaceChildren(...Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }));
@@ -146,7 +150,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       list.replaceChildren(...rows.map((e, i) => {
         const name = safeName(e.name), nm = el('span', { class: 'b-name' }, name); if (e.verified) { const v = svg('M2 13l7 7L22 4', true); v.removeAttribute('aria-hidden'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Flown again by the referee'); nm.append(v); }
         const where = placeInfo(e.where ?? 0)?.name, spot = isDoom(e.score) ? 'Location classified' : [typeof kind === 'number' ? '' : where, e.place ? publicPlace(e.place) : e.verified ? '' : 'awaiting the referee'].filter(Boolean).join(', ');
-        const b = btn('b-row', () => watch(e), el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${kind === 'recent' ? '' : `${i + 1}. `}${name}, ${tally(e.score)}. Watch the replay`);
+        const b = btn('b-row', () => void tape(e), el('span', { class: 'b-rank' }, kind === 'recent' ? '' : String(i + 1)), nm, el('span', { class: 'b-place' }, spot), el('span', { class: 'b-score' }, tally(e.score)), el('span', { class: 'b-age' }, ago(e.at)), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Watch')); b.setAttribute('aria-label', `${kind === 'recent' ? '' : `${i + 1}. `}${name}, ${tally(e.score)}. Watch the replay`);
         return el('li', { class: e.mine ? 'mine' : undefined }, b);
       })); if (kind !== 'recent') list.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
     } catch { if (id === loadId) note('No answer', 'The claims department is not picking up.', btn('slab', () => void loadBoard(kind), 'Redial')); } finally { if (id === loadId) list.removeAttribute('aria-busy'); }
@@ -198,7 +202,6 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
-  ui.style.setProperty('--grit', `url(${inkGrit().toDataURL()})`);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
   const roam = (dx: number, dy: number) => {

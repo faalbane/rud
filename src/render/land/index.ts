@@ -4,6 +4,7 @@ import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { COVER, type PlaceLayout, type Quality, type SimEvent } from '../../types.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
+import { GROW, grow } from './grow.ts';
 import { Hurt } from './hurt.ts';
 import { loadMaps } from './maps.ts';
 import { Site } from './site.ts';
@@ -12,35 +13,37 @@ import { Terrain } from './terrain.ts';
 import { Tiles } from './tiles.ts';
 import { Water } from './water.ts';
 import { waveTexture } from './waves.ts';
-export { groundY, KERB, outerBlocks } from './height.ts';
+export { groundY, KERB, outerBlocks, settled } from './height.ts';
 
 const N = 128, turn = () => new Promise<void>((r) => setTimeout(r));
+/** Where the water is the sea and its shore a beach; anywhere else rivers and lakes have banks. */
+const SEASIDE = ['losangeles', 'sandiego', 'sea'], CITY = ['losangeles', 'newyork', 'sandiego', 'paris', 'tokyo'], DRY: Record<string, number> = { losangeles: 0.5, sandiego: 0.45, nevada: 1, desert: 1 };
 /** American, European, Japanese paint and paving. */
 const styleOf = (l: PlaceLayout) => (l.def.id === 'tokyo' ? 2 : l.def.id === 'paris' || l.def.id === 'cern' ? 1 : 0);
 
 export async function createLand(c: StageCtx): Promise<PlaceModule> {
   const maps = await loadMaps(c.renderer, c.quality), tWave = await waveTexture(turn), hurt = new Hurt(maps.tNoise), site = new Site(); await turn();
   const land = new Uint8Array(N * N * 4), cover = new Uint8Array(N * N * 4), field = (d: Uint8Array) => { const t = new THREE.DataTexture(d, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tLand = field(land), tCover = field(cover);
-  const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, N, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, u = { tMat: { value: maps.tMat }, tNoise: { value: maps.tNoise }, uLay: { value: maps.uLay }, uLo: { value: maps.uLo }, uHi: { value: maps.uHi }, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
+  const uLand = { value: new THREE.Vector4(1 / (N * 25), 0.5, 0, 0) }, uStyle = { value: 0 }, uHand = { value: 1 }, u = { tMat: { value: maps.tMat }, tNoise: { value: maps.tNoise }, uLay: { value: maps.uLay }, uLo: { value: maps.uLo }, uHi: { value: maps.uHi }, uAvg: { value: maps.uAvg }, ...GROW, tLand: { value: tLand }, tCover: { value: tCover }, uLand, uStyle, uNow: LIGHT.uTime, ...hurt.uniforms };
   const uTile = { value: new THREE.Vector4() }, tTile = { value: null as THREE.Texture | null }, street = streetMaterial({ ...u, tGlyph: { value: maps.tGlyph }, tWall: { value: site.tWall }, tFeat: { value: site.tFeat }, uSite: site.uSite, uHand, uTile, tTile }), tiles = new Tiles(street); uTile.value = tiles.uTile.value; tTile.value = tiles.tTile; await turn();
-  const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave: { value: tWave }, tNoise: { value: maps.tNoise }, uNow: LIGHT.uTime, uRim: terrain.uRim }), object = new THREE.Group(); object.name = 'land';
+  const terrain = new Terrain(u), water = new Water({ tLand: { value: tLand }, uLand, tWave: { value: tWave }, tNoise: { value: maps.tNoise }, uNow: LIGHT.uTime, uRim: terrain.uRim, ...GROW }), object = new THREE.Group(); object.name = 'land';
   terrain.land.renderOrder = 6; terrain.walls.renderOrder = 5; terrain.runways.renderOrder = 7; tiles.meshes.forEach((m, i) => { m.renderOrder = 2 + i; }); object.add(...tiles.meshes, terrain.walls, terrain.land, terrain.runways, water.mesh, hurt.keep);
-  const planes = Array.from({ length: 6 }, () => new THREE.Vector4()), eye = new THREE.Vector3(), M = new THREE.Matrix4(); let zoom = 1, time = 0;
+  const planes = Array.from({ length: 6 }, () => new THREE.Vector4()), eye = new THREE.Vector3(), M = new THREE.Matrix4(), wake = new THREE.Vector2(1e9, 0); let zoom = 1, time = 0;
   /** Distance corrected for the lens, -1 = not in the picture. */
   const see = (x: number, y: number, z: number, r: number): number => { for (let i = 0; i < 5; i++) { const p = planes[i]; if (p.x * x + p.y * y + p.z * z + p.w < -r) return -1; } return Math.hypot(x - eye.x, y - eye.y, z - eye.z) * zoom; };
   return {
     object,
     *load(l: PlaceLayout) {
-      const f = l.land, w = [0, 0, 0, 0, 0, 0, 0]; hurt.reset(); uStyle.value = styleOf(l); uHand.value = l.def.traffic.left ? -1 : 1; uLand.value.set(1 / (f.n * f.cell), 0.5, f.n, 0);
+      const f = l.land, w = [0, 0, 0, 0, 0, 0, 0]; hurt.reset(); uStyle.value = styleOf(l); uHand.value = l.def.traffic.left ? -1 : 1; uLand.value.set(1 / (f.n * f.cell), DRY[l.def.id] ?? 0, CITY.includes(l.def.id) ? 0 : 1, SEASIDE.includes(l.def.id) ? 1 : 0);
       for (let j = 0; j < f.n; j++) { for (let i = 0; i < f.n; i++) { const k = i + f.n * j, o = k * 4, v = f.cover[k]; land[o] = f.shore[k] + 128; land[o + 1] = f.height[k]; w.fill(0); let seaside = v; if (COVER[v] === 'sea') { let best = 1e9; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const I = i + a, J = j + b; if (I < 0 || J < 0 || I >= f.n || J >= f.n) continue; const n = f.cover[I + f.n * J], d = a * a + b * b; if (COVER[n] !== 'sea' && d < best) { best = d; seaside = n; } } if (best > 1e8) seaside = 5; } // under water: what the nearest shore is made of
         w[seaside] = 255; land[o + 2] = w[1]; land[o + 3] = 255; cover[o] = w[2]; cover[o + 1] = w[3]; cover[o + 2] = w[4]; cover[o + 3] = w[5]; } if (j % 24 === 23) yield; }
       tLand.needsUpdate = tCover.needsUpdate = true; yield;
-      yield* tiles.load(l, (x, z) => heightAt(f, x, z), (x, z) => shoreAt(f, x, z)); yield* site.load(l); yield* terrain.load(l); const H = landHalf(f) - 0.5; terrain.uRim.value.set(H - 300, H - 12, 0.0, 0); water.place(l.def.id, H, uStyle.value); water.mesh.visible = terrain.wet;
+      yield* tiles.load(l, (x, z) => heightAt(f, x, z), (x, z) => shoreAt(f, x, z)); yield* site.load(l); yield* terrain.load(l); const H = landHalf(f) - 0.5; terrain.uRim.value.set(H - 330, H - 50, 0, 0); uTile.value.w = l.def.id === 'ice' ? 1 : 0; water.place(l.def.id, H, uStyle.value); water.mesh.visible = terrain.wet;
     },
     update(f: FrameCtx) {
-      time = LIGHT.uTime.value; const cam = f.camera, e = M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; eye.setFromMatrixPosition(cam.matrixWorld); zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5206; // 55 degrees is what the distances are chosen for
+      grow(f.sim); time = LIGHT.uTime.value; const cam = f.camera, e = M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; eye.setFromMatrixPosition(cam.matrixWorld); zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5206; // 55 degrees is what the distances are chosen for
       for (let i = 0; i < 6; i++) { const p = planes[i], a = i >> 1, s = i & 1 ? -1 : 1; p.set(e[3] + s * e[a], e[7] + s * e[4 + a], e[11] + s * e[8 + a], e[15] + s * e[12 + a]); p.divideScalar(Math.hypot(p.x, p.y, p.z) || 1); }
-      tiles.cull(see, f.focus); water.update(eye); hurt.update(f);
+      tiles.cull(see, f.focus); water.update(eye); hurt.update(f); const r = f.sim.rocket; if (r.wrecked && r.pos[1] < 3 && Math.hypot(r.pos[0] - wake.x, r.pos[2] - wake.y) > 7) { const first = wake.x > 1e8; wake.set(r.pos[0], r.pos[2]); if (!first && shoreAt(f.sim.layout.land, wake.x, wake.y) < -1) water.splash(wake.x, wake.y, time, 0.55); } else if (!r.wrecked) wake.x = 1e9;
     },
     onEvents(ev: readonly SimEvent[], f) {
       if (f.sim.world !== undefined && f.sim.world !== 'city') return; hurt.events(ev, f.sim);

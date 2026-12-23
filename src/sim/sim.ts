@@ -2,6 +2,7 @@
 import { CRASH, DOOM_SHOW, FAILSAFE, LAUNCH, STACK, INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
 import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
 import { buildLayout, layoutOf, nowhereAt, PLACES, spaceLayout } from './places/index.ts';
+import { laneX } from './city.ts';
 import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { EMPTY } from './empty.ts';
@@ -9,7 +10,7 @@ import { Flight } from './flight.ts';
 import { Hazard } from './hazard.ts';
 import { Moon } from './moon.ts';
 import { Orbital } from './orbital.ts';
-import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body } from './physics.ts';
+import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body, type Reach } from './physics.ts';
 import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
 import { doomScore, MAX_DOLLARS } from './score.ts';
@@ -35,7 +36,6 @@ export interface RecordingSim extends Sim {
   hash(): number;
 }
 
-export const defaultCity = (): CityLayout => layoutOf(1);
 /** A new run. (Callers from version 2 hand over a layout; it says nothing about where a run begins and is ignored.) */
 export const createSim = (start: Start | PlaceLayout = LAUNCH): RecordingSim => new RudSim('drop' in start ? start : LAUNCH);
 /** Fills every cache a place needs, in slices of 2 ms or less, so that arriving there costs next to nothing. */
@@ -44,18 +44,23 @@ export function* prepare(n: number): Generator<void, void, void> {
 }
 
 /** An expanding shock front. */
-interface Blast { x: number; y: number; z: number; power: number; R: number; r: number }
+interface Blast { x: number; y: number; z: number; power: number; R: number; r: number; near?: Reach }
 /** Something about to go off. */
 interface Fuse { at: number; kind: ExplosionKind; x: number; y: number; z: number; power: number; R: number; body: Body | null; /** A structure somewhere else that goes off, -1 = this is an explosion of its own. */ s: number }
 
-const SHOCK_SPEED = 250 * SIM_DT;
-const BONUS = { car: 11_000, domino: 50_000_000, chain: 4_500_000, compound: 3_000_000, donut: 1_500_000, debris: 60_000_000, quake: 240_000_000 } as const;
+/** Metres per tick. Slower than sound, so that the slow second after the hit has something to show: one row of cars after the other. */
+const SHOCK_SPEED = 130 * SIM_DT;
+/** How far from the wreck or the hit something still belongs to this crash, metres. */
+const NEAR = 210;
+const BONUS = { car: 520_000, touch: 13_000_000, domino: 40_000_000, chain: 850_000, compound: 2_000_000, donut: 1_500_000, debris: 60_000_000, quake: 240_000_000 } as const;
+/** A flight without an end gets one after this many steps: 280 s. */
+const PATIENCE = 280 / SIM_DT;
 /** Seconds the ground keeps moving, and how fast the wave travels, m/s. */
 const QUAKE = 3, QUAKE_SPEED = 1100;
 /** What the thing you are flying costs. */
 const SHIP_PRICE = 74_000_000;
-/** Share of a cell's price charged when it was not the rocket that broke it but falling masonry. */
-const SCRAP = 0.25;
+/** Share of a cell's list price the insurance pays: used, and if it was not the rocket that broke it but falling masonry. */
+const USED = 0.4, SCRAP = 0.13;
 /** Seconds between the silo waking up and the point of no return. */
 const COUNTDOWN = 2;
 /** However long the crash clock says: a countdown under way is seen through to the end, up to here (seconds of the player). */
@@ -66,10 +71,11 @@ const MELTDOWN = 3;
 const FAILSAFES_NEEDED = 3, SILO_REACH = 40;
 const FAILSAFE_LABEL: Record<FailsafeId, string> = { warning: 'Early warning offline', power: 'Grid down', comms: 'Hotline: no signal', cooling: 'Cooling: none', paperwork: 'Launch approved by default' };
 
-/** What the first crashbreaker takes: about a third of what stands and drives around the obvious target. */
-function firstBoom(L: PlaceLayout): number {
-  let n = 0; for (const v of L.vehicles) if (v.x * v.x + v.z * v.z < 110 * 110) n++; let s = 0; for (const b of L.structures) if (b.x * b.x + b.z * b.z < 110 * 110) s++;
-  return clamp(Math.round(8 + 0.2 * n + 0.3 * s), 15, 40);
+/** What the first crashbreaker takes: about as much as goes to pieces in the first four or five seconds, given what stands and drives around the hit and how far down it all has to fall. Fitted to a hundred dives in seven places (scripts/measure.ts --count). */
+function firstBoom(L: CityLayout, t: number, x: number, y: number, z: number): number {
+  let n = 0; const d2 = (px: number, pz: number) => (px - x) * (px - x) + (pz - z) * (pz - z);
+  for (const v of L.vehicles) { const a = v.mode ? laneX(v, t) : 0, q = d2(v.mode && v.axis === 0 ? a : v.x, v.mode && v.axis === 2 ? a : v.z); if (q < 70 * 70) n += q < 40 * 40 ? 0.97 : 0.42; }
+  for (const b of L.structures) if (d2(b.x, b.z) < 70 * 70) n += 1.3; return clamp(Math.round(3 + n - 0.18 * Math.min(y, 90)), 12, 40);
 }
 
 export class RudSim implements RecordingSim {
@@ -90,7 +96,7 @@ export class RudSim implements RecordingSim {
   rng = new Rng(0x0a7bca57); destruct!: Destruct; phys!: Physics; wreck!: Wreck; hazard!: Hazard; ring!: Ring; pickupTaken!: Uint8Array; airborneHit!: Uint8Array; visitorHit!: Uint8Array; bipedAt = -1;
   private armed!: Uint8Array; private silo: StructureDef | null = null; private donutStruct = -1;
   private meltAt = -1; private meltPos: Vec3 = [0, 0, 0]; private transformers = 0; private echoes: { at: number; x: number; y: number; z: number; mach: number }[] = []; private siloAt = -1000; private donutFast = 0; private launchAt = -1; private launchFor: DoomCause = 'silo';
-  private stirred = false; private quakeAt = -1; private loose: { at: number; c: number }[] = [];
+  private stirred = false; private quakeAt = -1; private quakes = 0; private loose: { at: number; c: number }[] = [];
   private events: SimEvent[] = [];
   private input: SampledInput = { sx: 0, sy: 0, burn: false, boom: false }; private boomLatch = false; private boomHeld = false;
   private bills: { item: LedgerItem; add: number; first: boolean }[] = []; private billed = new Map<LedgerItem, number>();
@@ -98,7 +104,7 @@ export class RudSim implements RecordingSim {
   private chain = 0; private chainAt = -1000; private dominoes = 0; private shows: { at: number; left: number; x: number; y: number; z: number }[] = [];
   private pulls: { at: number; s: number; from: number }[] = []; private calm = 0; private dipUntil = -1; private dipTo = 1; private dips = 0; private lastBig = 0;
   /** Wrecks counted when the last crashbreaker went off; until when its own blast does not count; until when time stands almost still for it (seconds of the player). */
-  private countFrom = 0; private countHold = -1; private boomSlow = -1;
+  private countFrom = 0; private countHold = -1; private boomSlow = -1; private meant = new Set<number>();
   /** The multiplier is what was picked up on the way times the best sign found down here. */
   private way = 1; private here = 1;
 
@@ -113,8 +119,10 @@ export class RudSim implements RecordingSim {
     this.hazard = new Hazard(this); this.ring = new Ring(this); this.destruct = new Destruct(this, this.st, this.land); this.phys = new Physics(this, this.st, this.land); this.wreck = new Wreck(this);
     this.silo = L.roles.silo?.length ? L.structures[L.roles.silo[0]] : null; const d = L.donut; this.donutStruct = -1;
     if (d) for (const s of L.structures) if (Math.abs(d.x - s.x) < s.nx * s.sx / 2 && Math.abs(d.z - s.z) < s.nz * s.sz / 2) this.donutStruct = s.id;
-    this.boomOf = firstBoom(L);
+    this.boomOf = firstBoom(L, 0, 0, 0, 0);
   }
+  /** First contact: the crashbreaker has a price now. */
+  quote(x: number, y: number, z: number): void { this.boomOf = firstBoom(this.layout, this.time, x, y, z); }
   /** Down from the globe: from here on every position is in the space of `place`. The flight has turned the ship already (a point p of the level frame is at Ry(yaw) * (p - from) + to); this puts the place there. */
   arrive(place: number, from: Vec3, to: Vec3, yaw: number): void {
     this.open(layoutOf(place)); this.place = place; this.emit({ t: 'arrive', place, from: [from[0], from[1], from[2]], to: [to[0], to[1], to[2]], yaw }); this.setPhase('entry');
@@ -129,7 +137,9 @@ export class RudSim implements RecordingSim {
     return Math.max(1, this.moon ? Math.ceil((1 - this.boomMeter) * 10) : this.boomOf - (this.wrecks - this.countFrom));
   }
   /** What a crashbreaker is paid with. */
-  private get wrecks(): number { return this.stats.vehicles + this.stats.structures; }
+  /** Vehicles and buildings wrecked where the action is. What a chain does on the other side of town is billed, but it is nobody's pile-up and nobody's crashbreaker. */
+  private wrecks = 0; private pile = 0;
+  private near(x: number, z: number): boolean { const p = this.rocket.pos, w = this.wreck, a = x - p[0], b = z - p[2], c = x - w.ox, d = z - w.oz; return a * a + b * b < NEAR * NEAR || c * c + d * d < NEAR * NEAR; }
   get sinceImpact(): number { return this.impactStep < 0 ? -1 : this.step - this.impactStep; }
   get cellAlive(): Uint8Array { return this.destruct.alive; }
   get cellCluster(): Uint16Array { return this.destruct.member; }
@@ -164,7 +174,7 @@ export class RudSim implements RecordingSim {
       if (this.phase !== 'settled') this.frames.push({ sx: s.sx, sy: s.sy, burn: s.burn, boom: s.boom });
     }
     this.step++; this.time = this.step * SIM_DT; this.phaseTime += SIM_DT;
-    if (this.phase === 'lunar') this.moon!.fly(s); else if (this.impactStep < 0) { this.flight.step(s); if (this.stirred && this.impactStep < 0) this.town(); } else if (this.moon) this.lunarCrash(s, this.moon); else this.crash(s);
+    if (this.phase === 'lunar') this.moon!.fly(s); else if (this.impactStep < 0) { if (this.step > PATIENCE) this.retire(); else this.flight.step(s); if (this.stirred && this.impactStep < 0 && !this.over) this.town(); } else if (this.moon) this.lunarCrash(s, this.moon); else this.crash(s);
     if (this.phase === 'doom' && this.phaseTime >= DOOM_SHOW) this.settle();
     this.flush();
   }
@@ -200,13 +210,15 @@ export class RudSim implements RecordingSim {
   /** Brief slow motion for the big moments; rationed so it stays special. */
   dip(to: number, simSeconds: number): void { if (this.crashSeconds > CRASH.SECONDS - 2 || this.dips++ > 3) return; if (this.step >= this.dipUntil || to < this.dipTo) this.dipTo = to; this.dipUntil = Math.max(this.dipUntil, this.step + Math.round(simSeconds / SIM_DT)); }
   private finished(): boolean {
-    const c = this.crashSeconds, D = this.destruct, w = this.wreck, falling = this.pulls.length > 0 || this.donutFast > 0 || this.ring.rolling || this.debris.airborne || D.clusters.some((q) => !q.done && q.cells.length > 40 && len3(q.vel[0], q.vel[1], q.vel[2]) > 7);
-    if (this.launchAt >= 0) return false; if (c >= (this.meltAt >= 0 ? LAST_CALL : falling ? CRASH.SECONDS + CRASH.GRACE : CRASH.SECONDS)) return true;
+    const c = this.crashSeconds, D = this.destruct, w = this.wreck, soon = this.step + 1 / SIM_DT, falling = this.pulls.length > 0 || this.fuses.some((f) => f.at < soon) || this.donutFast > 0 || this.ring.rolling || this.debris.airborne || D.clusters.some((q) => !q.done && q.cells.length > 40 && len3(q.vel[0], q.vel[1], q.vel[2]) > 7);
+    if (this.launchAt >= 0) return false; if (c >= (this.meltAt >= 0 ? LAST_CALL : this.donutFast > 0 ? CRASH.SECONDS + 3 * CRASH.GRACE : falling ? CRASH.SECONDS + CRASH.GRACE : CRASH.SECONDS)) return true;
     // a hole in a meadow does not take fifteen seconds
-    const busy = falling || this.meltAt >= 0 || D.active > 0 || D.reviewing || this.blasts.length > 0 || this.fuses.some((f) => !f.body) || (this.rocket.live && w.idle * SIM_DT < 2.5) || this.damage - this.lastBig > Math.max(2_000_000, this.damage * 0.01);
+    const busy = falling || this.meltAt >= 0 || this.phys.traffic.coming || D.active > 0 || D.reviewing || this.blasts.length > 0 || this.fuses.some((f) => !f.body) || (this.rocket.live && w.idle * SIM_DT < 2.5) || this.damage - this.lastBig > Math.max(2_000_000, this.damage * 0.01);
     if (busy) { this.calm = 0; this.lastBig = this.damage; } else this.calm += SIM_DT / this.timeScale;
     return c > 5 && this.calm > (w.sunk ? 0.6 : 2);
   }
+  /** Round and round and never down: the insurance has seen enough. */
+  private retire(): void { if (this.over) return; const p = this.rocket.pos; this.stats.impactPlace = 'thin air'; this.shipLost(p[0], p[1], p[2]); this.flush(); this.finish(); }
   private settle(): void {
     if (this.doom) { this.placeLabels(); this.finish(); return; }
     const d = this.destruct; // whatever is still in the air has nowhere to go but down
@@ -266,7 +278,7 @@ export class RudSim implements RecordingSim {
         const s = S[cs[c]], base = c - s.cell0 < s.nx * s.nz ? 1.4 : 1; // foundations take it hardest: undermined towers fall over
         D.hurt(c, base * b.power * f * Math.sqrt(f) * 1.25 * (0.72 + 0.56 * this.rng.next()), dx * sp, dy * sp + 5 * f, dz * sp, 1 + b.power * f * 0.5, 'rocket');
       }
-      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R);
+      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R, (b.near ??= this.phys.within(b.x, b.z, b.R)));
       if (r1 >= b.R) this.blasts.splice(k--, 1);
     }
   }
@@ -281,8 +293,8 @@ export class RudSim implements RecordingSim {
   // ───────────── consequences ─────────────
   cellGone(S: StructureDef, c: number): void {
     this.phys.columnChanged(S, c);
-    if (S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
-    if (S.id === this.donutStruct) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
+    if (this.st.carries[S.id] || S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
+    if (S.id === this.donutStruct && !this.phys.donut?.rb) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
     if (S.mat === 'glass') { const y = this.st.cy[c]; if (y > 9) this.hazard.shower(this.st.cx[c], y, this.st.cz[c], 0, 0); }
     if (S.hero) this.consequences(S);
     if (S.explosive) this.ignite(S, S.explosive.delay + this.rng.range(0.05, 0.55));
@@ -351,8 +363,8 @@ export class RudSim implements RecordingSim {
 
   /** whole: smashed by the rocket or an explosion. Otherwise it is collateral and billed as scrap. */
   billCell(S: StructureDef, x: number, y: number, z: number, whole: boolean): void {
-    const key = 's' + S.id; if (!this.over && !this.ledger.has(key)) this.stats.structures++;
-    this.bill(key, 'structure', S.name, whole ? S.cellValue : Math.round(S.cellValue * SCRAP), x, y, z, S.hero, S.note);
+    const key = 's' + S.id; if (!this.over && !this.ledger.has(key)) { this.stats.structures++; if (this.near(x, z)) this.wrecks++; }
+    this.bill(key, 'structure', S.name, Math.round(S.cellValue * (whole ? USED : SCRAP)), x, y, z, S.hero, S.note);
   }
   collapsed(S: StructureDef, domino: boolean): void {
     if (S.style === 'stadium') for (const id of this.st.ring.get(S.id) ?? []) if (this.rng.next() < 0.9) this.pulls.push({ at: this.step + this.rng.int(9, 17), s: id, from: S.id });
@@ -369,6 +381,7 @@ export class RudSim implements RecordingSim {
   wreckHit(b: Body, dv: number): void { const w = this.wreck, p = b.pos; w.shock(b, p[0], Math.max(1, p[1] - 2), p[2], dv * 1.15, b === w.lead ? 0 : 1); }
   vehicleHurt(b: Body, from: number, to: number, impulse: number): void {
     const s = b.spec!, p = b.pos; this.emit({ t: 'vehicle', id: b.ref, body: b.id, pos: [p[0], p[1], p[2]], vel: [b.vel[0], b.vel[1], b.vel[2]], impulse, first: from === 0, crumple: b.crumple });
+    if (s.type === 'tanker' && from < 0.45 && to >= 0.45 && to < 1 && !b.wet) this.leak(b, this.rng.range(1.4, 3)); // it holds, but not all of it
     if (from < 1.5 && to >= 1.5 && !this.over) { const n = ++this.stats.totalledTwice; if (n >= 3) this.bonus('b:compound', `Compound Damage (${n} totalled twice)`, BONUS.compound * n, p[0], 6, p[2], 'Depreciation, but faster'); }
     const what = to >= 2.25 ? 'now a cube' : to >= 2 ? 'totalled three times' : to >= 1.5 ? 'totalled twice' : to >= 1 ? b.how : '', label = what ? `${s.label} (${what})` : s.label;
     this.bill('v' + b.ref, 'vehicle', label, Math.round(s.value * to) - Math.round(s.value * from), p[0], p[1], p[2], false);
@@ -378,11 +391,19 @@ export class RudSim implements RecordingSim {
   vehicleFuse(b: Body, seconds: number): void { const s = b.spec!; if (s.explosive) this.fuse('vehicle', seconds * 0.6, 0, 0, 0, s.explosive.power, s.explosive.radius, b); else this.fuse('vehicle', seconds, 0, 0, 0, 1.15 + s.mass * 0.02, 11 + s.mass * 0.25, b); }
   vehicleTotalled(b: Body): void {
     const s = b.spec!, r = this.rng, p = b.pos;
-    if (s.explosive && !b.wet) { if (!b.burning) this.fuse('vehicle', r.range(0.15, 0.8), 0, 0, 0, s.explosive.power, s.explosive.radius, b); if (s.type === 'tanker') this.hazard.spill(p[0], p[1] > 7 ? 10 : 0, p[2], 9, r.range(0.5, 1.4)); }
+    if (s.type === 'tanker' && !b.wet) { if (!b.burning) this.fuse('vehicle', r.range(0.9, 1.6), 0, 0, 0, s.explosive!.power, s.explosive!.radius, b); this.leak(b, r.range(0.3, 0.8)); }
+    else if (s.explosive && !b.wet) { if (!b.burning) this.fuse('vehicle', r.range(0.15, 0.8), 0, 0, 0, s.explosive.power, s.explosive.radius, b); }
     else if (!b.wet && !b.burning && r.next() < 0.22) { b.burning = true; if (!this.over) { this.vehicleFuse(b, r.range(0.5, 3.2)); this.hazard.catch(b, 0); } }
     if (this.over) return;
-    const n = ++this.stats.vehicles;
-    if (n >= 5) this.bonus('b:pileup', `${n}-Vehicle Pile-Up`, BONUS.car * n * n, p[0], 6, p[2], 'Expect delays');
+    this.stats.vehicles++; if (!this.near(p[0], p[2])) return; this.wrecks++; const n = ++this.pile;
+    if (n >= 5) this.bonus('b:pileup', `${n}-Vehicle Pile-Up`, Math.round(BONUS.car * n * Math.sqrt(n)), p[0], 6, p[2], 'Expect delays');
+  }
+  /** Out it runs, under the truck and along the gutter, and finds a spark within `seconds`. */
+  private leak(b: Body, seconds: number): void { const p = b.pos; this.hazard.spill(p[0], p[1] > 7 ? 10 : 0, p[2], 7, seconds); if (p[1] < 7) this.hazard.trail(p[0], p[2], 5); }
+  /** The wreck itself ran into something while somebody was steering it: the insurance draws its conclusions. what = vehicle, or -1 - structure. */
+  onPurpose(what: number, x: number, z: number): void {
+    if (this.over || !this.rocket.live || this.wreck.idle > 20 || this.sinceImpact < 30 || this.meant.has(what)) return; this.meant.add(what);
+    const n = this.meant.size; if (n >= 3) this.bonus('b:touch', `Deliberate Contact (${n} times)`, BONUS.touch * n, x, 8, z, 'You steered into it. We have footage.');
   }
   propHit(i: number, vx: number, vy: number, vz: number): void {
     const p = this.layout.props[i]; this.emit({ t: 'prop', id: i, pos: [p.x, p.y, p.z], vel: [vx, vy, vz] });
@@ -393,7 +414,7 @@ export class RudSim implements RecordingSim {
     if (this.over) return; const S = this.silo; this.donutFast = speed > 14 && this.land.streets(b.pos[0], b.pos[2]) ? 1 : 0;
     if (S) {
       const dx = b.pos[0] - S.x, dz = b.pos[2] - S.z; if (dx * dx + dz * dz < 21 * 21 && b.pos[1] < 42) { this.launch('donut', S); return; } // it fits perfectly
-      const near = Math.sqrt(dx * dx + dz * dz); if (near < 100 && speed > 8 && b.pos[1] < 60) { const a = 42 * (1 - near / 100) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
+      const near = Math.sqrt(dx * dx + dz * dz); if (near < 170 && speed > 8 && b.pos[1] < 60) { const a = 60 * (1 - near / 170) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
     }
     const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
     if (n > was && n >= 3) this.bonus('b:donut', `Donut Distance: ${n * 10} m`, BONUS.donut * n * 10, b.pos[0], b.pos[1] + 10, b.pos[2], 'Current world record');
@@ -433,7 +454,7 @@ export class RudSim implements RecordingSim {
       for (let k = r.int(3, 8); k > 0; k--) this.loose.push({ at: at + r.int(0, 40), c: s.cell0 + r.int(n, s.cells - 1) });
     }
     for (const p of this.layout.props) if (r.next() < 0.03) this.loose.push({ at: when(p.x, p.z), c: -1 - p.id });
-    this.bonus('b:quake', 'Seismic Event (weather-related)', (this.ledger.get('b:quake')?.value ?? 0) + BONUS.quake, x, 30, z, 'The ground was like that');
+    this.bonus('b:quake', 'Seismic Event (weather-related)', BONUS.quake * ++this.quakes, x, 30, z, 'The ground was like that');
   }
   private tremor(): void {
     for (let k = 0; k < this.loose.length; k++) {
@@ -465,9 +486,9 @@ export class RudSim implements RecordingSim {
   private get dollars(): number { return Math.min(MAX_DOLLARS, Math.round(this.damage * this.multiplier)); }
   /** One crashbreaker has gone: the next one takes twice as many wrecks, and those of its own blast do not count. */
   recount(): void { this.boomReady = false; this.boomMeter = 0; this.boomOf *= 2; this.countFrom = this.wrecks; this.countHold = this.step + 40; this.boomSlow = this.crashSeconds + CRASH.BOOM_SECONDS; }
-  /** A bonus whose total is recomputed as it grows. */
-  private bonus(key: string, label: string, value: number, x: number, y: number, z: number, note?: string): void {
-    const it = this.ledger.get(key); this.bill(key, 'bonus', label, value - (it ? it.value : 0), x, y, z, true, note); const now = this.ledger.get(key); if (now) { now.label = label; now.pos = [x, y, z]; }
+  /** A bonus whose total is recomputed as it grows, at local prices: a pile-up in a meadow is a pile of old cars. */
+  private bonus(key: string, label: string, list: number, x: number, y: number, z: number, note?: string): void {
+    const it = this.ledger.get(key), value = Math.round(list * (this.place ? this.layout.def.prices : 1)); this.bill(key, 'bonus', label, value - (it ? it.value : 0), x, y, z, true, note); const now = this.ledger.get(key); if (now) { now.label = label; now.pos = [x, y, z]; }
   }
   private bill(key: string, kind: LedgerItem['kind'], label: string, add: number, x: number, y: number, z: number, hero: boolean, note?: string): void {
     if (this.over) return;
@@ -483,7 +504,7 @@ export class RudSim implements RecordingSim {
     for (const b of this.bills) this.emit({ t: 'damage', key: b.item.key, label: b.item.label, add: b.add, value: b.item.value, pos: [b.item.pos[0], b.item.pos[1], b.item.pos[2]], first: b.first });
     this.bills.length = 0; this.billed.clear();
   }
-  private award(): void { for (const tier of [1, 2, 3] as const) if (this.medal < tier && this.total >= this.layout.def.medals[tier - 1]) { this.medal = tier; this.emit({ t: 'medal', tier }); } }
+  private award(): void { const M = this.layout.def.medals; for (const tier of [1, 2, 3] as const) if (this.medal < tier && M[tier - 1] > 0 && this.total >= M[tier - 1]) { this.medal = tier; this.emit({ t: 'medal', tier }); } } // none to be had in the middle of nowhere
   setPhase(p: Phase): void { this.phase = p; this.phaseTime = 0; this.emit({ t: 'phase', phase: p }); }
 
   hash(): number {

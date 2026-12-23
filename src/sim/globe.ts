@@ -55,6 +55,8 @@ function axes(o: Origin): void {
   C[0] = cl * so; C[1] = sl; C[2] = cl * co; const nx = -sl * so, ny = cl, nz = -sl * co; // north; east is (co, 0, -so)
   E[0] = co * ct - nx * st; E[1] = -ny * st; E[2] = -so * ct - nz * st; N[0] = nx * ct + co * st; N[1] = ny * ct; N[2] = nz * ct - so * st;
 }
+/** Real metres per city metre at the moment of the change: the height stays what it was, so nothing jumps. From here sim.scale falls to def.squeeze. */
+export const ARRIVE_SCALE = GLOBE.REAL * GLOBE.ENTRY / GLOBE.TOP;
 /** Where a ship above `up` (unit) that faces `ahead` (unit, level) is in the city space of `o`: metres along the ground of the globe, and its heading there. Nothing turns: the way to the centre and the height angle stay what they were. */
 export function arrival(up: Vec3, ahead: Vec3, o: Origin): { x: number; z: number; yaw: number } {
   axes(o); const g = dot3(up, C); carry(ahead, up, C, T);
@@ -85,6 +87,8 @@ export function earthPose(sim: SimView, alpha: number, at: Vec3, frame: Quat): v
 
 /** Angle below the horizontal at which a ship `h` metres up sees a point on the ground `a` rad away (through the Earth, if need be). */
 export const sightDown = (h: number, a: number): number => datan2(GLOBE.R + h - GLOBE.R * dcos(a), GLOBE.R * dsin(a));
+/** The other way round: how far away (rad) the point is that a ship `h` metres up sees `e` rad below the horizontal. The line of sight has to reach the ground. */
+export const farOf = (h: number, e: number): number => e - PI / 2 + dasin(Math.min(1, (1 + h / GLOBE.R) * dcos(e)));
 /** How far away (rad) a ship `h` metres up is from a point that sees it `e` rad above its horizon. */
 export const reachOf = (h: number, e: number): number => PI / 2 - e - dasin(GLOBE.R * dcos(e) / (GLOBE.R + h));
 /** Natural logarithm, by Newton on dexp. */

@@ -56,7 +56,7 @@ export class Gauges {
     text(c, v < 0.02 ? 'as usual' : v < 0.3 ? 'slightly off' : v < 0.65 ? 'wobbly' : v < 0.985 ? 'very wobbly' : 'not applicable', room ? x1 : x1 - nw - z * 0.8, y0 + (room ? 184 : 54) * k, Math.max(12, 15 * k), { align: 'right', a: 0.85 });
     // Ellipse with the Earth in one focus; the Moon sits at the far end and the near end comes closer with every shove.
     const ra = w * 0.47, rp = ra * Math.max(0.004, 1 - v) ** 1.35, A = (ra + rp) / 2, B = Math.sqrt(ra * rp) * 0.36, ex = x1 - ra - 10 * k, ey = y0 + 112 * k, cx = ex + ra - A;
-    c.setLineDash([3, 4]); c.strokeStyle = 'rgba(255,255,255,.3)'; c.lineWidth = 1; c.beginPath(); c.ellipse(ex, ey, ra, ra * 0.36, 0, 0, TAU); c.stroke(); c.setLineDash([]); c.beginPath(); c.ellipse(cx, ey, A, B, 0, 0, TAU); cased(c, col, 1.8);
+    c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 1; c.beginPath(); c.ellipse(ex, ey, ra, ra * 0.36, 0, 0, TAU); c.stroke(); c.beginPath(); c.ellipse(cx, ey, A, B, 0, 0, TAU); cased(c, col, 1.8);
     c.fillStyle = ICE; c.beginPath(); c.arc(ex, ey, 9 * k, 0, TAU); c.fill(); c.fillStyle = 'rgba(5,10,22,.55)'; c.beginPath(); c.arc(ex - 3 * k, ey, 9 * k, 0, TAU); c.fill();
     const wob = v > 0.02 && !CALM ? Math.sin(now * (3 + v * 9)) * v * 4 * k : 0; c.fillStyle = '#fff'; c.beginPath(); c.arc(ex + ra, ey + wob, 5.5 * k, 0, TAU); c.fill(); if (hit > 0) { c.strokeStyle = `rgba(255,255,255,${hit})`; c.lineWidth = 1.5; c.beginPath(); c.arc(ex + ra, ey, (6 + (1 - hit) * 26) * k, 0, TAU); c.stroke(); }
     const far = Math.max(0, FAR * (rp / ra)); text(c, `closest approach ${commas(Math.round(far / 100) * 100)} km`, x1, y0 + 166 * k, Math.max(11.5, 13.5 * k), { align: 'right', a: 0.85, color: v < 0.65 ? '#fff' : '#ffb7a4' }); c.restore();

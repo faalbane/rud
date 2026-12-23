@@ -1,7 +1,8 @@
 /** The flip-books on the card: four pictures woven into two textures, so that a pixel of smoke costs two reads per frame of the book, and a tile of fine billows worked out on the spot. */
 import * as THREE from 'three';
+import { turn } from '../../boot/warm.ts';
 
-export interface Sheets { /** right, left, top, opacity */ a: THREE.Texture; /** bottom, front, back, fire */ b: THREE.Texture; /** motion */ m: THREE.Texture; /** billow height, slope x, slope y, wisps */ n: THREE.Texture }
+export interface Sheets { /** right, left, top, opacity */ a: THREE.Texture; /** bottom, front, back, fire */ b: THREE.Texture; /** motion */ m: THREE.Texture; /** billow height, slope x, slope y, wisps */ n: THREE.Texture; /** pickup symbols, distance to the edge */ signs: THREE.Texture }
 const VERT = 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const WEAVE = 'uniform sampler2D tC, tG; varying vec2 v; void main() { gl_FragColor = vec4(texture2D(tC, v).rgb, max(texture2D(tG, v).r - 0.012, 0.0) / 0.988); }';
 /** Cauliflower: inverted cells in cells in cells, repeating at the edges; wisps: noise warped by its own slope. */
@@ -15,22 +16,26 @@ void main() {
   for (int i = 0; i < 4; i++) { s += a * abs(value(w * n + 7.7, n) * 2.0 - 1.0); a *= 0.5; n *= 2.0; }
   gl_FragColor = vec4(h, clamp((lobes(v + vec2(e, 0.0)) - h) * 7.0 + 0.5, 0.0, 1.0), clamp((lobes(v + vec2(0.0, e)) - h) * 7.0 + 0.5, 0.0, 1.0), clamp(1.0 - s * 1.35, 0.0, 1.0));
 }`;
-const pause = (): Promise<void> => new Promise((r) => setTimeout(r));
+/** Rows that go up in one piece. A whole sheet at once would stop the picture for a tenth of a second on a real machine. */
+const ROWS = 128;
 
-async function picture(url: string): Promise<THREE.Texture> {
+const get = async (url: string): Promise<ImageBitmap> => {
   const r = await fetch(url, { priority: 'low' } as RequestInit); if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  const t = new THREE.Texture(await createImageBitmap(await r.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-  t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t;
-}
+  return createImageBitmap(await r.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+};
+const texture = (b: ImageBitmap, mips = false): THREE.Texture => { const t = new THREE.Texture(b); t.flipY = false; t.generateMipmaps = mips; t.magFilter = THREE.LinearFilter; t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
 
 export async function loadSheets(renderer: THREE.WebGLRenderer, small: boolean): Promise<Sheets> {
-  const at = `${import.meta.env.BASE_URL}assets/fx3/`, s = small ? '-s' : '', [a, b, o, e, m] = await Promise.all([`a${s}`, `b${s}`, `o${s}`, `e${s}`, 'm'].map((n) => picture(`${at}${n}.webp`)));
+  const at = `${import.meta.env.BASE_URL}assets/fx3/`, s = small ? '-s' : '', files = [`a${s}`, `b${s}`, `o${s}`, `e${s}`, 'm', 'signs'].map((n) => get(`${at}${n}.webp`)), [a, b, o, e, m, signs] = await Promise.all(files);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), eye = new THREE.Camera(); quad.frustumCulled = false;
-  const paint = (w: number, h: number, frag: string, c: THREE.Texture | null, g: THREE.Texture | null, wrap: THREE.Wrapping): THREE.Texture => {
-    const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: wrap, wrapT: wrap, colorSpace: THREE.NoColorSpace }), old = renderer.getRenderTarget();
-    const mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { tC: { value: c }, tG: { value: g } }, vertexShader: VERT, fragmentShader: frag }); quad.material = mat;
-    renderer.setRenderTarget(rt); renderer.render(quad, eye); renderer.setRenderTarget(old); mat.dispose(); for (const t of [c, g]) if (t) { (t.image as ImageBitmap).close(); t.dispose(); } return rt.texture;
+  const target = (w: number, h: number, wrap: THREE.Wrapping): THREE.WebGLRenderTarget => new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: wrap, wrapT: wrap, colorSpace: THREE.NoColorSpace });
+  /** Fills rows y..y + h; the last call also makes the smaller sizes. */
+  const paint = (rt: THREE.WebGLRenderTarget, y: number, h: number, mat: THREE.Material): void => { const old = renderer.getRenderTarget(); rt.viewport.set(0, y, rt.width, h); rt.scissor.set(0, y, rt.width, h); rt.scissorTest = true; rt.texture.generateMipmaps = y + h >= rt.height; quad.material = mat; renderer.setRenderTarget(rt); renderer.render(quad, eye); renderer.setRenderTarget(old); };
+  const flat = (frag: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms, vertexShader: VERT, fragmentShader: frag });
+  const weave = async (c: ImageBitmap, g: ImageBitmap): Promise<THREE.Texture> => {
+    const { width: W, height: H } = c, rt = target(W, H, THREE.ClampToEdgeWrapping), mat = flat(WEAVE, { tC: { value: null }, tG: { value: null } });
+    for (let y = 0; y < H; y += ROWS) { const h = Math.min(ROWS, H - y), two = await Promise.all([c, g].map((x) => { const k = x.height / H; return createImageBitmap(x, 0, y * k, x.width, h * k, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); })), [p, q] = two.map((x) => texture(x)); mat.uniforms.tC.value = p; mat.uniforms.tG.value = q; paint(rt, y, h, mat); p.dispose(); q.dispose(); for (const x of two) x.close(); await turn(); }
+    mat.dispose(); c.close(); g.close(); return rt.texture;
   };
-  const { width: W, height: H } = a.image as ImageBitmap, C = THREE.ClampToEdgeWrapping, A = paint(W, H, WEAVE, a, o, C); await pause();
-  const B = paint(W, H, WEAVE, b, e, C); await pause(); const n = paint(256, 256, BILLOW, null, null, THREE.RepeatWrapping); quad.geometry.dispose(); return { a: A, b: B, m, n };
+  const A = await weave(a, o), B = await weave(b, e), tile = target(256, 256, THREE.RepeatWrapping), mat = flat(BILLOW, {}); paint(tile, 0, 256, mat); mat.dispose(); quad.geometry.dispose(); return { a: A, b: B, m: texture(m), n: tile.texture, signs: texture(signs, true) };
 }

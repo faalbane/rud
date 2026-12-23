@@ -8,7 +8,7 @@ import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending } from '../passes.ts';
 import { WIND } from './cloud.ts';
 
 /** spark: glows. ember: glows and drifts. crackle: pops. glint: flashes when it catches the sun. drop: not light but matter, lit by sky and sun (water, grit). */
-export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4;
+export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4, WAKE = 5;
 const STRIDE = 20, MOTES = 420;
 
 const VERT = /* glsl */ `
@@ -31,7 +31,7 @@ void main() {
   } else {
     if (t < 0.0 || u >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float tt = max(t - s * i4.y, 0.0); p = at(tt); q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
-    if (i4.z > 3.5) solid = 0.8;
+    if (i4.z > 3.5) solid = i4.z > 4.5 ? 0.42 : 0.8;
     else if (i4.z > 1.5) { float f = h1(floor(t * (i4.z > 2.5 ? 18.0 : 26.0) + i4.w * 91.0) + i4.w * 777.0); fade *= i4.z > 2.5 ? pow(f, 6.0) * 5.0 + 0.04 : (u > 0.45 ? step(0.55, f) * 3.2 : 1.0); }
     else if (i4.z > 0.5) fade *= 0.65 + 0.35 * sin(t * 9.0 + i4.w * 50.0);
   }
@@ -39,8 +39,8 @@ void main() {
   vec2 d = b.xy / max(-b.z, 0.5) - a.xy / max(-a.z, 0.5); float l = length(d); d = l > 1e-6 ? d / l : vec2(0.0, 1.0);
   float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, 1.6 / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
-  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * sqrt(clamp(w / ww, 0.05, 1.0)) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
-  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, 0.0);
+  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * clamp(w / ww, 0.02, 1.0) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
+  if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, min(0.8, k)); // a spark hides the sky behind it: orange light added to blue would be pink
   vUvZ = vec3(position.x, s, -a.z); gl_Position = projectionMatrix * a;
 }`;
 const FRAG = /* glsl */ `
@@ -57,10 +57,11 @@ export class Streaks {
     const grit = new Float32Array(MOTES * STRIDE); for (let i = 0; i < MOTES; i++) { const o = i * STRIDE, c = 0.5 + Math.random() * 0.5; grit[o] = Math.random(); grit[o + 1] = Math.random(); grit[o + 2] = Math.random(); grit[o + 8] = c; grit[o + 9] = c * 0.94; grit[o + 10] = c * 0.84; grit[o + 19] = Math.random(); }
     const mg = make(new THREE.InstancedInterleavedBuffer(grit, STRIDE, 1)); mg.instanceCount = MOTES;
     const mat = (rush: THREE.Vector4): THREE.ShaderMaterial => { const m = new THREE.ShaderMaterial({ name: 'fx streaks', vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, ...this.u, uRush: { value: rush }, uBox: { value: new THREE.Vector3(46, 26, 46) } } }); fxBlending(m); return m; };
-    this.mesh = new THREE.Mesh(this.geo, mat(new THREE.Vector4())); this.motes = new THREE.Mesh(mg, mat(this.rush)); for (const m of [this.mesh, this.motes]) { m.frustumCulled = false; m.visible = false; }
+    this.mesh = new THREE.Mesh(this.geo, mat(new THREE.Vector4(0, 0, 0, 0))); this.motes = new THREE.Mesh(mg, mat(this.rush)); for (const m of [this.mesh, this.motes]) { m.frustumCulled = false; m.visible = false; }
   }
   /** width in metres, trail in seconds of flight; colours are radiance at birth and near death (for drops: albedo). */
   add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, trail: number, gravity: number, drag: number, r: number, g: number, b: number, r2: number, g2: number, b2: number, delay = 0): void {
+    trail = Math.min(trail, 6 / (1 + Math.hypot(vx, vy, vz))); // no line longer than six metres, or a hundred of them become a drawing of an explosion
     let i = this.scan; while (i < this.high && this.ends[i] > this.clock) i++; if (i >= this.cap) i = (Math.random() * this.cap) | 0; else this.scan = i + 1; // the first dead one: the living stay together at the front and only they are drawn
     const a = this.buf.array as Float32Array, o = i * STRIDE; a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = this.clock + delay; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = life; a[o + 8] = r; a[o + 9] = g; a[o + 10] = b; a[o + 11] = width;
     a[o + 12] = r2; a[o + 13] = g2; a[o + 14] = b2; a[o + 15] = gravity; a[o + 16] = Math.max(0.02, drag); a[o + 17] = trail; a[o + 18] = kind; a[o + 19] = Math.random(); this.ends[i] = this.clock + delay + life; if (i >= this.high) this.high = i + 1; if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;

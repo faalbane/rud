@@ -9,12 +9,14 @@ import { slam, slamWidth, type SlamStyle } from './slam.ts';
 
 const name = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
 interface Thing { x: number; y: number; z: number; r: number; d: number; name: string; price: string; style: SlamStyle; }
-interface Wave { lead: number; n: number; at: number; eta: number; label: string; pos: Vec3; }
+interface Wave { lead: number; n: number; at: number; label: string; pos: Vec3; }
+/** Seconds a warning stays. */
+const WARN = 1.7;
 
 export class Tags {
   private waves: Wave[] = []; private at: Vec3 = [0, 0, 0];
   reset(): void { this.waves.length = 0; }
-  on(e: SimEvent, now: number): void { if (e.t === 'wave') { this.waves.push({ lead: e.lead, n: e.n, at: now, eta: e.eta, label: e.label, pos: [...e.pos] }); if (this.waves.length > 3) this.waves.shift(); } }
+  on(e: SimEvent, now: number): void { if (e.t === 'wave') { this.waves.push({ lead: e.lead, n: e.n, at: now, label: e.label, pos: [...e.pos] }); if (this.waves.length > 3) this.waves.shift(); } }
 
   /** Four corners round a thing and its name beside it. No room for the name: nothing at all. */
   private tag(c: Ctx, st: Stage, f: HudFrame, o: Thing, a: number): boolean {
@@ -31,7 +33,7 @@ export class Tags {
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }
   moon(c: Ctx, st: Stage, f: HudFrame): void {
-    const { sim } = f, p = sim.rocket.pos, L = sim.space?.lunar ?? sim.layout.lunar; let n = 0; for (const t of L.targets) { if (n >= 3) break; const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 2100) continue; if (this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((2100 - ahead) / 500) * clamp((ahead - 60) / 160))) n++; }
+    const { sim } = f, p = sim.rocket.pos, L = sim.space.lunar; let n = 0; for (const t of L.targets) { if (n >= 3) break; const ahead = p[2] - t.z; if (sim.lunarHit[t.id] || ahead < 60 || ahead > 2100) continue; if (this.tag(c, st, f, { x: t.x, y: t.y + t.h * 0.5, z: t.z, r: Math.max(6, t.r, t.h * 0.5), d: ahead, name: name(t.label), price: insured(t.value), style: 'cash' }, clamp((2100 - ahead) / 500) * clamp((ahead - 60) / 160))) n++; }
   }
   /** Your own satellites on their way down, with the seconds they still need. */
   falling(c: Ctx, st: Stage, f: HudFrame): void {
@@ -39,8 +41,8 @@ export class Tags {
   }
   /** "40 CARS": over the one in front, until it is there. */
   traffic(c: Ctx, st: Stage, f: HudFrame, now: number): void {
-    const { W, H, q, dpr } = st, z = Math.max(18, 4 * q); for (const w of this.waves) {
-      const age = now - w.at; if (age > Math.max(2.2, w.eta + 0.4)) continue; const body = f.sim.bodies.find((b) => b.kind === 'vehicle' && b.ref === w.lead); if (body) { w.pos[0] = body.pos[0]; w.pos[1] = body.pos[1]; w.pos[2] = body.pos[2]; } const front = st.project(w.pos[0], w.pos[1] + 4.5, w.pos[2]), label = (w.label || `${w.n} vehicles`).toUpperCase(), sz = Math.min(z, (W * 0.5) / slamWidth(label)), tw = slamWidth(label) * sz, x = clamp(front ? st.x : W / 2, st.ml + tw / 2, W - st.mr - tw / 2), y = clamp(front ? st.y - sz * 0.8 : H * 0.62, H * 0.3, H * 0.74), a = Math.min(1, age * 7) * clamp((Math.max(2.2, w.eta + 0.4) - age) / 0.3); if (!st.free(x - tw / 2, y - sz, tw, sz * 1.5)) continue; st.take(x - tw / 2, y - sz, tw, sz * 1.8);
+    const { W, H, q, dpr } = st, z = Math.max(17, 3.3 * q); for (const w of this.waves) { // only the warning: once they are in the picture they speak for themselves
+      const age = now - w.at; if (age > WARN) continue; const body = f.sim.bodies.find((b) => b.kind === 'vehicle' && b.ref === w.lead); if (body) { w.pos[0] = body.pos[0]; w.pos[1] = body.pos[1]; w.pos[2] = body.pos[2]; } const front = st.project(w.pos[0], w.pos[1] + 4.5, w.pos[2]), label = (w.label || `${w.n} vehicles`).toUpperCase(), sz = Math.min(z, (W * 0.5) / slamWidth(label)), tw = slamWidth(label) * sz, x = clamp(front ? st.x : W / 2, st.ml + tw / 2, W - st.mr - tw / 2), y = clamp(front ? st.y - sz * 0.8 : H * 0.62, H * 0.3, H * 0.74), a = Math.min(1, age * 7) * clamp((WARN - age) / 0.3); if (!st.free(x - tw / 2, y - sz, tw, sz * 1.5)) continue; st.take(x - tw / 2, y - sz, tw, sz * 1.8);
       c.save(); c.globalAlpha *= a; const pop = 1 + 0.4 * (1 - easeOut(age / 0.18)); slam(c, dpr, label, x, y, sz * pop, 'sign', { align: 'center' }); c.beginPath(); const s = sz * 0.3, dy = y + sz * 0.32 + (CALM ? 0 : Math.abs(Math.sin(now * 7)) * sz * 0.14); c.moveTo(x - s, dy); c.lineTo(x + s, dy); c.lineTo(x, dy + s * 1.1); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = GOLD; c.fill(); c.restore();
     }
   }

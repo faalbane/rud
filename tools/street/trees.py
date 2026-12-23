@@ -110,7 +110,7 @@ def broadleaf(name, seed, H, crown, trunk_r, bark, cells, cards, size, stem, lea
     for l in (0, 1):
         set_lod(l); m = Model(f'{name}@{l}'); wood(m, P, par, r, BARK[bark], *((.0105, .020, lambda b: 10 if b > .09 else 7 if b > .05 else 5 if b > .026 else 3) if not l else (.036, .11, lambda b: 6 if b > .09 else 3)), H)
         if extra: extra(m)
-        m.cards = c if not l else thin_out(c, .24, 1.92, rnd); res.append(m)
+        m.cards = c if not l else thin_out(c, .165, 2.15, rnd); res.append(m)
     set_lod(0); return res
 def set_lod(v): LOD.v = v
 def blob(lumps, shell=.62):
@@ -123,29 +123,29 @@ def blob(lumps, shell=.62):
 STAKE = M('#a97f52', .8, 0, 'wood'); STRAP = M('#1c1c1d', .8)
 def plane(v):
     L = [[(0, 6.4, 0, 2.3, 2.2, 2.3), (1.3, 5.1, .4, 1.5, 1.3, 1.5), (-1.2, 5.3, -.6, 1.5, 1.35, 1.5), (.1, 4.7, -1.4, 1.35, 1.1, 1.3), (-.4, 5.0, 1.4, 1.3, 1.1, 1.3)], [(-.2, 6.1, .1, 2.0, 2.5, 2.1), (1.2, 6.2, -.7, 1.4, 1.5, 1.4), (-1.3, 4.9, .7, 1.4, 1.1, 1.4), (.8, 4.7, 1.1, 1.4, 1.1, 1.3)]][v]
-    return broadleaf(f'plane{v}', 21 + v, 8.8, blob(L), .165, 'plane', ['planeA', 'planeB'], 720, .98, 2.75)
-def maple(v): return broadleaf(f'maple{v}', 41 + v, 7.6, blob([(0, 5.0, 0, 2.35, 2.35, 2.35), (.9, 4.2, .8, 1.5, 1.2, 1.5), (-1.0, 4.3, -.6, 1.5, 1.3, 1.5)] if not v else [(0, 5.1, 0, 2.1, 2.5, 2.2), (1.0, 5.4, -.4, 1.4, 1.4, 1.3), (-.8, 4.0, .8, 1.5, 1.1, 1.4)]), .145, 'rough', ['limeB', 'limeB', 'planeB'], 700, .96, 2.25)
-def lime(): return broadleaf('lime0', 61, 9.4, blob([(0, 5.6, 0, 1.85, 2.9, 1.85), (0, 4.0, 0, 1.95, 1.4, 1.95), (.2, 7.6, 0, 1.0, 1.4, 1.0)]), .15, 'rough', ['limeA'], 760, .88, 2.2, lift=.2)
+    return broadleaf(f'plane{v}', 21 + v, 8.8, blob(L), .165, 'plane', ['planeA', 'planeB'], 1240, .92, 2.75)
+def maple(v): return broadleaf(f'maple{v}', 41 + v, 7.6, blob([(0, 5.0, 0, 2.35, 2.35, 2.35), (.9, 4.2, .8, 1.5, 1.2, 1.5), (-1.0, 4.3, -.6, 1.5, 1.3, 1.5)] if not v else [(0, 5.1, 0, 2.1, 2.5, 2.2), (1.0, 5.4, -.4, 1.4, 1.4, 1.3), (-.8, 4.0, .8, 1.5, 1.1, 1.4)]), .145, 'rough', ['limeB', 'limeB', 'planeB'], 1200, .90, 2.25)
+def lime(): return broadleaf('lime0', 61, 9.4, blob([(0, 5.6, 0, 1.85, 2.9, 1.85), (0, 4.0, 0, 1.95, 1.4, 1.95), (.2, 7.6, 0, 1.0, 1.4, 1.0)]), .15, 'rough', ['limeA'], 1280, .84, 2.2, lift=.2)
 def young():
     def stakes(m):
         for x in (-.42, .42): m.add(tube([(x, -.05, 0), (x * .96, 1.75, 0)], .032, seg(7, 4), STAKE))
         if not LOD: m.add(plank(.86, .07, .028, STAKE).at(0, 1.62, .035)); [m.add(tube([(x * .40, 1.50, .02), (0, 1.52, .055), (-x * .02, 1.50, -.05), (x * .40, 1.50, -.02)], .011, 4, STRAP)) for x in (-1, 1)]
-    return broadleaf('young0', 81, 4.7, blob([(0, 3.35, 0, .85, 1.15, .85), (.1, 2.9, 0, .95, .6, .9)]), .042, 'smooth', ['limeB', 'small'], 210, .66, 1.75, lean=.04, dens=170, lift=.35, extra=stakes)
-def cherry(): return broadleaf('cherry0', 101, 5.7, blob([(0, 4.0, 0, 2.6, 1.25, 2.5), (1.6, 3.7, .8, 1.5, .95, 1.4), (-1.6, 3.6, -.5, 1.5, .95, 1.5), (.2, 3.7, -1.7, 1.4, .95, 1.3), (-.4, 4.6, .9, 1.5, .9, 1.4)]), .15, 'smooth', ['blossom'], 780, .92, 1.55, lean=.25)
+    return broadleaf('young0', 81, 4.7, blob([(0, 3.35, 0, .85, 1.15, .85), (.1, 2.9, 0, .95, .6, .9)]), .042, 'smooth', ['limeB', 'small'], 330, .62, 1.75, lean=.04, dens=170, lift=.35, extra=stakes)
+def cherry(): return broadleaf('cherry0', 101, 5.7, blob([(0, 4.0, 0, 2.6, 1.25, 2.5), (1.6, 3.7, .8, 1.5, .95, 1.4), (-1.6, 3.6, -.5, 1.5, .95, 1.5), (.2, 3.7, -1.7, 1.4, .95, 1.3), (-.4, 4.6, .9, 1.5, .9, 1.4)]), .15, 'smooth', ['blossom'], 1240, .88, 1.55, lean=.25)
 
 def conifer(v):
     rnd = np.random.default_rng(121 + v); H = (11.2, 9.4)[v]; W = (2.35, 2.2)[v]; C, F, U, S_, P, par, rr = [], [], [], [], [(0, -.06, 0)], [-1], [.17]; n = 26
     for i in range(1, n + 1): t = i / n; P.append((.05 * math.sin(t * 5 + v), H * .985 * t, .05 * math.cos(t * 4))); par.append(i - 1); rr.append(.165 * (1 - t) ** .9 + .012)
     turn = 0.
-    for k in range(24):
-        t = .085 + .90 * (k / 23) ** .93; y = H * t; L = W * (1 - t) ** .82 * rnd.uniform(.88, 1.1) + .16; turn += 2.4; m = 7 if t < .6 else 5 if t < .85 else 4
+    for k in range(34):
+        t = .07 + .92 * (k / 33) ** .95; y = H * t; L = W * (1 - t) ** .80 * rnd.uniform(.86, 1.12) + .18; turn += 2.4; m = 8 if t < .6 else 6 if t < .85 else 4
         for j in range(m):
-            a = turn + j * 2 * math.pi / m + rnd.normal() * .14; l = L * rnd.uniform(.82, 1.08); down = -.22 - .20 * (1 - t) + .75 * max(0, t - .72); d = np.array([math.cos(a), down, math.sin(a)]); d /= np.linalg.norm(d); base = np.array([0, y, 0]); at = len(P); near = min(int(t * n), n); P.append(tuple(base + d * l * .60)); par.append(near); rr.append(.012 + .010 * (1 - t))
-            for q, sz in ((.70, .62), (.36, .50)) if l > .9 else ((.55, .60),):
-                h = max(l * sz * .62, .22); up = d + np.array([0, .10, 0]); f = np.array([d[0] * .25, 1., d[2] * .25]) + rnd.normal(size=3) * .22; C.append(base + d * l * q); U.append(up); F.append(f); S_.append(h)
+            a = turn + j * 2 * math.pi / m + rnd.normal() * .16; l = L * rnd.uniform(.78, 1.10); down = -.20 - .24 * (1 - t) + .80 * max(0, t - .74); d = np.array([math.cos(a), down, math.sin(a)]); d /= np.linalg.norm(d); base = np.array([0, y + rnd.normal() * .06, 0]); near = min(int(t * n), n); P.append(tuple(base + d * l * .60)); par.append(near); rr.append(.012 + .010 * (1 - t)); sd = np.array([-d[2], 0, d[0]])
+            for q, sz, out in ((.72, .56, 0.), (.40, .46, .5), (.40, .46, -.5), (.16, .40, 0.)) if l > 1.3 else ((.66, .56, 0.), (.26, .50, 0.)) if l > .7 else ((.52, .60, 0.),):
+                h = max(l * sz * .62, .20); up = d + sd * out + np.array([0, .10, 0]); f = np.array([d[0] * .30, 1., d[2] * .30]) + rnd.normal(size=3) * .26; C.append(base + d * l * q + sd * out * l * .22); U.append(up); F.append(f); S_.append(h)
     C, F, U, S_ = np.array(C), np.array(F), np.array(U), np.array(S_); F /= np.linalg.norm(F, axis=1, keepdims=True); U /= np.linalg.norm(U, axis=1, keepdims=True); names = list(CELL); c = foliage(C, F, U, S_ * .92, S_, [names.index(('firA', 'firB')[i]) for i in rnd.integers(0, 2, len(C))], rnd, .8, .6, .5); c['N'] = c['N'] * .75 + F * .35; c['N'] /= np.linalg.norm(c['N'], axis=1, keepdims=True); res = []; P, par, rr = np.array(P), np.array(par), np.array(rr)
     for l in (0, 1):
-        set_lod(l); m = Model(f'conifer{v}@{l}'); wood(m, P, par, rr, BARK['pine'], *((.004, .03, lambda b: 9 if b > .09 else 4) if not l else (.05, .1, lambda b: 5)), H); m.cards = c if not l else thin_out(c, .36, 1.62, rnd); res.append(m)
+        set_lod(l); m = Model(f'conifer{v}@{l}'); wood(m, P, par, rr, BARK['pine'], *((.004, .03, lambda b: 9 if b > .09 else 4) if not l else (.05, .1, lambda b: 5)), H); m.cards = c if not l else thin_out(c, .32, 1.62, rnd); res.append(m)
     set_lod(0); return res
 
 def palm_trunk(m, path, rad, n): m.add(tube(path, rad, n, BARK['palm'], cap=False, tile=1.).sway(lambda V: np.clip(V[:, 1] / path[-1][1], 0, 1) ** 2 * .55))
@@ -162,7 +162,7 @@ def fanpalm():
     set_lod(0); return res
 def datepalm():
     """Canary date palm: a thick trunk and a fountain of feather fronds."""
-    rnd = np.random.default_rng(161); H = 5.6; res = []; lay = M('#ffffff', .55, 0, 'leaf'); x0, y0, w, h = place('date')
+    rnd = np.random.default_rng(161); H = 5.6; res = []; lay = M('#ffffff', .55, 0, 'leaf', kind=16); x0, y0, w, h = place('date')
     for l in (0, 1):
         set_lod(l); rnd = np.random.default_rng(161); m = Model(f'datepalm0@{l}'); path = [(.10 * t, -.06 + H * t, 0) for t in np.linspace(0, 1, seg(9, 3))]; palm_trunk(m, path, [.27 + .13 * math.exp(-p[1] / .4) + (.07 if p[1] > H * .9 else 0) for p in path], seg(12, 6)); top = np.array(path[-1])
         if not l: m.add(ico(.46, 1, BARK['palm']).scale(1, 1.0, 1).at(*top + [0, .12, 0]))
@@ -192,6 +192,37 @@ def bushy(name, C, F, size, cells, rnd, core=None):
         set_lod(l); m = Model(f'{name}@{l}'); m.add(core) if core is not None else m.add(ico(1, seg(1, 0), M('#1b2712', .95)).scale(.36, .36, .34).at(0, .34, 0)); m.cards = c if not l else thin_out(c, .30, 1.7, rnd); res.append(m)
     set_lod(0); return res
 
+def rays(rnd, n, lo, hi, size, at=(0, 0, 0), wide=.5):
+    """Sprays that leave one point in all directions between two elevations (degrees)."""
+    a = np.arange(n) * 2.39996 + rnd.normal(size=n) * .25; e = np.radians(rnd.uniform(lo, hi, n)); d = np.stack([np.cos(a) * np.cos(e), np.sin(e), np.sin(a) * np.cos(e)], 1); side = np.stack([-np.sin(a), 0 * a, np.cos(a)], 1); H = size * rnd.uniform(.70, 1.15, n); F = np.cross(side, d); F *= np.where(F[:, 1:2] < 0, -1, 1); return np.asarray(at) + d * H[:, None] * 1.02, F + rnd.normal(size=(n, 3)) * .38, d, H * wide, H
+def dry(name, rnd, sprays, cells, wood_=None, share=.34, big=1.5, soft=.4):
+    """Plants of the desert: loose, you see the ground through them."""
+    C, F, U, W, H = [np.concatenate(x) for x in zip(*sprays)]; n = len(C); names = list(CELL); norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9); F, U = norm(F), norm(U); c = foliage(C, F, U, W, H, [names.index(cells[i % len(cells)]) if isinstance(cells, list) else names.index(cells(i)) for i in range(n)], rnd, .45, soft); c['N'] = norm(c['N'] * .65 + F * .3 + [0, .3, 0]); c['ao'] = np.clip(c['ao'] * np.clip(.50 + .7 * C[:, 1] / C[:, 1].max(), 0, 1), .2, 1); res = []
+    for l in (0, 1):
+        set_lod(l); m = Model(f'{name}@{l}')
+        if wood_: wood_(m)
+        m.cards = c if not l else thin_out(c, share, big, rnd); res.append(m)
+    set_lod(0); return res
+def sage(v):
+    """Grey, bitter, everywhere. Colour comes from the tint of each object."""
+    rnd = np.random.default_rng(201 + v); T = rnd.uniform(0, 6.28, 5)
+    def stems(m): [m.add(tube([(0, -.04, 0), (.09 * math.cos(a), .12, .09 * math.sin(a)), (.24 * math.cos(a), .30 - .08 * v, .24 * math.sin(a))], [.017, .012, .006], 3, BARK['smooth'], cap=False)) for a in T] if not LOD else None
+    return dry(f'sage{v}', rnd, [rays(rnd, 38, 12, 80, .32), rays(rnd, 20, 35, 88, .24, (.08, .10, .05))] if not v else [rays(rnd, 30, 6, 48, .40), rays(rnd, 16, 30, 85, .25, (-.10, .05, .06))], ['firA', 'firB'], stems)
+def tuft(): rnd = np.random.default_rng(211); return dry('tuft0', rnd, [rays(rnd, 14, 48, 88, .18, wide=.42)], ['firB'], share=.5, big=1.4)
+def joshua():
+    """The tree of the high desert: forks, a ball of spikes at every end, last year's leaves hanging under it."""
+    rnd = np.random.default_rng(223); limbs, sprays, kinds = [], [], []
+    def limb(p, d, L, r, deep):
+        q = [p + d * L * t + np.array([0, .10 * L * t * t, 0]) for t in np.linspace(0, 1, 5)]; limbs.append((q, r)); e = q[-1] - q[-2]; e /= np.linalg.norm(e); side = np.cross(e, [.3, .2, .93]); side /= np.linalg.norm(side); up = np.cross(side, e)
+        if deep < 2:                                                                             # the dead ones first
+            n = 9; a = np.arange(n) * 2.4; o = np.cos(a)[:, None] * side + np.sin(a)[:, None] * up; t = rnd.uniform(.35, 1., n); h = rnd.uniform(.15, .20, n); sprays.append((np.array([p + (q[-1] - p) * x for x in t]) + o * (r + .05) - e * .12, o, e + o * -.35, h * .8, h)); kinds.extend(['dead'] * n)
+        if not deep:
+            n = 15; y = 1 - 1.35 * (np.arange(n) + .5) / n; a = np.arange(n) * 2.39996; o = (np.cos(a)[:, None] * side + np.sin(a)[:, None] * up) * np.sqrt(1 - y * y)[:, None] + e * y[:, None]; h = rnd.uniform(.19, .25, n); sprays.append((q[-1] + o * h[:, None] * .95, np.cross(o, np.cross(e + .3, o)) + rnd.normal(size=(n, 3)) * .3, o, h * .85, h)); kinds.extend(['fan', 'firA', 'fan'] * 5); return
+        k = 2 + int(rnd.random() < .5); a0 = rnd.random() * 6.28
+        for j in range(k): a = a0 + j * 2 * math.pi / k + rnd.normal() * .3; nd = e * .62 + (side * math.cos(a) + up * math.sin(a)) * .72 + np.array([0, .42, 0]); limb(q[-1], nd / np.linalg.norm(nd), L * rnd.uniform(.60, .82), r * .80, deep - 1)
+    limb(np.array([0, -.08, 0.]), np.array([.06, .998, .03]), 1.75, .20, 3)
+    return dry('joshua0', rnd, sprays, lambda i: kinds[i], lambda m: [m.add(tube([tuple(x) for x in (q if not LOD else q[::4])], [r * (1 - .18 * t) for t in np.linspace(0, 1, 5 if not LOD else 2)], seg(8, 4), BARK['palm'], cap=False)) for q, r in limbs], share=.34, big=1.45, soft=.5)
+
 def extent(m):
     """Half width, half height and middle of the picture of a tree, trunk included."""
     s = m.soup() if m.parts else None; P = [s['P'].reshape(-1, 3)] if s else []
@@ -212,18 +243,18 @@ def impostor(m, atlas, barks):
             out[j * FRAME:(j + 1) * FRAME, i * FRAME:(i + 1) * FRAME] = bleed(draw(pix, C, (FRAME, FRAME), 5, U, tx, atlas).astype(np.float32))
     return out, (W, H, Y)
 
-def all_trees(): return [*plane(0), *plane(1), *maple(0), *maple(1), *lime(), *young(), *conifer(0), *conifer(1), *fanpalm(), *datepalm(), *cherry(), *shrub(0), *shrub(1), *hedge()]
+def all_trees(): return [*plane(0), *plane(1), *maple(0), *maple(1), *lime(), *young(), *conifer(0), *conifer(1), *fanpalm(), *datepalm(), *cherry(), *shrub(0), *shrub(1), *hedge(), *sage(0), *sage(1), *tuft(), *joshua()]
 if __name__ == '__main__':
     import sys, time; from PIL import Image; from raster import srgb; from leaves import atlas
     t = time.time(); A = atlas(); T_ = all_trees(); print('trees %.1fs' % (time.time() - t)); near = {m.name[:-2]: m for m in T_ if m.name.endswith('@0')}; far = {m.name[:-2]: m for m in T_ if m.name.endswith('@1')}; tiles = []
     for k, m in near.items():
         n = [(len(x.soup()['P']) if x.parts else 0) + (2 * len(x.cards['C']) if x.cards is not None else 0) for x in (m, far[k])]; print(k, 'triangles', n, 'extent', [round(x, 2) for x in extent(m)])
-    for k in ('plane0', 'plane1', 'maple0', 'lime0', 'young0', 'conifer0', 'fanpalm0', 'datepalm0', 'cherry0', 'shrub0', 'hedge0'):
+    for k in ('plane0', 'plane1', 'maple0', 'lime0', 'young0', 'conifer0', 'fanpalm0', 'datepalm0', 'cherry0', 'shrub0', 'hedge0', 'sage0', 'sage1', 'tuft0', 'joshua0'):
         row = []
         for m in (near[k], far[k]):
-            W, H, Y = extent(near[k]); s = m.soup(); pal = np.array([p[:3] for p in PAL]); lay = np.array([p[5] for p in PAL]); sol = lay[s['m']] != LEAF; P, C, U, tx = [], [], [], []; L = np.array([.5, .6, .62]); lit = lambda N: .35 + .75 * np.clip(N @ L, 0, 1)[..., None]
+            W, H, Y = extent(near[k]); s = m.soup() if m.parts else None; pal = np.array([p[:3] for p in PAL]); lay = np.array([p[5] for p in PAL]); sol = lay[s['m']] != LEAF if s else np.zeros(0, bool); P, C, U, tx = [], [], [], []; L = np.array([.5, .6, .62]); lit = lambda N: .35 + .75 * np.clip(N @ L, 0, 1)[..., None]
             if sol.any(): P.append(s['P'][sol]); C.append(np.broadcast_to(pal[s['m'][sol]][:, None] * .42, (sol.sum(), 3, 3)) * lit(s['N'][sol])); U.append(np.zeros((sol.sum(), 3, 2))); tx.append(np.zeros(sol.sum()))
-            if (~sol).any(): P.append(s['P'][~sol]); C.append(np.ones((*s['P'][~sol].shape[:2], 3)) * lit(s['N'][~sol])); U.append(s['U'][~sol] / 8 * [2048, 1024]); tx.append(np.ones((~sol).sum()))
+            if s and (~sol).any(): P.append(s['P'][~sol]); C.append(np.ones((*s['P'][~sol].shape[:2], 3)) * lit(s['N'][~sol])); U.append(s['U'][~sol] / 8 * [2048, 1024]); tx.append(np.ones((~sol).sum()))
             if m.cards is not None:
                 q, u = corners(m.cards); c = (m.cards['ao'][:, None] * lit(m.cards['N']))[:, None]
                 for t_ in ([0, 1, 2], [0, 2, 3]): P.append(q[:, t_]); U.append(u[:, t_]); C.append(np.broadcast_to(c, (len(q), 3, 3)) * 1.); tx.append(np.ones(len(q)))

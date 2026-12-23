@@ -1,69 +1,45 @@
 /**
- * What things are made of once they are broken: bricks, lumps of concrete, splinters, bent sheet metal, glass, insulation, paper. Little meshes of twelve triangles,
- * thousands of them in two draws. The whole flight is worked out when a piece is thrown (walls, one bounce, a skid) and played back by the vertex shader; then it lies there.
+ * What things are made of once they are broken: bricks, lumps of concrete, splinters, bent sheet metal, glass, insulation, paper. Little meshes (pieces.ts), thousands of them in two draws. The whole flight is worked out when a piece is thrown (walls, one bounce, a skid) and played back by the vertex shader; then it lies there.
  */
 import * as THREE from 'three';
 import { GRAVITY } from '../../config.ts';
-import { rudDepth, rudMaterial } from '../light/index.ts';
+import { rudMaterial } from '../light/index.ts';
+import { caster, FLIGHT } from './caster.ts';
 import type { Ground } from './ground.ts';
-import { BLAST, BLAST_GLSL } from './lamps.ts';
+import { BIG, LARGE, PAPER, ROWS, shapes, SMALL } from './pieces.ts';
 
-export const BRICK = 0, LUMP = 1, SLAB = 2, SPLINTER = 3, SHEET = 4, SHARD = 5, ROD = 6, TUFT = 7, PAPER = 8, ANGLE = 9;
-/** Surface: stone and everything rough, wood, metal, glass, soft. */
-export const STONE = 0, WOOD = 1, METAL = 2, GLASS = 3, SOFT = 4;
-const STRIDE = 28, VERTS = 36, SHAPES = 10;
+/** Surface: stone and everything rough, wood, metal, glass, soft, and things from the rooms. */
+export const STONE = 0, WOOD = 1, METAL = 2, GLASS = 3, SOFT = 4, THING = 5;
+const STRIDE = 28;
 
-/** Twelve triangles per shape in a unit box, y = thickness. Broken edges are drawn from a fixed row of random numbers: the same rubble for everybody. */
-function shapes(): THREE.DataTexture {
-  const d = new Float32Array(VERTS * SHAPES * 4); let s = 7; const r = (a: number): number => { s = (s * 16807) % 2147483647; return (s / 2147483647 - 0.5) * a; }; type P = [number, number, number];
-  const put = (row: number, tris: P[][]): void => { let k = row * VERTS * 4; for (const t of tris) for (const p of t) { d.set(p, k); k += 4; } };
-  const box = (jx: number, jy: number, jz: number, bend: (p: P) => P = (p) => p): P[][] => {
-    const c = Array.from({ length: 8 }, (_, i): P => bend([(i & 1 ? 0.5 : -0.5) + r(jx), (i & 2 ? 0.5 : -0.5) + r(jy), (i & 4 ? 0.5 : -0.5) + r(jz)]));
-    return [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]].map((t) => t.map((i) => c[i]));
-  };
-  const strip = (at: (u: number) => [P, P], n: number): P[][] => { const o: P[][] = []; for (let i = 0; i < n; i++) { const [a, b] = at(i / n), [c, e] = at((i + 1) / n); o.push([a, b, c], [b, e, c]); } return o; };
-  put(BRICK, box(0.03, 0.05, 0.05)); put(LUMP, box(0.42, 0.42, 0.42)); put(SLAB, box(0.34, 0.08, 0.38)); put(SPLINTER, box(0.1, 0.3, 0.3, (p) => (p[0] > 0 ? [p[0], p[1] * 0.25, p[2] * 0.2] : [p[0], p[1] * 0.8, p[2]])));
-  put(SHEET, strip((u) => { const y = Math.sin(u * 5.2) * 0.36, x = u - 0.5; return [[x, y + r(0.2), -0.5 + r(0.14)], [x + r(0.1), y * 0.4 + r(0.2), 0.5 + r(0.14)]]; }, 6));
-  const rim = Array.from({ length: 6 }, (_, i): P => { const a = (i / 6) * 6.283, q = 0.36 + r(0.28); return [Math.cos(a) * q, 0, Math.sin(a) * q]; }); put(SHARD, rim.slice(1, 5).map((p, i): P[] => [rim[0], p, rim[i + 2]]));
-  put(ROD, [0, 1].flatMap((h) => { const x0 = h * 0.5 - 0.5, y0 = h ? 0.5 : -0.5, y1 = h ? -0.3 : 0.5, ring = (x: number, y: number): P[] => [0, 1, 2].map((i): P => [x, y * 0.6 + Math.cos(i * 2.094) * 0.12, Math.sin(i * 2.094) * 0.5]), a = ring(x0, y0), b = ring(x0 + 0.5, y1); return [0, 1, 2].flatMap((i): P[][] => { const j = (i + 1) % 3; return [[a[i], a[j], b[i]], [a[j], b[j], b[i]]]; }); }));
-  put(TUFT, box(0.5, 0.5, 0.5, (p) => { const l = Math.hypot(...p) + 0.2; return [p[0] / l * 0.75, p[1] / l * 0.75, p[2] / l * 0.75]; })); put(PAPER, strip((u) => [[u - 0.5, Math.sin(u * 3.1) * 0.5, -0.5], [u - 0.5, Math.sin(u * 3.1 + 0.7) * 0.5, 0.5]], 3));
-  put(ANGLE, [...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5 + r(0.03), -0.5, 0.5]], 2), ...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5, 0.5 + r(0.2), -0.5 + r(0.1)]], 2)]);
-  const t = new THREE.DataTexture(d, VERTS, SHAPES, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t;
-}
-
-const FLIGHT = /* glsl */ `
-attribute vec4 d0, d1, d2, d3, d4, d5, d6; uniform sampler2D tShape; uniform float uClock, uLeast;
-/** World position of this corner; local = the same point on the piece itself. False when there is nothing to draw. */
-bool debris(out vec3 wp, out vec3 local) {
-  float t = uClock - d0.w, T1 = d2.w, T2 = d3.w, T3 = max(d4.z, 0.01), k = d1.w; vec3 p; if (d0.w < -0.5 || t < 0.0) return false;
-  if (t < T1) { vec3 vt = vec3(d4.w * 3.0, -${GRAVITY.toFixed(1)} / k, d4.w * 1.5); p = d0.xyz + vt * t + (d1.xyz - vt) * (1.0 - exp(-k * t)) / k; }
-  else { float s = min(t - T1, T2); p = d2.xyz + d3.xyz * s; p.y -= ${(GRAVITY / 2).toFixed(1)} * s * s; float q = clamp(t - T1 - T2, 0.0, T3); p.xz += d4.xy * (q - q * q / (2.0 * T3)); }
-  vec3 size = d5.yzw; float big = max(size.x, size.z); if (big < uLeast || projectionMatrix[1][1] * 500.0 * big < distance(p, cameraPosition) * 0.9) return false;
-  float shape = mod(d5.x, 16.0), left = max(T1 + T2 + T3 * 0.6 - t, 0.0), a = left * (4.0 + 9.0 * fract(d6.w * 7.7)) * (fract(d6.w * 3.3) < 0.5 ? -1.0 : 1.0) + (fract(d6.w * 5.1) - 0.5) * (d5.x > 47.5 && d5.x < 64.0 ? 0.9 : 0.22), y = d6.w * 6.2832;
-  local = texelFetch(tShape, ivec2(gl_VertexID, int(shape + 0.5)), 0).xyz * size; vec3 ax = normalize(vec3(sin(d6.w * 40.0), 0.35, cos(d6.w * 40.0))), v = local; float c = cos(a), s = sin(a);
-  v = v * c + cross(ax, v) * s + ax * dot(ax, v) * (1.0 - c); v = vec3(v.x * cos(y) + v.z * sin(y), v.y, v.z * cos(y) - v.x * sin(y)); wp = p + v; wp.y += size.y * 0.42 * step(left, 0.0); return true;
-}`;
 const VERT = `${FLIGHT}
-varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat;
-void main() { if (!debris(vW, vL)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vTint = d6; vMat = floor(d5.x / 16.0 + 0.01); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
+varying vec3 vW, vL; flat varying vec4 vTint; flat varying vec2 vMat;
+void main() { float side; if (!debris(vW, vL, side)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vTint = d6; vMat = vec2(floor(d5.x / 64.0 + 0.001), side); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
 const FRAG = `
-uniform sampler2D tN; varying vec3 vW, vL; flat varying vec4 vTint; flat varying float vMat; ${BLAST_GLSL}
+uniform sampler2D tN; varying vec3 vW, vL; flat varying vec4 vTint; flat varying vec2 vMat; // vMat = material, side
 void main() {
-  vec3 n = normalize(cross(dFdx(vW), dFdy(vW))), q = abs(cross(dFdx(vL), dFdy(vL))); vec2 uv = q.y > q.x && q.y > q.z ? vL.xz : q.x > q.z ? vL.zy : vL.xy; vec4 g = texture2D(tN, uv * 0.9 + vTint.w * 7.0);
-  Surf s = rudSurf(vTint.rgb, n); s.ao = 0.85;
-  if (vMat < 0.5) { s.albedo *= 0.62 + 0.62 * g.r; s.rough = 0.95; s.normal = normalize(n + (g.g - 0.5) * vec3(0.7, 0.2, -0.4) + (g.b - 0.5) * vec3(-0.3, 0.3, 0.7)); }
-  else if (vMat < 1.5) { s.albedo *= 0.6 + 0.7 * texture2D(tN, uv * vec2(0.4, 6.0) + vTint.w).a; s.rough = 0.85; }
-  else if (vMat < 2.5) { float bare = smoothstep(0.55, 0.72, g.r); s.albedo = mix(s.albedo, vec3(0.50, 0.50, 0.52), bare) * (0.7 + 0.4 * g.a); s.metal = bare; s.rough = 0.38 + 0.2 * g.a; s.normal = normalize(n + (g.g - 0.5) * 0.35); }
-  else if (vMat < 3.5) { s.albedo = vTint.rgb * 0.35; s.rough = 0.09; s.coat = 0.6; }
-  else { s.albedo *= 0.8 + 0.35 * g.r; s.rough = 1.0; }
-  vec3 c = rudShade(s, vW); c += s.albedo * 0.3183 * rudBlast(vW, s.normal) * rudFog(vec3(1.0), vW, cameraPosition, 1.0).g; gl_FragColor = vec4(c, 1.0);
+  vec3 n = cross(dFdx(vW), dFdy(vW)); n = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0); vec3 q = abs(cross(dFdx(vL), dFdy(vL))); vec2 uv = q.y > q.x && q.y > q.z ? vL.xz : q.x > q.z ? vL.zy : vL.xy;
+  vec4 g = texture2D(tN, uv * 0.7 + vTint.w * 7.0), k = texture2D(tN, uv * 2.9 + vTint.w * 3.0); float id = floor(vMat.y + 0.001), bump = 0.5, u = clamp(g.r * 2.8 - 1.8, 0.0, 1.0), w = clamp(k.r * 2.8 - 1.8, 0.0, 1.0); /* billows run from 0.65 to 1 */ Surf s = rudSurf(vTint.rgb, n); s.ao = 0.9; s.rough = 0.92;
+  if (vMat.x < 0.5) { // stone: grey and full of pebbles where it broke, or burnt clay; paint outside, plaster inside, rust on the steel in it
+    float clay = smoothstep(1.5, 1.9, vTint.r / max(vTint.g, 0.01)); vec3 core = mix(vec3(0.29, 0.275, 0.25), vec3(0.235, 0.115, 0.085), clay) * (0.38 + 0.45 * u + 0.55 * w); core = mix(core, vec3(0.36, 0.35, 0.33) * (0.6 + 0.6 * k.a), (1.0 - clay) * smoothstep(0.62, 0.70, k.b) * 0.7);
+    vec3 skin = id < 1.5 ? min(vTint.rgb, vec3(0.44)) * (0.78 + 0.34 * g.a) : vec3(0.40, 0.39, 0.365) * (0.74 + 0.4 * g.a);
+    if (id > 0.5 && id < 1.5 && clay > 0.5) { vec2 b = uv / vec2(0.235, 0.075); b.x += 0.5 * mod(floor(b.y), 2.0); vec2 e = abs(fract(b) - 0.5); skin = mix(vTint.rgb * (0.7 + 0.65 * texture2D(tN, floor(b) * 0.137 + 0.03).a), vec3(0.36, 0.34, 0.31), max(step(0.475, e.x), step(0.42, e.y))); }
+    float bare = id < 0.5 || id > 2.5 ? 1.0 : 1.0 - smoothstep(0.26, 0.36, u * 0.65 + w * 0.35); s.albedo = mix(skin, core, bare); bump = mix(0.16, 0.95, bare);
+    if (id > 2.5) { s.albedo = id < 3.5 ? vec3(0.13, 0.07, 0.04) * (0.6 + 0.6 * w) : vec3(0.25, 0.12, 0.085) * (0.6 + 0.75 * fract(vMat.y)) * (0.55 + 0.65 * w); bump = 0.4; } }
+  else if (vMat.x < 1.5) { s.albedo *= 0.55 + 0.75 * texture2D(tN, uv * vec2(0.4, 6.0) + vTint.w).a; s.rough = 0.85; }
+  else if (vMat.x < 2.5) { float bare = smoothstep(0.5, 0.75, u); s.albedo = id > 2.5 && id < 3.5 ? vec3(0.13, 0.07, 0.04) * (0.6 + 0.6 * w) : mix(s.albedo, vec3(0.42, 0.42, 0.43), bare) * (0.66 + 0.4 * g.a); s.metal = bare * 0.8; s.rough = 0.42 + 0.25 * g.a; bump = 0.2; }
+  else if (vMat.x < 3.5) { vec3 v = normalize(cameraPosition - vW); float f = max(0.0, 1.0 - abs(dot(n, v))); f *= f * f; if (f < 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard; s.albedo = vTint.rgb * 0.45; s.rough = 0.09; s.coat = 0.6; s.emit = rudSky(reflect(-v, n)) * (0.16 + 0.6 * f) * vec3(0.86, 1.0, 0.97); bump = 0.0; } // glass: every second pixel is what lies behind it, the rest mirrors the sky
+  else if (vMat.x < 4.5) { s.albedo *= 0.7 + 0.45 * u; s.rough = 1.0; }
+  else { s.albedo = id < 2.5 ? vec3(0.38, 0.38, 0.37) : id < 5.5 ? vTint.rgb : id < 6.5 ? vec3(0.035, 0.036, 0.04) : vec3(0.008); s.albedo = mix(s.albedo, vec3(0.34, 0.32, 0.29), 0.40 * smoothstep(0.2, 0.8, u)); s.rough = id > 6.5 ? 0.1 : 0.6; bump = 0.06; } // chairs, screens, desks: with a coat of dust
+  vec2 b = (g.gb - 0.5) * 0.7 + (k.gb - 0.5); s.normal = normalize(n + (b.x * vec3(0.8, 0.2, -0.5) + b.y * vec3(-0.4, 0.3, 0.8)) * bump);
+  gl_FragColor = vec4(rudShade(s, vW), 1.0);
 }`;
 
 /** One pool: a ring of records, the oldest makes room. */
 class Pool {
   readonly mesh: THREE.Mesh; private readonly geo = new THREE.InstancedBufferGeometry(); private readonly buf: THREE.InstancedInterleavedBuffer; private head = 0; private from = -1; private count = 0; used = 0;
-  constructor(readonly cap: number, mat: THREE.Material) {
-    this.geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(VERTS * 3), 3)); this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE).fill(-1), STRIDE, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
+  constructor(readonly cap: number, mat: THREE.Material, corners: number) {
+    const none = new THREE.Float32BufferAttribute(new Float32Array(corners * 3), 3); this.geo.setAttribute('position', none); this.geo.setAttribute('normal', none); /* unused, but without it three builds the shadow program a second time */ this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE).fill(-1), STRIDE, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < 7; i++) this.geo.setAttribute('d' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)); this.geo.instanceCount = 0; this.mesh = new THREE.Mesh(this.geo, mat); this.mesh.frustumCulled = false; this.mesh.visible = false;
   }
   slot(): number { const i = this.head; this.head = (this.head + 1) % this.cap; if (this.from < 0) this.from = i; if (this.count < this.cap) this.count++; this.used = Math.max(this.used, i + 1); return i * STRIDE; }
@@ -77,12 +53,12 @@ class Pool {
 }
 
 export class Debris {
-  readonly group = new THREE.Group(); clock = 0; private readonly big: Pool; private readonly small: Pool; private readonly u = { uClock: { value: 0 }, tShape: { value: shapes() }, tN: { value: null as THREE.Texture | null } };
+  readonly group = new THREE.Group(); clock = 0; private last = -1; private readonly big: Pool; private readonly small: Pool; private readonly u = { uClock: { value: 0 }, tShape: { value: shapes() }, tN: { value: null as THREE.Texture | null } };
   /** Where and when the last piece thrown comes down for the first time. */
   readonly down = { x: 0, y: 0, z: 0, t: 0, v: 0 };
   constructor(cap: number, private readonly ground: Ground) {
-    const mat = rudMaterial({ name: 'fx debris', vertex: VERT, fragment: FRAG, uniforms: { ...this.u, ...BLAST, uLeast: { value: 0 } }, rest: { side: THREE.DoubleSide } }), few = Math.round(cap * 0.16); this.big = new Pool(few, mat); this.small = new Pool(cap - few, mat);
-    this.big.mesh.castShadow = true; this.big.mesh.customDepthMaterial = rudDepth('fx debris depth', `${FLIGHT}\nvoid main() { vec3 w, l; gl_Position = debris(w, l) ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`, { ...this.u, uLeast: { value: 0.5 } }, 'void main() { gl_FragColor = vec4(1.0); }');
+    const mat = rudMaterial({ name: 'fx debris', vertex: VERT, fragment: FRAG, uniforms: { ...this.u, uLeast: { value: 0 } }, rest: { side: THREE.DoubleSide } }), few = Math.round(cap * 0.1); this.big = new Pool(few, mat, LARGE); this.small = new Pool(cap - few, mat, SMALL);
+    this.big.mesh.castShadow = true; this.big.mesh.customDepthMaterial = caster(false, { ...this.u, uLeast: { value: 0.5 } });
     this.group.add(this.big.mesh, this.small.mesh);
   }
   setNoise(t: THREE.Texture): void { this.u.tN.value = t; }
@@ -93,14 +69,19 @@ export class Debris {
     for (let h = 0.05; t < 9; h = Math.min(0.28, h * 1.12)) { // step along until it meets something
       t += h; const e = (1 - Math.exp(-k * t)) / k, X = x + wx * t + (vx - wx) * e, Y = y + fall * t + (vy - fall) * e, Z = z + wz * t + (vz - wz) * e, top = G.top(X, Z), was = G.top(px, pz), land = G.land(X, Z);
       if (top > Y + 0.8 && was <= py + 0.8) { const side = G.top(X, pz) > Y + 0.8; nx = side ? -Math.sign(X - px) : 0; nz = side ? 0 : -Math.sign(Z - pz); T1 = t - h * 0.5; floor = G.land(px, pz); break; } // a wall
-      floor = top <= py + 0.8 ? Math.max(top, land) : land; if (Y <= floor) { T1 = t - h * Math.min(1, (floor - Y) / Math.max(py - Y, 1e-3)); px = X; pz = Z; break; }
+      floor = top <= py + 0.8 ? Math.max(top > land + 2 ? Math.min(top, G.top(X + 1.8, Z), G.top(X - 1.8, Z), G.top(X, Z + 1.8), G.top(X, Z - 1.8)) : top, land) : land; if (Y <= floor) { T1 = t - h * Math.min(1, (floor - Y) / Math.max(py - Y, 1e-3)); px = X; pz = Z; break; }
       px = X; py = Y; pz = Z;
     }
     const e = Math.exp(-k * T1), q = (1 - e) / k, ax = x + wx * T1 + (vx - wx) * q, az = z + wz * T1 + (vz - wz) * q, wall = nx !== 0 || nz !== 0, ay = wall ? y + fall * T1 + (vy - fall) * q : floor, hx = wx + (vx - wx) * e, hy = fall + (vy - fall) * e, hz = wz + (vz - wz) * e;
     const soft = mat === SOFT || shape === PAPER, rest = soft ? 0 : 0.14 + 0.16 * Math.random(), ux = (nx ? Math.abs(hx) * nx * 0.3 : hx * (soft ? 0.05 : 0.45)) + (Math.random() - 0.5) * 2, uz = (nz ? Math.abs(hz) * nz * 0.3 : hz * (soft ? 0.05 : 0.45)) + (Math.random() - 0.5) * 2, uy = wall ? Math.min(0, hy * 0.4) : Math.min(7, -hy * rest);
-    const T2 = (uy + Math.sqrt(Math.max(0, uy * uy + 2 * GRAVITY * (ay - floor)))) / GRAVITY, T3 = soft ? 0.05 : 0.25 + Math.random() * 0.5, slide = 0.45; const P = Math.max(sx, sz) > 0.5 ? this.big : this.small, o = P.slot(), a = P.array;
+    const T2 = (uy + Math.sqrt(Math.max(0, uy * uy + 2 * GRAVITY * (ay - floor)))) / GRAVITY, T3 = soft ? 0.05 : 0.25 + Math.random() * 0.5, slide = 0.45; const rows = Math.max(sx, sz) > BIG ? ROWS.get(shape) : undefined, P = rows ? this.big : this.small, row = rows ? rows[0] + ((Math.random() * rows[1]) | 0) : shape, o = P.slot(), a = P.array; this.last = rows ? -1 : o;
     a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = this.clock + wait; a[o + 4] = vx; a[o + 5] = vy; a[o + 6] = vz; a[o + 7] = k; a[o + 8] = ax; a[o + 9] = ay; a[o + 10] = az; a[o + 11] = T1; a[o + 12] = ux; a[o + 13] = uy; a[o + 14] = uz; a[o + 15] = T2; a[o + 16] = ux * slide; a[o + 17] = uz * slide; a[o + 18] = T3; a[o + 19] = wind;
-    a[o + 20] = shape + 16 * mat; a[o + 21] = sx; a[o + 22] = sy; a[o + 23] = sz; a[o + 24] = r; a[o + 25] = g; a[o + 26] = b; a[o + 27] = Math.random(); const D = this.down; D.x = ax; D.y = ay; D.z = az; D.t = T1 + wait; D.v = -hy;
+    a[o + 20] = row + 64 * mat; a[o + 21] = sx; a[o + 22] = sy; a[o + 23] = sz; a[o + 24] = r; a[o + 25] = g; a[o + 26] = b; a[o + 27] = Math.random(); const D = this.down; D.x = ax; D.y = ay; D.z = az; D.t = T1 + wait; D.v = -hy;
+  }
+  /** More of the same: small pieces that take the way of the last one a step beside it, for the price of a copy. */
+  again(n: number, spread: number): void {
+    const from = this.last, P = this.small, a = P.array; if (from < 0) return;
+    for (; n > 0; n--) { const o = P.slot(); if (o === from) return; a.copyWithin(o, from, from + STRIDE); const dx = (Math.random() - 0.5) * spread, dz = (Math.random() - 0.5) * spread, k = 0.35 + 0.75 * Math.random(); a[o] += dx; a[o + 2] += dz; a[o + 3] += Math.random() * 0.12; a[o + 8] += dx; a[o + 10] += dz; a[o + 21] *= k; a[o + 22] *= k; a[o + 23] *= k; a[o + 27] = Math.random(); }
   }
   update(dt: number): void { this.clock += dt; this.u.uClock.value = this.clock; this.big.flush(); this.small.flush(); }
   clear(): void { this.clock = 0; this.big.clear(); this.small.clear(); }

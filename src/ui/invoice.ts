@@ -4,7 +4,7 @@ import { formatDoom, isDoom } from '../sim/score.ts';
 import { placeInfo } from './atlas.ts';
 import { compareTotal } from './compare.ts';
 import { el } from './dom.ts';
-import { COND, MONO } from './fonts.ts';
+import { COND, MONO, PAINT } from './fonts.ts';
 import { MEDALS, SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
 import type { Rank } from './format.ts';
 
@@ -66,25 +66,40 @@ const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; co
 export interface Seal { tier: 0 | 1 | 2 | 3; place: string; }
 const METAL = ['', '#94541f', '#5d6b7c', '#a87400'] as const;
 
-/** The paper itself. Purely presentational: animation classes are applied by the invoice screen. */
+/** Round the paper, for its shadow. */
+const RIM = 34, TOOTH = 9;
+/** The sheet itself, torn at both ends, with its shadow: a picture behind the type. Painted by the processor, once per size. */
+function paintSheet(sheet: HTMLCanvasElement, w: number, h: number): void {
+  const k = Math.min(2, Math.max(1, devicePixelRatio)), W = Math.ceil((w + RIM * 2) * k), H = Math.ceil((h + RIM * 2) * k); if (!w || (sheet.width === W && sheet.height === H)) return;
+  sheet.width = W; sheet.height = H; const c = sheet.getContext('2d', PAINT)!, n = Math.round(w / TOOTH), t = w / n; c.scale(k, k); c.translate(RIM, RIM);
+  c.beginPath(); c.moveTo(0, t / 2); for (let i = 0; i < n; i++) { c.lineTo((i + 0.5) * t, 0); c.lineTo((i + 1) * t, t / 2); } c.lineTo(w, h - t / 2); for (let i = n; i > 0; i--) { c.lineTo((i - 0.5) * t, h); c.lineTo((i - 1) * t, h - t / 2); } c.closePath();
+  c.shadowColor = 'rgba(3,12,28,.55)'; c.shadowBlur = 26 * k; c.shadowOffsetY = 13 * k; c.fillStyle = '#f3eee2'; c.fill(); c.shadowColor = 'transparent';
+  const g = c.createLinearGradient(0, 0, w, h * 0.5); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(0.45, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(110,88,52,.1)'); c.fillStyle = g; c.fill();
+}
+/** Ink that falls onto the paper: a picture, twice as large as it is shown, so that it moves by transform alone. */
+const inked = (c: HTMLCanvasElement, cls: string, label: string): HTMLCanvasElement => { c.className = cls; c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); c.style.setProperty('--w', `${c.width / 2}px`); return c; };
+
+/** The paper itself. Purely presentational: animation classes are applied by the invoice screen. Plain type on pictures, nothing the graphics card has to learn first. */
 export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLElement {
   const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
   const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
   const code = el('div', { class: 'inv-bars', 'aria-hidden': true }); bars(m.hash).forEach((w, i) => { const b = el('i'); b.style.width = `${w * 1.35}px`; if (i % 2) b.style.background = 'none'; code.append(b); });
-  return el('article', { class: `paper${seal?.tier ? ' sealed' : ''}`, 'aria-label': `Statement of damages, total ${grand(m.total)}` },
+  const sheet = el('canvas', { class: 'sheet', 'aria-hidden': true }), n = m.rank.stamp;
+  const paper = el('article', { class: `paper${seal?.tier ? ' sealed' : ''}`, 'aria-label': `Statement of damages, total ${grand(m.total)}` }, sheet,
     el('header', { class: 'inv-head' }, el('div', {}, el('strong', {}, 'R.U.D. MUTUAL'), el('span', {}, 'Orbital Liability Division')), code),
     el('h2', {}, 'STATEMENT OF DAMAGES'),
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)), // the corner right of it belongs to the medal
     el('dl', {}, ...FACTS(m).flatMap(([k, v, more]) => [el('dt', {}, k), el('dd', {}, v, more ? el('span', { class: 'town' }, more) : null)])),
-    seal?.tier ? el('div', { class: 'seal', style: `--ink:${METAL[seal.tier]}`, role: 'img', 'aria-label': `${MEDALS[seal.tier]} medal, ${seal.place}` }, el('small', {}, seal.place), el('b', {}, MEDALS[seal.tier]), el('small', {}, 'certified')) : '',
+    seal?.tier ? inked(sealSheet(seal, 96), 'seal', `${MEDALS[seal.tier]} medal, ${seal.place}`) : '',
     el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }) : null),
     el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
-      el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
+      inked(stampSheet(n, n.length > 10 ? 52 : 100 * Math.min(1, 7 / n.length)), `stamp${n.length > 10 ? ' long' : ''}`, `Stamped: ${n}`)),
     el('div', { class: 'inv-total' }, el('span', {}, 'TOTAL'), el('output', {}, grand(m.total))),
     m.scale ? el('p', { class: 'inv-scale' }, `That is ${m.scale}.`) : '',
     el('p', { class: 'inv-fine' }, FINE),
   );
+  new ResizeObserver(() => paintSheet(sheet, paper.offsetWidth, paper.offsetHeight)).observe(paper); return paper;
 }
 
 /** Canvas version for the share image. Draws the paper with its top-left corner at the origin; returns its height. */
@@ -118,29 +133,32 @@ export function paintInvoice(c: CanvasRenderingContext2D, m: InvoiceModel, w: nu
 
 let grit: HTMLCanvasElement | null = null;
 /** Worn-ink mask: white with blotches knocked out. */
-export function inkGrit(): HTMLCanvasElement {
+function inkGrit(): HTMLCanvasElement {
   if (grit) return grit;
-  const c = document.createElement('canvas'); c.width = 320; c.height = 160; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 160); g.globalCompositeOperation = 'destination-out'; let x = 7;
+  const c = document.createElement('canvas'); c.width = 320; c.height = 160; const g = c.getContext('2d', PAINT)!; g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 160); g.globalCompositeOperation = 'destination-out'; let x = 7;
   const r = () => { x = Math.imul(x ^ (x >>> 13), 0x5bd1e995) >>> 0; x ^= x << 7; x >>>= 0; return x / 4294967296; };
   for (let i = 0; i < 1500; i++) { g.globalAlpha = 0.25 + r() * 0.65; const s = 0.4 + r() ** 5 * 5; g.beginPath(); g.ellipse(r() * 320, r() * 160, s * (1 + r()), s, r() * 3, 0, 7); g.fill(); }
   for (let i = 0; i < 9; i++) { g.globalAlpha = 0.4; g.lineWidth = 0.5 + r(); g.beginPath(); const y = r() * 160; g.moveTo(0, y); g.lineTo(320, y + (r() - 0.5) * 50); g.stroke(); }
   return (grit = c);
 }
 
-/** The medal as a round stamp, centred on the origin. */
-export function paintSeal(c: CanvasRenderingContext2D, seal: Seal, r: number): void {
-  if (!seal.tier) return; const t = document.createElement('canvas').getContext('2d')!, n = Math.ceil(r * 2.2); t.canvas.width = t.canvas.height = n; t.translate(n / 2, n / 2); t.strokeStyle = t.fillStyle = METAL[seal.tier]; t.textAlign = 'center';
+/** The medal as a round stamp of radius r, worn ink and all. */
+function sealSheet(seal: Seal, r: number): HTMLCanvasElement {
+  const t = document.createElement('canvas').getContext('2d', PAINT)!, n = Math.ceil(r * 2.2); t.canvas.width = t.canvas.height = n; t.translate(n / 2, n / 2); t.strokeStyle = t.fillStyle = METAL[seal.tier]; t.textAlign = 'center';
   t.lineWidth = r * 0.075; t.beginPath(); t.arc(0, 0, r * 0.96, 0, 7); t.stroke(); t.lineWidth = r * 0.025; t.beginPath(); t.arc(0, 0, r * 0.84, 0, 7); t.stroke();
   const line = (s: string, y: number, size: number, w: number, max: number) => { t.font = `italic ${w} ${size}px ${COND}`; const k = Math.min(1, max / t.measureText(s).width); t.font = `italic ${w} ${size * k}px ${COND}`; t.fillText(s, 0, y); };
   line(MEDALS[seal.tier].toUpperCase(), r * 0.2, r * 0.66, 900, r * 1.5); line(seal.place.toUpperCase(), -r * 0.36, r * 0.26, 700, r * 1.25); line('CERTIFIED', r * 0.5, r * 0.22, 700, r * 1.1);
-  t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'destination-in'; t.drawImage(inkGrit(), 0, 0, n, n); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha *= 0.86; c.drawImage(t.canvas, -n / 2, -n / 2); c.restore();
+  t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'destination-in'; t.globalAlpha = 0.9; t.drawImage(inkGrit(), 0, 0, n, n); return t.canvas;
 }
+/** Pressed onto a painted invoice, centred on the origin. */
+const press = (c: CanvasRenderingContext2D, t: HTMLCanvasElement) => { c.save(); c.globalCompositeOperation = 'multiply'; c.drawImage(t, -t.width / 2, -t.height / 2); c.restore(); };
+export function paintSeal(c: CanvasRenderingContext2D, seal: Seal, r: number): void { if (seal.tier) press(c, sealSheet(seal, r)); }
 
-/** Rubber stamp centred on the origin. */
-export function paintStamp(c: CanvasRenderingContext2D, word: string, size: number): void {
-  const t = document.createElement('canvas').getContext('2d')!, f = `italic 900 ${size}px ${COND}`, lines = stampLines(word.toUpperCase()); t.font = f; const w = Math.max(...lines.map((l) => t.measureText(l).width)) + size * 0.7, h = size * (0.36 + lines.length * 0.88);
+/** A rubber stamp. */
+function stampSheet(word: string, size: number): HTMLCanvasElement {
+  const t = document.createElement('canvas').getContext('2d', PAINT)!, f = `italic 900 ${size}px ${COND}`, lines = stampLines(word.toUpperCase()); t.font = f; const w = Math.max(...lines.map((l) => t.measureText(l).width)) + size * 0.7, h = size * (0.36 + lines.length * 0.88);
   t.canvas.width = Math.ceil(w + 20); t.canvas.height = Math.ceil(h + 20); t.font = f; t.textAlign = 'center'; t.fillStyle = t.strokeStyle = '#b8211a'; const cx = t.canvas.width / 2, cy = t.canvas.height / 2;
   t.lineWidth = size * 0.09; t.strokeRect(cx - w / 2 + 2, cy - h / 2 + 2, w - 4, h - 4); t.lineWidth = size * 0.025; t.strokeRect(cx - w / 2 + size * 0.13, cy - h / 2 + size * 0.13, w - size * 0.26, h - size * 0.26); lines.forEach((l, i) => t.fillText(l, cx, cy + size * (0.355 + (i - (lines.length - 1) / 2) * 0.88)));
-  t.globalCompositeOperation = 'destination-in'; t.drawImage(inkGrit(), 0, 0, t.canvas.width, t.canvas.height);
-  c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha *= 0.88; c.drawImage(t.canvas, -cx, -cy); c.restore();
+  t.globalCompositeOperation = 'destination-in'; t.globalAlpha = 0.9; t.drawImage(inkGrit(), 0, 0, t.canvas.width, t.canvas.height); return t.canvas;
 }
+export function paintStamp(c: CanvasRenderingContext2D, word: string, size: number): void { press(c, stampSheet(word, size)); }

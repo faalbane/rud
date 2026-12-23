@@ -76,7 +76,7 @@ export class Director {
     for (const e of events) this.react(e, f);
     const r = this.rig, crashing = sim.sinceImpact >= 0 || sim.phase === 'crash';
     if (this.mode === 'menu') this.atHome(dt, r);
-    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(sim, dt)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
+    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
     else if (this.film && this.reel(f, r)) this.rush = damp(this.rush, 0, 8, dt);
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }
     else if (!crashing) this.fly(f, r);
@@ -105,7 +105,7 @@ export class Director {
       case 'dock': if (e.state !== 'start') this.addTrauma(e.state === 'failed' ? 1 : 0.3); break;
       case 'quake': this.addTrauma(0.7); break;
       case 'visitor': this.addTrauma(0.8); break;
-      case 'moonNudge': if (e.value >= 1) this.addTrauma(1); break;
+      case 'moonNudge': if (e.value >= 1) { const L = sim.space.lunar, c = L.targets[L.core]; this.addTrauma(1); this.offer([c.x, c.y + c.r, c.z], 520, -1, 0); this.big.until = this.clock + 4; } break;
       case 'satellite': this.addTrauma(0.65); break;
       case 'airborne': this.addTrauma(0.35); break;
       case 'boom': this.addTrauma(1); this.haze.puff(e.pos, 24); C.boom(); break;
@@ -118,7 +118,7 @@ export class Director {
       case 'meltdown': C.notice(e.pos[0], e.pos[1], e.pos[2], 1, e.in + 1.5, 60); break;
       case 'silo': if (e.state === 'launch') { C.notice(e.pos[0], e.pos[1] + 20, e.pos[2], 1, 3, 60); this.offer(e.pos, 60, -1, 0.1); } break;
       case 'spill': C.notice(e.pos[0], e.pos[1], e.pos[2], 0.3, 2.5, e.radius); break;
-      case 'damage': if (sim.sinceImpact >= 0) { const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
+      case 'damage': if (sim.sinceImpact >= 0 && e.add > 0) { /* the discount for goodwill is negative and has no place in town */ const w = Math.sqrt(e.add); this.weight = this.weight * 0.999 + w; this.centre.lerp(this.a.fromArray(e.pos), w / this.weight); } break;
     }
   }
   /** Something worth two seconds from far away. It gets them if the wreck is not in the middle of something itself and there is a place to stand. */
@@ -145,12 +145,12 @@ export class Director {
   private scene(sim: SimView): Scene { const S = (this.stagehands ??= { sim, probe: this.probe, street: this.street, haze: this.haze, aspect: 1 }); S.sim = sim; S.probe = this.probe; S.aspect = this.camera.aspect; return S; }
   private contact(f: FrameCtx, pos: readonly number[], vel: readonly number[]): void {
     const { sim } = f; this.hit = true; this.leaving = -1; this.mode = this.mode === 'tour' ? 'tour' : 'impact'; this.centre.fromArray(pos); this.weight = 1; if (this.fresh) { this.fresh = false; this.chase.snap(this.s, sim); copyRig(this.last, this.chase.update(this.s, sim, 0, this.probe, 0, this.tall)); this.cut = true; }
-    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last); if (!this.film) this.soften(5.5);
+    this.crash.begin(this.scene(sim), this.s, [vel[0], vel[1], vel[2]], this.last, pos); if (!this.film) this.soften(5.5);
   }
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
     if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic'; const B = this.big; if (B.until > this.clock && (B.wait -= dt * s.rate) <= 0) { if (B.id >= 0) for (const c of sim.clusters) if (c.id === B.id && !c.done) B.at.fromArray(c.pos); if (C.stepBack(this.scene(sim), B.at, B.size)) B.until = -1; }
-    const aim = (sim as { aim?: number }).aim; copyRig(r, C.update(this.scene(sim), s, dt, aim)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.steadiness; this.rush = damp(this.rush, 0, 10, dt);
+    copyRig(r, C.update(this.scene(sim), s, dt, sim.aim)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.steadiness; this.rush = damp(this.rush, 0, 10, dt);
   }
   /** One frame of an edited film. False: this stretch is shown with the live camera. */
   private reel(f: FrameCtx, r: Rig): boolean {
@@ -179,7 +179,7 @@ export class Director {
   skipTour(): void { this.round.skip(); }
   /** Settle straight into the closing view over an already finished crash. */
   restOver(sim: SimView): void {
-    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.kind === 'structure' || i.kind === 'vehicle') { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.haze, this.tall);
+    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
   }
 
   // ── Output ──
