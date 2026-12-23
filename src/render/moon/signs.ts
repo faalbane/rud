@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { lcg } from './common.ts';
 import type { Slices } from './geo.ts';
+import { oncePicture } from '../../boot/once.ts';
 
 const W = 1024, H = 1024, CW = 256, CH = 128;
 const NAMES = ['sold', 'resold', 'offer', 'price', 'flag', 'mint', 'half', 'lean', 'zero', 'mattress', 'saucer', 'no', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'park', 'eye', 'ticket', 'tall'] as const;
@@ -20,7 +21,7 @@ const words = (c: Ctx, seed: number, n: number, s: number, y: number, x0 = 0, w 
 
 export async function signFonts(): Promise<void> { try { await Promise.all([document.fonts.load('900 60px "Barlow Condensed"'), document.fonts.load('italic 900 60px "Barlow Condensed"')]); } catch { /* the fallback stack will do */ } }
 export function* makeSigns(): Slices<THREE.CanvasTexture> {
-  const k = document.createElement('canvas'); k.width = W; k.height = H; const c = k.getContext('2d')!; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.textAlign = 'center'; c.textBaseline = 'middle';
+  const k = document.createElement('canvas'); k.width = W; k.height = H; const c = k.getContext('2d', { willReadFrequently: true })!; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.textAlign = 'center'; c.textBaseline = 'middle';
   const cell = (n: SignName, bg: string, draw: () => void) => { const i = NAMES.indexOf(n); c.save(); c.translate((i % 4) * CW, Math.floor(i / 4) * CH); c.beginPath(); c.rect(0, 0, CW, CH); c.clip(); c.fillStyle = bg; c.fillRect(0, 0, CW, CH); draw(); c.restore(); };
   const text = (s: string, y: number, px: number, fill: string, max = CW - 26) => { c.fillStyle = fill; c.font = `900 ${px}px "Barlow Condensed", "Arial Narrow", Impact, sans-serif`; c.fillText(s, CW / 2, y, max); };
   const frame = (col: string, w = 7) => { c.strokeStyle = col; c.lineWidth = w; c.strokeRect(9, 9, CW - 18, CH - 18); };
@@ -43,5 +44,5 @@ export function* makeSigns(): Slices<THREE.CanvasTexture> {
   lit('eye', () => { c.lineWidth = 10; c.beginPath(); c.ellipse(128, 64, 92, 44, 0, 0, 7); c.stroke(); c.beginPath(); c.arc(128, 64, 24, 0, 7); c.fill(); });
   cell('ticket', '#ffe14a', () => { c.strokeStyle = c.fillStyle = '#2a1b00'; words(c, 501, 5, 32, 34); words(c, 502, 9, 18, 72); words(c, 503, 9, 18, 100); });
   lit('tall', () => { words(c, 610, 5, 44, 64); });
-  const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
+  const t = oncePicture(new THREE.CanvasTexture(k)); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
 }
