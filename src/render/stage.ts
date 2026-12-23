@@ -132,11 +132,11 @@ export class Stage {
   // ── The two ends of the world ────────────────────────────────────────────────────────────────
   /** The Moon and the end of the world. They hold as much as all towns together and hardly any run gets to see them, so they come when one could: see foresee(). */
   extras(): Promise<void> { return Promise.all([this.bring('moon'), this.bring('doom')]).then(() => undefined); }
-  private bring(what: 'moon' | 'doom'): Promise<void> { return (this.ends[what] ??= this.work.add(what, EXTRA, what === 'moon' ? this.fetchMoon() : this.fetchDoom()).catch((e: unknown) => { console.warn(`[stage] ${what}`, e); this.stranded = true; delete this.ends[what]; })); }
+  private bring(what: 'moon' | 'doom', rank = EXTRA): Promise<void> { return (this.ends[what] ??= this.work.add(what, rank, what === 'moon' ? this.fetchMoon() : this.fetchDoom()).catch((e: unknown) => { console.warn(`[stage] ${what}`, e); this.stranded = true; delete this.ends[what]; })); }
   /** Both, as soon as a ship meets the ring ship: nobody leaves for the Moon without its fuel. The end of the world also for a place with a silo, once the place itself stands. */
   private foresee(s: SimView): void {
     if (this.off || this.stranded || (this.moon && this.doom)) return; if (s.phase === 'docking' || s.docked) { void this.bring('moon'); void this.bring('doom'); return; }
-    if (this.seen !== this.want && this.ready > 0) { this.seen = this.want; if (layoutOf(this.want).structures.some((t) => t.style === 'silo')) { void sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => m.fetchMaps(this.engine.quality), () => {}); void this.bring('doom'); } } // the files at once, the rest when nobody flies
+    if (this.seen !== this.want && this.ready > 0) { this.seen = this.want; if (layoutOf(this.want).structures.some((t) => t.style === 'silo')) { void sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => m.fetchMaps(this.engine.quality), () => {}); void this.bring('doom', DUSK); } } // there it is a part of the place and has to stand before the first bomb falls: while somebody flies, too
   }
   /** The last place that has been searched for a silo. */ private seen = -1;
   private *fetchMoon(): Work {
@@ -145,7 +145,7 @@ export class Stage {
   }
   private *fetchDoom(): Work {
     const E = this.engine, L = layoutOf(1), got: { D?: typeof import('./doom/index.ts') } = {}; yield sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => { got.D = m; });
-    if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield doom.preload(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; const s = this.parts.space.m; if (s) s.sharp = doom.moon; }
+    if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield* doom.grow(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; const s = this.parts.space.m; if (s) s.sharp = doom.moon; }
   }
   /** The run got to the Moon, or to the end of the world, before the scenery did. */
   missing(s: SimView): boolean { const moon = s.world === 'moon' && !this.moon, doom = !!s.doom && !this.doom; if (this.stranded || !(moon || doom)) return false; if (moon) void this.bring('moon'); if (doom) void this.bring('doom'); return true; }
