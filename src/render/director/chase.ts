@@ -35,11 +35,13 @@ export class Chase {
     // Left behind for a moment when the engine lights: a few metres, not a jolt.
     const push = dt > 0 ? (s.speed - this.last) / Math.max(dt * s.rate, 1e-3) : 0; this.last = s.speed; this.lag.to(clamp(push / (globe || moon ? 220 : 40), -1.5, 4), 5, dt);
     this.low = damp(this.low, globe ? 0 : 1 - smooth(over, 45, moon ? 160 : 240), 3, dt);
-    const dip = dipOf(sim, h), margin = globe ? rad(10.5) : rad(moon ? 7 : lerp(3.5, 10.5, smooth(over, 60, 900))), climb = globe ? 0.3 : 0.65, big = this.stack;
-    const tilt = (p: number) => Math.max(rad(-88), softMin(p - rad(1.5), -(dip + margin) + climb * Math.max(0, p), rad(12)) - big * rad(5));
+    const dip = dipOf(sim, h), margin = globe ? rad(10.5) : rad(moon ? 7 : lerp(3.5, 10.5, smooth(over, 60, 900))), climb = 0.65, big = this.stack;
+    // Round the globe the lens looks out, not down: what flies at the ship's own height (satellites, The Endurable) and the Moon must be in the picture. It looks down on a place once that is near.
+    const lock = sim.globe?.lock, down = globe ? Math.max(1 - smooth(h, 1_000, 1_800), 0.6 * (lock ? 1 - smooth(lock.angle, 11, 26) : 0)) : 1, level = lerp(rad(5) + 0.55 * dip, dip + margin, down);
+    const tilt = (p: number) => Math.max(rad(-88), softMin(p - rad(1.5), globe ? lerp(-level, p - rad(16), smooth(p, rad(2), rad(28))) : -(dip + margin) + climb * Math.max(0, p), rad(12)) - big * rad(5));
     const L = tilt(pitch), E = pitch - L, side = smooth(E, rad(4), rad(38)); // side: how much of its back the ship shows
     // Faster = wider and closer, so the ship keeps its size while the world opens up around it.
-    const wide = 58 + 12 * fast + 3 * this.low, close = view === 1 ? 0.78 : 1, far = lerp(lerp(34, 38, side), 23, this.low) * close, keep = Math.tan(rad(29)) / Math.tan(rad(wide / 2)), ring = STACK.RADIUS * 2.7 * (0.6 + 0.4 * tall);
+    const wide = (globe ? 69 : 58) + 12 * fast + 3 * this.low, close = view === 1 ? 0.78 : 1, far = lerp(lerp(34, 38, side), 23, this.low) * close, keep = Math.tan(rad(29)) / Math.tan(rad(wide / 2)), ring = STACK.RADIUS * 2.7 * (0.6 + 0.4 * tall);
     const D = lerp(far * keep, ring, big), H = lerp(lerp(8, 2.5, side) * lerp(1, 0.6, this.low) * close, STACK.RADIUS * 0.75, big);
     if (this.fresh) { this.fresh = false; this.fov.jump(wide); this.back.jump(D); this.lift.jump(H); } else { this.fov.to(sim.phase === 'entry' ? 62 : wide, 4, dt); this.back.to(D, 4, dt); this.lift.to(H, 4, dt); }
     const f = along(yaw, L, this.f), u = above(yaw, L, this.u), r = this.rig; this.dist = this.back.x + this.lag.x; r.fov = this.fov.x;
