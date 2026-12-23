@@ -48,6 +48,6 @@ export const NEVADA: Place = {
       { kind: 'runway', axis: 2, line: 180, lo: -600, hi: 200, y: 0, width: 34, lanes: 0, name: 'Runway (on no map)' }],
   },
   x0: -336, z0: -720, flow: { 0: [10], 2: [] }, queues: [[2, 5, 8, 9, 0.75], [0, 8, 2, 4, 0.5]],
-  signs: { course: 248, cash: [[60, 9, 100], [-60, 9, 20]], x2: [30, 14, -155], x4: [-141, 7, -176], heartbreaker: [-108, 7, -176], crashbreaker: [84, 12, 0] },
+  signs: { course: 248, cash: [[-48, 8, 96], [84, 8, 72]], x2: [30, 14, -155], x4: [-49, 5, 4], heartbreaker: [-60, 6, 34], crashbreaker: [84, 12, 0] },
   dress,
 };

@@ -47,7 +47,11 @@ const NEAR_NOSE = 6 * DEG;
 const MEANT = 8 * DEG;
 /** Where the nose goes by itself after so many seconds without fuel. */
 const droop = (t: number): number => GLOBE.FALL_NOSE * DEG * smooth(0, 17, t);
+/** And as far as it can be pulled up then: less and less. */
+const highest = (t: number): number => Math.max(GLOBE.FALL_NOSE, 85 - 76 * Math.min(1, t / 1.5) - 2.2 * t) * DEG;
 const GAIN = ease(2.5), DRAG = ease(0.6), PICK_UP = ease(0.8), LIMIT = ease(3);
+/** The last degrees before the nose cannot go any further, rad. */
+const SOFT_STOP = 10 * DEG;
 /** Degrees of advantage for the place that is locked already, for the one chosen in the menu, for nearer ones, and against one that has been waved off. */
 const LOYAL = 1.5, CHOSEN = 4, FAR = 0.05, WAVED = 25;
 
@@ -73,6 +77,11 @@ export class Orbit implements GlobeView {
     const { rocket: r, space } = sim; r.pos[0] = r.pos[2] = 0; r.pos[1] = this.height; this.write(); this.remember();
     this.ringId = space.satellites.findIndex((q) => q.ring); if (this.ringId >= 0) { const q = space.satellites[this.ringId], p: Vec3 = [q.x, q.y, q.z], face: Vec3 = [p[0] - this.at[0], p[1] - this.at[1], p[2] - this.at[2]]; this.ring = { at: p, quat: facing(face, p) }; }
     this.find(true);
+  }
+  /** Puts the ship somewhere else, level, on course along `ahead`: for tests, films and dev pages, never in a run that counts. */
+  put(up: Vec3, ahead: Vec3, height = this.height): void {
+    const u = unit3(up), k = dot3(ahead, u), t = unit3([ahead[0] - u[0] * k, ahead[1] - u[1] * k, ahead[2] - u[2] * k]); for (let q = 0; q < 3; q++) { this.up[q] = u[q]; this.n[q] = t[q]; }
+    this.yaw = this.pitch = 0; this.height = this.sim.rocket.pos[1] = height; this.helm.still(); this.lock = null; this.chosen = this.waved = this.nodding = 0; this.write(); this.remember(); this.find(true);
   }
   /** Deep enough: the rest is a matter for the city. */
   get down(): boolean { return this.height < GLOBE.ENTRY && !this.dock; }
@@ -101,11 +110,13 @@ export class Orbit implements GlobeView {
     const sim = this.sim, h = this.helm; h.step(i.sx, i.sy, this.speed, sim.docked ? STEER.GLOBE_STACK : STEER.GLOBE); this.assist(i);
     const c = dcos(this.pitch); this.yaw -= (h.turn + h.helpX) * SIM_DT / Math.max(0.35, c) + this.kick * SIM_DT; this.kick *= 0.94;
     // a dive goes straight through space, everything flatter keeps its angle to the ground
-    const straight = smooth(WANTED * 0.6, WANTED, -this.pitch) * this.speed * c / (R + this.height); let p = this.pitch + (h.climb + h.helpY + straight) * SIM_DT;
-    const room = clamp((GLOBE.CEILING - this.height) * 0.9 / this.speed, 0, 1); let top = Math.min(GLOBE.NOSE * DEG, dasin(room)); if (this.falling) top = Math.min(top, (85 - 76 * Math.min(1, this.fell / 1.5) - 2.2 * this.fell) * DEG); top = Math.max(top, GLOBE.FALL_NOSE * DEG);
-    if (p > top) { p += (top - p) * LIMIT; h.climb = Math.min(0, h.climb); } if (p < -GLOBE.NOSE * DEG) { p = -GLOBE.NOSE * DEG; h.climb = Math.max(0, h.climb); }
+    const straight = this.straight(this.pitch, this.speed * c, this.height), low = -GLOBE.NOSE * DEG, room = clamp((GLOBE.CEILING - this.height) * 0.9 / this.speed, 0, 1); let top = Math.min(-low, dasin(room));
+    if (this.falling) top = Math.min(top, highest(this.fell));
+    let p = this.pitch, rise = h.climb + h.helpY; rise *= clamp((rise > 0 ? top - p : p - low) / SOFT_STOP, 0, 1); p += (rise + straight) * SIM_DT; if (p > top) p += (top - p) * LIMIT;
     this.pitch = p;
   }
+  /** What a steep nose gains on the horizon by going straight on over a ball, rad/s. */
+  private straight(pitch: number, along: number, height: number): number { return smooth(WANTED * 0.6, WANTED, -pitch) * along / (R + height); }
   /** Where the nose would like to go if it were left alone. */
   private assist(i: SampledInput): void {
     const { sim, lock, helm: h } = this; let x = 0, y = 0; const strong = STEER.MAGNET * DEG; this.nodding = 0;
@@ -187,7 +198,7 @@ export class Orbit implements GlobeView {
     if (burn > 0) { const k = Math.min(burn, (GLOBE.BURN_SPEED - v) / 600), q = Math.max(0, k); a += ((v + v + q * 600) / 2 * q + GLOBE.BURN_SPEED * (burn - q)) / (R + h); v = Math.max(v, Math.min(GLOBE.BURN_SPEED, v + burn * 600)); f = w = p = 0; burn = 0; }
     for (let k = 0; k < 900 && h > GLOBE.ENTRY; k++) {
       f += dt; w += GLOBE.FALL * dt; const want = GLOBE.SPEED + 45 * f; v += ((want - v) * (v > want ? 0.6 : 0.8) - GLOBE.PULL * dsin(p)) * dt;
-      p += clamp((droop(f) - p) * 1.2, -LEVEL, LEVEL) * dt; a += v * dcos(p) * dt / (R + h); h += (v * dsin(p) - w) * dt;
+      const c = v * dcos(p); p += (clamp((droop(f) - p) * 1.2, -LEVEL, LEVEL) + this.straight(p, c, h)) * dt; p -= Math.max(0, p - highest(f)) * 0.26; a += c * dt / (R + h); h += (v * dsin(p) - w) * dt;
     }
     return (this.rangeWas = a / DEG);
   }

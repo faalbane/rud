@@ -68,6 +68,6 @@ export const SAN_DIEGO: Place = {
     roads: [{ kind: 'elevated', axis: 0, line: 336, lo: 106, hi: 474, y: 30, width: 18, lanes: 4, name: 'The Big Blue Bridge' }, { kind: 'bridge', axis: 0, line: -240, lo: -336, hi: 48, y: 0, width: 20, lanes: 4, name: 'Harbor Drive' }, { kind: 'runway', axis: 0, line: -318, lo: -330, hi: 30, y: 0, width: 26, lanes: 0, name: 'Runway 27' }, { kind: 'runway', axis: 2, line: -350, lo: 80, hi: 380, y: 0, width: 26, lanes: 0, name: 'Runway 18' }],
   },
   x0: -624, z0: -336, palms: true, flow: { 0: [1, 2, 6, 9], 2: 'all' }, queues: [[0, 3, 7, 10, 0.85], [0, 4, 7, 9, 0.85], [0, 7, 11, 12, 0.85], [2, 8, 3, 4, 0.85], [2, 12, 6, 8, 0.8], [2, 11, 6, 8, 0.7]],
-  signs: { course: 246, cash: [[-30, 27, 0], [144, 9, 0]], x2: [-250, 14, -96], x4: [364, 6, 380], heartbreaker: [364, 6, 350], crashbreaker: [96, 9, 144] },
+  signs: { course: 246, cash: [[-30, 23, 0], [144, 8, 48]], x2: [144, 8, 80], x4: [-103, 6, 0], heartbreaker: [-103, 6, 30], crashbreaker: [192, 8, 48] },
   dress,
 };

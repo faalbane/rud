@@ -12,9 +12,9 @@ export interface Mover { shape: readonly Shape[]; x: number; y: number; z: numbe
 
 /** A vertex buffer three does not upload by itself: the lists are made in the last moment, when the real camera is known, and that is after three has looked at its attributes. */
 class List {
-  readonly a = new Uint32Array(CAP * 2); n = 0; readonly buffer: WebGLBuffer; readonly attribute: THREE.GLBufferAttribute;
-  constructor(private gl: WebGL2RenderingContext) { this.buffer = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferData(gl.ARRAY_BUFFER, CAP * 8, gl.DYNAMIC_DRAW); this.attribute = Object.assign(new THREE.GLBufferAttribute(this.buffer, gl.UNSIGNED_INT, 2, 4, CAP), { isInstancedBufferAttribute: true, meshPerAttribute: 1 }); }
-  send(): number { const { gl } = this; gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); if (this.n) { gl.bufferData(gl.ARRAY_BUFFER, CAP * 8, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a, 0, this.n * 2); } return this.n; }
+  readonly a: Uint32Array; n = 0; readonly buffer: WebGLBuffer; readonly attribute: THREE.GLBufferAttribute;
+  constructor(private gl: WebGL2RenderingContext, readonly cap = CAP) { this.a = new Uint32Array(cap * 2); this.buffer = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferData(gl.ARRAY_BUFFER, cap * 8, gl.DYNAMIC_DRAW); this.attribute = Object.assign(new THREE.GLBufferAttribute(this.buffer, gl.UNSIGNED_INT, 2, 4, cap), { isInstancedBufferAttribute: true, meshPerAttribute: 1 }); }
+  send(): number { const { gl } = this; gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); if (this.n) { gl.bufferData(gl.ARRAY_BUFFER, this.cap * 8, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.a, 0, this.n * 2); } return this.n; }
 }
 const corners = (tris: number): THREE.BufferAttribute => { const p = new Float32Array(tris * 9); for (let i = 0; i < tris * 3; i++) { p[i * 3] = Math.floor(i / 3); p[i * 3 + 1] = i % 3; } return new THREE.BufferAttribute(p, 3); };
 
@@ -26,7 +26,7 @@ export class Draw {
   private A: List; private B: List; private C: List; private F = new THREE.Frustum(); private M = new THREE.Matrix4(); private planes = new Float32Array(24); private seenBy: THREE.Camera | null = null; private seenIn = -1; private low_ = false; private S = new THREE.Vector3();
   constructor(private store: Store, renderer: THREE.WebGLRenderer, mats: { solid: THREE.Material; leaf: THREE.Material; depth: THREE.Material }, shared: { lod: THREE.Vector4; eye: THREE.Vector3; pixel: { value: number } }) {
     this.lod = shared.lod; this.eye = shared.eye; this.pixel = shared.pixel;
-    const gl = renderer.getContext() as WebGL2RenderingContext; this.A = new List(gl); this.B = new List(gl); this.C = new List(gl); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const gl = renderer.getContext() as WebGL2RenderingContext; this.A = new List(gl); this.B = new List(gl); this.C = new List(gl, MAX); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const make = (name: string, list: List, tris: number, m: THREE.Material, cast: boolean): THREE.Mesh => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', corners(tris)); g.setAttribute('aPart', list.attribute as unknown as THREE.BufferAttribute); g.instanceCount = 0; const o = new THREE.Mesh(g, m); o.name = name; o.frustumCulled = false; o.matrixAutoUpdate = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = mats.depth; this.object.add(o); return o; };
     this.solid = make('street', this.A, 64, mats.solid, true); this.leaf = make('street leaf', this.B, 64, mats.leaf, false); this.far = make('street far trees', this.C, 2, mats.leaf, true); const inst = (m: THREE.Mesh, n: number): void => { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n; };
     // one picture after the other uses the same lists: the sun's (twice: two maps), then the player's. Whoever draws first makes them
@@ -56,7 +56,7 @@ export class Draw {
     if (f) {
       const d = f.data, order = this.order; for (let t = 0; t < SPAN * SPAN; t++) {
         const i0 = this.start[t], i1 = this.start[t + 1]; if (i0 === i1) continue; const cx = -HALF + ((t % SPAN) + 0.5) * TILE, cz = -HALF + (Math.floor(t / SPAN) + 0.5) * TILE, lo = this.low[t], hi = this.tall[t], R = Math.hypot(TILE * 0.7072 + this.wide[t], (hi - lo) / 2); if (!seen(cx, (lo + hi) / 2, cz, R)) continue;
-        const p0 = this.picStart[t], p1 = this.picStart[t + 1], away = Math.hypot(cx - ex, (lo + hi) / 2 - ey, cz - ez); if (p1 > p0 && away + R > D.z && C.n + p1 - p0 <= CAP) { C.a.set(this.pics.subarray(p0 * 2, p1 * 2), C.n * 2); C.n += p1 - p0; }
+        const p0 = this.picStart[t], p1 = this.picStart[t + 1], away = Math.hypot(cx - ex, (lo + hi) / 2 - ey, cz - ez); if (p1 > p0 && away + R > D.z) { C.a.set(this.pics.subarray(p0 * 2, p1 * 2), C.n * 2); C.n += p1 - p0; }
         if (away - R > 900) continue; for (let q = i0; q < i1; q++) {
           const i = order[q], k = i * 16, fl = f.flag[i]; if (fl & 2) continue; const x = d[k], y = d[k + 1], z = d[k + 2], dist = Math.sqrt((x - ex) ** 2 + (y + f.mid[i] - ey) ** 2 + (z - ez) ** 2), r = f.radius[i];
           if (fl & 1) { const u = Math.sqrt((x - ex) ** 2 + (y + 4 - ey) ** 2 + (z - ez) ** 2); if (u > D.w || !seen(x, y + f.mid[i], z, r)) continue; const s = f.shape[i], a = s[0], b = s[1]; if (shadow) { this.push(A, i, b.solid, 1, 1); this.push(A, i, b.leaf, 1, 0); continue; } if (u < D.y) { this.push(A, i, a.solid, 1, 0); this.push(B, i, a.leaf, 1, 0); } else this.push(A, i, b.solid, 1, 1); if (u > D.x) this.push(B, i, b.leaf, 1, 1); continue; }

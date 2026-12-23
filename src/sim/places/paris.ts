@@ -63,12 +63,13 @@ export const PARIS: Place = {
     ],
     legend, prices: 1.25, traffic: { density: 0.66, left: false, mix: { hatch: 44, sedan: 14, suv: 6, taxi: 9, pickup: 0.6, bus: 4, van: 9, boxtruck: 4, semi: 1, schoolbus: 0, rv: 0.4, garbage: 3, tanker: 1.6, sports: 1.6, foodtruck: 0.8, icecream: 0.7 } }, medals: [100e6, 400e6, 1200e6], kits: [{ kit: 'substation', col: 8, row: 7, name: 'CITY OF LIGHT', note: 'Off' }],
     roads: [
+      { kind: 'elevated', axis: 2, line: 144, lo: -700, hi: 700, y: 13, width: 12, lanes: 2, name: 'Elevated Métro' },
       { kind: 'bridge', axis: 2, line: 48, lo: -144, hi: -48, y: 0, width: 20, lanes: 4, name: 'Pont de la Franchise' }, { kind: 'bridge', axis: 2, line: 240, lo: -144, hi: -48, y: 0, width: 20, lanes: 4, name: 'Pont du Sinistre' }, { kind: 'bridge', axis: 2, line: -48, lo: -144, hi: -48, y: 0, width: 20, lanes: 4, name: 'Pont de l’Assurance' },
       { kind: 'bridge', axis: 0, line: 48, lo: -144, hi: -48, y: 0, width: 20, lanes: 4, name: 'Pont des Réclamations' }, { kind: 'bridge', axis: 2, line: 528, lo: -48, hi: 48, y: 0, width: 20, lanes: 4, name: 'Pont des Experts' }, { kind: 'bridge', axis: 0, line: 144, lo: -240, hi: -144, y: 0, width: 20, lanes: 4, name: 'Pont Mutuel' },
     ],
   },
-  x0: -528, z0: -624, names: { brick: ['Apartment (19 m², €1.2M)', 'Sixth Floor, No Elevator', 'Philosophy Café', 'Small Hotel, Smaller Rooms', 'Rent-Controlled Paradise', 'Notary', 'Café (closed for lunch)', 'Literary Apartment'], retail: ['Pharmacy', 'Bistro', 'Cheese Shop', 'Tobacconist'] },
+  x0: -528, z0: -624, decks: { 'Elevated Métro': { traffic: [['bus', 1]], note: 'Rail replacement buses' } }, names: { brick: ['Apartment (19 m², €1.2M)', 'Sixth Floor, No Elevator', 'Philosophy Café', 'Small Hotel, Smaller Rooms', 'Rent-Controlled Paradise', 'Notary', 'Café (closed for lunch)', 'Literary Apartment'], retail: ['Pharmacy', 'Bistro', 'Cheese Shop', 'Tobacconist'] },
   flow: { 0: [1, 2, 9, 11], 2: [3, 8, 10, 12] }, queues: [[0, 4, 5, 9, 0.92], [2, 5, 5, 6, 0.9], [2, 6, 5, 6, 0.9], [0, 7, 4, 6, 0.85], [0, 6, 5, 6, 0.85], [0, 8, 5, 11, 0.6], [0, 5, 6, 7, 0.4], [2, 11, 4, 5, 0.85]],
-  signs: { course: 67, cash: [[48, 9, -96], [240, 9, -240]], x2: [-48, 9, 0], x4: [96, 8, 48], heartbreaker: [48, 8, 48], crashbreaker: [288, 9, 144] },
+  signs: { course: 67, cash: [[48, 8, -96], [16, 8, -240]], x2: [80, 8, 48], x4: [132, 5, -6], heartbreaker: [120, 6, 48], crashbreaker: [192, 8, 144] },
   dress,
 };

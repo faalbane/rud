@@ -9,11 +9,11 @@ import { basisAt, DEG, smooth } from './geo.ts';
 import { SPOTS, spotOf } from './places.ts';
 
 const S = basisAt(GLOBE.START[0], GLOBE.START[1]);
-/** Over the launch point: 41 degrees up in the south-east, so that the edge of the night crosses the horizon in the north-west. */
+/** Over the launch point: 27 degrees up in the south-west. The first picture looks north by west (director/chase.ts), so the light comes over its left shoulder and the edge of the night crosses the horizon on its right. */
 const at = (el: number, az: number): Vec3 => { const h = Math.cos(el * DEG), e = Math.sin(az * DEG) * h, n = Math.cos(az * DEG) * h, u = Math.sin(el * DEG); return [0, 1, 2].map((i) => S.e[i] * e + S.n[i] * n + S.u[i] * u) as Vec3; };
-export const START_SUN = at(41, 128), START_UP = S.u;
+export const START_SUN = at(27, 205), START_UP = S.u;
 /** Above it all: hard sun, black sky, and from below the light of the day side. */
-export const SPACE: LightPreset = (PRESETS as Record<string, LightPreset>).space ?? { ...PRESETS.crisp, sun: [5.2, 5.0, 4.7], zenith: [0, 0, 0], horizon: [0, 0, 0], under: [0, 0, 0], glow: [0, 0, 0], ground: [0.16, 0.22, 0.34], haze: 0, night: 0, wet: 0, exposure: 0.9 };
+export const SPACE: LightPreset = { ...PRESETS.space, exposure: 1.1 };
 export class GlobeLight {
   /** Ball space. */ readonly sun: Vec3 = [...START_SUN]; readonly out: { preset: LightPreset; sun: THREE.Vector3 } = { preset: SPACE, sun: new THREE.Vector3(0, 1, 0) };
   private goal: Vec3 = [...START_SUN]; private fresh = true;

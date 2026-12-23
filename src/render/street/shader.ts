@@ -31,7 +31,7 @@ float r1(float n) { return fract(sin(n * 91.345 + 1.7) * 47453.5453); }
 vec3 blast(vec3 p) { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) { float pw = uPush[i].x; if (pw <= 0.0) continue; vec3 d = p - uBlast[i].xyz; float l = length(d) + 1.0, t = uBlast[i].w - l / 340.0; if (t > 0.0 && t < 4.0) s += d / l * pw / (1.0 + l * 0.05) * exp(-t * 1.7) * sin(min(t * 9.0, 1.57) + max(t - 0.17, 0.0) * 6.0); } return s; }
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
-  int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, 0.0); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz;
+  int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz;
 #ifdef DEPTH
   vec3 V = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
 #endif
@@ -74,13 +74,19 @@ void main() {
   if (mode == ${MODE.cloth}) { float s = w.z, z = p.z, t = uTime * 6.5 + T2.w * 7.0; p.x += s * (0.75 * sin(z * 0.55 - t) + 0.30 * sin(z * 1.25 - t * 1.6 + p.y * 0.5)); p.y += s * 0.22 * sin(z * 0.4 - t * 0.8) - s * s * 0.6; n = normalize(n + vec3(0.0, 0.0, -sign(n.x) * s * (0.41 * cos(z * 0.55 - t) + 0.37 * cos(z * 1.25 - t * 1.6)))); dmg = 0.0; }
   if (mode == ${MODE.rigid} && dmg > 0.0) { vec3 q = p + T2.w * 10.0; p += dmg * (0.03 + 0.10 * min(length(p), 1.0)) * vec3(sin(q.y * 5.0 + q.z * 3.0), 0.7 * sin(q.x * 4.0 + q.z * 5.0), sin(q.y * 4.0 + q.x * 5.0)); n = normalize(n + dmg * 0.35 * vec3(cos(q.y * 5.0 + q.z * 3.0), cos(q.x * 4.0), cos(q.y * 4.0 + q.x * 5.0))); }
   vec3 wp = turn(p * T0.w, T1), N = turn(n, T1); vN = N;
+#ifndef SOLID
+  if (mode == ${MODE.rigid} && KIND(${K.leaf})) wp += (N * sin(uTime * (2.7 + 2.7 * w.w) + w.w * 44.0) * 0.022 + vec3(uWind.x, 0.0, uWind.y) * (0.6 + sin(dot(T0.xz, uWind.xy) * 0.09 - uTime * 1.6)) * 0.05) * w.y * (0.3 + uWind.z) * min(p.y * 1.5, 1.0); // hedges and bushes only shiver
+#endif
   if (mode == ${MODE.tree}) {
     float s = w.z, live = 1.0 - min(dmg, 1.0), gust = 0.55 + 0.35 * sin(dot(T0.xz, uWind.xy) * 0.045 - uTime * 1.05) + 0.25 * sin(uTime * 0.47 + T2.w * 6.28), H = T0.w; wp.xz += uWind.xy * uWind.z * live * (gust * 0.30 + 0.07 * sin(uTime * (1.5 + T2.w) + T2.w * 40.0)) * s * s * H * 2.0; g = blast(T0.xyz) * live; wp.xz += g.xz * s * H; wp.y -= length(g.xz) * s * 0.25;
 #ifndef SOLID
     if (KIND(${K.leaf}) || KIND(${K.bloom})) { float f = w.y * (0.35 + 0.65 * gust) * (0.35 + uWind.z); wp += (N * sin(uTime * (3.1 + 2.7 * w.w) + w.w * 44.0) + vec3(0.6, 0.2, -0.5) * sin(uTime * (2.2 + 1.9 * w.w) + w.w * 91.0)) * 0.035 * f * H; }
 #endif
     wp.xz += uQuake * vec2(sin(uTime * 21.0 + T2.w * 9.0), cos(uTime * 17.0)) * s * 0.35; if (dmg > 0.5) wp.y = max(wp.y, T3.w - T0.y + 0.03 + 0.25 * w.w * w.w);
-    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+    float d = distance(uEye, T0.xyz + vec3(0.0, 4.0, 0.0)), k = smoothstep(uLod.x, uLod.y, d); vU.w = dmg > 0.5 ? 1.0 : (lod == 0 ? 1.0 - k : k) * (1.0 - smoothstep(uLod.z, uLod.w, d));
+#ifdef DEPTH
+    vU.w = 1.0; // the shadow takes one version of a tree, whole
+#endif
   } else if (T3.w > -900.0 && mode == ${MODE.rigid} && cut <= 0.0 && dmg == 0.0) wp.xz += uQuake * vec2(sin(uTime * 23.0 + T2.w * 9.0), cos(uTime * 19.0 + T2.w * 7.0)) * p.y * 0.012;
   vW = T0.xyz + wp;
 #ifdef DEPTH
@@ -96,7 +102,12 @@ varying vec3 vW, vN, vL, vO; varying vec4 vU; flat varying vec4 vC, vM, vT, vS; 
 const LEAF_ALPHA = /* glsl */ `
 uniform sampler2D tLeaf; uniform float uHard;
 /** The atlas at the right sharpness. Its own level of detail: at most 3 or 4 steps down, or neighbours run into each other; slanted cards take the middle between their two scales. */
-vec4 leafAt(vec2 at, float top) { vec2 a = dFdx(at), b = dFdy(at); float l = clamp(0.25 * log2(max(dot(a, a), 1e-7) * max(dot(b, b), 1e-7)) - 0.35, 0.0, top); vec4 t = textureLod(tLeaf, at / vec2(2048.0, 1024.0), l); t.a *= 1.0 + 0.24 * l; return t; } // smaller pictures of leaves are thinner than they should be: give that back
+vec4 leafAt(vec2 at, vec2 way, float top) { vec2 a = dFdx(way), b = dFdy(way); float l = clamp(0.25 * log2(max(dot(a, a), 1e-7) * max(dot(b, b), 1e-7)) - 0.35, 0.0, top); vec4 t = textureLod(tLeaf, at / vec2(2048.0, 1024.0), l); t.a *= 1.0 + 0.24 * l; return t; } // smaller pictures of leaves are thinner than they should be: give that back
+/** The far version of a tree has fewer cards of twice the size: they show the cluster four times, turned over, so that a leaf stays as large as it was. */
+vec4 cluster(vec2 at, float far_) {
+  if (far_ < 0.5 || at.y > 512.0 || at.x > 1024.0) return leafAt(at, at, 4.0);
+  vec2 c = floor(at / 256.0), l = (at / 256.0 - c) * 2.0, q = step(1.0, l); l = abs(l - 1.0); return leafAt((c + clamp(q.y > 0.5 ? l : l.yx, 0.006, 0.994)) * 256.0, at * 2.0, 4.0);
+}
 float edge(float a) { return clamp((a - 0.5) / max(fwidth(a), 0.10) + 0.5, 0.0, 1.0); }
 `;
 
@@ -135,17 +146,17 @@ void main() {
   else if (KIND(${K.water})) { vec2 q = vec2(512.0, 768.0) + vec2(2.0 + 252.0 * clamp((vU.x * 256.0 - 512.0) / 256.0, 0.0, 1.0), 256.0 * fract(vV.z + vU.y * 1.0)); t = textureLod(tLeaf, q / vec2(2048.0, 1024.0), 0.5); a = clamp((t.a - 0.35) * 1.6, 0.0, 1.0) * vU.w; s = rudSurf(vec3(0.62, 0.67, 0.70) * t.rgb * 1.3, N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
   else {
     float lit = dot(N, uSunDir); vec3 al;
-    if (vM.w > 4.0) { vec4 u = leafAt(vU.xy, 3.0), w = leafAt(vV.xy, 3.0); t = mix(u, w, vV.z); t.rgb = mix(u.rgb * u.a, w.rgb * w.a, vV.z) / max(t.a, 1e-3); a = edge(t.a) * vU.w; } // a picture: two neighbouring sides, blended
-    else { t = leafAt(vU.xy * vec2(256.0, 128.0), 4.0); a = edge(t.a) * vU.w; }
-    al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = vC.a; s.ao = vU.z;
-    if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(1.05, 1.15, 0.42) * 0.85; s.rough = 0.9; } } // light comes through a leaf warmer and greener than it goes back
+    if (vM.w > 4.0) { vec4 u = leafAt(vU.xy, vU.xy, 3.0), w = leafAt(vV.xy, vV.xy, 3.0); t = mix(u, w, vV.z); t.rgb = mix(u.rgb * u.a, w.rgb * w.a, vV.z) / max(t.a, 1e-3); a = edge(t.a) * vU.w; } // a picture: two neighbouring sides, blended
+    else { t = cluster(vU.xy * vec2(256.0, 128.0), vS.w); a = edge(t.a) * vU.w; }
+    al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.26 + 0.74 * vU.z;
+    if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(1.05, 1.15, 0.42) * 0.85; } s.normal = normalize(s.normal + vec3(0.0, 0.3, 0.0)); } // light comes through a leaf warmer and greener than it goes back, and the sky from both sides
     else if (KIND(${K.bloom})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.85, 0.66, 0.68); s.rough = 0.9; } }
     else if (KIND(${K.fly})) { if (!gl_FrontFacing) s.normal = -N; }
   }
   if (a < mix(0.04, 0.5, uHard)) discard; gl_FragColor = vec4(rudShade(s, vW), a);
 }`;
 const DEPTH_FRAGMENT = /* glsl */ `${COMMON}${LEAF_ALPHA}
-void main() { if (vM.y > 90.0) { if (KIND(${K.wire}) || KIND(${K.glass}) || KIND(${K.water}) || KIND(${K.fly})) discard; if (KIND(${K.mesh})) { vec2 q = abs(fract(vec2(vU.x + vU.y, vU.x - vU.y) * 10.0) - 0.5); if (max(q.x, q.y) < 0.40) discard; } else { vec4 t = vM.w > 4.0 ? leafAt(vU.xy, 3.0) : leafAt(vU.xy * vec2(256.0, 128.0), 4.0); if (t.a * vU.w < 0.45) discard; } } gl_FragColor = vec4(1.0); }`;
+void main() { if (vM.y > 90.0) { if (KIND(${K.wire}) || KIND(${K.glass}) || KIND(${K.water}) || KIND(${K.fly})) discard; if (KIND(${K.mesh})) { vec2 q = abs(fract(vec2(vU.x + vU.y, vU.x - vU.y) * 10.0) - 0.5); if (max(q.x, q.y) < 0.40) discard; } else { vec4 t = vM.w > 4.0 ? leafAt(vU.xy, vU.xy, 3.0) : cluster(vU.xy * vec2(256.0, 128.0), vS.w); if (t.a * vU.w < 0.45) discard; } } gl_FragColor = vec4(1.0); }`;
 
 type U = Record<string, THREE.IUniform>;
 /** Alpha in the picture says how mirror-like the ground is; the coverage of a leaf must not end up there. So: colours as they are, the larger alpha of the two. */

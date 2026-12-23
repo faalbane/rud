@@ -35,6 +35,7 @@ export function audit(L: PlaceLayout): string[] {
   const over = (what: string, n: number, max: number) => { if (n > max) out.push(`${what}: ${n} of ${max}`); };
   over('blocks', L.grid.cols * L.grid.rows, LIMITS.BLOCKS); over('structures', S.length, LIMITS.STRUCTURES); over('cells', L.totalCells, LIMITS.CELLS); over('vehicles', L.vehicles.length, LIMITS.VEHICLES - 60); over('props', L.props.length, LIMITS.PROPS);
   for (const s of S) over(`${name(s)} height`, s.y + s.ny * s.sy, LIMITS.HEIGHT);
+  const g = L.grid; L.def.blocks.forEach((line, r) => [...line].forEach((ch, c) => { const here = (q: { x: number; z: number }) => Math.abs(q.x - g.x0 - (c + 0.5) * 96) < 36 && Math.abs(q.z - g.z0 - (r + 0.5) * 96) < 36; if (ch === '#' && !S.some(here) && L.vehicles.filter(here).length < 20) out.push(`nothing on the reserved block (${c}, ${r})`); }));
   const boxes = S.map(boxOf);
   for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) { const a = S[i], b = S[j]; if ((a.style === 'deck' && b.look === 'pylon') || (b.style === 'deck' && a.look === 'pylon')) continue; if (a.y + a.ny * a.sy < b.y + 0.5 || b.y + b.ny * b.sy < a.y + 0.5 || (a.style === 'stadium' && b.style === 'stadium')) continue; if (meet(boxes[i], boxes[j], 0.3) && ((!a.mask && !b.mask) || pierce(a, b) || pierce(b, a))) out.push(`overlap: ${name(a)} / ${name(b)}`); }
   for (const [i, s] of S.entries()) {
@@ -52,6 +53,7 @@ export function audit(L: PlaceLayout): string[] {
   for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) if (Math.abs(still[i].x - still[j].x) < 18 && Math.abs(still[i].z - still[j].z) < 18 && Math.abs(still[i].y - still[j].y) < 1 && meet(still[i], still[j], 0.05)) { touching++; where ||= at(still[i].x, still[i].z); }
   if (touching) out.push(`${touching} standing cars inside each other, first at ${where}`);
   for (const p of L.pickups) if (p.stage === 'crash' && S.some((s) => Math.abs(p.x - s.x) < (s.nx * s.sx) / 2 + 5 && Math.abs(p.z - s.z) < (s.nz * s.sz) / 2 + 5 && p.y - 5 < s.y + s.ny * s.sy && p.y + 5 > s.y && s.yaw === 0 && !s.mask)) out.push(`sign ${p.type} inside something ${at(p.x, p.z)}`);
+  if (L.def.n < 240) { const x4 = L.pickups.find((p) => p.type === 'x4')!, f = L.pickups[0], open = reach(L, x4, (Math.atan2(-f.x, f.z) * 180) / Math.PI); if (open > 0.03) out.push(`x4 is open to ${(open * 100).toFixed(0)} % of the straight dives`); }
   for (const z of L.zones) if (z.heat >= 0.6) { const near = Math.max(100, z.r + 40), n = L.vehicles.filter((v) => (v.x - z.x) * (v.x - z.x) + (v.z - z.z) * (v.z - z.z) < near * near).length; if (n < 30) out.push(`only ${n} vehicles within ${near} m of ${z.name}`); }
   return out;
 }

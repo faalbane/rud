@@ -30,9 +30,9 @@ export class Odd {
     this.l = l; this.n = 0; this.flyers = []; this.craft = []; this.biped = null; this.donut = -1; for (let i = 0; i < ODD; i++) this.movers[this.first + i].on = false;
     for (const def of l.airborne) { const at = this.n, S = { x: def.x, y: def.y, z: def.z }; if (def.type === 'drone') { this.slot('drone', 1, { far: 2200 }); for (let i = 0; i < 4; i++) this.slot('rotor', 1, { spin: 46 * (i === 0 || i === 3 ? 1 : -1), far: 500, shadow: false }); } else if (def.type === 'banner') { this.slot('banner'); this.slot('flag', 1, { r: 30 }); } else this.slot(def.type); this.flyers.push({ def, at, n: this.n - at, fell: -1, vx: 0, vy: 0, vz: 0, ...S, floor: groundY(l, S.x, S.z), seed: (def.id * 0.618) % 1 }); }
     for (const def of l.visitors) this.craft.push({ def, at: this.slot(def.type === 'ufo' ? 'saucer' : 'mint', def.r / (def.type === 'ufo' ? 9 : 6.5) > 0.5 ? Math.min(1.4, def.r / (def.type === 'ufo' ? 9 : 6.5)) : 1, { spin: def.type === 'ufo' ? 0.9 : 0, far: 3500 }), gone: -1, pos: [0, 0, 0], was: [0, 0, 0], lean: new THREE.Vector3(), yaw: 0, ring: 0 });
-    if (l.donut) { this.donut = this.slot('donut', l.donut.R / 5.6); this.place(l); }
-    if (l.base) { const F = l.base.fence, x = F.x - 0.36 * F.w, z = F.z + 0.34 * F.d, i = this.slot('dish', 1, { spin: 0.75, far: 1500 }); this.put(i, x, groundY(l, x, z) + 8.7, z, Q.identity()); }
-    if (l.biped) { const s: number[] = []; for (const p of ['biTorso', 'biHead', 'biUpper', 'biUpper', 'biFore', 'biFore', 'biThigh', 'biThigh', 'biShin', 'biShin']) s.push(this.slot(p, SIZE, { far: 420 })); this.biped = new Biped(l, (i, p, q) => this.put(s[i], p.x, p.y, p.z, q), (on) => { for (const i of s) this.show(i, on); }); }
+    if (l.donut && l.donut.R > 2) { this.donut = this.slot('donut', l.donut.R / 5.6); this.place(l); }
+    if (l.base && l.base.r > 0) { const F = l.base.fence, x = F.x - 0.36 * F.w, z = F.z + 0.34 * F.d, i = this.slot('dish', 1, { spin: 0.75, far: 1500 }); this.put(i, x, groundY(l, x, z) + 8.7, z, Q.identity()); }
+    if (l.biped && l.biped.r > 0) { const s: number[] = []; for (const p of ['biTorso', 'biHead', 'biUpper', 'biUpper', 'biFore', 'biFore', 'biThigh', 'biThigh', 'biShin', 'biShin']) s.push(this.slot(p, SIZE, { far: 420 })); this.biped = new Biped(l, (i, p, q) => this.put(s[i], p.x, p.y, p.z, q), (on) => { for (const i of s) this.show(i, on); }); }
   }
   private place(l: PlaceLayout): void { const D = l.donut!; this.put(this.donut, D.x, D.y, D.z, Q.setFromAxisAngle(Y, D.yaw)); this.donutBody = -1; }
   /** Shot out of the sky: it comes down as what is left of it. */
@@ -47,7 +47,7 @@ export class Odd {
       const d = F.def, s = F.seed * TAU; let x = d.x, y = d.y, z = d.z; if (F.fell < 0 && sim.airborneHit[d.id] && f.phase !== 'approach') F.fell = 0;
       if (F.fell >= 0) { // drag, gravity, ground
         F.fell += dt; const light = d.type === 'weatherballoon' ? 0.7 : d.type === 'blimp' ? 0.22 : d.type === 'banner' ? 0.10 : 0.16, g = d.type === 'blimp' ? 3.2 : 9.8, low = F.floor + (d.type === 'blimp' ? 3.4 : d.type === 'weatherballoon' ? 8.8 : 0.8); if (F.y > low) { F.vy -= g * dt; const k = Math.exp(-light * dt); F.vx *= k; F.vy *= k; F.vz *= k; F.x += F.vx * dt; F.y = Math.max(low, F.y + F.vy * dt); F.z += F.vz * dt; if (F.y > low) F.floor = groundY(l, F.x, F.z); } x = F.x; y = F.y; z = F.z;
-        const w = F.y > low ? F.fell : (F.vy = 0) + F.fell * 0; if (F.y > low) F.vx += 0; Q.setFromEuler(E.set(d.type === 'blimp' ? -Math.min(0.6, w * 0.12) : Math.min(1.1, w * 0.8), d.yaw + w * (d.type === 'drone' ? 7 : 0.5), d.type === 'drone' ? w * 3.1 : w * 0.3)); if (F.y <= low) Q.setFromEuler(E.set(0.25, d.yaw + F.seed * 5, d.type === 'drone' ? Math.PI + 0.2 : 0.35)); this.put(F.at, x, y, z, Q);
+        const w = F.fell; Q.setFromEuler(E.set(d.type === 'blimp' ? -Math.min(0.6, w * 0.12) : Math.min(1.1, w * 0.8), d.yaw + w * (d.type === 'drone' ? 7 : 0.5), d.type === 'drone' ? w * 3.1 : w * 0.3)); if (F.y <= low) Q.setFromEuler(E.set(0.25, d.yaw + F.seed * 5, d.type === 'drone' ? Math.PI + 0.2 : 0.35)); this.put(F.at, x, y, z, Q);
       } else {
         if (d.type === 'blimp') { x += Math.sin(t * 0.05 + s) * 5; y += Math.sin(t * 0.13 + s) * 1.2; Q.setFromEuler(E.set(Math.sin(t * 0.11) * 0.02, d.yaw + Math.sin(t * 0.05) * 0.05, Math.sin(t * 0.17) * 0.015)); }
         else if (d.type === 'weatherballoon') { x += Math.sin(t * 0.21 + s) * 1.6; y += Math.sin(t * 0.16 + s * 2) * 1.1; Q.setFromEuler(E.set(Math.sin(t * 0.5 + s) * 0.05, d.yaw + t * 0.05, Math.cos(t * 0.43 + s) * 0.05)); }
@@ -59,12 +59,12 @@ export class Odd {
     }
     const H = 0.02, st = sim.time - SIM_DT * (1 - f.alpha); for (const c of this.craft) {
       const d = c.def, k = (this.first + c.at) * 16; if (c.at < 0) continue; if (sim.visitorHit?.[d.id]) { if (c.gone < 0) c.gone = 0; } if (c.gone >= 0) { c.gone += dt; if (c.gone > 0.16) { this.show(c.at, false); continue; } } else { visitorAt(d, st, c.pos); visitorAt(d, Math.max(0, st - H), c.was); }
-      const vx = (c.pos[0] - c.was[0]) / H, vy = (c.pos[1] - c.was[1]) / H, vz = (c.pos[2] - c.was[2]) / H, sp = Math.hypot(vx, vy, vz), hover = 1 - smooth(4, 130, sp), a = 1 - Math.exp(-dt * 9), size = c.gone < 0 ? 1 : Math.max(0.001, 1 - c.gone / 0.16); this.data[k + 3] = (d.type === 'ufo' ? 1 : 1) * size * (d.type === 'ufo' ? Math.max(0.6, d.r / 9) : Math.max(0.6, d.r / 6.5));
+      const vx = (c.pos[0] - c.was[0]) / H, vy = (c.pos[1] - c.was[1]) / H, vz = (c.pos[2] - c.was[2]) / H, sp = Math.hypot(vx, vy, vz), hover = 1 - smooth(4, 130, sp), a = 1 - Math.exp(-dt * 9), size = c.gone < 0 ? 1 : Math.max(0.001, 1 - c.gone / 0.16); this.data[k + 3] = size * (d.type === 'ufo' ? Math.max(0.6, d.r / 9) : Math.max(0.6, d.r / 6.5));
       if (d.type === 'ufo') { c.lean.lerp(V.set(vz, 0, -vx).multiplyScalar(Math.min(0.55, sp / 1500) / Math.max(1, sp)), a); V.copy(c.lean); V.x += hover * 0.05 * Math.sin(t * 1.3 + d.id * 2); V.z += hover * 0.05 * Math.cos(t * 1.1 + d.id); const an = V.length(); Q.setFromAxisAngle(an > 1e-5 ? V.multiplyScalar(1 / an) : Y, an); this.data[k + 14] = 0.35 + 0.65 * hover; }
       else { if (sp > 30) { c.yaw += wrap(Math.atan2(-vx, -vz) - c.yaw) * a; c.ring = 1; } else c.ring *= Math.exp(-dt * 1.4); Q.setFromEuler(E.set(Math.sin(t * 9) * 0.10 * c.ring * hover + 0.05 * Math.sin(t * 0.9 + d.id), c.yaw + hover * 0.25 * Math.sin(t * 0.35 + d.id), Math.cos(t * 7.6) * 0.12 * c.ring * hover)); }
       this.put(c.at, c.pos[0], c.pos[1] + hover * 0.4 * Math.sin(t * 1.7 + d.id), c.pos[2], Q);
     }
-    if (l.donut) { // standing on its cradle until somebody wakes it, then wherever physics has it
+    if (this.donut >= 0) { // standing on its cradle until somebody wakes it, then wherever physics has it
       const B = sim.bodies; let b: BodyState | undefined = B[this.donutBody]; if (b?.kind !== 'donut') { this.donutBody = -1; for (let i = 0; i < B.length; i++) if (B[i].kind === 'donut') { this.donutBody = i; break; } b = B[this.donutBody]; }
       if (b) { this.show(this.donut, !b.hidden); const a = f.alpha, p = b.prev, q = b.pos; Q.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(Q1.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), a); this.put(this.donut, mix(p[0], q[0], a), mix(p[1], q[1], a), mix(p[2], q[2], a), Q); }
     }

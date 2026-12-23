@@ -1,11 +1,17 @@
 /** Bonnets, doors, bumpers, mirrors and wheels that have come off: each one a small rigid body that tumbles, slides or rolls away and lies still. */
-import type { BodyState } from '../../types.ts';
+import type { BodyState, PlaceLayout } from '../../types.ts';
 import { LIMITS } from '../../config.ts';
+import { groundY } from '../land/height.ts';
 import type { CarType } from './pack.ts';
 import { BODY_W, LOOSE, PER_LINE, type Tables } from './tables.ts';
 
 const FIRST = LIMITS.VEHICLES, G = 9.81;
 export interface Piece { type: number; part: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; qx: number; qy: number; qz: number; qw: number; wx: number; wy: number; wz: number; ground: number; age: number; still: number; from: number; r: number; on: boolean }
+
+/** Height of the ground under a vehicle (tools give layouts without land: flat). */
+export const floorAt = (l: PlaceLayout, x: number, z: number): number => (l.land ? groundY(l, x, z) : 0);
+/** The same for something at height y: on a bridge or a roof it is what the thing stands on. */
+export const footing = (l: PlaceLayout, x: number, z: number, foot: number): number => { const g = floorAt(l, x, z); return foot > g + 12 ? foot : g; };
 
 export class Loose {
   readonly pieces: Piece[] = Array.from({ length: LOOSE }, () => ({ type: 0, part: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, qx: 0, qy: 0, qz: 0, qw: 1, wx: 0, wy: 0, wz: 0, ground: 0, age: 0, still: 0, from: 0, r: 1, on: false }));
@@ -14,9 +20,9 @@ export class Loose {
   reset(): void { for (const p of this.pieces) p.on = false; this.next = 0; }
   static row(i: number): number { return FIRST + i; }
   /** Part `part` of the vehicle in row s comes off. */
-  drop(b: BodyState, s: number, T: CarType, part: number, seed: number): void {
+  drop(b: BodyState, s: number, T: CarType, part: number, seed: number, ground: number): void {
     if (!T.parts[part][1]) return; const i = this.next++ % this.limit, p = this.pieces[i], d = this.t.data, o = base(s), n = base(FIRST + i), c = T.at[part], h = (k: number): number => (seed * 731.7 * k + part * 0.377) % 1;
-    d.copyWithin(n, o, o + BODY_W * 4); d[n + 12] = 0; const qx = d[o + 4], qy = d[o + 5], qz = d[o + 6], qw = d[o + 7]; p.type = this.types.indexOf(T); p.part = part; p.from = b.ref; p.on = true; p.age = p.still = 0; p.qx = qx; p.qy = qy; p.qz = qz; p.qw = qw; p.r = T.info.R; p.ground = b.pos[1] - b.hy * 1.0;
+    d.copyWithin(n, o, o + BODY_W * 4); d[n + 12] = 0; const qx = d[o + 4], qy = d[o + 5], qz = d[o + 6], qw = d[o + 7]; p.type = this.types.indexOf(T); p.part = part; p.from = b.ref; p.on = true; p.age = p.still = 0; p.qx = qx; p.qy = qy; p.qz = qz; p.qw = qw; p.r = T.info.R; p.ground = ground;
     const r = spinBy(qx, qy, qz, qw, c.x, c.y, c.z); p.x = d[o] + r[0]; p.y = d[o + 1] + r[1]; p.z = d[o + 2] + r[2]; const e = r, l = Math.hypot(e[0], e[2]) || 1, out = part < 4 ? 2.2 : 3.2;
     p.vx = b.vel[0] * 0.7 + (e[0] / l) * out * (0.5 + h(3)); p.vz = b.vel[2] * 0.7 + (e[2] / l) * out * (0.5 + h(5)); p.vy = Math.max(0, b.vel[1]) * 0.5 + 1.5 + 3.5 * h(7); p.wx = (h(11) - 0.5) * 9; p.wy = (h(13) - 0.5) * 7; p.wz = (h(17) - 0.5) * 9; this.write(i);
   }

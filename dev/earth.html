@@ -14,11 +14,14 @@ import { setLight, PRESETS } from '/src/render/light/index.ts';
 import { createSpace } from '/src/render/space3/index.ts';
 import { GLOBE, LAUNCH } from '/src/config.ts';
 import { ballOf, cross3, dot3, frameOf, latLonOf, unit3 } from '/src/sim/globe.ts';
-import { COMING, layoutOf, LOS_ANGELES, spaceLayout } from '/src/sim/places/index.ts';
+import { layoutOf, PLACES } from '/src/sim/places/index.ts';
+import { spaceLayout } from '/src/sim/places/space.ts';
+import { SOON } from '/src/render/space3/places.ts';
+import { homePose } from '/src/render/director.ts';
 
-const Q = new URLSearchParams(location.search), T0 = performance.now(), DEG = Math.PI / 180, R = GLOBE.R, DEFS = [LOS_ANGELES, ...COMING], E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'), camera = E.camera, KEYS = new Set();
+const Q = new URLSearchParams(location.search), T0 = performance.now(), DEG = Math.PI / 180, R = GLOBE.R, DEFS = [...PLACES, ...SOON], E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'), camera = E.camera, KEYS = new Set();
 E.setSize(innerWidth, innerHeight, 1); camera.near = 0.3; camera.far = 60000; const space = await createSpace({ renderer: E.renderer, quality: E.quality }); space.eager = !Q.has('fly'); E.add(space); console.log(`[space] first picture's maps after ${Math.round(performance.now() - T0)} ms`);
-const defOf = (id) => DEFS.find((d) => d.id === id || d.n === id), layouts = new Map(), layout = (n) => { if (!layouts.has(n)) layouts.set(n, { ...layoutOf(1), def: { ...LOS_ANGELES, ...defOf(n) } }); return layouts.get(n); };
+const defOf = (id) => DEFS.find((d) => d.id === id || d.n === id), layouts = new Map(), layout = (n) => { if (!layouts.has(n)) layouts.set(n, { ...layoutOf(1), def: { ...PLACES[0], ...defOf(n) } }); return layouts.get(n); };
 const ship = new THREE.Mesh(new THREE.CapsuleGeometry(1.4, 20, 6, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.35, metalness: 0.4 })); ship.visible = Q.get('ship') !== '0'; E.add({ object: new THREE.Group().add(ship), update() {} });
 
 // ── the pretend ship ──
@@ -46,6 +49,7 @@ const showCity = () => { const p = Math.min(1, city.t / 1.2); sim.scale = 256 * 
 
 // ── the camera: behind the ship, in its heading ──
 function place() {
+  if (view.home) { const h = homePose(camera.aspect), r = sim.rocket.pos; camera.fov = h.fov; camera.position.set(r[0], r[1], r[2]).add(h.p); camera.quaternion.copy(h.q); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); return; }
   const r = sim.rocket.pos, y = city ? city.yaw : 0, [cx, cy, cz] = view.cam, s = Math.sin(y), c = Math.cos(y), by = y - view.look[0] * DEG, p = view.look[1] * DEG;
   camera.fov = view.fov; camera.updateProjectionMatrix(); camera.position.set(r[0] + cx * c + cz * s, r[1] + cy, r[2] - cx * s + cz * c); camera.quaternion.setFromEuler(new THREE.Euler(p, by, 0, 'YXZ')); camera.updateMatrixWorld();
 }
@@ -54,7 +58,7 @@ function draw(dt = 0, still = true) {
   space.update(ctx); const g = space.globeLight(ctx); setLight(g.preset, g.sun); E.post.space = sim.globe ? 1 : 1 - Math.min(1, (city?.t ?? 0) / 1.2); E.post.wet = 0; if (still) { E.shadowDirty = true; E.post.cut = true; E.render({ ...ctx, realDt: 0.5 }); E.post.cut = true; } E.render(still ? { ...ctx, realDt: 0.5 } : ctx); return { ...E.stats };
 }
 const settle = async () => { for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 25)); space.maps.update(1, Infinity); if (space.maps.quiet) { if (++calm > 6) break; } else calm = 0; } return draw(); }; let calm = 0;
-window.at = async (lat, lon, h, heading = 0, o = {}) => { Object.assign(f, { h, pitch: (o.pitch ?? 0) * DEG, x: 0, z: 0 }); put(lat, lon, typeof heading === 'number' ? heading : headingTo(lat, lon, defOf(heading))); city = null; view = { cam: o.cam ?? [0, 20, 30], look: o.look ?? [0, -30], fov: o.fov ?? 62 }; draw(); calm = 0; return settle(); };
+window.at = async (lat, lon, h, heading = 0, o = {}) => { Object.assign(f, { h, pitch: (o.pitch ?? 0) * DEG, x: 0, z: 0 }); put(lat, lon, typeof heading === 'number' ? heading : headingTo(lat, lon, defOf(heading))); city = null; view = { cam: o.cam ?? [0, 20, 30], look: o.look ?? [0, -30], fov: o.fov ?? 62, home: o.home }; draw(); calm = 0; return settle(); };
 window.fall = async (id, t, o = {}) => { // straight at the place, nose down, arriving 5 degrees short of its centre
   const d = defOf(id), start = [d.lat - 3.2, d.lon + 5.2]; Object.assign(f, { h: 900 - t * 0, pitch: -0.62, x: 0, z: 0, speed: 1100 }); put(...start, headingTo(...start, d)); f.h = 900; view = { cam: o.cam ?? [0, 9, 34], look: o.look ?? [0, -30], fov: o.fov ?? 64 };
   if (t < 0) { for (let s = 0; s < -t; s += 1 / 60) step(-1 / 60); city = null; } else { arrive(d); let s = 0; const aim = 0.62; for (; s < t; s += 1 / 60) { city.t = s; const v = s < 1.2 ? 560 : 330, dx = -city.x, dz = -city.z, w = Math.atan2(-dx, -dz), dy = 60 - city.y; city.yaw += (w - city.yaw) * 0.05; const p = Math.atan2(dy, Math.hypot(dx, dz)); f.pitch += (Math.max(p, -1.2) - f.pitch) * 0.04; if (city.y > 100) { city.x -= Math.sin(city.yaw) * Math.cos(f.pitch) * v / 60; city.z -= Math.cos(city.yaw) * Math.cos(f.pitch) * v / 60; city.y += Math.sin(f.pitch) * v / 60; } } city.t = t; if (!o.look) view.look = [0, f.pitch / DEG + 4]; }
@@ -62,9 +66,11 @@ window.fall = async (id, t, o = {}) => { // straight at the place, nose down, ar
 };
 window.town = async (id, x, y, z, yaw = 0, pitch = -20, fov = 60) => { const d = defOf(id); put(d.lat, d.lon, 0); arrive(d); Object.assign(city, { x, y, z, yaw: -yaw * DEG, t: 9 }); f.pitch = pitch * DEG; view = { cam: [0, 0, 0], look: [0, pitch], fov }; const was = ship.visible; ship.visible = false; draw(); space.want(d.n); calm = 0; const r = await settle(); ship.visible = was; return r; };
 const VIEWS = { // name: [lat, lon, height, heading or place, options]
-  start: [30, -42, 2000, 'newyork'], home: [30, -42, 2000, 'newyork', { cam: [10, 7, 33], look: [-40, -24], fov: 58 }], ny: [36, -62, 1700, 'newyork'], ny900: [38.6, -70.5, 900, 'newyork', { look: [0, -28] }], limb: [44, -60, 2600, 320, { look: [0, -26], fov: 40, cam: [0, 60, 200] }], la900: [32.6, -116.6, 900, 'losangeles', { look: [0, -34], fov: 60 }], la: [33.2, -117.4, 900, 'losangeles', { look: [0, -55], fov: 60 }],
+  start: [GLOBE.START[0], GLOBE.START[1], 2000, 'newyork'], home: [GLOBE.START[0], GLOBE.START[1], 2000, 'newyork', { home: true }], ny: [36, -62, 1700, 'newyork'], ny900: [38.6, -70.5, 900, 'newyork', { look: [0, -28] }], limb: [44, -60, 2600, 320, { look: [0, -26], fov: 40, cam: [0, 60, 200] }], la900: [32.6, -116.6, 900, 'losangeles', { look: [0, -34], fov: 60 }], la: [33.2, -117.4, 900, 'losangeles', { look: [0, -55], fov: 60 }],
   europe: [44, 8, 1500, 'paris', { look: [0, -35] }], japan: [33, 142, 1200, 'tokyo', { look: [0, -30] }], alps: [44.4, 8.4, 900, 'cern', { look: [0, -38] }], ceiling: [20, -60, 30000, 300, { look: [0, -72], fov: 50 }], sahara: [24, 4, 1500, 60, { look: [0, -30] }], amazon: [-4, -60, 1500, 250, { look: [0, -35] }], glint: [28, -52, 2000, 128, { look: [0, -34], fov: 70 }], night: [38, -100, 2600, 300, { look: [0, -28] }], bahamas: [22, -74, 1100, 320, { look: [0, -45] }],
 };
+window.near = async (type, back = 90, o = {}) => { // next to something that flies: comsat, spy, telescope, cubesat, station, hotel, dish, roadster, toolbag, ringship
+  await space.hardware.ready; const t = space.hardware.things.find((x) => x.key === type), l = Math.hypot(t.def.x, t.def.y, t.def.z), u = [t.def.x / l, t.def.y / l, t.def.z / l], [lat, lon] = latLonOf(u); return window.at(lat, lon, l - R, o.heading ?? 'newyork', { cam: [o.x ?? 0, o.y ?? 6, back], look: o.look ?? [0, 0], fov: o.fov ?? 40 }); };
 window.go = (n) => { const v = VIEWS[n]; return window.at(v[0], v[1], v[2], v[3], v[4]); };
 window.run = (s, dt = 1 / 30) => { for (let t = 0; t < s; t += dt) { step(dt); draw(dt, false); } return draw(); };
 window.programs = () => { const n = {}; for (const p of E.renderer.info.programs) { const k = p.name || p.type || '?'; n[k] = (n[k] ?? 0) + 1; } return { total: E.renderer.info.programs.length, ...n }; };
