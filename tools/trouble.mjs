@@ -1,7 +1,7 @@
 // Everything that can go wrong for a visitor, tried on a finished build in real browsers. Nothing leaves the machine: the referee's files and the database are stand-ins.
 //   npx vite build && node tools/trouble.mjs [--browser chromium,firefox,webkit,chrome,msedge] [--case start,lost] [--not clip] [--dist dist] [--out folder for pictures] [--print pictures into the log]
 // Prints one line per thing checked, exit code 1 if anything is wrong. On GitHub's machines: anywhere.yml with build = yes.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { arch, platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -23,6 +23,12 @@ function look(png) {
   const raw = inflateSync(Buffer.concat(parts)), row = w * ch, px = Buffer.alloc(row * h); let sum = 0, sq = 0, n = 0; const tones = new Set();
   for (let y = 0; y < h; y++) { const f = raw[y * (row + 1)]; for (let x = 0; x < row; x++) { const v = raw[y * (row + 1) + 1 + x], a = x >= ch ? px[y * row + x - ch] : 0, b = y ? px[(y - 1) * row + x] : 0, c = x >= ch && y ? px[(y - 1) * row + x - ch] : 0, p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); px[y * row + x] = v + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f]; } }
   for (let i = 0; i < px.length; i += ch * 7) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; sum += l; sq += l * l; n++; tones.add((px[i] >> 4) * 256 + (px[i + 1] >> 4) * 16 + (px[i + 2] >> 4)); } const mean = sum / n; return { mean: Math.round(mean), spread: Math.round(Math.sqrt(sq / n - mean * mean)), tones: tones.size, w, h };
+}
+
+/** What a finished clip holds, read here and not by the browser that made it. */
+async function reel(bytes) {
+  const { ALL_FORMATS, BufferSource, Input } = await import('mediabunny'), f = new Input({ formats: ALL_FORMATS, source: new BufferSource(bytes) }), v = await f.getPrimaryVideoTrack(), a = await f.getPrimaryAudioTrack(), n = await v.computePacketStats();
+  return { video: await v.getCodecParameterString(), w: v.displayWidth, h: v.displayHeight, pictures: n.packetCount, seconds: +(await v.computeDuration()).toFixed(1), mbit: +(n.averageBitrate / 1e6).toFixed(1), audio: a && await a.getCodecParameterString(), sound: a ? +(await a.computeDuration()).toFixed(1) : 0 };
 }
 
 /** One visitor: a browser context of his own, his page, what he complains about, and what the world answers him. */
@@ -50,6 +56,7 @@ class Visitor {
   ok(good, what) { this.say(!!good, what); return !!good; }
   /** One claim stands in the database. A machine without a card takes its time. */
   async filed(ms = 30_000) { for (const t0 = Date.now(); Date.now() - t0 < ms; ) { if (this.db.db.size) return this.db.db.size === 1; await sleep(150); } return false; }
+  file(name, data) { writeFileSync(join(out, name), data); if (o.print) console.log(`PIC-BEGIN ${name}\nPIC-DATA ${data.toString('base64').replace(/(.{4000})/g, '$1\nPIC-DATA ')}\nPIC-END ${name}`); }
   async pic(name, black = false) { const file = join(out, `${this.name}-${name}.png`), png = await this.p.screenshot({ path: file, timeout: 60_000 }), l = look(png); if (o.print) console.log(`PIC-BEGIN ${this.name}-${name}.png\nPIC-DATA ${png.toString('base64')}\nPIC-END ${this.name}-${name}.png`); if (!black) this.ok(l.spread > 8 && l.tones > 25, `there is a picture (${name}: brightness ${l.mean}, spread ${l.spread}, ${l.tones} tones)`); return l; }
   /** Straight to a phase of the game. */
   async to(phase, place = 2) {
@@ -85,14 +92,15 @@ const CASES = {
     const soft = platform() !== 'darwin'; await v.open('/'); const how = await v.do(async ([code, soft]) => { // without a card a picture of this size takes a second and more, so a small film has to do
       const g = window.__rud.game, t0 = performance.now(), say = (p) => { window.__clip = p; }, stop = new AbortController().signal, own = window.__code?.['clip/export.ts']?.[0], m = soft && own ? await import(new URL(own, location.href).href) : null;
       const b = m?.exportClip ? await m.exportClip(g.clipHost(), { code, name: 'TEST', w: 480, h: 270, fps: 30, onProgress: say, signal: stop }) : await g.makeClip({ code, name: 'TEST', format: 'wide', onProgress: say, signal: stop }), u = URL.createObjectURL(b), w = document.createElement('video'); w.muted = true; w.src = u;
-      const said = await new Promise((ok) => { w.onloadeddata = () => ok('plays'); w.onerror = () => ok(`error ${w.error?.message}`); setTimeout(() => ok('no answer'), 15000); w.load(); }); return { type: b.type, kb: Math.round(b.size / 1024), notes: b.notes, s: +((performance.now() - t0) / 1000).toFixed(1), said, long: +w.duration.toFixed(1), w: w.videoWidth, h: w.videoHeight };
-    }, [tape(soft ? 'the sea' : 'New York').code, soft]).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]} (at ${await v.do(() => window.__clip).catch(() => '?')})`); }); v.ok(how.kb > 60 && how.w >= 480 && how.said === 'plays' && how.long > 4, `a clip: ${JSON.stringify(how)}`); v.ok((await v.state()).state === 'home', 'and back home'); await v.clean();
+      const said = await new Promise((ok) => { w.onloadeddata = () => ok('plays'); w.onerror = () => ok(`error ${w.error?.message}`); setTimeout(() => ok('no answer'), 15000); w.load(); }); window.__film = b; return { type: b.type, kb: Math.round(b.size / 1024), notes: b.notes, s: +((performance.now() - t0) / 1000).toFixed(1), said, long: +w.duration.toFixed(1), w: w.videoWidth, h: w.videoHeight };
+    }, [tape(soft ? 'the sea' : 'New York').code, soft]).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]} (at ${await v.do(() => window.__clip).catch(() => '?')})`); }); const film = Buffer.from(await v.do(() => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(window.__film); })), 'base64'), is = await reel(film).catch((e) => ({ error: e.message }));
+    v.ok(is.pictures > 100 && is.seconds > 4 && is.sound > 4, `the file is a film: ${JSON.stringify(is)}`); v.ok(how.kb > 60 && how.w >= 480 && how.said === 'plays' && how.long > 4, `this browser plays it: ${JSON.stringify(how)}`); if (how.said !== 'plays') v.file(`${v.name}-clip.${how.type.includes('webm') ? 'webm' : 'mp4'}`, film); v.ok((await v.state()).state === 'home', 'and back home'); await v.clean();
   },
   /** Somebody changes his mind while a clip is being made, and flies again at once. */
   async cancel(v) {
     const p = await v.open('/'); await v.to('invoice'); for (const [what, ms] of [['at once', 120], ['after three seconds', 3000]]) {
       await p.click('#ui .on button:has-text("Make a clip")'); await p.click('#ui .on button:has-text("Film it")'); await sleep(ms); await p.click('#ui .on button:has-text("Cancel")'); await p.click('#ui .on button:has-text("Back")'); await v.until(`cancelled ${what}: the invoice again`, () => window.__rud.state().screen === 'invoice' && !window.__rud.game.clip, 20_000);
-      await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await sleep(4000); const s = await v.state(); v.ok(s.state === 'flight' && s.step === 0 && s.phase === 'orbit', `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
+      await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await v.do(() => { window.__mine = window.__rud.game.s; }); await sleep(4000); const s = await v.state(); v.ok(['flight', 'crash'].includes(s.state) && await v.do(() => window.__rud.game.s === window.__mine && !window.__rud.game.clip), `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
     } await v.clean(/AbortError|aborted/i);
   },
   /** What hardly anybody gets to see: the ring, the Moon, the mothership, both ends of the world. Everything for it has to be there, too. */
