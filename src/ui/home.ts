@@ -84,5 +84,6 @@ export function createHome(d: Deps): Home {
       const b = el('button', { type: 'button' }, 'Watch how it happened'); press(b, () => d.watch(c)); line.append(b);
     },
   };
+  addEventListener('rud:stored', () => home.sync()); // another tab has flown
   home.sync(); return home;
 }

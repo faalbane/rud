@@ -129,7 +129,7 @@ export class Game implements GameHost, ReplayHost {
   /** #r=<code> plays that crash, #board opens the leaderboard. */
   private route(): boolean {
     const h = location.hash; if (h === '#board') { this.menu(); this.screens.show('board'); return true; } const link = readLink(h);
-    if (!link) { if (h.startsWith('#r=')) { if (this.state === 'home' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(null, '', location.pathname + location.search); } return false; }
+    if (!link) { if (h.startsWith('#r=')) { if (this.state === 'home' && this.screens.current === 'menu') this.lobby.menu((this.linked = null)); history.replaceState(history.state, '', location.pathname + location.search); } return false; }
     this.linked = link; void this.premiere(link); return true;
   }
   /** A page opened with somebody's crash: the film begins by itself as soon as its place stands, or after a few seconds with what there is. Until then this is the home screen, dare and all, and whoever presses something else goes his own way. */
@@ -164,7 +164,7 @@ export class Game implements GameHost, ReplayHost {
   retry(): void { if (this.state !== 'flight') this.go(this.s ? this.again(this.s.sim) : this.last); }
   menu(): void {
     if (this.clip) return; this.drop(); this.challenge = this.linked; this.wipe(); this.director.reset('menu'); this.enter('home'); this.lobby.menu(this.linked); this.prepare(this.chosen());
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
   }
   /** Null = flown under other laws of physics (or no replay at all). It would end in a different crash, so it is not shown. */
   private playable(code: string): Replay | null { const r = parse(code); return r && r.v === GAME.SIM_VERSION ? r : null; }

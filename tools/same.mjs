@@ -17,7 +17,7 @@ const pw = () => { for (const base of [process.cwd(), join(process.cwd(), 'pw'),
 /** The same minifier and the same .wasm as the released game, without what belongs to its index.html. */
 async function page() {
   const out = mkdtempSync(join(tmpdir(), 'rud-same-')), { config } = await loadConfigFromFile({ command: 'build', mode: 'production' }, join(root, 'vite.config.ts'));
-  await build({ ...config, root, configFile: false, logLevel: 'error', publicDir: false, plugins: config.plugins.filter((p) => p.name !== 'head-start'), build: { ...config.build, outDir: out, emptyOutDir: true, rollupOptions: { input: join(root, 'dev/same/index.html') } } });
+  await build({ ...config, root, configFile: false, logLevel: 'error', publicDir: false, plugins: config.plugins.filter((p) => !/^(head-start|policy)$/.test(p.name)), build: { ...config.build, outDir: out, emptyOutDir: true, rollupOptions: { input: join(root, 'dev/same/index.html') } } });
   const s = await serve(out); return { url: `${s.url}/dev/same/index.html?${new URLSearchParams({ ...(o.ways && { ways: o.ways }), ...(o.only && { only: o.only }) })}`, close: async () => { await s.close(); rmSync(out, { recursive: true, force: true }); } };
 }
 /** { name, eval(js), close() } of a real browser with that page in it. */

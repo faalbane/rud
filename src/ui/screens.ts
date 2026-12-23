@@ -14,6 +14,7 @@ import { poster } from '../boot/poster.ts';
 import { GAME } from '../config.ts';
 import look from './styles.css?inline';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
+import { createTrail, slides } from '../boot/back.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
@@ -210,6 +211,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
+  /** How deep a screen lies below the opening one, for the browser's way back. */
+  const level = (): number => (current === 'clip' || (current === 'board' && back === 'invoice') || rewatching ? 2 : current === 'run' ? +!slides() : +(current === 'board' || current === 'replay' || current === 'invoice'));
+  const trail = createTrail({ flying: () => current === 'run', warn: () => toast('Once more to abandon the flight.'), up: () => { if (current === 'board' || current === 'clip') leave(); else if (current === 'replay') quitFilm(); else host.menu(); } });
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
@@ -263,6 +267,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       for (const [k, s] of S) { const on = k === id; if (k === 'menu') s.classList.toggle('away', !on); else s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
       if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
       if (id === 'invoice') invoice.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true }); // Retry is what Enter does
+      trail.at(level());
     },
     setLoading() { if (phase === 'fresh') { phase = 'loading'; home.sync(); } },
     setReady() { const p = pending; phase = 'ready'; pending = null; home.sync(); p?.(); },
