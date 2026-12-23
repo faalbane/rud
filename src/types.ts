@@ -291,6 +291,8 @@ export interface BodyState {
   dents?: readonly Dent[];
   /** Vehicles: bit 0..3 = wheel gone (front left, front right, rear left, rear right), 4 = bonnet, 5 = boot, 6 = front bumper, 7 = rear bumper, 8 = left door, 9 = right door. */
   lost?: number;
+  /** Articulated trucks: how far the tractor is turned against the trailer, radians, + = nose to the left seen from above; it turns 5.2 m behind the front bumper. Position and turn are the trailer's. */
+  bend?: number;
   hidden: boolean;             // sank / removed
 }
 

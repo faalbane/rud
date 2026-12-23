@@ -31,6 +31,8 @@ export class Coach {
     const order: Lesson[] = orbit && !sim.globe?.falling ? (nose && s.dive ? ['on'] : ['burn', 'turn', 'aim', 'dive']) : crash && sim.rocket.live && !sim.boomReady && sim.sinceImpact > 20 && sim.crashLeft > 6.5 ? ['shove'] : [], next = order.find((l) => !s[l] && (l !== 'dive' || !!sim.globe?.lock) && this.clock > (this.told.get(l) ?? 0)) ?? null; if (this.gone && this.clock - this.gone > 0.3) { this.now = null; this.gone = 0; }
     if (!this.now && next && this.clock > this.wait) { this.now = next; this.at = this.clock; } else if (this.now && !this.gone && (this.now !== next || this.clock - this.at > (this.now === 'shove' || this.now === 'on' ? 3.4 : STAY))) { if (this.now === next) this.told.set(this.now, this.clock + (this.now === 'shove' || this.now === 'on' ? 60 : REST)); this.gone = this.clock; this.wait = this.clock + 0.35; }
   }
+  /** A hint is up. */
+  get on(): boolean { return !!this.now; }
   /** One line at the lower edge: keys, then what they do. (x = middle, y = baseline) */
   draw(c: Ctx, st: Stage, touch: boolean, x: number, y: number): void {
     const l = this.now; if (!l) return; const o = KEYS[l], z = Math.max(19, 4 * st.q), age = this.clock - this.at, a = easeOut(age / 0.25) * (this.gone ? 1 - clamp((this.clock - this.gone) / 0.25) : 1), word = touch ? o.thumb : o.word, keys = touch ? [] : prefs.invert && l === 'dive' ? ['W'] : prefs.invert && l === 'on' ? ['S'] : o.keys, cap = z * 1.18, cw = (k: string) => (k.length > 1 ? cap * 2.3 : cap), kw = keys.reduce((n, k) => n + cw(k) + cap * 0.14, 0), size = Math.min(z, (st.W - st.ml - st.mr - kw) / slamWidth(word)), w = kw + (kw ? cap * 0.25 : 0) + slamWidth(word) * size; let cx = x - w / 2;

@@ -95,7 +95,7 @@ export class Live {
     const x = b.hx * 2, y = b.hy * 2, z = b.hz * 2, tint = containerTint(b.cell * 4 + (h & 1));
     if (b.kind === 'container' || s.style === 'container') { const n = x > 4 ? 2 : 1; for (let i = 0; i < n; i++) { const o = (i + 0.5 - n / 2) * (x / n), t = i ? containerTint(b.cell * 4 + 1 - (h & 1)) : tint; pen.part('box_corrugated', cell, o, 0, 0, Math.min(2.44, x / n), y, z, { tint: t }); pen.part('cont_detail', cell, o, -b.hy, 0, Math.min(1, x / n / 2.44), y / 2.6, z / 12.2, { tint: t }); } }
     else if (b.mat === 'glass') pen.part(`chunk_glass_${h & 1}`, cell, 0, 0, 0, x, z, 0.55, { tint: hue, q: [H, 0, 0, H] }); // a pane lies flat in its body
-    else if (b.mat === 'steel') pen.part('girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: own.walled ? (h & 2 ? 0x353433 : 0x343a5c) : hue }); // painted steel keeps its colour, what was inside a wall is grey or primed
+    else if (b.mat === 'steel') pen.part(own.walled && s.style !== 'warehouse' && h & 1 ? 'column' : 'girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: own.walled ? (h & 2 ? 0x353433 : 0x33394a) : hue }); // out of a house come concrete columns and dark steel; a crane keeps its paint
     else pen.part(`chunk_${b.mat === 'brick' ? 'brick' : b.mat === 'wood' ? 'wood' : 'slab'}_${h & 1}`, cell, 0, 0, 0, x, y, z, { tint: hue });
     pen.live = false;
   }
@@ -109,7 +109,7 @@ export class Live {
   /** Mound and pages of pieces that lie on it, all in one place and with one turn. */
   private heap(m: Heap, parts: readonly string[]): void { const { b } = m, pen = this.pen.at(b, LAST, b.s.id); pen.live = true; pen.b = { ...b, s: { ...b.s, yaw: 0 }, cos: 1, sin: 0 }; pen.log = m.at; for (const n of parts) pen.part(`heap_${heapOf(b.s)}${n}`, ALWAYS, m.x - b.s.x, -b.s.y - 0.04, m.z - b.s.z, 0.01, 0.01, 0.01, { yaw: m.yaw, tint: colour(b.look.wall) }); pen.log = null; pen.live = false; }
   private grow(dt: number): void {
-    if (!this.growing.length) return; const { st } = this.pen; for (let i = this.growing.length - 1; i >= 0; i--) { const m = this.growing[i]; m.shown += (m.amount - m.shown) * Math.min(1, dt * 3.5); if (m.amount - m.shown < 0.02) { m.shown = m.amount; this.growing[i] = this.growing[this.growing.length - 1]; this.growing.pop(); } const w = 0.52 + 0.29 * Math.sqrt(m.shown), h = w * (1 + 0.03 * m.shown); for (const { st: s, n } of m.at) { const o = n * W; s.f[o + 7] = w; s.f[o + 8] = h; s.f[o + 9] = w; s.touch(n); } }
+    if (!this.growing.length) return; const { st } = this.pen; for (let i = this.growing.length - 1; i >= 0; i--) { const m = this.growing[i]; m.shown += (m.amount - m.shown) * Math.min(1, dt * 3.5); if (m.amount - m.shown < 0.02) { m.shown = m.amount; this.growing[i] = this.growing[this.growing.length - 1]; this.growing.pop(); } const w = Math.min(1, m.shown * 2.5) * 0.6 + 0.27 * Math.sqrt(m.shown), h = w * (1 + 0.03 * m.shown); for (const { st: s, n } of m.at) { const o = n * W; s.f[o + 7] = w; s.f[o + 8] = h; s.f[o + 9] = w; s.touch(n); } }
     this.view.stir(st.k32); this.view.stir(st.c32);
   }
 
@@ -119,7 +119,9 @@ export class Live {
       if (e.t === 'explosion') this.blast(e.pos[0], e.pos[1], e.pos[2], e.radius * 1.4, 0.9, true); else if (e.t === 'boom') this.blast(e.pos[0], e.pos[1], e.pos[2], 60, 1, true); else if (e.t === 'impact') this.blast(e.pos[0], e.pos[1], e.pos[2], 46, 1, false);
       else if (e.t === 'cell') {
         const b = this.blocks[e.s]; if (!b || !this.dry(e.pos[0], e.pos[2])) continue; const { s } = b, low = e.pos[1] - s.y < 13, k = low ? 0.25 : 0.55, R = Math.max(s.nx * s.sx, s.nz * s.sz) * 0.5; if (!low && e.fate === 'chunk') continue; const h = dice(e.c, 1, 1), v = Math.min(1.6, s.sx * s.sy * s.sz / 400);
-        if (!low && Math.hypot(e.pos[0] - s.x, e.pos[2] - s.z) < R * 1.3) { const a = d0(h) * 6.283, d = R * 1.05 + d1(h) ** 2 * 16; this.pile(b, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 0.8 * v); } else this.pile(b, e.pos[0] + Math.max(-14, Math.min(14, e.vel[0] * k)), e.pos[2] + Math.max(-14, Math.min(14, e.vel[2] * k)), (low ? 1.2 : 0.6) * v);
+        if (!low && Math.hypot(e.pos[0] - s.x, e.pos[2] - s.z) < R * 1.3) { // from high up it lands all over the plot; where the ground floor still stands, in front of it
+          const a = d0(h) * 6.283, C = Math.cos(a), S = Math.sin(a); let d = R * 1.35 * Math.sqrt(d1(h)); const ix = Math.floor((C * d * b.cos - S * d * b.sin) / s.sx + s.nx / 2), iz = Math.floor((C * d * b.sin + S * d * b.cos) / s.sz + s.nz / 2); if (has(s, ix, 0, iz) && this.alive[s.cell0 + local(s, ix, 0, iz)]) d = R * 1.05 + d1(h) ** 2 * 16; this.pile(b, s.x + C * d, s.z + S * d, 0.8 * v);
+        } else this.pile(b, e.pos[0] + Math.max(-14, Math.min(14, e.vel[0] * k)), e.pos[2] + Math.max(-14, Math.min(14, e.vel[2] * k)), (low ? 1.2 : 0.6) * v);
       }
     }
   }
