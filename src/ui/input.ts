@@ -18,9 +18,11 @@ export interface PadState {
   cover: { x: number; y: number; w: number; h: number }[];
   /** Written by the screens: the way out during a flight by touch. */
   quit: { x: number; y: number; w: number; h: number } | null;
+  /** Written by the HUD while it shows RETRY by touch: a tap in there is one. */
+  retry: { x: number; y: number; w: number; h: number } | null;
 }
 /** One player, one pair of thumbs: the HUD reads this directly so HudFrame does not need to carry it. */
-export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, docking: false, watching: false, cover: [], quit: null };
+export const pad: PadState = { touch: false, stick: { active: false, ox: 0, oy: 0, x: 0, y: 0 }, burn: false, keys: { up: false, down: false, left: false, right: false }, crashed: false, docking: false, watching: false, cover: [], quit: null, retry: null };
 
 export interface Box { t: number; r: number; b: number; l: number; }
 /** Where the big round button sits (CSS px). Shared by the HUD (draws it) and the hit test (whole right half counts). */
@@ -41,12 +43,12 @@ type Action = 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm';
 const isTyping = (e: Event) => e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
 
 type Way = 'up' | 'down' | 'left' | 'right';
-/** A held key asks for this much of 7 in its first, second and every later input frame (50 ms each). Let go and it is 0. */
-const RAMP = [3, 5, 7];
+/** A held key asks for this much of 7 in its first, second, third and every later input frame (50 ms each). Let go and it is 0; what is left of the turn the ship rolls out by itself. */
+const RAMP = [2, 4, 6, 7];
 /** Two keys at once: 6 of 7 on both axes is the same turn rate as 7 on one (see RATE), so diagonals are neither faster nor slower. */
 const BOTH = 6;
-/** Share of the full turn rate the ship delivers at stick 0..7: stick() in src/sim/flight.ts, repeated here because the menu must not load the simulation. dev/ui.html?s=input checks that they agree. */
-export const RATE = Array.from({ length: 8 }, (_, v) => { const u = v / 7; return u * (0.35 + 0.65 * u * u); });
+/** Share of the full turn rate the ship delivers at stick 0..7: curve() in src/sim/globe.ts, repeated here because the menu must not load the simulation. dev/ui.html?s=input checks that they agree. */
+export const RATE = Array.from({ length: 8 }, (_, v) => { const u = v / 7; return u * (0.55 + 0.45 * u * u); });
 const levelFor = (share: number): number => { let best = 0; for (let v = 1; v < 8; v++) if (Math.abs(RATE[v] - share) < Math.abs(RATE[best] - share)) best = v; return best; };
 /** Dead zone and end stop as a share of the travel. Both round, not square: every direction feels the same. */
 const THUMB = [0.1, 0.94], GAMEPAD = [0.15, 0.95], CURVE = 1.5;
@@ -94,6 +96,7 @@ export function createInput(root: HTMLElement): Input {
   };
   root.addEventListener('pointerdown', (e) => {
     if (e.target instanceof Element && e.target.closest('button,a,input,label,[data-ui]')) return;
+    const box = pad.retry; if (box && e.clientX >= box.x && e.clientX <= box.x + box.w && e.clientY >= box.y && e.clientY <= box.y + box.h) { e.preventDefault(); emit('retry'); return; }
     if (e.pointerType === 'mouse') { emit('skip'); return; }
     pad.touch = true; downAt = e.timeStamp; e.preventDefault();
     if (!enabled) return;

@@ -4,7 +4,7 @@ import { formatDoom, isDoom } from '../sim/score.ts';
 import { compareTotal } from './compare.ts';
 import { el } from './dom.ts';
 import { COND, MONO } from './fonts.ts';
-import { SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
+import { MEDALS, SITE, commas, money, multiplierText, publicPlace, rankFor, redact } from './format.ts';
 import type { Rank } from './format.ts';
 
 export interface InvoiceRow { label: string; note?: string; qty: number; value: number; }
@@ -61,8 +61,12 @@ const FINE = 'Payment due: immediately. We accept cash, card, or a replacement c
 /** Long stamps are set in two lines, split near the middle. */
 const stampLines = (s: string): string[] => { if (s.length <= 10) return [s]; const mid = s.length / 2, at = [...s.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0]; return [s.slice(0, at), s.slice(at + 1)]; };
 
+/** What the player has earned with it, as a second stamp. */
+export interface Seal { tier: 0 | 1 | 2 | 3; place: string; }
+const METAL = ['', '#94541f', '#5d6b7c', '#a87400'] as const;
+
 /** The paper itself. Purely presentational: animation classes are applied by the invoice screen. */
-export function invoicePaper(m: InvoiceModel): HTMLElement {
+export function invoicePaper(m: InvoiceModel, seal: Seal | null = null): HTMLElement {
   const ink = (s: string) => s.split(/(█+)/).filter(Boolean).map((p) => (p[0] === '█' ? el('span', { class: 'inv-bar', role: 'img', 'aria-label': 'redacted', style: `width:${p.length * 0.6}em` }) : p));
   const row = (r: InvoiceRow) => el('li', { class: 'inv-row' }, el('span', { class: 'inv-item' }, r.qty > 1 ? el('b', {}, `${commas(r.qty)}× `) : null, ...ink(r.label)), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, money(r.value)), r.note ? el('small', {}, r.note) : null);
   const line = (k: string, v: string, cls = '') => el('div', { class: `inv-sum ${cls}` }, el('span', {}, k), el('span', { class: 'inv-dots', 'aria-hidden': true }), el('span', { class: 'inv-amt' }, v));
@@ -72,6 +76,7 @@ export function invoicePaper(m: InvoiceModel): HTMLElement {
     el('h2', {}, 'STATEMENT OF DAMAGES'),
     el('div', { class: 'inv-claim' }, el('span', {}, `Claim ${m.claim}`), el('span', {}, m.date)),
     el('dl', {}, ...FACTS(m).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    seal?.tier ? el('div', { class: 'seal', style: `--ink:${METAL[seal.tier]}`, role: 'img', 'aria-label': `${MEDALS[seal.tier]} medal, ${seal.place}` }, el('small', {}, seal.place), el('b', {}, MEDALS[seal.tier]), el('small', {}, 'certified')) : '',
     el('ul', { class: 'inv-rows' }, ...m.rows.map(row), m.rest.count ? row({ label: `Miscellaneous (${commas(m.rest.count)} ${m.rest.count === 1 ? 'item' : 'items'})`, qty: 1, value: m.rest.value }) : null),
     el('div', { class: 'inv-sums' }, line('Subtotal', subtotal(m)), line('Multiplier', multiplierText(m.multiplier)), line('Deductible', '$500 (met)'), isDoom(m.total) ? line('Planet lasted', formatDoom(m.total)) : '',
       el('div', { class: `stamp${m.rank.stamp.length > 10 ? ' long' : ''}`, style: `--fit:${Math.min(1, 7 / m.rank.stamp.length)}`, role: 'img', 'aria-label': `Stamped: ${m.rank.stamp}` }, stampLines(m.rank.stamp).join('\n'))),
@@ -119,6 +124,15 @@ export function inkGrit(): HTMLCanvasElement {
   for (let i = 0; i < 1500; i++) { g.globalAlpha = 0.25 + r() * 0.65; const s = 0.4 + r() ** 5 * 5; g.beginPath(); g.ellipse(r() * 320, r() * 160, s * (1 + r()), s, r() * 3, 0, 7); g.fill(); }
   for (let i = 0; i < 9; i++) { g.globalAlpha = 0.4; g.lineWidth = 0.5 + r(); g.beginPath(); const y = r() * 160; g.moveTo(0, y); g.lineTo(320, y + (r() - 0.5) * 50); g.stroke(); }
   return (grit = c);
+}
+
+/** The medal as a round stamp, centred on the origin. */
+export function paintSeal(c: CanvasRenderingContext2D, seal: Seal, r: number): void {
+  if (!seal.tier) return; const t = document.createElement('canvas').getContext('2d')!, n = Math.ceil(r * 2.2); t.canvas.width = t.canvas.height = n; t.translate(n / 2, n / 2); t.strokeStyle = t.fillStyle = METAL[seal.tier]; t.textAlign = 'center';
+  t.lineWidth = r * 0.075; t.beginPath(); t.arc(0, 0, r * 0.96, 0, 7); t.stroke(); t.lineWidth = r * 0.025; t.beginPath(); t.arc(0, 0, r * 0.84, 0, 7); t.stroke();
+  const line = (s: string, y: number, size: number, w: number, max: number) => { t.font = `italic ${w} ${size}px ${COND}`; const k = Math.min(1, max / t.measureText(s).width); t.font = `italic ${w} ${size * k}px ${COND}`; t.fillText(s, 0, y); };
+  line(MEDALS[seal.tier].toUpperCase(), r * 0.2, r * 0.66, 900, r * 1.5); line(seal.place.toUpperCase(), -r * 0.36, r * 0.26, 700, r * 1.25); line('CERTIFIED', r * 0.5, r * 0.22, 700, r * 1.1);
+  t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'destination-in'; t.drawImage(inkGrit(), 0, 0, n, n); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha *= 0.86; c.drawImage(t.canvas, -n / 2, -n / 2); c.restore();
 }
 
 /** Rubber stamp centred on the origin. */
