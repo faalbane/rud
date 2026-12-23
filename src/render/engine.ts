@@ -47,6 +47,9 @@ export class Engine {
   constructor(readonly canvas: HTMLCanvasElement, tier: QualityTier) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     const r = this.renderer; r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.autoClear = false;
+    // Metal and Direct3D take a flat value from the first corner of a triangle, WebGL from the last. Left alone, the browser makes up for it at every single draw call: with a new
+    // index buffer each time on Apple's cards (Safari ran out of memory over it), with a geometry shader behind every program on Windows. Ours are the same at all three corners.
+    const flat = r.getContext().getExtension('WEBGL_provoking_vertex') as { FIRST_VERTEX_CONVENTION_WEBGL: number; provokingVertexWEBGL(k: number): void } | null; flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
     r.debug.checkShaderErrors = import.meta.env.DEV; r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false; // three's own shadow pass never runs; `enabled` still switches ours
     r.extensions.get('EXT_color_buffer_float'); r.extensions.get('EXT_color_buffer_half_float'); r.extensions.get('OES_texture_float_linear');
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.onLost?.(); });
