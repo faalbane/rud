@@ -139,7 +139,7 @@ export class Wreck {
     }
     const e = reach + 3, hit = D.clusterCellNear(p[0], p[1], p[2], p[0] + dx * e, p[1] + dy * e, p[2] + dz * e, 4);
     if (hit && sp > 14) { D.chip(hit.cl, hit.k, dx * sp * 0.4, dy * sp * 0.4 + 3, dz * sp * 0.4); if (!fresh) sp *= 0.94; }
-    const t = sim.phys.bowl(p[0], p[1], p[2], p[0] + dx * reach, p[1] + dy * reach, p[2] + dz * reach, v[0], v[1], v[2], part ? 2.4 : 3.4, part === 0);
+    const t = sim.phys.bowl(p[0], p[1], p[2], p[0] + dx * reach, p[1] + dy * reach, p[2] + dz * reach, v[0], v[1], v[2], part ? 2.4 : 3.4, part);
     if (t) sp *= Math.max(0.72, 1 - t / b.mass * 0.09);
     const deck = p[1] > 6 && p[1] < 50 && sp > 16 ? this.deckAt(p[0], p[2], 1) : null;
     if (sp > 16 && (p[1] < 4 || (deck && p[1] > deck.y + 1 && p[1] < deck.y + 4.5))) sp -= (10 + 0.55 * sp) * SIM_DT;

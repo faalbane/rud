@@ -38,6 +38,7 @@ const MAX_ACTIVE = 340, MAX_CHUNKS = 200, CHUNKS_PER_TICK = 12;
 interface Wall { mat: Material; S: StructureDef; column: number }
 /** How much of a blow the bodywork has to swallow, by what it was hit with. */
 const SOFT: Record<Material, number> = { steel: 1, concrete: 1.1, brick: 1, asphalt: 0.45, fuel: 1, wood: 0.6, glass: 0.15, dough: 0.5 };
+export interface Reach { cars: number[]; props: number[] }
 /** What totals vehicles, for the balance sheet. */
 export type Fate = 'wreck' | 'blast' | 'crash' | 'crush' | 'fire' | 'water';
 
@@ -344,10 +345,16 @@ export class Physics {
   knock(i: number, vx: number, vy: number, vz: number): void { if (this.propGone[i]) return; this.propGone[i] = 1; this.sim.propHit(i, vx, vy, vz); }
 
   // ───────────── blasts and bowling ─────────────
+  /** What an explosion can reach before it is over: vehicles still in their lanes (they may come closer meanwhile) and street furniture. */
+  within(x: number, z: number, R: number): Reach {
+    const L = this.st.layout, V = L.vehicles, P = L.props, t = this.sim.time, cars: number[] = [], props: number[] = [], r = R + 24, q = R + 1;
+    for (let i = 0; i < V.length; i++) { if (this.awake[i]) continue; const d = V[i], a = d.mode ? laneX(d, t) : 0, dx = (d.mode && d.axis === 0 ? a : d.x) - x, dz = (d.mode && d.axis === 2 ? a : d.z) - z; if (dx < r && dx > -r && dz < r && dz > -r) cars.push(i); }
+    for (let i = 0; i < P.length; i++) { const dx = P[i].x - x, dz = P[i].z - z; if (!this.propGone[i] && dx < q && dx > -q && dz < q && dz > -q) props.push(i); } return { cars, props };
+  }
   /** Expanding shell r0..r1 of an explosion against vehicles, loose bodies, the donut and street furniture. */
-  blast(x: number, y: number, z: number, r0: number, r1: number, power: number, RR: number): void {
+  blast(x: number, y: number, z: number, r0: number, r1: number, power: number, RR: number, near = this.within(x, z, RR)): void {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, rng = sim.rng, outer = r1 + 1;
-    for (let i = 0; i < V.length; i++) {
+    for (const i of near.cars) {
       if (this.awake[i]) continue; const d = V[i];
       const a = d.mode ? laneX(d, t) : 0, vx = d.mode && d.axis === 0 ? a : d.x, vz = d.mode && d.axis === 2 ? a : d.z, dx = vx - x, dz = vz - z;
       if (dx > outer || dx < -outer || dz > outer || dz < -outer) continue;
@@ -360,7 +367,7 @@ export class Physics {
       if (q < r0 || q >= r1 || b.kicked === sim.step) continue; if (!b.rb) this.solid(b); this.fling(b, dx, dy, dz, q, 1 - q / RR, power, rng.next());
     }
     if (this.donut) { const b = this.donut, dx = b.pos[0] - x, dy = b.pos[1] - y, dz = b.pos[2] - z, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q >= r0 && q < r1) { const k = Math.min(34, 13 * power * (1 - q / RR) + 6) / (q + 0.1); this.wakeDonut(dx * k, Math.min(16, 4 + power * 3), dz * k); } }
-    const P = L.props; for (let i = 0; i < P.length; i++) {
+    const P = L.props; for (const i of near.props) {
       if (this.propGone[i]) continue; const p = P[i], dx = p.x - x, dz = p.z - z; if (dx > outer || dx < -outer || dz > outer || dz < -outer) continue;
       const dy = p.y + 1 - y, q = Math.sqrt(dx * dx + dy * dy + dz * dz); if (q < r0 || q >= r1 || q > RR * 0.85) continue;
       const k = 30 * (1 - q / RR) / (q + 0.1); this.knock(i, dx * k, 6 + 14 * (1 - q / RR), dz * k);
@@ -371,14 +378,20 @@ export class Physics {
     if (s > 0.8) this.push(b, dx * k, Math.max(dy * k, 0) + s * 0.55, dz * k, Math.min(7, s * 0.22));
     if (!b.spec) return; if (s > 9) strip(b, this.sim.rng, Math.min(0.7, s * 0.022)); this.damage(b, power * f * 2, s * b.mass, 'blast');
   }
-  /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. */
-  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number, steered: boolean): number {
+  /** Who is near a ploughing body, looked up again after 16 steps or 24 m: nobody gets from out there into its way in that time. who: 0 to 2 = section of the ship, 3 = the ring. */
+  private around(who: number, x: number, z: number): number[] {
+    const N = this.crowd[who], step = this.sim.step, ex = x - N.x, ez = z - N.z; if (step - N.at < 16 && ex * ex + ez * ez < 24 * 24) return N.ids; N.at = step; N.x = x; N.z = z; N.ids.length = 0;
+    const V = this.st.layout.vehicles, t = this.sim.time; for (let i = 0; i < V.length; i++) { const c = this.car[i], d = V[i], a = c || !d.mode ? 0 : laneX(d, t), dx = (c ? c.pos[0] : d.mode && d.axis === 0 ? a : d.x) - x, dz = (c ? c.pos[2] : d.mode && d.axis === 2 ? a : d.z) - z; if (dx * dx + dz * dz < 85 * 85) N.ids.push(i); } return N.ids;
+  }
+  private readonly crowd = [0, 1, 2, 3].map(() => ({ at: -100, x: 0, z: 0, ids: [] as number[] }));
+  /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. The nose (who = 0) is what the player steers. */
+  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number, who: number): number {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, sp = len3(vx, vy, vz) + 0.01, rng = sim.rng; let mass = 0;
-    if (Math.min(ay, by) < 48) for (let i = 0; i < V.length; i++) {
+    if (Math.min(ay, by) < 48) for (const i of this.around(who, ax, az)) {
       const c = this.car[i], d = V[i], s = this.specs[i]; let x: number, y: number, z: number, a = 0;
       if (c) { if (c.hidden || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
       const q = r + s.w * 0.5 + s.l * 0.22, h = segDist2(x, y, z, ax, ay, az, bx, by, bz); if (h > q * q || (!c && d.mode === 1 && inTunnel(L, d, a))) continue;
-      if (steered) sim.onPurpose(i, x, z); const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
+      if (who === 0) sim.onPurpose(i, x, z); const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
       this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; const hard = Math.min(28, sp * 0.3); blow(b, vx / sp * hard, 0, vz / sp * hard, hard, 1, rng); if (sp > 14) this.total(b, sp * s.mass, 'wreck'); else this.damage(b, sp / 14, sp * s.mass, 'wreck');
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
@@ -396,10 +409,10 @@ export class Physics {
   /** The deck or roof under these vehicles is gone. */
   dropFrom(S: StructureDef, c: number): void {
     const x = this.st.cx[c], z = this.st.cz[c], f = this.st.info[S.id];
-    if (S.style === 'deck') {
-      const V = this.st.layout.vehicles, t = this.sim.time;
-      for (let i = 0; i < V.length; i++) { const d = V[i], b = this.car[i]; if (!d.onDeck || (b && !b.driver)) continue; const a = b || !d.mode ? 0 : laneX(d, t), px = b ? b.pos[0] : d.mode && d.axis === 0 ? a : d.x, pz = b ? b.pos[2] : d.mode && d.axis === 2 ? a : d.z, l = this.specs[i].l * 0.4; if (Math.abs(pz - z) < f.ez + (d.axis === 2 ? l : 1) && Math.abs(px - x) < f.ex + (d.axis === 0 ? l : 1)) this.wake(i, 0, 0, 0, 0, 0, 0); }
-      for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) this.tiles.block(x + a, z + b, this.tiles.N);
+    if (S.style !== 'parking') {
+      const V = this.st.layout.vehicles, t = this.sim.time, y = this.st.cy[c];
+      for (let i = 0; i < V.length; i++) { const d = V[i], b = this.car[i]; if (!d.onDeck || y > d.y + 2 || y < d.y - 9 || (b && !b.driver)) continue; const a = b || !d.mode ? 0 : laneX(d, t), px = b ? b.pos[0] : d.mode && d.axis === 0 ? a : d.x, pz = b ? b.pos[2] : d.mode && d.axis === 2 ? a : d.z, l = this.specs[i].l * 0.4; if (Math.abs(pz - z) < f.ez + (d.axis === 2 ? l : 1) && Math.abs(px - x) < f.ex + (d.axis === 0 ? l : 1)) this.wake(i, 0, 0, 0, 0, 0, 0); }
+      if (S.style === 'deck') for (let a = -5; a <= 5; a += 5) for (let b = -4; b <= 4; b += 4) this.tiles.block(x + a, z + b, this.tiles.N);
     } else { const l = this.st.roofCars.get(c); if (l) for (const v of l) this.wake(v, 0, 0, 0, 0, 0, 0); }
   }
   /** Above a certain speed a thirty-tonne pastry does not stop for buildings. */

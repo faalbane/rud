@@ -49,5 +49,5 @@ test('the referee accepts an honest run and rejects edited ones', async () => {
   const r = makeReplay(s, 'Tester 1'), code = encodeReplay(r), total = s.total, where = s.stats.impactPlace; assert.equal(r.place, 1); assert.deepEqual(r.start, bot.start); assert.deepEqual(decodeReplay(code), r); assert.ok(code.length < 500, String(code.length)); s.free();
   const ok = runReplay(code); assert.deepEqual([ok.ok, ok.score, ok.claimed, ok.name, ok.where, ok.stats.impactPlace, ok.doom], [true, total, total, 'Tester 1', 1, where, null]);
   assert.equal(runReplay(encodeReplay({ ...r, place: 2 })).where, 1, 'where it came down is found out, not believed'); assert.equal(runReplay(encodeReplay({ ...r, score: total * 2 })).ok, false); assert.equal(runReplay(encodeReplay({ ...r, v: r.v + 1 })).ok, false);
-  const steps = r.steps - 40; assert.equal(runReplay(encodeReplay({ ...r, steps, frames: r.frames.slice(0, Math.ceil(steps / INPUT_EVERY)) })).ok, false); assert.throws(() => runReplay(encodeReplay({ ...r, steps })), /leftovers/, 'more inputs than time');
+  const steps = r.steps - 40; assert.equal(runReplay(encodeReplay({ ...r, steps, frames: r.frames.slice(0, Math.ceil(steps / INPUT_EVERY)) })).ok, false); assert.throws(() => runReplay(encodeReplay({ ...r, frames: [...r.frames, ...keys(6, 60, 0.1, 0.4)] })), /leftovers/, 'more inputs than time');
 });
