@@ -1,7 +1,6 @@
 /** One message at a time: a few words and at most one dry line. Large beside the ship while flying, small at the upper edge while things break (the middle belongs to the ship, and then to the crash). What was picked up is said at the lower edge, in two words, and gone within a second. */
 import type { HudFrame } from '../contracts.ts';
 import type { SimEvent } from '../types.ts';
-import { isNowhere } from './atlas.ts';
 import { money, multiplierText } from './format.ts';
 import { CALM, clamp, easeOut, lerp, smooth, text, wrap, type Ctx, type Stage } from './ink.ts';
 import { SANS } from './fonts.ts';
@@ -31,7 +30,6 @@ export class Messages {
     this.now = now; const { sim } = f, S = sim.space; if (f.tour) return;
     switch (e.t) {
       case 'dry': this.say('TANK EMPTY', 'Gravity has the throttle. You have the steering.', { style: 'red', rank: 5, hold: 2.6 }); break;
-      case 'arrive': if (isNowhere(e.place)) this.say('NOWHERE IN PARTICULAR', 'There is very little here to insure.', { style: 'white', rank: 3, hold: 2.6, k: 0.8 }); break;
       case 'pickup': {
         const n = e.type, take = (big: string, style: SlamStyle = 'gold') => { this.got = { big, line: '', style, rank: 1, hold: 0.8, key: '', n: 1, value: 0, k: 1, at: now }; };
         if (n === 'fuel') take('+ FUEL', 'white'); else if (n === 'cash') take(`+${e.label.toUpperCase().replace(/^\+ ?/, '')}`); else if (n === 'half') take('×½', 'red'); else if (n === 'heartbreaker') take('HEARTBREAKER. ALL HALVED', 'red'); else if (n === 'crashbreaker') take('CRASHBREAKER'); else take(`EVERYTHING ${multiplierText(sim.multiplier)}`); break;
