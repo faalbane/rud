@@ -31,10 +31,10 @@ export class Stage {
 }
 
 export interface TextOpts { w?: 300 | 500 | 600; a?: number; align?: CanvasTextAlign; color?: string; track?: number }
-/** One line of the calm voice, with a thin dark edge of its own. Returns its width; far above the picture it only measures. */
+/** One line of the calm voice, with a dark edge of its own that holds over white cloud in the sun and is not seen over sea. Returns its width; far above the picture it only measures. */
 export function text(c: Ctx, s: string, x: number, y: number, size: number, o: TextOpts = {}): number {
   const wt = o.w ?? 500; c.font = `${wt} ${size}px ${wt === 600 ? COND : SANS}`; c.textAlign = o.align ?? 'left'; c.letterSpacing = `${(o.track ?? 0) * size}px`;
-  const w = c.measureText(s).width; if (y < -50) { c.letterSpacing = '0px'; return w; } const pa = c.globalAlpha; c.globalAlpha = pa * (o.a ?? 1); c.lineJoin = 'round'; c.lineWidth = Math.max(2, size * 0.15); c.strokeStyle = 'rgba(3,11,28,.5)'; c.strokeText(s, x, y + size * 0.02);
+  const w = c.measureText(s).width; if (y < -50) { c.letterSpacing = '0px'; return w; } const pa = c.globalAlpha; c.globalAlpha = pa * (o.a ?? 1); c.lineJoin = 'round'; c.lineWidth = Math.max(3, size * 0.25); c.strokeStyle = 'rgba(3,11,28,.84)'; c.strokeText(s, x, y + size * 0.02);
   c.fillStyle = o.color ?? '#fff'; c.fillText(s, x, y); c.globalAlpha = pa; c.letterSpacing = '0px'; return w;
 }
 let cellEm = 0;
@@ -62,5 +62,9 @@ export function scrim(c: Ctx, x: number, y: number, r: number, a: number, sy = 1
 export function corners(c: Ctx, x: number, y: number, b: number, q: number): void { for (const sx of [-1, 1]) for (const sy of [-1, 1]) { c.moveTo(x + sx * b, y + sy * (b - q)); c.lineTo(x + sx * b, y + sy * b); c.lineTo(x + sx * (b - q), y + sy * b); } }
 /** Stroke the current path twice: a soft dark casing, then the colour. Keeps hairlines readable over fire and over cloud. */
 export function cased(c: Ctx, color: string, width: number, casing = 'rgba(4,8,18,.5)'): void { c.strokeStyle = casing; c.lineWidth = width + 2; c.stroke(); c.strokeStyle = color; c.lineWidth = width; c.stroke(); }
-/** Greedy line breaking in the current font. */
-export function wrap(c: Ctx, s: string, max: number): string[] { const out: string[] = []; let line = ''; for (const w of s.split(' ')) { if (line && c.measureText(line + ' ' + w).width > max) { out.push(line); line = w; } else line = line ? line + ' ' + w : w; } out.push(line); return out; }
+/** Breaks a line so that it fits. Two lines part where a sentence ends, or else in the middle: a joke must not leave its last word behind. */
+export function wrap(c: Ctx, s: string, max: number): string[] {
+  const words = s.split(' '), wide = (a: number, b?: number) => c.measureText(words.slice(a, b).join(' ')).width, starts = [0]; for (let i = 1; i < words.length; i++) if (wide(starts[starts.length - 1], i + 1) > max) starts.push(i);
+  if (starts.length === 2) { let least = Infinity; for (let i = 1; i < words.length; i++) { const w = Math.max(wide(0, i), wide(i)), cost = w - (/[.?!]$/.test(words[i - 1]) ? max * 0.3 : 0); if (w <= max && cost < least) { least = cost; starts[1] = i; } } }
+  return starts.map((a, i) => words.slice(a, starts[i + 1]).join(' '));
+}

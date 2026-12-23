@@ -35,7 +35,7 @@ export class Signs {
     if (this.big) this.chosen(c, st, f, this.big, pins.find((p) => p.kind === 'place' && p.place === this.big!.place), ship, under);
     const rest = pins.filter((p) => !(p.kind === 'place' && p.place === this.big?.place)), near = rest.filter((p) => p.visible).sort((p, q) => weight(p) - weight(q)), far = rest.filter((p) => !p.visible).sort((p, q) => Math.abs(p.bearing) - Math.abs(q.bearing)); let told = 0, arrows = 0;
     for (const p of near) { const id = p.kind === 'place' ? p.place : p.kind === 'ring' ? -1 : -2, room = told < MOST && this.small(c, st, f, p, this.seen.get(id) ?? 0); if (room) told++; else this.dot(c, st, p); this.seen.set(id, clamp((this.seen.get(id) ?? 0) + (room ? dt * 5 : -1))); }
-    c.globalAlpha *= this.big ? 0.5 : 1; for (const p of far) { this.arrow(c, st, p, arrows < ARROWS && !this.big); arrows++; }
+    c.globalAlpha *= this.big ? 0.68 : 1; for (const p of far) { this.arrow(c, st, p, arrows < ARROWS && !this.big); arrows++; }
     c.restore();
   }
 

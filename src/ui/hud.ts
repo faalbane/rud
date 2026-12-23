@@ -26,6 +26,13 @@ import { Tags } from './tags.ts';
 import { Tally } from './tally.ts';
 import { WorldMap } from './worldmap.ts';
 
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', FIGURES = '0123456789', SUM = `$${FIGURES},`;
+/** What a crash writes and how large, most urgent first; the sizes are those of the parts that write it, near enough (see pick() in slam.ts). */
+function vocabulary({ W, q, tall, p, u, ml, mr }: Stage): Parameters<typeof warmSlam>[1] {
+  const em = slamWidth('$512,340,000', { tabular: true }), room = W - ml - mr, total = Math.min((tall ? 11.5 : 11) * q, (tall ? room : W * 0.48) / em), tag = tall ? p : Math.max(u, 0.72), goal = Math.max(14.5, 2.7 * q), strip = Math.max(17, 3.9 * q), count = Math.max(strip * 1.5, tall ? 50 : 0), last = Math.max(52, 13.5 * q), medal = Math.max(26, 5.4 * q);
+  return [[SUM, 'gold', 900, total], [SUM, 'glint', 900, total], [SUM, 'gold', 900, 27 * tag], [ABC, 'sign', 900, Math.max(18, 3.4 * q)], ['CRASHBEKIN', 'sign', 700, strip], ['CRASHBEKIN', 'ink', 700, strip], [FIGURES, 'sign', 900, count], [FIGURES, 'ink', 900, count], [`${SUM}.MILON`, 'cash', 900, goal], ['TOBRNZESILVGDKP.', 'sign', 700, goal], [`${ABC.toLowerCase()}${ABC}${FIGURES}()&-.'`, 'sign', 700, 20 * tag], [`${ABC}${FIGURES}×-.`, 'gold', 900, (tall ? 6.4 : 5.8) * q], ['×1234.', 'white', 900, total * 0.85], ['BRONZE', 'bronze', 900, medal], ['SILVER', 'white', 900, medal], ['CRASHBEK', 'ink', 900, strip * 1.2], ['CRASHBEK', 'sign', 900, strip * 1.2], ['543', 'white', 900, last], ['21', 'red', 900, last], [SUM, 'gold', 900, Math.min((tall ? 17 : 16) * q, (room * 0.96) / em)]];
+}
+
 export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
   /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
@@ -62,7 +69,7 @@ export function createHud(): Hud {
     draw(c, f) {
       const { sim, tour, inset } = f, dt = Math.min(f.realDt, 0.1), W = (st.W = f.w), H = (st.H = f.h), dpr = (st.dpr = c.getTransform().a || 1), tall = (st.tall = H > W * 1.05), small = (st.small = Math.min(W, H) < 520); now += dt; st.now = now; st.dt = dt; st.p = W / 390;
       const q = (st.q = Math.min(H, W * (tall ? 1.72 : 0.72)) / 100), rim = tall ? Math.min(28, 16 * st.p) : clamp(4.2 * q, 14, 60); st.u = tall ? st.p * 0.72 : clamp(Math.min(W / 1280, H / 720), 0.6, 2.4); st.ml = Math.max(rim, inset.l + 10); st.mr = Math.max(rim, inset.r + 10); st.mt = Math.max(rim * 0.86, inset.t + 6); st.mb = Math.max(rim * 0.9, inset.b + 8);
-      if (warmed !== dpr) { warmed = dpr; warmSlam(dpr, [11 * q, 4 * q, 16 * q]); } warmSome();
+      const size = W * 1e5 + H * 10 + dpr; if (warmed !== size) { warmed = size; warmSlam(dpr, vocabulary(st)); } warmSome();
       c.clearRect(0, 0, W, H); c.save(); c.textBaseline = 'alphabetic'; st.taken.length = 0; st.setCamera(f.camera.projectionMatrix.elements, f.camera.matrixWorldInverse.elements);
 
       const watching = !f.clip && (!!f.replay || pad.watching), hands = !f.clip && !watching, doomed = !!tour && isDoom(tour.final), over = doomed || !!sim.doom || sim.phase === 'doom' || (sim.launchIn ?? -1) >= 0;
