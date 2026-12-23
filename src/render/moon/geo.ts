@@ -102,6 +102,7 @@ export function* fuse(sites: readonly { geo: Geo; shards: number }[]): Slices<TH
     } if (t % 2048 === 2047) yield; }
     yield;
   }
-  const G = new THREE.BufferGeometry(); for (const [name, all, size, unit] of [['position', P, 3, false], ['normal', N, 4, true], ['uv', U, 2, false], ['aM', A, 4, false], ['aC', C, 4, true], ['aS', S, 4, false]] as const) { G.setAttribute(name, new THREE.BufferAttribute(all.slice(0, w * size), size, unit)); yield; }
+  // bytes as fractions: Direct3D 11 cannot read whole numbers as floats, and Chrome would compile everything a second time when it is drawn first
+  const G = new THREE.BufferGeometry(); for (const [name, all, size, unit] of [['position', P, 3, false], ['normal', N, 4, true], ['uv', U, 2, false], ['aM', A, 4, true], ['aC', C, 4, true], ['aS', S, 4, false]] as const) { G.setAttribute(name, new THREE.BufferAttribute(all.slice(0, w * size), size, unit)); yield; }
   G.setIndex(new THREE.BufferAttribute(ix, 1)); return G;
 }
