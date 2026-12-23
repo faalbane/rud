@@ -123,6 +123,8 @@ export class Shadows {
     const s = mat as THREE.MeshStandardMaterial, holes = s.alphaTest > 0 && (s.map || s.alphaMap), bends = (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences?.length; if (!holes && !bends) return this.plain;
     let d = this.cut.get(mat); if (!d) { d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); if (holes) { d.map = s.map; d.alphaMap = s.alphaMap; d.alphaTest = s.alphaTest; } this.cut.set(mat, d); } return d;
   }
+  /** Hands the programs these meshes need here to the driver. */
+  ask(what: readonly THREE.Mesh[]): void { for (const m of what) for (const d of this.depths(m)) this.build.ask(m, d, this.none); }
   /** Everything about the shadows of these meshes that would hold up a frame, done ahead of time. */
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));

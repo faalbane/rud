@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Screenshot helper: node tools/shot.mjs <page> <out.png> [--w 960] [--h 540] [--dpr 1] [--eval "js"]... [--wait ms] [--mobile] [--timeout 90]
-//                    [--dist dir]  a finished build instead of the source   [--weigh]  what crossed the line until LAUNCH worked   [--mbit 20 --ping 30]  a slower line
+//                    [--d3d]  as if on Windows   [--dist dir]  a finished build instead of the source   [--weigh]  what crossed the line until LAUNCH worked   [--mbit 20 --ping 30]  a slower line
 // Starts its own Vite server (or serves that build), opens the page, waits for window.__ready === true, runs each --eval in order
 // (awaited), then saves one screenshot. If an --eval is of the form "@name.png" it saves an intermediate screenshot there.
 // At most 2 run at once machine-wide (software GL is CPU-hungry) - others queue.
@@ -21,6 +21,8 @@ const dist = opt('dist'), dev = async () => { const { createServer } = await imp
 const server = dist ? await serve(dist) : await dev();
 const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: +opt('w', 960), height: +opt('h', 540) }, deviceScaleFactor: +opt('dpr', 1), hasTouch: a.includes('--mobile'), isMobile: a.includes('--mobile') });
+// --d3d: the page believes in a Windows PC (src/boot/warm.ts: everything is asked for at once, plain editions first)
+if (a.includes('--d3d')) await ctx.addInitScript(() => { const P = WebGL2RenderingContext.prototype, get = P.getParameter; P.getParameter = function (k) { return k === 0x9246 || k === 0x1f01 ? 'ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)' : get.call(this, k); }; });
 const p = await ctx.newPage(); let errs = 0;
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) || m.text().startsWith('[')) console.log(m.type() + ':', m.text().slice(0, 1200)); }); p.on('pageerror', (e) => { errs++; console.log('PAGEERROR', e.stack?.slice(0, 1200)); });
 if (opt('mbit')) { const c = await ctx.newCDPSession(p); await c.send('Network.enable'); const b = +opt('mbit') * 125000; await c.send('Network.emulateNetworkConditions', { offline: false, latency: +opt('ping', 30), downloadThroughput: b, uploadThroughput: b }); }

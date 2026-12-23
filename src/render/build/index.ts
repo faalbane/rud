@@ -19,7 +19,7 @@ import type { Store } from './store.ts';
 export { steamVents } from './steam.ts';
 const METAL: Record<string, number> = { galv: 0.75, zinc: 0.6, steel: 0.4, lead: 0.4, copper: 0.3, lampw: 2, beacr: 2 };
 
-export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D): void }): Promise<PlaceModule> {
+export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
   const root = new THREE.Group(), r = c.renderer, town = new Town(c.quality.tier === 'low'), { st } = town; root.name = 'buildings'; root.userData.town = town; // for dev/ and tools/
   const none = { value: null as THREE.Texture | null }, tex = { tQuad: { ...none }, tFaceA: { ...none }, tFaceB: { ...none }, tMat: { ...none }, tRoom: { ...none }, tSign: { ...none } }, uPal = { value: Array.from({ length: 60 }, () => new THREE.Vector4()) }, uSink = { value: new THREE.Vector2(80, 45) };
   const shared = { ...tex, tCell: { value: town.tCell }, tStruct: { value: town.tStruct }, tXf: { value: town.tXf }, uPal, uSink, ...GROW }, mat = (name: string, define: string, fragment: string, rest = {}): THREE.ShaderMaterial => { const m = rudMaterial({ name, vertex: VERTEX, fragment, uniforms: shared, defines: { [define.split(' ')[0]]: 1, ...(define.includes('CUT') ? { CUT: 1 } : {}) }, rest }); m.fragmentShader = selfShaded(m.fragmentShader); return m; };
@@ -34,7 +34,7 @@ export async function createBuildings(c: StageCtx & { early?(o: THREE.Object3D):
   mesh('walls', st.walls, st.walls.viewAt, wall, () => st.walls.seen, null, -8); mesh('walls-shadow', st.walls, 0, wall, (mirror) => (mirror ? st.walls.n : 0), () => st.walls.n, -8); mesh('broken', st.walls, st.walls.fixed, wall, () => st.walls.paged, () => st.walls.paged, -8); mesh('relief', town.reliefs, 0, kit, () => town.reliefs.seen, null, -9);
   /** The outer town needs a crisp shadow only while something happens at the edge of the map. */
   let edge = false; mesh('outer', st.far, 0, wall, () => st.far.n, (cam) => (edge || !crisp(cam) ? st.far.n : 0), -8);
-  for (const [k, m, order] of [['k8', kit, -7], ['k32', kit, -7], ['c8', cut, -6], ['c32', cut, -6]] as const) { mesh(k, st[k], st[k].viewAt, m, () => st[k].seen, null, order); mesh(k + '-near', st[k], st[k].backAt, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? st[k].cast : 0), order); mesh(k + '-shadow', st[k], 0, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? 0 : st[k].groupN[0]), order); } c.early?.(root);
+  for (const [k, m, order] of [['k8', kit, -7], ['k32', kit, -7], ['c8', cut, -6], ['c32', cut, -6]] as const) { mesh(k, st[k], st[k].viewAt, m, () => st[k].seen, null, order); mesh(k + '-near', st[k], st[k].backAt, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? st[k].cast : 0), order); mesh(k + '-shadow', st[k], 0, m, () => 0, (cam) => (crisp(cam) && town.view.casts(cam) ? 0 : st[k].groupN[0]), order); } c.early?.(root); await c.files?.();
 
   const a = await fetchAssets(r, c.quality); tex.tQuad.value = a.quads; tex.tFaceA.value = a.faceA; tex.tFaceB.value = a.faceB; tex.tMat.value = a.mats; tex.tRoom.value = a.rooms; tex.tSign.value = a.signs;
   for (const [n, [slot, x, y, z]] of Object.entries(a.palette)) uPal.value[slot].set(x, y, z, METAL[n] ?? 0); accents.forEach((v, i) => uPal.value[44 + i].set(v[0], v[1], v[2], 0)); town.arm(a);
