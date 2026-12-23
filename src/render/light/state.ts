@@ -45,16 +45,19 @@ export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
 /** The part of the world that has a light volume; the sky module sets it when a place is loaded. */
 export const town = { x: 0, z: 60, half: 960, top: 340, version: 0 };
-export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; }
+export function setTown(b: { x0: number; x1: number; y1: number; z0: number; z1: number }): void { town.x = (b.x0 + b.x1) / 2; town.z = (b.z0 + b.z1) / 2; town.half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 40; town.top = Math.max(120, b.y1 + 20); town.version++; openTown(); }
+/** Whatever stood there is gone: all of the sky for everybody, until the light of the new town is known. */
+export function openTown(): void { LIGHT.tVolume.value = OPEN; LIGHT.tTown.value = plain; LIGHT.uVolB.value.set(2, 2, 2); }
 
 const D = Math.PI / 180, mix3 = (a: readonly number[], b: readonly number[], k: number): [number, number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 export const sunVector = (p: LightPreset, out = v()): THREE.Vector3 => out.set(Math.sin(p.az * D) * Math.cos(p.el * D), Math.sin(p.el * D), -Math.cos(p.az * D) * Math.cos(p.el * D));
 
+const LAMPS = [0.10, 0.062, 0.034];
 /** The same sky as rudSky() in glsl.ts, for the CPU. Keep the two in step. */
 export function skyAt(x: number, y: number, z: number, p: LightPreset, sun: THREE.Vector3, out: [number, number, number]): void {
   const h = Math.max(y, 0), hl = Math.hypot(x, z) + 1e-5, sl = Math.hypot(sun.x, sun.z) + 1e-5, s = ((x * sun.x + z * sun.z) / (hl * sl)) * 0.5 + 0.5, s4 = s * s * s * s, k = 1 - Math.exp(-h * (7.5 - 2.5 * s)), t = Math.min(1, Math.max(0, (h - 0.02) / 0.78)), up = t * t * (3 - 2 * t);
-  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5;
-  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow; }
+  const g = Math.max(x * sun.x + y * sun.y + z * sun.z, 0), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, g32 = g16 * g16, glow = g8 * 0.12 + g32 * g32 * 0.5; const lamps = p.night * Math.exp(-h * 9);
+  for (let i = 0; i < 3; i++) { const hor = p.horizon[i] + (p.under[i] - p.horizon[i]) * s4, mid = hor * 0.42 + p.zenith[i] * 0.58; out[i] = hor + (mid + (p.zenith[i] - mid) * up - hor) * k + p.glow[i] * glow + LAMPS[i] * lamps; }
 }
 
 /** Directions all over the ball with their share of it and the nine smooth functions, once and for all. */

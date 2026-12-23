@@ -294,8 +294,8 @@ export class PostChain {
     this.state.cut = true;
   }
 
-  /** Hand the programs of these lenses to the driver, without a name all of them. */
-  ask(...names: string[]): void { for (const n of names.length ? names : Object.keys(this.mats)) { this.quad.material = this.mats[n]; this.build.ask(this.quad); } }
+  /** Hand full-screen programs to the driver. */
+  ask(...ms: THREE.Material[]): void { for (const m of ms) { this.quad.material = m; this.build.ask(this.quad); } }
   /** The last lens for the size there is now. */
   get last(): 'exact' | 'enlarge' { return this.w === this.outW && this.h === this.outH ? 'exact' : 'enlarge'; }
   /** One full-screen program, once, into a few pixels of the format it draws into later; the last lens into one pixel of the canvas. */

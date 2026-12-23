@@ -83,9 +83,10 @@ export class Shadows {
   /**
    * Lets work happen while three has a render state open. Three also only sends buffers to the card for what it is about to draw itself, so everything `work` wants to draw
    * is put in front of it first: as a shadow of itself (same geometry, same instances, a material that is not visible), so that nothing is drawn and nothing of the mesh is touched.
+   * Programs are asked for here as well: doing that later would bind another frame buffer in the middle of a pass.
    */
   run(work: () => void, what: readonly Caster[] = this.casters): void {
-    const { r, gl, rig } = this, was = r.getRenderTarget(), clear = r.autoClear; rig.children.length = 1; for (const m of what) { let g = this.ghosts.get(m); if (!g) { g = Object.create(m, GHOST) as THREE.Mesh; this.ghosts.set(m, g); } rig.children.push(g); }
+    const { r, gl, rig } = this, was = r.getRenderTarget(), clear = r.autoClear; rig.children.length = 1; for (const m of what) { let g = this.ghosts.get(m); if (!g) { g = Object.create(m, GHOST) as THREE.Mesh; this.ghosts.set(m, g); } rig.children.push(g); for (const d of this.depths(m)) this.build.ask(m, d, this.none); }
     r.autoClear = false; r.setRenderTarget(this.none); this.work = work; r.render(rig, this.cam[0]); r.autoClear = clear; r.state.bindFramebuffer(gl.FRAMEBUFFER, null); r.setRenderTarget(was); }
 
   /** Draws meshes into a depth map, all casters unless told otherwise. Things smaller than `least` metres are left out. Only inside run(). */
@@ -101,6 +102,8 @@ export class Shadows {
       if (Array.isArray(m.material)) { for (const g of m.geometry.groups) { const mat = m.material[g.materialIndex ?? 0]; if (mat?.visible) this.one(cam, m, mat, g); } } else if (m.material.visible) this.one(cam, m, m.material, null);
     }
   }
+  /** What this mesh is drawn with, one per material. */
+  private depths(m: Caster): THREE.Material[] { return m.customDepthMaterial ? [m.customDepthMaterial] : Array.isArray(m.material) ? m.material.map((x) => this.depthOf(m, x)) : [this.depthOf(m, m.material)]; }
   private one(cam: THREE.OrthographicCamera, m: Caster, mat: THREE.Material, group: THREE.GeometryGroup | null): void {
     const d = m.customDepthMaterial ?? this.depthOf(m, mat), B = this.build; if (!B.impatient && (!B.ready(m, d, this.none) || (B.virgin(m, d, this.none) && this.firsts++ > 0))) { this.short = true; return; } B.fresh(m, d, this.none); (m.onBeforeShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group); this.r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup);
   }
@@ -111,7 +114,7 @@ export class Shadows {
   }
   /** Everything about the shadows of these meshes that would hold up a frame, done ahead of time. */
   *prime(what: readonly Caster[]): Work {
-    const all: [Caster, THREE.Material][] = []; for (const m of what) for (const mat of [m.material].flat()) all.push([m, m.customDepthMaterial ?? this.depthOf(m, mat)]);
+    const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));
     for (const [m, d] of all) { this.build.ask(m, d, this.none); yield; } while (!all.every(([m, d]) => this.build.ready(m, d, this.none))) yield pause(8);
     for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [Object.create(m, { frustumCulled: { value: false }, material: { value: Array.isArray(m.material) ? m.material[0] : m.material } }) as Caster]), [m]); }
   }
