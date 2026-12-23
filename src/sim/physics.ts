@@ -32,7 +32,7 @@ export function* crates(): Generator<void, void, void> {
 }
 
 // membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them; what floats or drowns ignores the ground.
-const G_GROUND = 0x0020ffff, G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_BUILDING = 0x0010ffff, NO_GROUND = ~0x20;
+const G_GROUND = 0x0020ffff, G_STATIC = 0x0001ffff, G_VEHICLE = 0x0002ffff, G_CHUNK = 0x0004fffb, G_ROCKET = 0x0008fff7, G_GHOST = 0x0008ffe7, G_ROLLING = 0x0002ffeb, G_BUILDING = 0x0010ffff, NO_GROUND = ~0x20;
 const MAX_ACTIVE = 340, MAX_CHUNKS = 200, CHUNKS_PER_TICK = 12;
 /** A column of a building, as far as anybody can bump into it. */
 interface Wall { mat: Material; S: StructureDef; column: number }
@@ -152,7 +152,7 @@ export class Physics {
     b.rb!.setAngularDamping(1.1); return b;
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
-  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = on ? G_GHOST : G_ROCKET; b.rb.collider(0).setCollisionGroups(b.groups); }
+  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = b === this.donut ? (on ? G_ROLLING : G_VEHICLE) : on ? G_GHOST : G_ROCKET; b.rb.collider(0).setCollisionGroups(b.groups); }
   /** Whoever hits it first decides where it goes: for a second after the ship did, nobody else has a say. */
   wakeDonut(vx: number, vy: number, vz: number, hit = false): void {
     const b = this.donut; if (!b || b.hidden || (!hit && b.rb && this.sim.step - b.kicked < 60)) return;
@@ -420,7 +420,7 @@ export class Physics {
     const D = this.sim.destruct, { cx, cy, cz, cs, info } = this.sim.st, S = this.sim.layout.structures, d = 6 + sp * SIM_DT * 2, x = b.pos[0] + dx * d, y = b.pos[1], z = b.pos[2] + dz * d, n = D.query(x, y, z, 8); let m = 0;
     for (let q = 0; q < n && m < 24; q++) { const c = D.hits[q]; if (cy[c] > y - 9 && S[cs[c]].style !== 'silo' && S[cs[c]].style !== 'deck') WHEELED[m++] = c; }
     if (!m) return; let k = 1;
-    for (let q = 0; q < m; q++) { const c = WHEELED[q]; if (!D.alive[c]) continue; const T = S[cs[c]]; k *= 1 - Math.min(0.1, 0.017 * T.hp * info[T.id].mass / 100); D.break(c, dx * sp * 0.5 + (cx[c] - x) * 1.5, 5, dz * sp * 0.5 + (cz[c] - z) * 1.5, 1.4, 'rocket'); }
+    for (let q = 0; q < m; q++) { const c = WHEELED[q]; if (!D.alive[c]) continue; const T = S[cs[c]]; k *= 1 - Math.min(0.03, 0.004 * T.hp * info[T.id].mass / 100); D.break(c, dx * sp * 0.5 + (cx[c] - x) * 1.5, 5, dz * sp * 0.5 + (cz[c] - z) * 1.5, 1.4, 'rocket'); }
     if (k < 1) { if (sp > 34) this.sim.emit({ t: 'slam', pos: [x, y, z], vel: [b.vel[0], b.vel[1], b.vel[2]], strength: Math.min(1, sp / 110) }); this.setVel(b, b.vel[0] * k, b.vel[1], b.vel[2] * k); }
   }
   /** Keep the donut upright and pointing where it is going: a good donut wants to roll. */
@@ -428,7 +428,7 @@ export class Physics {
     const v = b.vel, q = b.quat, sp = Math.sqrt(v[0] * v[0] + v[2] * v[2]);
     if (!b.rb || b.asleep) return;
     if (sp > 1) this.sim.donutRolled(sp * SIM_DT, sp, b);
-    if (sp < 3 || !b.rb) return;
+    if (sp < 3 || !b.rb) return; this.setGhost(b, sp > WHEEL);
     if (sp > WHEEL) this.wheel(b, v[0] / sp, v[2] / sp, sp);
     const ax = 2 * (q[0] * q[2] + q[3] * q[1]), ay = 2 * (q[1] * q[2] - q[3] * q[0]), az = 1 - 2 * (q[0] * q[0] + q[1] * q[1]); // axle = local Z
     let tx = -v[2] / sp, tz = v[0] / sp; if (tx * ax + tz * az < 0) { tx = -tx; tz = -tz; }

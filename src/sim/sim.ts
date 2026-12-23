@@ -36,7 +36,6 @@ export interface RecordingSim extends Sim {
   hash(): number;
 }
 
-export const defaultCity = (): CityLayout => layoutOf(1);
 /** A new run. (Callers from version 2 hand over a layout; it says nothing about where a run begins and is ignored.) */
 export const createSim = (start: Start | PlaceLayout = LAUNCH): RecordingSim => new RudSim('drop' in start ? start : LAUNCH);
 /** Fills every cache a place needs, in slices of 2 ms or less, so that arriving there costs next to nothing. */
@@ -415,7 +414,7 @@ export class RudSim implements RecordingSim {
     if (this.over) return; const S = this.silo; this.donutFast = speed > 14 && this.land.streets(b.pos[0], b.pos[2]) ? 1 : 0;
     if (S) {
       const dx = b.pos[0] - S.x, dz = b.pos[2] - S.z; if (dx * dx + dz * dz < 21 * 21 && b.pos[1] < 42) { this.launch('donut', S); return; } // it fits perfectly
-      const near = Math.sqrt(dx * dx + dz * dz); if (near < 100 && speed > 8 && b.pos[1] < 60) { const a = 42 * (1 - near / 100) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
+      const near = Math.sqrt(dx * dx + dz * dz); if (near < 170 && speed > 8 && b.pos[1] < 60) { const a = 60 * (1 - near / 170) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
     }
     const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
     if (n > was && n >= 3) this.bonus('b:donut', `Donut Distance: ${n * 10} m`, BONUS.donut * n * 10, b.pos[0], b.pos[1] + 10, b.pos[2], 'Current world record');
