@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import type { PlaceLayout } from '../../types.ts';
+import { once } from '../../boot/once.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
 import { KERB, lowDecks, Plots, wildY } from './height.ts';
@@ -53,16 +54,23 @@ void main() {
 export const terrainMaterial = (uniforms: Record<string, THREE.IUniform>, rest?: Partial<THREE.ShaderMaterialParameters>): THREE.ShaderMaterial => rudMaterial({ name: 'terrain', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms }, defines: layerDefines(), rest });
 
 const MAXV = 110000, MAXI = 420000, WALLV = 60000, WALLI = 150000;
-/** Buffers that are allocated once and written again for every place. */
+/** Buffers that the card has once and gets written again for every place. The page's own lists, nine megabytes, come with begin() and go when they have been passed on. */
 class Buffers {
-  readonly geo = new THREE.BufferGeometry(); readonly pos: Float32Array; readonly nor: Float32Array; readonly what: Float32Array; readonly idx: Uint32Array; v = 0; i = 0;
-  constructor(v: number, i: number) {
-    this.pos = new Float32Array(v * 3); this.nor = new Float32Array(v * 3); this.what = new Float32Array(v * 4); this.idx = new Uint32Array(i);
-    for (const [n, a, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['aWhat', this.what, 4]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(a, k)); this.geo.setIndex(new THREE.BufferAttribute(this.idx, 1)); this.geo.setDrawRange(0, 0); this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2400);
+  readonly geo = new THREE.BufferGeometry(); pos!: Float32Array; nor!: Float32Array; what!: Float32Array; idx!: Uint32Array; v = 0; i = 0;
+  constructor(private readonly maxV: number, private readonly maxI: number) {
+    for (const [n, k] of [['position', 3], ['normal', 3], ['aWhat', 4]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(maxV * k), k)); this.geo.setIndex(new THREE.BufferAttribute(new Uint32Array(maxI), 1)); this.geo.setDrawRange(0, 0); this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2400); once(this.geo);
+  }
+  private lend<T extends THREE.TypedArray>(a: { array: THREE.TypedArray }, make: () => T): T { if (!a.array.length) a.array = make(); return a.array as T; }
+  begin(): void {
+    this.v = this.i = 0; const at = (n: string, k: number): Float32Array => this.lend(this.geo.getAttribute(n) as THREE.BufferAttribute, () => new Float32Array(this.maxV * k));
+    this.pos = at('position', 3); this.nor = at('normal', 3); this.what = at('aWhat', 4); this.idx = this.lend(this.geo.index!, () => new Uint32Array(this.maxI));
   }
   put(x: number, y: number, z: number, nx: number, ny: number, nz: number, a = 0, b = 0, c = 0, part = 0): number { const k = this.v++, l = Math.hypot(nx, ny, nz) || 1; this.pos[k * 3] = x; this.pos[k * 3 + 1] = y; this.pos[k * 3 + 2] = z; this.nor[k * 3] = nx / l; this.nor[k * 3 + 1] = ny / l; this.nor[k * 3 + 2] = nz / l; this.what[k * 4] = a; this.what[k * 4 + 1] = b; this.what[k * 4 + 2] = c; this.what[k * 4 + 3] = part; return k; }
   tri(a: number, b: number, c: number): void { this.idx[this.i++] = a; this.idx[this.i++] = b; this.idx[this.i++] = c; }
-  done(): void { for (const n of ['position', 'normal', 'aWhat']) { const a = this.geo.getAttribute(n) as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.v * a.itemSize); a.needsUpdate = true; } const i = this.geo.index!; i.clearUpdateRanges(); i.addUpdateRange(0, this.i); i.needsUpdate = true; this.geo.setDrawRange(0, this.i); }
+  done(): void {
+    for (const n of ['position', 'normal', 'aWhat']) { const a = this.geo.getAttribute(n) as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.v * a.itemSize); a.needsUpdate = true; } const i = this.geo.index!; i.clearUpdateRanges(); i.addUpdateRange(0, this.i); i.needsUpdate = true; this.geo.setDrawRange(0, this.i);
+    this.pos = this.nor = this.what = new Float32Array(0); this.idx = new Uint32Array(0);
+  }
 }
 
 export class Terrain {
@@ -74,7 +82,7 @@ export class Terrain {
     this.land = new THREE.Mesh(this.L.geo, m); this.walls = new THREE.Mesh(this.W.geo, m); this.runways = new THREE.Mesh(this.R.geo, over); this.land.name = 'land terrain'; this.walls.name = 'land quays'; this.runways.name = 'land runways'; this.walls.castShadow = true;
   }
   *load(l: PlaceLayout): Generator<void> {
-    const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.v = L.i = W.v = W.i = R.v = R.i = 0;
+    const { L, W, R } = this, P = Plots.of(l), g = l.grid, H = landHalf(l.land) - 0.5, CELL = g.pitch / 4, i0 = Math.ceil((-H - g.x0) / CELL) - 1, j0 = Math.ceil((-H - g.z0) / CELL) - 1, ni = Math.floor((H - g.x0) / CELL) + 1 - i0, nj = Math.floor((H - g.z0) / CELL) + 1 - j0; L.begin(); W.begin(); R.begin();
     const X = (i: number) => Math.min(H, Math.max(-H, g.x0 + (i + i0) * CELL)), Z = (j: number) => Math.min(H, Math.max(-H, g.z0 + (j + j0) * CELL)), y = (x: number, z: number) => wildY(l, x, z);
     /** Kind of every cell: 0 nothing to draw, 1 coarse, 2 fine. */
     const sort = this.sort, node = this.node; sort.fill(0); node.fill(-1); this.wet = false; let hilly = 0;

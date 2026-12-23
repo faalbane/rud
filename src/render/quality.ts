@@ -31,6 +31,8 @@ export const PIPELINE: Record<QualityTier, PipelineSpec> = {
   ultra:  { megapixels: 8.3,  output: 8.3, msaa: 4, fxScale: 1,   shadowNear: 1, shadowFar: 2, mirror: 256, town: 1024 },
 };
 
+/** ?q=high in the address. Anything that is not a tier counts as nothing. */
+export const tierAsked = (): QualityTier | undefined => { const q = new URLSearchParams(location.search).get('q'); return TIER_ORDER.find((t) => t === q); };
 export const lowerTier = (t: QualityTier): QualityTier => TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(t) - 1)];
 
 export const isMobile = (): boolean =>
@@ -93,45 +95,85 @@ export function detectTier(): QualityTier {
   return tier;
 }
 
-/** Frames judged together, and what may pass between two verdicts without being looked at (new buffers take a moment). */
-const WINDOW = 40, SETTLE = 12;
 /**
- * Dynamic resolution. Judges the median of whole windows of frames, so a hitch (a shader, a garbage collection, a house being built) counts
+ * The rhythm of the display: how long the six fastest pictures in a row took, since the page was opened. Nothing ever comes faster than that. If not even the loading screen
+ * got more than thirty pictures a second, the browser is saving the battery (an iPhone in Low Power Mode does that to every web page), and 33 ms per picture say nothing about the graphics card.
+ */
+export const display = {
+  best: Infinity, heard: 0, last: new Float64Array(6).fill(1e3), playing: false,
+  tick(ms: number): void { this.last[this.heard++ % 6] = ms; let sum = 0; for (const v of this.last) sum += v; if (sum < this.best * 6) this.best = sum / 6; },
+  /** From the first line of the page until the game has pictures of its own to count. */
+  watch(): void { let then = 0; const until = performance.now() + 20000, f = (t: number) => { if (this.playing) return; if (then && t > then) this.tick(t - then); then = t; if (t < until) requestAnimationFrame(f); }; requestAnimationFrame(f); },
+};
+
+/**
+ * How long the card is busy with a picture, looked at from outside: every eighth time a mark goes behind the last command, and timers look whether it has been passed. Good to a few ms.
+ * A phone that saves its battery wakes timers every 30 ms only: such a look is worth nothing and does not count.
+ */
+export class CardClock {
+  /** ms of the last picture looked at; NaN = nothing new. */
+  private took = NaN; private mark: WebGLSync | null = null; private at = 0; private due = 0; private n = 0;
+  constructor(private readonly gl: WebGL2RenderingContext) {}
+  /** After the last command of a picture. */
+  end(): void { if (this.mark || ++this.n & 7) return; this.mark = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!this.mark) return; this.gl.flush(); this.at = this.due = performance.now(); this.wait(); }
+  take(): number { const t = this.took; this.took = NaN; return t; }
+  private wait(): void { this.due = performance.now() + 4; setTimeout(this.look, 4); }
+  private readonly look = (): void => {
+    const { gl, mark } = this, t = performance.now(); if (!mark) return; const done = gl.getSyncParameter(mark, gl.SYNC_STATUS) === gl.SIGNALED, blind = t - this.due > 9;
+    if (!done && !blind && t - this.at < 150) { this.wait(); return; } gl.deleteSync(mark); this.mark = null; if (!blind) this.took = t - this.at;
+  };
+}
+
+/** Pictures judged together: at least so many, over at least so many ms. And what may pass between two verdicts without being looked at (new buffers take a moment). */
+const WINDOW = 14, SPAN = 550, SETTLE = 12;
+/**
+ * Dynamic resolution. Judges whole windows of frames without their slowest, so a hitch (a shader, a garbage collection, a house being built) counts
  * for nothing, and a slow processor does not either. It goes down in small steps to a floor that still looks sharp, and only for as long as
- * that buys time: if the smallest picture takes as long as the full one, the card was never the problem (a 30 Hz battery saver, say) and all
- * the pixels come back for good.
+ * that buys time: if the smallest picture takes as long as the full one, all the pixels come back for good.
  */
 export class ResolutionGovernor {
   /** Share of the full resolution per axis. */
   scale = 1;
   /** The card is too slow even for the smallest picture: the game does without some effects from the next run on. */
   overloaded = false;
-  private floor = 0.8; private ms: number[] = []; private cpu: number[] = []; private skip = 0; private bad = 0; private good = 0; private late = 0; private done = false;
-  /** Median at full size when the trouble began. */
+  /** ms from picture to picture that are not our doing: the display, or a browser that saves the battery, takes no more. 0 = as many as we like. */
+  beat = 0;
+  private floor = 0.8; private ms: number[] = []; private cpu: number[] = []; private card: number[] = []; private span = 0; private skip = 0; private bad = 0; private good = 0; private late = 0; private vain = 0; private done = false;
+  /** ms per picture at full size when the trouble began. */
   private full = 0;
-  /** Good windows it takes to try one step up; doubles whenever that turned out to be a mistake. */
-  private patience = 10; private raised = 99;
-  constructor(private budgetMs: number) {}
-  reset(budgetMs = this.budgetMs): void { this.budgetMs = budgetMs; this.scale = 1; this.overloaded = this.done = false; this.patience = 10; this.raised = 99; this.pause(); }
+  /** Good windows it takes to try one step up if nobody knows how busy the card is; doubles whenever that turned out to be a mistake. */
+  private patience = 12; private raised = 99;
+  constructor(private budgetMs: number, private readonly rhythm: { best: number; heard: number } = display) {}
+  reset(budgetMs = this.budgetMs): void { this.budgetMs = budgetMs; this.scale = 1; this.overloaded = this.done = false; this.vain = 0; this.patience = 12; this.raised = 99; this.pause(); }
   /** Whatever was going on is over: begin a new window. */
-  pause(): void { this.ms.length = this.cpu.length = 0; this.skip = SETTLE; this.bad = this.good = this.late = 0; }
+  pause(): void { this.clear(); this.skip = SETTLE; this.bad = this.good = this.late = 0; }
+  private clear(): void { this.ms.length = this.cpu.length = this.card.length = this.span = 0; }
   /** The smallest share allowed for this window. */
   limit(floor: number): void { this.floor = Math.min(1, floor); if (this.scale < this.floor) this.scale = this.floor; }
-  /** Feed it raw frame intervals, and how much of each the game's own code took. Returns true when the scale changed. */
-  sample(ms: number, cpu = 0): boolean {
+  /** Feed it raw frame intervals, how much of each the game's own code took, and what the card needed if somebody has looked (else NaN). Returns true when the scale changed. */
+  sample(ms: number, cpu = 0, card = NaN): boolean {
     if (this.done || ms > 250) return false; if (this.skip > 0) { this.skip--; return false; }
-    this.ms.push(ms); this.cpu.push(cpu); if (this.ms.length < WINDOW) return false;
-    const took = median(this.ms), own = median(this.cpu), fine = took <= this.budgetMs * 1.18; this.ms.length = this.cpu.length = 0; this.raised++;
-    if (fine || own > took * 0.7) { this.bad = this.late = 0; if (!fine || this.scale === 1 || ++this.good < this.patience) return false; this.raised = 0; return this.to(this.scale / 0.92, 1); }
+    this.ms.push(ms); this.cpu.push(cpu); if (card > 0) this.card.push(card); if (this.ms.length < WINDOW || (this.span += ms) < SPAN) return false;
+    // `busy`: how long the card worked on one picture; NaN if there were too few looks. More than the interval means it had several in hand.
+    const took = usual(this.ms), own = median(this.cpu), busy = this.card.length > 1 ? Math.min(median(this.card), took) : NaN; this.clear(); this.raised++;
+    if (took < this.beat * 0.8) this.beat = 0;
+    if (took > this.budgetMs * 1.18 && (own + busy < this.budgetMs * 0.9 || (this.rhythm.heard > 60 && this.rhythm.best > took * 0.85 && !(busy > took * 0.9)))) this.beat = took; // nobody was at work half the time, or it has never been any faster: that is the display
+    const budget = Math.max(this.budgetMs, this.beat), fine = took <= budget * 1.18;
+    if (fine || own > took * 0.7) {
+      this.bad = this.late = 0; if (!fine || this.scale === 1) return false; const up = Math.min(1, this.scale / 0.92), room = busy * (up / this.scale) ** 2 < budget * 0.8;
+      if (++this.good < (room ? 2 : this.patience)) return false; this.raised = 0; return this.to(up, 1);
+    }
     // Slow, and not our own doing. Twice in a row, or it was just a bad moment.
-    this.good = 0; if (++this.bad < 2) return false; if (this.raised < 4) this.patience *= 2;
+    this.good = 0; if (++this.bad < 2) return false; if (this.raised < 8) this.patience *= 2;
     if (this.scale === 1) this.full = took;
-    if (this.scale > this.floor + 1e-3) return this.to(this.scale * Math.min(0.94, Math.max(0.84, Math.sqrt(this.budgetMs / took))), 1);
-    if (took > this.full * 0.93 && this.floor < 0.95) { this.done = true; return this.to(1, 0); }
-    if (took > this.budgetMs * 1.35 && ++this.late >= 3) this.overloaded = true; return false;
+    if (this.scale > this.floor + 1e-3) return this.to(this.scale * Math.min(0.94, Math.max(0.84, Math.sqrt(budget / took))), 1);
+    if (took > this.full * 0.93 && this.floor < 0.95) { if (busy > took * 0.7) this.overloaded = this.done = true; else { this.beat = took; this.done = ++this.vain > 1; } return this.to(1, 0); } // not the pixels. If the card is busy all the same, it is everything else
+    if (took > budget * 1.35 && ++this.late >= 6) this.overloaded = true; return false;
   }
   private to(scale: number, bad: number): boolean {
     this.scale = scale > 0.985 ? 1 : Math.max(this.floor, scale); this.bad = this.scale > this.floor + 1e-3 ? bad : 0; this.good = this.late = 0; this.skip = SETTLE; return true;
   }
 }
 const median = (a: readonly number[]): number => [...a].sort((x, y) => x - y)[a.length >> 1];
+/** The mean of all but the slowest tenth. (Not the median: two pictures in time and the third late, again and again, is what a card looks like that is a little too slow.) */
+const usual = (a: readonly number[]): number => { const b = [...a].sort((x, y) => x - y), n = Math.max(1, Math.floor(b.length * 0.9)); let s = 0; for (let i = 0; i < n; i++) s += b[i]; return s / n; };

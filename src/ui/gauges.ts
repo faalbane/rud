@@ -3,7 +3,7 @@ import { FAILSAFE } from '../config.ts';
 import type { SimView, Vec3 } from '../types.ts';
 import { commas } from './format.ts';
 import { CALM, GOLD, ICE, RED, TAU, cased, clamp, corners, easeOut, lerp, numeral, scrim, smooth, text, type Ctx, type Stage } from './ink.ts';
-import { slam } from './slam.ts';
+import { slam, slamWidth } from './slam.ts';
 
 const CALMING = ['Never mind.', 'Please remain calm, but faster.', 'Please remain calm.', 'Please hold.'];
 /** Mean distance to the Moon, km. */
@@ -46,20 +46,19 @@ export class Gauges {
     return y;
   }
 
-  /** The Moon's orbit, seen from the side by somebody who is supposed to be keeping an eye on it. (x, y) is the top right corner; room: what the number leaves free there, for the way out on a phone. */
-  moon(c: Ctx, st: Stage, sim: SimView, x1: number, y0: number, alpha: number, room = 0): void {
-    const m = sim.moonMeter ?? 0, { now, dt } = st; this.moonA += (alpha - this.moonA) * Math.min(1, dt * 5); if (this.moonA < 0.02) return; this.shown += (m - this.shown) * Math.min(1, dt * 3.2);
-    const k = st.tall ? st.p * 0.82 : clamp(st.u, st.small ? 0.68 : 0.72, 2.4), w = 236 * k, h = 172 * k, x0 = x1 - w, v = this.shown, hit = clamp(1 - (now - this.nudgeAt) / 0.9), jit = CALM ? 0 : hit * hit * 5 * k, col = v < 0.3 ? '#fff' : v < 0.65 ? GOLD : RED;
-    c.save(); c.globalAlpha *= this.moonA; c.translate(Math.sin(now * 80) * jit, Math.cos(now * 67) * jit); scrim(c, x0 + w / 2, y0 + h / 2, w * 0.95, 0.5, 0.78); st.take(x0 - 6, y0 - 4, w + 12, h + (room ? 24 * k : 0) + 10);
-    text(c, 'ORBITAL STABILITY', x1, y0 + 14 * k, Math.max(11, 13.5 * k), { w: 600, track: 0.16, align: 'right', a: 0.8 });
-    const pct = Math.max(0, Math.round((1 - v) * 100)), z = 40 * k, nw = numeral(c, String(pct), x1 - room - z * 0.52, y0 + 54 * k, z, 'right', col); text(c, '%', x1 - room, y0 + 54 * k, z * 0.45, { align: 'right', color: col });
-    text(c, v < 0.02 ? 'as usual' : v < 0.3 ? 'slightly off' : v < 0.65 ? 'wobbly' : v < 0.985 ? 'very wobbly' : 'not applicable', room ? x1 : x1 - nw - z * 0.8, y0 + (room ? 184 : 54) * k, Math.max(12, 15 * k), { align: 'right', a: 0.85 });
+  /** The Moon's orbit, seen from the side by somebody who is supposed to be keeping an eye on it. (x1, y0) is the top right corner. Returns the lower edge. */
+  moon(c: Ctx, st: Stage, sim: SimView, x1: number, y0: number, alpha: number): number {
+    const m = sim.moonMeter ?? 0, { now, dt, dpr } = st; this.moonA += (alpha - this.moonA) * Math.min(1, dt * 5); if (this.moonA < 0.02) return y0; this.shown += (m - this.shown) * Math.min(1, dt * 3.2);
+    const k = st.tall ? st.p * 0.78 : clamp(st.u, 0.68, 2.4), v = this.shown, hit = clamp(1 - (now - this.nudgeAt) / 0.9), jit = CALM ? 0 : hit * hit * 5 * k, col = v < 0.3 ? '#fff' : v < 0.65 ? GOLD : RED, z = Math.max(12, 16 * k), big = 40 * k, pct = `${Math.max(0, Math.round((1 - v) * 100))}%`, w = 204 * k, h = big + w * 0.36 + (v < 0.02 ? 0 : z * 1.5);
+    c.save(); c.globalAlpha *= this.moonA; c.translate(Math.sin(now * 80) * jit, Math.cos(now * 67) * jit); st.take(x1 - w - 6, y0 - 4, w + 12, h + 10);
+    slam(c, dpr, pct, x1, y0 + big * 0.82, big, v < 0.3 ? 'sign' : v < 0.65 ? 'gold' : 'alarm', { align: 'right', tabular: true }); const x = x1 - slamWidth(pct, { tabular: true }) * big - 9 * k;
+    slam(c, dpr, 'ORBITAL STABILITY', x, y0 + z * 0.94, z, 'sign', { weight: 700, align: 'right' }); text(c, v < 0.02 ? 'as usual' : v < 0.3 ? 'slightly off' : v < 0.65 ? 'wobbly' : v < 0.985 ? 'very wobbly' : 'not applicable', x, y0 + z * 2.05, z * 0.94, { align: 'right' });
     // Ellipse with the Earth in one focus; the Moon sits at the far end and the near end comes closer with every shove.
-    const ra = w * 0.47, rp = ra * Math.max(0.004, 1 - v) ** 1.35, A = (ra + rp) / 2, B = Math.sqrt(ra * rp) * 0.36, ex = x1 - ra - 10 * k, ey = y0 + 112 * k, cx = ex + ra - A;
-    c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 1; c.beginPath(); c.ellipse(ex, ey, ra, ra * 0.36, 0, 0, TAU); c.stroke(); c.beginPath(); c.ellipse(cx, ey, A, B, 0, 0, TAU); cased(c, col, 1.8);
-    c.fillStyle = ICE; c.beginPath(); c.arc(ex, ey, 9 * k, 0, TAU); c.fill(); c.fillStyle = 'rgba(5,10,22,.55)'; c.beginPath(); c.arc(ex - 3 * k, ey, 9 * k, 0, TAU); c.fill();
-    const wob = v > 0.02 && !CALM ? Math.sin(now * (3 + v * 9)) * v * 4 * k : 0; c.fillStyle = '#fff'; c.beginPath(); c.arc(ex + ra, ey + wob, 5.5 * k, 0, TAU); c.fill(); if (hit > 0) { c.strokeStyle = `rgba(255,255,255,${hit})`; c.lineWidth = 1.5; c.beginPath(); c.arc(ex + ra, ey, (6 + (1 - hit) * 26) * k, 0, TAU); c.stroke(); }
-    const far = Math.max(0, FAR * (rp / ra)); text(c, `closest approach ${commas(Math.round(far / 100) * 100)} km`, x1, y0 + 166 * k, Math.max(11.5, 13.5 * k), { align: 'right', a: 0.85, color: v < 0.65 ? '#fff' : '#ffb7a4' }); c.restore();
+    const ra = w * 0.46, rp = ra * Math.max(0.004, 1 - v) ** 1.35, A = (ra + rp) / 2, B = Math.sqrt(ra * rp) * 0.36, ex = x1 - ra - 8 * k, ey = y0 + big + w * 0.18, cx = ex + ra - A;
+    c.strokeStyle = 'rgba(255,255,255,.3)'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(ex, ey, ra, ra * 0.36, 0, 0, TAU); c.stroke(); c.beginPath(); c.ellipse(cx, ey, A, B, 0, 0, TAU); cased(c, col, 2.2);
+    c.fillStyle = 'rgba(3,11,28,.6)'; c.beginPath(); c.arc(ex, ey, 11 * k, 0, TAU); c.fill(); c.fillStyle = '#4fb4ff'; c.beginPath(); c.arc(ex, ey, 9 * k, 0, TAU); c.fill(); c.fillStyle = 'rgba(5,10,22,.5)'; c.beginPath(); c.arc(ex - 3 * k, ey, 9 * k, 0, TAU); c.fill();
+    const wob = v > 0.02 && !CALM ? Math.sin(now * (3 + v * 9)) * v * 4 * k : 0; c.fillStyle = 'rgba(3,11,28,.6)'; c.beginPath(); c.arc(ex + ra, ey + wob, 7.5 * k, 0, TAU); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(ex + ra, ey + wob, 5.5 * k, 0, TAU); c.fill(); if (hit > 0) { c.strokeStyle = `rgba(255,255,255,${hit})`; c.lineWidth = 1.5; c.beginPath(); c.arc(ex + ra, ey, (6 + (1 - hit) * 26) * k, 0, TAU); c.stroke(); }
+    if (v >= 0.02) { const far = Math.max(0, FAR * (rp / ra)); text(c, `comes as near as ${commas(Math.round(far / 100) * 100)} km`, x1, y0 + h, z * 0.94, { align: 'right', color: v < 0.65 ? '#fff' : '#ffb7a4' }); } c.restore(); return y0 + h + 8;
   }
 
   /** What you knocked out of orbit and has not come down yet: one tick per piece. x is the centre. */

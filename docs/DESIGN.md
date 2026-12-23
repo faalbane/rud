@@ -1,4 +1,4 @@
-# R.U.D. — Rapid Unscheduled Disassembly
+# R.U.D.: Rapid Unscheduled Disassembly
 
 **Pitch:** Burnout 3's Crash Mode, but the car is an orbital rocket and the junction is the real Earth. Fly free around the globe, dive on a real place, cause the
 most expensive accident in history, steer the burning wreck into more of it, and get an itemised **invoice**. Browser game, no login, made to be clipped and posted.
@@ -9,6 +9,7 @@ with invented names. No memorials, no aircraft into towers, no places of recent 
 
 ## One run
 1. **Home** is already the first scene of the flight: the ship over a sunlit Atlantic. LAUNCH lifts the title away; there is no loading between the two.
+   Then the ship waits: a run begins with the first touch of a control, not a moment earlier. The world breathes, the clock of the simulation stands at zero.
 2. **Free flight.** No rails, no corridor, nobody is forced down. A D turn, W S raise and lower the nose, space burns; the ship goes where the nose points. **Fuel is the
    only limit**: coasting is free and keeps its height, burning is not. Real places carry a beam of light and introduce themselves when the nose points at them. There are
    satellites to ram, fuel, multipliers, a very large ring ship with a docking port and ten tanks, and the Moon. When the tank runs dry the ship falls, slowly at first,
@@ -21,6 +22,11 @@ with invented names. No memorials, no aircraft into towers, no places of recent 
    traffic that brake too late. Two thirds of what hits something should come from things hitting things.
 6. **Tour** past the damage with floating price tags while the total counts up, then the **invoice** with the goal that was missed by how much. Retry works from the first
    contact on and is in the picture within 0.2 s, at the top of the same dive.
+
+7. **What leaves the house**: a link that holds the whole run (`#r=`), a picture (the crash, the number, the bill), a clip (20 s: HOW TO LAND A ROCKET, the crash, the
+   number and BEAT THIS). X takes no picture from a link, so the picture goes onto the clipboard or through the share sheet, and the post panel shows beforehand what will be said.
+   Most visitors arrive inside another app's browser, where no window opens and nothing can be downloaded (`boxed()` in `src/ui/share.ts`). Whoever follows a link sees the
+   crash first, and LAUNCH then leads to the same place.
 
 **Two leaderboards.** Dollars (overall and per place), and *Total Loss*: a handful of routes end the planet, and those are ranked by how fast it happened. The game says
 that they exist and nothing more. Please keep it that way in the interface, in share texts and here.
@@ -54,7 +60,7 @@ Rank titles by total: <$1M "Perfect Safety Record" · <$50M "Minor Anomaly" · <
 
 ## Performance
 - **Programs are dear, pixels are cheap.** Measured on Apple chips: building a surface shader takes 0.3 s in the driver's threads, its first draw stops the picture for 50 to
-  100 ms, once per target format and blend mode; a full-screen pass of the finished surface costs a millisecond. Hence few, short programs (about 35 in all, 12 for the first
+  100 ms, once per target format and blend mode; a full-screen pass of the finished surface costs a millisecond. Hence few, short programs (about 40 in all, 11 for the first
   scene), and no patched `MeshStandardMaterial`. `tools/lab` measures it.
 - Goals on a plain MacBook: something beautiful in 0.5 s, menu in 1 s, LAUNCH in 2 s, retry in 0.2 s, no frame above 50 ms in flight, 60 fps at 1.75 to 3.4 million pixels.
   At most 1.5 million triangles, 200 draw calls, 450 MB on the card, 1.5 MB transferred before LAUNCH. **No loading screens, disguised or not.**

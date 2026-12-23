@@ -4,6 +4,8 @@ import { clamp } from './math.ts';
 
 /** fx puts its own measure in here: 0 = a free view, 1 = nothing to see. Without it (the harness, a card that shows no smoke yet) the estimate below remembers where smoke has been made. */
 export const smoke: { thickness: ((a: THREE.Vector3, b: THREE.Vector3) => number) | null } = { thickness: null };
+/** The other way round: where the wreck is, and 0..1 whether the camera has it in the open. Fire and smoke are then drawn behind it, never over it (fx3/cloud.ts). */
+export const hero = { x: 0, y: 0, z: 0, k: 0 };
 
 const N = 96;
 export class Haze {

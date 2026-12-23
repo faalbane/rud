@@ -1,4 +1,4 @@
-# R.U.D. — Rapid Unscheduled Disassembly
+# R.U.D.: Rapid Unscheduled Disassembly
 
 **Crash a rocket. Get the invoice.** → **[faalbane.github.io/rud](https://faalbane.github.io/rud/)**
 
@@ -29,7 +29,7 @@ going to tell you what they are.
 - **The leaderboard flies your run again.** A submission is a name, a claimed score and your inputs, stored in a Firebase database that only accepts new
   entries ([rules](database.rules.json)). Every score is **re-simulated** before it ranks, in your browser within seconds, and again by a
   [GitHub Action](.github/workflows/board.yml) that publishes the checked list to the [`data`](../../tree/data) branch. Lying about your score means lying to physics.
-- **Clips are rendered, not recorded.** The exporter replays your crash frame by frame and encodes an MP4 in the browser.
+- **Clips are rendered, not recorded.** The exporter flies your crash again, frame by frame, with better cameras, and encodes an MP4 in the browser: 20 seconds, wide or tall, with sound.
 - **The Earth is the Earth.** Satellite pictures, relief, night lights and coastlines are real (see credits); places stand where they stand, with their own light. What is built on
   them is invented: generic architecture with invented names, assembled by code from the real street plan's proportions.
 - **Rendering** is three.js / WebGL2 with a small shading library of its own instead of a pile of patched standard materials, which is why it starts in a moment: the browser builds
@@ -40,7 +40,7 @@ going to tell you what they are.
 ## Privacy
 
 No account, no analytics, no cookies. Your settings, name and best score stay in your browser. Showing the leaderboard reads it from GitHub and Firebase,
-which see your IP address as any website does. Nothing about you or your run is sent unless you press submit. Submitting publishes the name you typed, your
+which see your IP address as any website does. Nothing about you or your run is sent unless you press *File it*. Filing publishes the name you typed, your
 replay and a random number that stands for your browser, where anyone can see them. To have an entry hidden, open an issue.
 
 ## Development
@@ -73,4 +73,4 @@ Sound: music, engines, signals and radio are our own. The ignition, the crash, t
 rubberduck, qubodup, EZduzziteh, GGBotNet, IgnasD, themightyglider, Joth, Kutejnikov, Spring Spring, StarNinjas, Thimras, TinyWorlds, AntumDeluge, Black Lodge Games, Cassie of Orbit Games,
 Cleyton Kauffman, Musheran, PWL, Rango Mango and Vinrax. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
 
-Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed; all 8 million were at a mandatory company picnic.
+Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed. Every last one of them was at a mandatory company picnic.
