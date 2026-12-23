@@ -30,7 +30,7 @@ void main() {
     vec4 v = projectionMatrix * viewMatrix * vec4(cameraPosition + d, 1.0); fade *= smoothstep(0.22, 0.62, length(v.xy / max(v.w, 0.1)) * 0.75); solid = 0.55; // the middle of the picture stays free
   } else {
     if (t < 0.0 || u >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float tt = max(t - s * i4.y, 0.0); p = at(tt); q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
+    float tt = max(t - s * i4.y * 0.75 * clamp(distance(at(t), cameraPosition) / 32.0, 0.12, 1.0), 0.0); p = at(tt); /* a shutter time, not a string: near the lens it crosses the picture in the same moment */ q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
     if (i4.z > 3.5) { solid = i4.z > 4.5 ? 0.42 : 0.8; fade *= smoothstep(0.03, 0.14, t); } // dirt comes out of the flash, it is no black star in the middle of it
     else if (i4.z > 1.5) { float f = h1(floor(t * (i4.z > 2.5 ? 18.0 : 26.0) + i4.w * 91.0) + i4.w * 777.0); fade *= i4.z > 2.5 ? pow(f, 18.0) * 6.0 + 0.03 : (u > 0.45 ? step(0.55, f) * 3.2 : 1.0); }
     else if (i4.z > 0.5) fade *= 0.65 + 0.35 * sin(t * 9.0 + i4.w * 50.0);
