@@ -19,7 +19,7 @@ export interface Host {
   readonly satelliteHit: Uint8Array; readonly spaceTaken: Uint8Array; readonly pickupTaken: Uint8Array; readonly airborneHit: Uint8Array; readonly visitorHit: Uint8Array;
   emit(e: SimEvent): void; setPhase(p: Phase): void; collect(p: PickupDef): void;
   /** x, y, z in the space rocket.pos is in at the moment. */
-  satelliteDown(i: number, x: number, y: number, z: number): void; airborneDown(i: number): void; visitorDown(i: number, x: number, y: number, z: number): void;
+  satelliteDown(i: number, x: number, y: number, z: number): void; airborneDown(i: number): void; visitorDown(i: number, x: number, y: number, z: number): void; boomTrail(x: number, y: number, z: number, mach: number, delay: number): void;
   /** Down from the globe: build the city of `place`, phase 'entry', event 'arrive'. */
   arrive(place: number, from: Vec3, to: Vec3, yaw: number): void; toTheMoon(): void;
   readonly debris: { begin(): void; approach(): void }; readonly destruct: { cellAt(x: number, y: number, z: number, r: number): number }; readonly phys: { vehicleAt(x: number, y: number, z: number, r: number): boolean };
