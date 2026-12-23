@@ -3,6 +3,7 @@
  * Anyone may add a run and nobody may change or remove one: database.rules.json in the repo root says so, and it is the only
  * guard on the server side. Whether a run really earns its score is found out by flying it again.
  */
+import { GAME } from '../config.ts';
 import { decodeReplay } from '../sim/replay.ts';
 import { DOOM_BASE, MAX_DOLLARS, plausible } from '../sim/score.ts';
 import { cleanName, MAX_CODE, SEASON, type Submission } from './protocol.ts';
@@ -33,8 +34,11 @@ export function parseRow(id: string, row: unknown): Submission | null {
   return { id, pub: r.p.slice(0, 32), name: cleanName(String(r.n ?? '')), score: r.s, at: Math.floor(Math.min(r.t, Date.now()) / 1000), code: r.c };
 }
 
+/** Nothing can be taken off the board again, so only the real site writes on the real one. Development, tests in a browser and copies of the game share v0. */
+export const boardFor = (host: string | undefined): string => (host === undefined || host === `${GAME.GITHUB_USER}.github.io` ? SEASON : 'v0');
+
 export function firebaseFeed(base: string, timeout = 6000): Feed {
-  const root = `${base.replace(/\/+$/, '')}/runs/${SEASON}`;
+  const root = `${base.replace(/\/+$/, '')}/runs/${boardFor(globalThis.location?.hostname)}`;
   const get = async (query: string, wait = timeout): Promise<Submission[]> => {
     const r = await fetch(`${root}.json?${query}`, { signal: AbortSignal.timeout(wait) }); if (!r.ok) throw new Error(`database: ${r.status}`);
     const rows = ((await r.json()) ?? {}) as Record<string, unknown>, out: Submission[] = [];

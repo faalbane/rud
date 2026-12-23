@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { GAME } from '../src/config.ts';
-import { firebaseFeed, parseRow, runId } from '../src/net/feed.ts';
+import { boardFor, firebaseFeed, parseRow, runId } from '../src/net/feed.ts';
 import { createLeaderboard } from '../src/net/leaderboard.ts';
 import { cleanName, isRude } from '../src/net/protocol.ts';
 import { encodeReplay } from '../src/sim/replay.ts';
@@ -27,6 +27,10 @@ test('names are cleaned for display, ordinary names survive', () => {
 test('the same inputs have one id, whoever puts their name on them', async () => {
   const mine = encodeReplay(run(5, 1000, 'ME')), stolen = encodeReplay(run(5, 999999, 'THIEF'));
   assert.notEqual(mine, stolen); assert.equal(await runId(mine), await runId(stolen)); assert.notEqual(await runId(mine), await runId(encodeReplay(run(6, 1000, 'ME'))));
+});
+
+test('only the real site and the referee use the real board', () => {
+  assert.equal(boardFor('faalbane.github.io'), `v${GAME.SIM_VERSION}`); assert.equal(boardFor(undefined), `v${GAME.SIM_VERSION}`); for (const h of ['localhost', '127.0.0.1', 'somebody.github.io', '']) assert.equal(boardFor(h), 'v0');
 });
 
 test('rows that do not look right are ignored', async () => {
