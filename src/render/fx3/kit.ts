@@ -74,7 +74,7 @@ export function makeKit(quality: Quality) {
       K.add(kind, x + X * l * jit * m, y + Math.abs(Y) * l * jit * m, z + Z * l * jit * m, X * v, Y * v, Z * v, rnd(life0, life1), width * (0.45 + 0.95 * h), trail * rnd(0.7, 1.5), grav, drag, a[0] * c, a[1] * c, a[2] * c, e[0] * c, e[1] * c, e[2] * c, delay);
     }
   };
-  const sparks = (n: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, spread: number, v: number, life: number, width = 0.12, jit = 0): void => spray(SPARK, n, x, y, z, dx, dy, dz, spread, v * 0.12, v, life * 0.15, life, width * 0.5, 0.075, GRAVITY, 1.1, [13, 5, 0.9], [7, 1.2, 0.12], 0, jit);
+  const sparks = (n: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, spread: number, v: number, life: number, width = 0.12, jit = 0): void => spray(SPARK, n, x, y, z, dx, dy, dz, spread, v * 0.12, v, life * 0.15, life, width * 0.5, 0.075, GRAVITY, 1.1, [13, 6.8, 1.5], [7, 1.8, 0.2], 0, jit);
   const glitter = (n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, v: number, life: number, width = 0.1, delay = 0): void => spray(GLINT, n, x, y, z, vx * 0.02, vy * 0.02 + 0.3, vz * 0.02, 0.75, v * 0.15, v, life * 0.4, life, width * 0.7, 0.012, GRAVITY, 0.5, [7, 6.5, 6], [5, 5.6, 6.6], delay);
   const embers = (n: number, x: number, y: number, z: number, r: number, life: number): void => { for (let i = Math.round(n * st.q); i > 0; i--) K.add(EMBER, x + rnd(-r, r) * 0.6, y + rnd(0, r * 0.4), z + rnd(-r, r) * 0.6, rnd(-r, r), rnd(2, r * 1.2), rnd(-r, r), rnd(life * 0.3, life), rnd(0.04, 0.09), 0.10, rnd(-2.4, 1.5), 0.7, 20, 6, 1, 6, 1, 0.1, rnd(0, 0.4)); };
   const drops = (n: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, spread: number, v: number, life: number, width = 0.14, jit = 0): void => spray(DROP, n, x, y, z, dx, dy, dz, spread, v * 0.2, v, life * 0.5, life, width, 0.06, GRAVITY, 0.4, [0.9, 0.95, 1], [0.8, 0.9, 1], 0, jit);
@@ -90,7 +90,7 @@ export function makeKit(quality: Quality) {
       case CHAIR: return [0.62, 1.0, 0.62]; case SCREEN: return [0.58, 0.46, 0.22]; case DESK: return [1.5, 0.74, 0.75]; case SHELF: return [0.9, 1.7, 0.36]; default: return [r, r * rnd(0.6, 0.9), r * rnd(0.7, 1)];
     }
   };
-  const PAINT: Record<number, readonly RGB[]> = { [CHAIR]: [[0.045, 0.05, 0.06], [0.16, 0.04, 0.035], [0.04, 0.07, 0.14]], [SCREEN]: [[0.04, 0.04, 0.045]], [DESK]: [[0.40, 0.28, 0.17], [0.42, 0.41, 0.39], [0.24, 0.14, 0.08]], [SHELF]: [[0.42, 0.41, 0.39], [0.36, 0.25, 0.15]], [BLINDS]: [[0.44, 0.43, 0.40]], [FRAME]: [[0.42, 0.42, 0.41], [0.07, 0.07, 0.075]] };
+  const PAINT: Record<number, readonly RGB[]> = { [CHAIR]: [[0.045, 0.05, 0.06], [0.16, 0.04, 0.035], [0.04, 0.07, 0.14]], [SCREEN]: [[0.04, 0.04, 0.045]], [DESK]: [[0.36, 0.25, 0.15], [0.33, 0.32, 0.31], [0.24, 0.14, 0.08]], [SHELF]: [[0.24, 0.25, 0.24], [0.32, 0.22, 0.13]], [BLINDS]: [[0.44, 0.43, 0.40]], [FRAME]: [[0.42, 0.42, 0.41], [0.07, 0.07, 0.075]] };
   /** Hard pieces, r0..r1 = size in metres. Every small one brings three more along, so four in five are smaller than 0.6 m; the large ones drag dust behind them and kick some up where they land. */
   const rubble = (n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, jit: number, r0: number, r1: number, kinds: readonly number[], c: RGB, at = 3): void => {
     for (n = take(n); n > 0; n--) {
