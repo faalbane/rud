@@ -1,7 +1,8 @@
 /** A crash without the flight before it: for tests, balance and pictures. Whatever is hit, the crash core cannot tell the difference. */
 import type { Vec3 } from '../types.ts';
 import { dcos, dsin, quatYPR } from './dmath.ts';
-import { RudSim } from './sim.ts';
+import { crates } from './physics.ts';
+import { prepare, RudSim } from './sim.ts';
 import { copy3, copy4 } from './vec.ts';
 
 /** Down onto `at` (y = where the nose touches if nothing is in the way), yaw 0 = towards -z, pitch in radians (negative = down). */
@@ -21,3 +22,12 @@ export function dive(d: Dive): RudSim {
 }
 /** From the middle of the ship to its tip. */
 const NOSE = 12;
+/**
+ * The crash before the first crash. Browsers compile code when it is used often enough, and first use would be the moment of impact: four times slower than any crash after it.
+ * So let one happen where nobody sees it, a tick per slice (1 to 8 ms, a few longer ones at the start). Needs initPhysics(). Leaves nothing behind.
+ */
+export function* rehearse(place = 1): Generator<void, void, void> {
+  yield* crates(); yield; yield* prepare(place); yield; const s = dive({ place, at: [0, 30, 0], yaw: 0.6, pitch: -0.65, fuel: 1 }); yield;
+  for (let k = 0; k < 260 && s.settledStep < 0; k++) { s.tick({ sx: k % 90 < 30 ? 7 : 0, sy: k % 90 > 60 ? 7 : 0, burn: false, boom: k % 50 === 0 && s.boomReady }); if (k === 60) s.boomOf = 1; s.drain(); if (k % 40 === 0) s.hash(); yield; }
+  s.free();
+}

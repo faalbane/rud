@@ -17,7 +17,7 @@ test('the crash clock: fifteen seconds of the player, slow at first, slow while 
   while (s.sinceImpact < 24) s.tick(idle); assert.ok(s.crashSeconds > 1.9 && s.crashSeconds < 2.4, String(s.crashSeconds)); // 0.35 s of the world take two
   const run = (sx: number) => { const c = s.crashSeconds, n = s.step; while (s.crashSeconds < c + 1.5) s.tick({ ...idle, sx }); return (s.step - n) / 60 / 1.5; };
   assert.ok(Math.max(run(0), run(0)) > 0.7); run(7); // a tower that goes just then may take the best moment for itself
-  const slow = run(7); assert.ok(slow > 0.3 && slow < 0.37, String(slow));
+  const slow = run(7); assert.ok(Math.abs(slow - CRASH.STEER_SLOW) < 0.03, String(slow));
   let n = 0; while (s.settledStep < 0 && n++ < 3000) s.tick({ ...idle, sx: 3 }); assert.ok(s.crashSeconds >= CRASH.SECONDS && s.crashSeconds <= CRASH.SECONDS + CRASH.GRACE + 0.3, String(s.crashSeconds)); assert.equal(s.crashLeft, -1); s.free();
 });
 test('same place, same line, same hands: the same crash, bit for bit, whatever happened before it', () => {

@@ -4,12 +4,14 @@ import type { PlaceLayout, SimView } from '../../types.ts';
 import { VEHICLES } from '../../sim/catalog.ts';
 import { laneX } from '../../sim/city.ts';
 import { clamp } from './math.ts';
+import { crowns } from './trees.ts';
 
 /** x, z, cos, sin of the yaw, half width, half length, bottom, top, 1 = a tree: nothing moves it out of the way, and it does not come at you. */
 const W = 9, MOST = 1400;
 export class Street {
   private a = new Float64Array(W * MOST); /** Boxes in the list. */ n = 0;
   private put(x: number, z: number, c: number, s: number, hx: number, hz: number, lo: number, hi: number, tree = 0): void { if (this.n >= MOST) return; const A = this.a, k = this.n++ * W; A[k] = x; A[k + 1] = z; A[k + 2] = c; A[k + 3] = s; A[k + 4] = hx; A[k + 5] = hz; A[k + 6] = lo; A[k + 7] = hi; A[k + 8] = tree; }
+  private crown = (x: number, z: number, r: number, lo: number, hi: number): void => this.put(x, z, 1, 0, r, r, lo, hi, 1);
   /** Everything within R metres. except = body that is the subject of the picture. */
   survey(L: PlaceLayout, sim: SimView, x: number, z: number, R: number, except = -1): void {
     this.n = 0; const near = (a: number, b: number) => Math.abs(a - x) < R && Math.abs(b - z) < R;
@@ -18,7 +20,7 @@ export class Street {
       const hy = flat ? b.hy + (1 - l) * b.hz : Math.max(b.hy, b.hz); this.put(b.pos[0], b.pos[2], flat ? fz / l : 1, flat ? fx / l : 0, flat ? b.hx : big * 0.7, flat ? b.hz : big * 0.7, b.pos[1] - hy, b.pos[1] + hy);
     }
     for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const m = v.mode ? laneX(v, sim.time) : 0, vx = v.mode && v.axis === 0 ? m : v.x, vz = v.mode && v.axis === 2 ? m : v.z; if (near(vx, vz)) { const s = VEHICLES[v.type]; this.put(vx, vz, Math.cos(v.yaw), Math.sin(v.yaw), s.w / 2, s.l / 2, v.y, v.y + s.h); } }
-    for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm', r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
+    const grown = crowns(L, x, z, R, this.crown); for (const p of L.props) if (!sim.propGone[p.id] && near(p.x, p.z)) { const tree = p.type === 'tree' || p.type === 'palm'; if (tree && grown) continue; const r = tree ? 2.4 * p.scale : 0.35; this.put(p.x, p.z, 1, 0, r, r, p.y + (tree ? 2.2 * p.scale : 0), p.y + (tree ? 8 * p.scale : p.type === 'lamp' || p.type === 'signal' ? 8.6 : p.type === 'billboardpost' ? 9 : 2.6), tree ? 1 : 0); }
   }
   /** Top of whatever contains the point, everything grown by m; -Infinity = free air. */
   top(x: number, y: number, z: number, m: number): number {

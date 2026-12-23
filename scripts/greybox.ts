@@ -7,6 +7,7 @@ import { VEHICLES } from '../src/sim/catalog.ts';
 import { cellCenter, laneX } from '../src/sim/city.ts';
 import { lunarHeight } from '../src/sim/moon.ts';
 import { heightAt, shoreAt } from '../src/sim/places/land.ts';
+import { crowns } from '../src/render/director/trees.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
 import { toLevel } from '../src/sim/globe.ts';
 import type { SimEvent, SimView, Vec3 } from '../src/types.ts';
@@ -53,7 +54,8 @@ export class Grey {
       } }
     for (const k of sim.clusters) { if (k.done) continue; const s = L.structures[k.struct]; q.fromArray(k.quat).multiply(new THREE.Quaternion().setFromAxisAngle(Y, s.yaw)); const Q = new THREE.Quaternion().fromArray(k.quat); for (const g of k.cells) { if (!sim.cellAlive[g]) continue; cellCenter(s, g - s.cell0, at); this.c.set(at[0] - k.origin[0], at[1] - k.origin[1], at[2] - k.origin[2]).applyQuaternion(Q); this.box(this.c.x + k.pos[0], this.c.y + k.pos[1], this.c.z + k.pos[2], s.sx / 2, s.sy / 2, s.sz / 2, q, [186, 120, 96], true); } }
     for (const v of L.vehicles) if (!sim.vehicleAwake[v.id]) { const m = v.mode ? laneX(v, sim.time) : 0, x = v.mode && v.axis === 0 ? m : v.x, y = v.y, z = v.mode && v.axis === 2 ? m : v.z; if (Math.hypot(x - E.x, z - E.z) < 700) this.car(x, y + VEHICLES[v.type].h / 2, z, q.setFromAxisAngle(Y, v.yaw), VEHICLES[v.type], v.color); }
-    q.identity(); for (const p of L.props) { if (sim.propGone[p.id] || Math.hypot(p.x - E.x, p.z - E.z) > 260) continue; if (p.type === 'tree' || p.type === 'palm') { this.box(p.x, p.y + 1.5 * p.scale, p.z, 0.2, 1.5 * p.scale, 0.2, q, [90, 70, 50]); this.box(p.x, p.y + 5 * p.scale, p.z, 1.9 * p.scale, 2.4 * p.scale, 1.9 * p.scale, q, [84, 122, 62]); } else if (p.type === 'lamp' || p.type === 'signal') this.box(p.x, p.y + 4, p.z, 0.12, 4, 0.12, q, [70, 74, 78]); else this.box(p.x, p.y + 0.6, p.z, 0.4, 0.6, 0.4, q, [170, 80, 60]); }
+    q.identity(); const grown = crowns(L, E.x, E.z, 260, (x, z, r, lo, hi) => { this.box(x, lo / 2, z, 0.2, lo / 2, 0.2, q, [90, 70, 50]); this.box(x, (lo + hi) / 2, z, r, (hi - lo) / 2, r, q, [84, 122, 62]); });
+    for (const p of L.props) { if (sim.propGone[p.id] || Math.hypot(p.x - E.x, p.z - E.z) > 260) continue; if (p.type === 'tree' || p.type === 'palm') { if (grown) continue; this.box(p.x, p.y + 1.5 * p.scale, p.z, 0.2, 1.5 * p.scale, 0.2, q, [90, 70, 50]); this.box(p.x, p.y + 5 * p.scale, p.z, 1.9 * p.scale, 2.4 * p.scale, 1.9 * p.scale, q, [84, 122, 62]); } else if (p.type === 'lamp' || p.type === 'signal') this.box(p.x, p.y + 4, p.z, 0.12, 4, 0.12, q, [70, 74, 78]); else this.box(p.x, p.y + 0.6, p.z, 0.4, 0.6, 0.4, q, [170, 80, 60]); }
   }
   /** Everything that rolls and flies about; the ring ship as a hoop. */
   private loose(sim: SimView): void {

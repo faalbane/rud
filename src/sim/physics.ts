@@ -15,19 +15,20 @@ import { copy3, copy4, len3, segDist2 } from './vec.ts';
 
 let R: typeof Rapier;
 let ready: Promise<void> | null = null;
-/** Loads the WASM physics engine once. */
+/** Loads the WASM physics engine once; if the line was dead, the next call tries again. */
 export function initPhysics(): Promise<void> {
-  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }));
+  return (ready ??= import('@dimforge/rapier3d-deterministic-compat').then(async (m) => { const mod = ((m as unknown as { default?: typeof Rapier }).default ?? m); await mod.init(); R = mod; }).catch((e) => { ready = null; throw e; }));
 }
 export const physicsReady = () => R !== undefined;
-/** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. */
-export function rehearsePhysics(): void {
+/** Browsers compile the engine piece by piece, at first use, and first use would be the moment of impact. So let a few crates fall first, where nobody sees them. (dive.ts rehearse() does this and more, in slices.) */
+export function rehearsePhysics(): void { for (const g = crates(); !g.next().done; ); }
+export function* crates(): Generator<void, void, void> {
   const w = new R.World({ x: 0, y: -GRAVITY, z: 0 }), D = R.ColliderDesc; w.createCollider(D.heightfield(4, 4, new Float32Array(25), { x: 60, y: 1, z: 60 })); w.createCollider(D.cuboid(2, 3, 2).setTranslation(4, 3, 0));
   for (let i = 0; i < 40; i++) {
     const b = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation((i % 5) * 1.6 - 3, 1 + Math.floor(i / 5) * 1.5, (i % 3) - 1).setLinvel(i % 7, -30, 0).setCcdEnabled(i % 4 === 0));
     w.createCollider(i % 3 ? D.cuboid(0.7, 0.5, 0.9) : i % 2 ? D.cylinder(0.6, 0.5) : D.roundCylinder(0.5, 0.4, 0.1), b);
   }
-  for (let i = 0; i < 30; i++) w.step(); w.free();
+  for (let i = 0; i < 30; i++) { yield; w.step(); } w.free();
 }
 
 // membership << 16 | filter. Chunks ignore each other (cheap); a fast wreck ignores building colliders because plough() already breaks them; what floats or drowns ignores the ground.
@@ -51,7 +52,7 @@ export class Body implements BodyState {
   /** Angular velocity now and after the previous step; how much of its weight something is carrying; tyres on the road. */
   wx = 0; wy = 0; wz = 0; ox = 0; oy = 0; oz = 0; load = 1; grip = false;
   /** Moved by traffic.ts, not by the engine, for as long as somebody is driving. */ driver: Driver | null = null;
-  /** The front of an articulated truck, a body of its own that is not in the list; bend = the angle between the two, + = nose to the left, hinge HITCH behind the bumper. */ cab: Body | null = null; bend = 0;
+  /** The front of an articulated truck, a body of its own that is not in the list; bend = the angle between the two, + = nose to the left, hinge HITCH behind the bumper. */ cab: Body | null = null; bend = 0; /** And the other way round: what this is the front of. */ truck: Body | null = null;
   /** For the invoice: what became of it. */ how = ''; /** Steps the wheels stay locked. */ locked = false;
   constructor(public id: number, public kind: BodyKind, public ref: number, public mass: number, public hx: number, public hy: number, public hz: number, x: number, y: number, z: number, q: Quat) {
     this.pos = [x, y, z]; this.prev = [x, y, z]; this.quat = [q[0], q[1], q[2], q[3]]; this.prevQuat = [q[0], q[1], q[2], q[3]]; this.vel = [0, 0, 0];
@@ -110,7 +111,7 @@ export class Physics {
   solid(b: Body): Body {
     if (b.rb || b.hidden || !b.spec) return b; b.driver = null; const s = b.spec, v = b.vel; this.spawn(b, boxes(R, s), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE, b.pos[1] > 6); b.rb!.setAngularDamping(0.25);
     if (articulated(s.type)) {
-      const c = (b.cab = new Body(0, 'vehicle', b.ref, s.mass * 0.32, b.hx, b.hy * 0.86, CAB / 2, b.pos[0], b.pos[1], b.pos[2], b.quat)), z = CAB / 2 - s.l / 2, q = b.quat; c.spec = { ...s, type: 'boxtruck', l: CAB, h: s.h * 0.86, mass: c.mass };
+      const c = (b.cab = new Body(0, 'vehicle', b.ref, s.mass * 0.32, b.hx, b.hy * 0.86, CAB / 2, b.pos[0], b.pos[1], b.pos[2], b.quat)), z = CAB / 2 - s.l / 2, q = b.quat; c.truck = b; c.spec = { ...s, type: 'boxtruck', l: CAB, h: s.h * 0.86, mass: c.mass };
       c.pos[0] += 2 * q[1] * q[3] * z; c.pos[1] -= s.h * 0.07; c.pos[2] += (1 - 2 * q[1] * q[1]) * z; copy3(c.prev, c.pos); this.spawn(c, boxes(R, c.spec), v[0], v[1], v[2], 0, 0, 0, G_VEHICLE);
       const y = -s.h * 0.2, J = this.world.createImpulseJoint(R.JointData.revolute({ x: 0, y, z: HITCH - s.l / 2 }, { x: 0, y: y + s.h * 0.07, z: HITCH - CAB / 2 }, { x: 0, y: 1, z: 0 }), b.rb!, c.rb!, true) as Rapier.RevoluteImpulseJoint; J.setLimits(-1.6, 1.6); J.setContactsEnabled(false);
     }
@@ -253,7 +254,7 @@ export class Physics {
     const dx = b.pos[0] - x, dz = b.pos[2] - z, q = b.quat, c = 2 * (q[0] * q[2] + q[3] * q[1]), n = 1 - 2 * (q[0] * q[0] + q[1] * q[1]), par = Math.min(1, Math.abs(c * lx + n * lz)), per = Math.sqrt(1 - par * par), gap = 0.25 + (Math.abs(b.vel[0]) + Math.abs(b.vel[2])) * SIM_DT * 1.5;
     return Math.abs(dx * lx + dz * lz) < s.l / 2 + b.hz * par + b.hx * per + gap && Math.abs(dx * lz - dz * lx) < s.w / 2 + b.hx * par + b.hz * per + gap;
   }
-  private retire(b: Body): void { if (b.cab?.rb) this.world.removeRigidBody(b.cab.rb); b.cab = null; if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.driver = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
+  private retire(b: Body): void { const c = b.cab; if (c?.rb) this.world.removeRigidBody(c.rb); if (c) { c.rb = null; c.hidden = true; } b.cab = null; if (b.rb) this.world.removeRigidBody(b.rb); b.rb = null; b.driver = null; b.hidden = true; b.asleep = true; copy3(b.prev, b.pos); b.vel[0] = b.vel[1] = b.vel[2] = 0; }
   /** Over water there is nothing to stand on. */
   private sink(b: Body, sp: number): void {
     if (!b.afloat) { b.afloat = true; b.groups &= NO_GROUND; for (const o of [b, b.cab]) if (o?.rb) for (let k = o.rb.numColliders() - 1; k >= 0; k--) o.rb.collider(k).setCollisionGroups(b.groups); } if (b.pos[1] > WATER_Y) return;
@@ -262,7 +263,7 @@ export class Physics {
   }
   /** part: the body that felt it, if that is only the front of b. */
   private crashed(b: Body, dx: number, dy: number, dz: number, dv: number, part: Body = b): void {
-    const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body ? o : null, wall = body ? null : (o as Wall | null), om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';
+    const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body && (o.truck ?? o) !== b ? o.truck ?? o : null, wall = o instanceof Body ? null : o, om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';
     let ram = false;
     if (car) {
       let k = HURT[om]; if (body) k *= 1 + Math.min(0.7, body.mass / b.mass * 0.08);
@@ -352,13 +353,13 @@ export class Physics {
     if (!b.spec) return; if (s > 9) strip(b, this.sim.rng, Math.min(0.7, s * 0.022)); this.damage(b, power * f * 2, s * b.mass, 'blast');
   }
   /** A fast wreck ploughs along a segment: everything in the way is a bowling pin. Returns tonnes hit. */
-  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number): number {
+  bowl(ax: number, ay: number, az: number, bx: number, by: number, bz: number, vx: number, vy: number, vz: number, r: number, steered: boolean): number {
     const sim = this.sim, L = this.st.layout, V = L.vehicles, t = sim.time, sp = len3(vx, vy, vz) + 0.01, rng = sim.rng; let mass = 0;
     if (Math.min(ay, by) < 48) for (let i = 0; i < V.length; i++) {
       const c = this.car[i], d = V[i], s = this.specs[i]; let x: number, y: number, z: number, a = 0;
       if (c) { if (c.hidden || sim.step - c.kicked < 25) continue; x = c.pos[0]; y = c.pos[1]; z = c.pos[2]; } else { a = d.mode ? laneX(d, t) : 0; x = d.mode && d.axis === 0 ? a : d.x; z = d.mode && d.axis === 2 ? a : d.z; y = d.y + s.h / 2; }
       const q = r + s.w * 0.5 + s.l * 0.22, h = segDist2(x, y, z, ax, ay, az, bx, by, bz); if (h > q * q || (!c && d.mode === 1 && inTunnel(L, d, a))) continue;
-      const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
+      if (steered) sim.onPurpose(i, x, z); const b = this.wake(i, 0, 0, 0, 0, 0, 0), side = (x - ax) * -vz + (z - az) * vx > 0 ? 1 : -1, k = Math.min(0.42 * sp, 62) / (0.8 + s.mass * 0.035) / sp * rng.range(0.6, 1.1), l = rng.range(6, 20) * side / sp;
       this.push(b, vx * k - vz * l, Math.abs(vy) * 0.1 + rng.range(5, 17), vz * k + vx * l, 6); b.kicked = sim.step; mass += s.mass; const hard = Math.min(28, sp * 0.3); blow(b, vx / sp * hard, 0, vz / sp * hard, hard, 1, rng); if (sp > 14) this.total(b, sp * s.mass, 'wreck'); else this.damage(b, sp / 14, sp * s.mass, 'wreck');
     }
     const P = L.props; if (Math.min(ay, by) < 9) for (let i = 0; i < P.length; i++) { const p = P[i]; if (!this.propGone[i] && Math.abs(p.x - ax) < 40 && Math.abs(p.z - az) < 40 && segDist2(p.x, p.y + 2, p.z, ax, ay, az, bx, by, bz) < (r + 1.5) * (r + 1.5)) this.knock(i, vx * 0.35, 9, vz * 0.35); }
