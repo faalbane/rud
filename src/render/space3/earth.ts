@@ -69,23 +69,24 @@ void main() {
   vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.03;
 
   // ── the ground: colour, shore, relief ──
-  vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a;
-  if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); seen = max(seen, a); texel = mix(texel, 0.8, a); }
-  if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen = max(seen, a); texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen = max(seen, a); texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen = max(seen, a); texel = mix(texel, 0.02, a); }
+  vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
+  if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); }
+  if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.02, a); }
   float land = g.a;
-  if (cover <= 0.0) { if (uCity >= 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
+  if (cover <= 0.0) { if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uCity * 2.0 - 1.0) discard; gl_FragColor = vec4(mix(space(D, c, px), rudSky(d), uCity), 1.0); return; }
 
   float mu = dot(n, uSun), cv = max(-dot(n, D), 0.0); vec3 E = normalize(vec3(n.z, 1e-5, -n.x)), N = cross(n, E), flat_ = normalize(uSun - n * mu + 1e-5);
-  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; float lum = dot(g.rgb, vec3(0.25, 0.6, 0.15));
+  vec3 wp = cameraPosition + d * (T * uEye.w); float rim = smoothstep(1500.0, 2300.0, max(abs(wp.x), abs(wp.z))); // inside its square the town has a ground of its own, which ends in exactly this colour
+  vec2 slope = (facts.rg * 2.0 - 1.0) * (1.0 - 0.65 * seen); float steep = length(slope), km, night = smoothstep(0.03, -0.10, mu); vec3 alb = vec3(0.0), lamps = vec3(0.0), wave = vec3(0.5), relief = n; vec3 g0 = g.rgb; float lum = dot(g0, vec3(0.25, 0.6, 0.15));
   if (land > 0.0) {
-    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
-    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
+    vec4 t = cubeTile(tLand, n, nx, ny, E, vec2(-1.0, 6.0), km); float need = smoothstep(-0.5, 2.0, log2(texel / max(km, 1e-4))) * mix(1.0, rim, uCity), sand = smoothstep(0.07, 0.17, lum) * smoothstep(1.12, 0.92, g.g / max(g.r, 1e-3)), rock = smoothstep(0.10, 0.42, steep) * (1.0 - 0.5 * sand), wood = (1.0 - rock) * (1.0 - sand) * smoothstep(0.075, 0.03, lum), field = max(1.0 - rock - sand - wood, 0.0);
+    g.rgb = mix(g.rgb, vec3(lum) * vec3(1.10, 1.0, 0.78), 0.22 * (1.0 - uCity)); float v = dot(t, vec4(field, wood, sand, rock) / max(field + wood + sand + rock, 1e-3)) * 3.984 - 2.0; alb = rudAlbedo(g.rgb * exp2(v * need * 1.15 * (1.0 - 0.6 * smoothstep(0.4, 0.65, lum)))); relief = normalize(n + (E * (slope.x + v * need * 0.10 * rock) + N * slope.y) * 0.62);
     if (night > 0.0) { float l = facts.b * facts.b; lamps = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.80, 0.55), smoothstep(0.1, 0.8, l)) * l * (0.35 + 1.3 * smoothstep(0.35, 0.75, t.r + 0.25 * l)) * 1.5 * night; }
   }
   vec3 sea = vec3(0.0); float foil = 0.0, fres = 0.0; vec3 up = n;
   if (land < 1.0) {
     float deep = facts.a, shelf = smoothstep(0.55, 0.14, deep), warm = smoothstep(0.62, 0.36, abs(n.y)); vec4 b = cubeTile(tBillow, n, nx, ny, E, vec2(-1.0, 6.0), km); wave = b.rgb; float shoal = pow(smoothstep(0.125, 0.0, deep + (b.r - 0.5) * 0.05), 1.6) * (0.55 + 0.9 * (b.r - 0.2));
-    sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea = mix(sea, g.rgb * 1.6, seen * 0.55); sea = mix(sea, vec3(0.010, 0.030, 0.040), uCity * 0.8);
+    sea = mix(mix(vec3(0.0028, 0.0115, 0.0320), vec3(0.0055, 0.0250, 0.0420), shelf), mix(vec3(0.0100, 0.0330, 0.0400), vec3(0.0300, 0.1250, 0.1400), warm), shoal); sea *= 0.72 + 0.56 * textureLod(tBillow, n.xz * 2.1 + n.y, 3.0).r; sea = sea * (1.0 - 0.55 * seen) + (g0 - base * (1.0 - seen)) * 0.9; sea = mix(sea, vec3(0.010, 0.030, 0.040), uCity * 0.8);
     float ice = smoothstep(0.972, 0.984, abs(n.y) + (b.r - 0.5) * 0.02) * (n.y > 0.0 ? 1.0 : 0.0); sea = mix(sea, vec3(0.55, 0.62, 0.68), ice); // the Arctic in December
     up = normalize(n + (E * (b.g - 0.5) + N * (b.b - 0.5)) * 0.10); vec3 H = normalize(uSun - D); float nh = max(dot(up, H), 1e-3), t2 = (1.0 - nh * nh) / (nh * nh), rough = 0.020 + 0.022 * b.r, w = min(exp(-t2 / rough) / (PI * rough) / (4.0 * max(cv, 0.10) * nh * nh * nh * nh), 40.0);
     fres = 0.02 + 0.98 * pow(1.0 - max(cv, 0.0), 5.0) * 0.55; foil = (0.02 + 0.98 * pow(1.0 - max(dot(H, -D), 0.0), 5.0)) * w * smoothstep(-0.02, 0.10, mu) * (1.0 - ice);
@@ -100,17 +101,17 @@ void main() {
     vec4 air = airSeen(D, c); vec3 S = air.rgb * uSunE, thru = exp(-TAU * airMass(cv) * uEye.z); col = col * thru + S;
     if (over) { // ── clouds: the map says where, the tile says what they look like ──
       float map = textureGrad(tCloud, cu, cx, cy).r, v = map - thin, z; if (v > 0.012) {
-        vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.53) * 0.80 * thinly, body = smoothstep(0.02, 0.80, r); // a thin deck comes apart into lumps, a thick one stays whole
-        float mc = dot(m, uSun), low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.95 * (0.40 + 0.60 * thinly); // what stands between here and the sun
+        vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.52) * 1.05 * thinly, body = smoothstep(0.05, 0.70, r); // a thin deck comes apart into lumps, a thick one stays whole
+        float mc = dot(m, uSun), low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.55 * (0.40 + 0.60 * thinly); // what stands between here and the sun
         float lit = clamp(mc - wall * (0.30 + 0.70 * low) * smoothstep(-0.05, 0.12, mc), 0.0, 1.12); vec3 cs = exp(-TAU * 0.22 * airMass(mc + 0.055)) * smoothstep(-0.066, -0.02, mc) * uSunE;
-        vec3 white = 0.90 * (cs * lit / PI * (0.74 + 0.36 * body) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, mc)); float slant = 1.0 / max(-dot(m, D), 0.06);
+        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, mc)); float slant = 1.0 / max(-dot(m, D), 0.06);
         white = white * exp(-TAU * 0.28 * airMass(-dot(m, D))) + S * mix(0.34, 0.85, smoothstep(3.0, 14.0, slant)); col = mix(col, white, 1.0 - pow(1.0 - body, 1.35 * sqrt(min(slant, 4.0))));
       }
     }
   }
   if (uCity > 0.0) { // ── seen from the town: the light and the haze of the town (rudShade without shadows) ──
-    vec3 wp = cameraPosition + d * (T * uEye.w), r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
-    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); col = mix(col, far_, uCity);
+    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 sun = uSunColor * max(uSunDir.y, 0.0), ground = alb * (sun + uSkyUp) * 0.3183099 + lamps * uAir.z, water = sea * (sun + uSkyUp) * 0.3183099 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - cv, 5.0) * 0.6) + foil * uSunColor;
+    vec3 far_ = rudFog(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
   gl_FragColor = vec4(col, 1.0);

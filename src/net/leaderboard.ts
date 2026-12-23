@@ -1,3 +1,4 @@
+import { peek } from '../boot/link.ts';
 import { GAME } from '../config.ts';
 import { isDoom } from '../sim/score.ts';
 import type { Leaderboard } from '../contracts.ts';
@@ -6,8 +7,12 @@ import { firebaseFeed, runId, type Feed } from './feed.ts';
 import { copyFinder } from './copies.ts';
 import { cleanName, type Submission } from './protocol.ts';
 
+/** Where a run came down: the referee knows, until then its own header says so. */
+export const landed = (e: { code: string; where?: number }): number => e.where ?? peek(e.code)?.place ?? 0;
+/** What the screens get: rows without a code can be looked up when somebody wants to see them. */
+export interface FullBoard extends Leaderboard { code(id: string): Promise<string | null>; }
 /** Written to the repo's `data` branch by .github/workflows/board.yml after re-simulating every entry. */
-export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** Ids of runs that did not earn what they claimed. */ bad?: string[]; /** Taken off by moderation.json. */ hide?: { runs: string[]; names: string[]; players: string[] }; }
+export interface BoardFile { v: number; updated: number; top: BoardEntry[]; doom: BoardEntry[]; recent: BoardEntry[]; /** The best that came down at a place, by its number. Only the first few have their code, the rest is asked for by id. */ places?: Record<string, BoardEntry[]>; /** Ids of runs that did not earn what they claimed. */ bad?: string[]; /** Taken off by moderation.json. */ hide?: { runs: string[]; names: string[]; players: string[] }; }
 
 const RAW = `https://raw.githubusercontent.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}/data/board.json`;
 const MIRROR = `https://cdn.jsdelivr.net/gh/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}@data/board.json`;
@@ -26,7 +31,7 @@ export interface LeaderboardOptions { feed?: Feed | null; sources?: string[]; ve
 /** late: nobody got round to it. */
 type Verify = (code: string) => Promise<{ ok: boolean; score: number; place: string; late?: boolean }>;
 
-export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
+export function createLeaderboard(o: LeaderboardOptions = {}): FullBoard {
   const feed = o.feed !== undefined ? o.feed : GAME.DB_URL ? firebaseFeed(GAME.DB_URL) : null, sources = o.sources ?? [RAW, MIRROR];
   const verify = o.verify ?? workerVerify();
   let file: Promise<BoardFile> | null = null, fileAt = 0, fresh: Promise<Submission[]> | null = null, freshAt = 0, seenTo = 0, listed = false, answered = false;
@@ -80,40 +85,42 @@ export function createLeaderboard(o: LeaderboardOptions = {}): Leaderboard {
     })());
   };
 
-  const entry = (s: Submission, verified: boolean, place?: string): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified, place, pub: s.pub });
+  const entry = (s: Submission, verified: boolean, place?: string): BoardEntry => ({ id: s.id, name: s.name, score: s.score, at: s.at, code: s.code, verified, place, where: landed(s), pub: s.pub });
   const merge = (lists: BoardEntry[][]): BoardEntry[] => {
     const mine = new Set(own().map((e) => e.id)), by = new Map<string, BoardEntry>(), codes = new Set<string>();
     for (const l of lists) for (const e of l) { if (by.has(e.id) || codes.has(e.code)) continue; codes.add(e.code); by.set(e.id, { ...e, name: cleanName(e.name), mine: e.mine || mine.has(e.id) }); }
     return [...by.values()];
   };
 
-  /** One class of the board: the referee's list + fresh runs re-simulated right here + the player's own. */
-  const ranked = async (doom: boolean, limit: number): Promise<BoardEntry[]> => {
-    const [f, p] = await Promise.all([snapshot(), pending()]), list = doom ? f.doom : f.top;
+  /** One class of the board, or one place of it: the referee's list + fresh runs re-simulated right here + the player's own. */
+  const ranked = async (doom: boolean, limit: number, at = 0): Promise<BoardEntry[]> => {
+    const here = (e: { code: string; score: number; where?: number }) => isDoom(e.score) === doom && (!at || landed(e) === at);
+    const [f, p] = await Promise.all([snapshot(), pending()]), list = at ? f.places?.[at] ?? f.top.filter(here) : doom ? f.doom : f.top;
     const cut = list.length >= limit ? list[limit - 1].score : 0, good: BoardEntry[] = [], bold: Submission[] = [], fair = (s: Submission) => { const c = checked.get(s.id); if (c?.ok && !finder.source(s, [...list, ...p])) good.push(entry(s, true, c.place)); };
     // Only a run that would make the list is worth flying here; the rest wait for the referee. In turns the boldest claim and the oldest one, so that fakes cannot crowd out the honest.
-    for (const s of p) if (isDoom(s.score) === doom && s.score > cut) { if (checked.has(s.id)) fair(s); else bold.push(s); }
+    for (const s of p) if (here(s) && s.score > cut) { if (checked.has(s.id)) fair(s); else bold.push(s); }
     const old = [...bold], turns = new Set<Submission>(); bold.sort((a, b) => b.score - a.score); old.forEach((s, i) => { turns.add(bold[i]); turns.add(s); });
     for (const s of [...turns].slice(0, Math.min(VERIFY_MAX, VERIFY_ALL - flights))) {
       if (!checked.has(s.id)) await check(s); fair(s);
     }
-    const mine = own().filter((e) => isDoom(e.score) === doom); if (!listed && !answered && !mine.length) throw new Error('nobody answered'); // not the same as an empty board
+    const mine = own().filter(here); if (!listed && !answered && !mine.length) throw new Error('nobody answered'); // not the same as an empty board
     // One place per player, like the referee does it.
     const me = player(), rows = merge([list, good, mine.map((e) => ({ ...e, pub: me }))]).sort((a, b) => b.score - a.score || a.at - b.at), who = new Set<string>();
     return rows.filter((e) => { const k = `${e.pub ?? e.id}|${e.name}`; return !who.has(k) && who.add(k); }).slice(0, limit);
   };
 
-  const api: Leaderboard = {
+  const api: FullBoard = {
     top: (limit = SHOWN) => ranked(false, limit),
     doom: (limit = SHOWN) => ranked(true, limit),
-    at: async (place, limit = 25) => (await ranked(false, 200)).filter((e) => (e.where ?? 1) === place).slice(0, limit),
+    at: (place, limit = 25) => ranked(false, limit, place),
+    code: async (id) => { for (const e of own()) if (e.id === id) return e.code; return feed ? feed.one(id) : null; },
     async recent(limit = 50) {
       const [f, p] = await Promise.all([snapshot(), pending()]); if (!listed && !answered && !own().length) throw new Error('nobody answered');
       return merge([f.recent, p.filter((s) => checked.get(s.id)?.ok !== false).map((s) => entry(s, checked.get(s.id)?.ok ?? false, checked.get(s.id)?.place)), own()]).sort((a, b) => b.at - a.at).slice(0, limit);
     },
     async submit(r: Replay, code: string) {
       const name = cleanName(r.name), id = await runId(code).catch(() => 'local-' + Date.now());
-      const runs = [{ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, mine: true } as BoardEntry, ...own().filter((e) => e.id !== id && e.code !== code)];
+      const runs = [{ id, name, score: r.score, at: Math.floor(Date.now() / 1000), code, verified: false, mine: true, where: r.place } as BoardEntry, ...own().filter((e) => e.id !== id && e.code !== code)];
       store.set(RUNS, runs.sort((a, b) => b.score - a.score).slice(0, KEEP_OWN));
       const { ok } = feed ? await feed.add({ name, score: r.score, code, player: player() }) : { ok: false };
       if (ok) store.set(RUNS, own().map((e) => (e.id === id ? { ...e, verified: true } : e)));

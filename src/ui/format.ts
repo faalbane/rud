@@ -21,6 +21,12 @@ export function moneyWords(n: number): string {
 export const MEDALS = ['', 'bronze', 'silver', 'gold'] as const;
 /** The next goal of a place and what is still missing, or null with gold in hand. */
 export const nextGoal = (total: number, medals: readonly number[]): { tier: 1 | 2 | 3; missing: number } | null => { const i = medals.findIndex((m) => m > total); return i < 0 ? null : { tier: (i + 1) as 1 | 2 | 3, missing: medals[i] - total }; };
+/** Where an amount stands on the line of goals, 0 to 1. The medals keep the same distance whatever they cost, so there is always a stretch left to fill, and above gold there is always room for more. */
+const NOTCH = [0, 0.3, 0.6, 0.9];
+export function goalShare(v: number, medals: readonly number[]): number {
+  for (let i = 0; i < 3; i++) { const from = i ? medals[i - 1] : 0, to = medals[i]; if (v < to) return NOTCH[i] + ((NOTCH[i + 1] - NOTCH[i]) * Math.max(0, v - from)) / (to - from || 1); }
+  return NOTCH[3] + (1 - NOTCH[3]) * (1 - medals[2] / (v || 1));
+}
 /** What a score reads as: dollars, or for a run that ended the planet, how long the planet lasted. */
 export const tally = (score: number): string => (isDoom(score) ? formatDoom(score) : money(score));
 /** How far apart two scores are, in words that fit after "by". */

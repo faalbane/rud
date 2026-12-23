@@ -18,9 +18,10 @@ import { layoutOf, PLACES } from '/src/sim/places/index.ts';
 import { spaceLayout } from '/src/sim/places/space.ts';
 import { SOON } from '/src/render/space3/places.ts';
 import { homePose } from '/src/render/director.ts';
+import { Backlog, Warmer } from '/src/boot/warm.ts';
 
 const Q = new URLSearchParams(location.search), T0 = performance.now(), DEG = Math.PI / 180, R = GLOBE.R, DEFS = [...PLACES, ...SOON], E = new Engine(document.getElementById('gl'), Q.get('q') ?? 'medium'), camera = E.camera, KEYS = new Set();
-E.setSize(innerWidth, innerHeight, 1); camera.near = 0.3; camera.far = 60000; const space = await createSpace({ renderer: E.renderer, quality: E.quality }); space.eager = !Q.has('fly'); E.add(space); console.log(`[space] first picture's maps after ${Math.round(performance.now() - T0)} ms`);
+E.setSize(innerWidth, innerHeight, 1); camera.near = 0.3; camera.far = 60000; const space = await createSpace({ renderer: E.renderer, quality: E.quality }); space.eager = !Q.has('fly'); E.add(space); if (Q.has('warm')) { const work = new Backlog(E.renderer.getContext()), warm = new Warmer(E, work); window.warm = warm; await work.add('space', 0, warm.ask(space.object, 'space')); await work.add('space', 0, warm.ready(space.object, 'space')); console.log(JSON.stringify(warm.built)); } console.log(`[space] first picture's maps after ${Math.round(performance.now() - T0)} ms`);
 const defOf = (id) => DEFS.find((d) => d.id === id || d.n === id), layouts = new Map(), layout = (n) => { if (!layouts.has(n)) layouts.set(n, { ...layoutOf(1), def: { ...PLACES[0], ...defOf(n) } }); return layouts.get(n); };
 const ship = new THREE.Mesh(new THREE.CapsuleGeometry(1.4, 20, 6, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.35, metalness: 0.4 })); ship.visible = Q.get('ship') !== '0'; E.add({ object: new THREE.Group().add(ship), update() {} });
 

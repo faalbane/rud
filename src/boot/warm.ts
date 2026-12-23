@@ -21,11 +21,16 @@ export type Step = void | Promise<unknown> | 'card' | 'program';
 export type Work = Generator<Step, void, unknown>;
 /** blank: nobody sees a picture yet, or nobody is looking. menu, flight, dive, crash: what the player is doing. still: tour and invoice. */
 export type Pace = 'blank' | 'menu' | 'flight' | 'dive' | 'crash' | 'still';
-/** Main thread per frame, pause between two first draws (both ms), and what may be worked on: ranks up to this one, and of those that may be drawn for the first time (nobody flies through a hitch for a Moon he may never see). */
-const PACES: Record<Pace, { ms: number; gap: number; rank: number; first: number }> = {
-  blank: { ms: 10, gap: 0, rank: 99, first: 99 }, menu: { ms: 7, gap: 20, rank: 99, first: 99 }, flight: { ms: 2.5, gap: 450, rank: 99, first: 9 },
-  dive: { ms: 8, gap: 100, rank: 9, first: 9 }, crash: { ms: 1.5, gap: 200, rank: 9, first: 9 }, still: { ms: 5, gap: 60, rank: 99, first: 99 },
+/**
+ * least, most: ms of the main thread per frame; in between, whatever the game itself leaves free of a sixtieth of a second. gap: pause between two first draws, ms.
+ * rank: what may be worked on, up to this one; first: and of those, what may be drawn for the first time (nobody flies through a hitch for a Moon he may never see).
+ */
+const PACES: Record<Pace, { least: number; most: number; gap: number; rank: number; first: number }> = {
+  blank: { least: 10, most: 10, gap: 0, rank: 99, first: 99 }, menu: { least: 4, most: 8, gap: 20, rank: 99, first: 99 }, flight: { least: 2, most: 6, gap: 450, rank: 99, first: 9 },
+  dive: { least: 3, most: 8, gap: 100, rank: 9, first: 9 }, crash: { least: 1, most: 3, gap: 200, rank: 9, first: 9 }, still: { least: 3, most: 7, gap: 60, rank: 99, first: 99 },
 };
+/** What a frame may cost the main thread, all in all: the browser wants a few of the 16.7 ms for itself. */
+const FRAME = 11;
 /** Seconds before the ship arrives by which everything should have been drawn once. */
 const SPARE = 0.8;
 /** A wedged driver must not strand the player. */
@@ -59,16 +64,16 @@ export class Backlog {
     const done = new Promise<void>((ok, bad) => { this.jobs.push({ name, rank, seq: this.seq++, work, asleep: false, next: undefined, oops: null, ok, bad }); });
     this.jobs.sort((a, b) => a.rank - b.rank || a.seq - b.seq); this.kick(); return done;
   }
-  /** Once per frame, after it has been drawn. */
-  tick(): void { this.spent = 0; this.did = ''; if (this.pace_ !== 'blank' && this.jobs.length) { const t = performance.now(); this.slice(); this.spent = performance.now() - t; } }
+  /** Once per frame, after it has been drawn, which took the main thread `own` ms. */
+  tick(own: number): void { this.spent = 0; this.did = ''; if (this.pace_ !== 'blank' && this.jobs.length) { const t = performance.now(), P = PACES[this.pace_]; this.slice(Math.max(P.least, Math.min(P.most, FRAME - own))); this.spent = performance.now() - t; } }
 
   /** Nobody draws frames: turn by turn, as fast as the page allows. */
   private kick(): void { if (!this.pumping && this.pace_ === 'blank') { this.pumping = true; void this.pump(); } }
-  private async pump(): Promise<void> { while (this.pace_ === 'blank' && this.jobs.length) { const did = this.slice(); await (did ? turn() : pause(document.hidden ? 60 : 2)); } this.pumping = false; }
+  private async pump(): Promise<void> { while (this.pace_ === 'blank' && this.jobs.length) { const did = this.slice(PACES.blank.most); await (did ? turn() : pause(document.hidden ? 60 : 2)); } this.pumping = false; }
 
-  private slice(): boolean {
-    let { ms, gap } = PACES[this.pace_]; const { rank, first } = PACES[this.pace_], from = performance.now(); let did = false; this.look();
-    if (this.pace_ === 'flight' && this.due < 60) { gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left()))); if (this.due < 6) ms = 5; }
+  private slice(ms: number): boolean {
+    const { rank, first } = PACES[this.pace_], from = performance.now(); let { gap } = PACES[this.pace_], did = false; this.look();
+    if (this.pace_ === 'flight' && this.due < 60) gap = Math.max(50, Math.min(gap, ((this.due - SPARE) * 1000) / Math.max(1, this.left())));
     do { const j = this.jobs.find((x) => !x.asleep && x.rank <= (x.next === 'program' ? first : rank) && this.may(x.next, gap)); if (!j) break; did = true; this.step(j); } while (performance.now() - from < ms);
     return did;
   }

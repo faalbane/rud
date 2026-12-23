@@ -41,7 +41,7 @@ const FILES = import.meta.glob(['./space3/index.ts', './ship/index.ts', './fx3/i
 /** File, factory, its turn (ranks up to 9 belong to the place somebody is falling towards), whether it is filled with a place, and whether it is only seen there. */
 const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number, local: boolean, city: boolean]> = {
   space: ['./space3/index.ts', 'createSpace', 0, false, false], ship: ['./ship/index.ts', 'createShip', 0, false, false], fx: ['./fx3/index.ts', 'createFx', 2, true, false],
-  land: ['./land/index.ts', 'createLand', 3, true, true], sky: ['./sky/index.ts', 'createSky', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
+  sky: ['./sky/index.ts', 'createSky', 3, true, true], land: ['./land/index.ts', 'createLand', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
 };
 const LENS = 1, DUSK = 9, EXTRA = 20;
 /** Docking happens in orbit, whatever the simulation calls it. */
@@ -57,7 +57,7 @@ export class Stage {
   stranded = false;
 
   /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
-  constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false, private only: readonly string[] | null = null) {
+  constructor(canvas: HTMLCanvasElement, tier: QualityTier, private off = false, private only: readonly string[] | null = null) {
     const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off); this.work.left = () => this.warm.pending; E.eager = E.build.impatient = off;
     this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], local: SLOTS[slot][3], city: SLOTS[slot][4], m: null, made: null, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
   }
@@ -80,9 +80,11 @@ export class Stage {
   }
   /** A module that cannot take a place (lame) is left out of the picture there; trying it again and again would only stop the page. */
   private fill(p: Part): Promise<void> {
-    return (p.filling ??= this.work.add(p.slot, p.rank, this.filling(p)).then(() => { p.lame = 0; }, (e: unknown) => { p.lame = this.want; console.error(`[stage] ${p.slot} cannot take place ${this.want}`, e); })
+    if (this.off && !p.filling) { p.lame = 0; try { const all = this.filling(p); while (!all.next().done); } catch (e) { this.refuse(p, e); } return Promise.resolve(); } // a still picture has all the time in the world
+    return (p.filling ??= this.work.add(p.slot, p.rank, this.filling(p)).then(() => { p.lame = 0; }, (e: unknown) => this.refuse(p, e))
       .finally(() => { p.filling = null; if (p.local && p.place !== this.want && p.lame !== this.want) void this.fill(p); else if (this.ready > 0 && this.settled !== this.want) { this.settled = this.want; void this.work.add('light of the streets', DUSK, this.dusk(this.want)); } }));
   }
+  private refuse(p: Part, e: unknown): void { p.lame = this.want; console.error(`[stage] ${p.slot} cannot take place ${this.want}`, e); }
   private settled = -1;
   /** What the light has to work out for a town, under the sun that will be shining there and not the one over the globe. */
   private *dusk(n: number): Work {
@@ -135,7 +137,8 @@ export class Stage {
     if (this.moon) { const on = w === 'moon' && !gone; this.moon.object.visible = on; if (on) this.turn(this.moon, f, events); }
   }
   private turn(m: { onEvents?(e: readonly SimEvent[], f: FrameCtx): void; update(f: FrameCtx): void }, f: FrameCtx, events: readonly SimEvent[]): void { if (events.length) m.onEvents?.(events, f); m.update(f); }
-  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' : w === 'city' && p.place === f.sim.place; }
+  /** A place opens with its sky: a town under black space would be the only thing worse than none. */
+  private shows(p: Part, f: FrameCtx, w: World): boolean { return p.slot === 'ship' ? true : p.slot === 'space' ? w === 'orbit' || (w === 'city' && f.phase === 'entry') : p.slot === 'fx' ? w !== 'moon' : w === 'city' && p.place === f.sim.place && (p.slot === 'sky' || !this.parts.sky.m || this.parts.sky.place === p.place); }
 
   /** The hour goes with the place: the globe has its own light, which becomes that of the place while the ship falls through the air. The Moon brings its own sun. */
   private lighten(f: FrameCtx, w: World): void {
