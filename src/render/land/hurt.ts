@@ -1,6 +1,6 @@
 /**
  * What the crash leaves on the ground. Every mark is one entry in a list (soot, dust, glass, crater, furrow, tyre, scrape); four maps of 1024 texels, 64 to 1,728 m
- * wide, are painted from that list around the action. The marks are combined with MAX, so their order does not matter and a map that has moved shows
+ * wide, are painted from that list around the action (512 on phones). The marks are combined with MAX, so their order does not matter and a map that has moved shows
  * exactly the same picture: nothing pops. A fifth, small map holds what is liquid, and is painted anew while it spreads or burns.
  */
 import * as THREE from 'three';
@@ -11,7 +11,7 @@ import { hash } from './height.ts';
 import { FILTER_GLSL, HURT } from './surface.ts';
 
 const MARK = { scorch: 0, dust: 1, glass: 2, crater: 3, furrow: 4, tyre: 5, scrape: 6, rubble: 7, burnt: 8, fuel: 9, water: 10 } as const;
-const T = 1024, BIG = 1024, MAX = 4096, WET = 512, WETS = 48;
+const BIG = 1024, MAX = 4096, WET = 512, WETS = 48;
 
 const VERTEX = /* glsl */ `
 attribute vec4 aA, aB; uniform vec4 uWin; varying vec2 vQ, vP; flat varying vec4 vA, vB;
@@ -52,13 +52,14 @@ class Marks {
 }
 
 export class Hurt {
-  readonly uniforms = { tHurt: { value: null as THREE.Texture | null }, uHurt: { value: HURT.map((w) => new THREE.Vector4(0, 0, 1 / w, w / T)) }, uHurts: { value: 0 }, tWet: { value: null as THREE.Texture | null }, uWet: { value: new THREE.Vector4(0, 0, 1 / 192, 0) }, uFire: { value: new THREE.Vector3() } };
+  readonly uniforms = { tHurt: { value: null as THREE.Texture | null }, uHurt: { value: HURT.map((w) => new THREE.Vector4(0, 0, 1 / w, 0)) }, uHurts: { value: 0 }, tWet: { value: null as THREE.Texture | null }, uWet: { value: new THREE.Vector4(0, 0, 1 / 192, 0) }, uFire: { value: new THREE.Vector3() } };
   /** Keeps the painter's program in the list of what has to be built. */ readonly keep: THREE.Object3D;
-  private readonly maps = new THREE.WebGLArrayRenderTarget(T, T, HURT.length, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false }); private readonly wet = new THREE.WebGLRenderTarget(WET, WET, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
+  private readonly maps: THREE.WebGLArrayRenderTarget; private readonly wet = new THREE.WebGLRenderTarget(WET, WET, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly win = { value: new THREE.Vector4() }; private readonly all: Marks; private readonly fresh: Marks; private readonly wets: Marks; private readonly scene = new THREE.Scene(); private readonly eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly dir = new THREE.Vector3(); private readonly clear = new THREE.Color();
   /** Entries: 0..BIG for what matters, the rest a ring for tyre marks. */ private big = 0; private small = 0; private shown = 0; private added = 0;
   private readonly full = [true, true, true, true]; private wasWet = false; private readonly cells = new Uint16Array(512); private readonly trail = new Float32Array(4096 * 2); private readonly ids = new Int32Array(4096); private readonly plough = new Float32Array([1e9, 0]); private readonly spouts: number[] = []; private readonly lastHit = new Map<number, number>();
-  constructor(tNoise: THREE.Texture) {
+  constructor(tNoise: THREE.Texture, small = false) {
+    const T = small ? 512 : 1024; this.maps = new THREE.WebGLArrayRenderTarget(T, T, HURT.length, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false }); HURT.forEach((w, i) => { this.uniforms.uHurt.value[i].w = w / T; });
     const m = new THREE.ShaderMaterial({ name: 'hurt', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { tNoise: { value: tNoise }, uWin: this.win }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false });
     this.all = new Marks(MAX, m); this.fresh = new Marks(512, m); this.wets = new Marks(WETS, m); this.scene.add(this.all.mesh, this.fresh.mesh, this.wets.mesh); this.scene.matrixWorldAutoUpdate = false; this.keep = new THREE.Mesh(this.all.mesh.geometry, m); this.keep.visible = false; this.keep.layers.set(31); this.keep.name = 'land marks';
     this.maps.texture.name = 'hurt'; this.uniforms.tHurt.value = this.maps.texture; this.uniforms.tWet.value = this.wet.texture;
@@ -106,7 +107,7 @@ export class Hurt {
       c0(f.camera, this.dir); if (this.added) { this.all.send(0, this.all.n); this.fresh.send(0, Math.min(512, this.added)); } const missed = this.added > 512; this.fresh.count = Math.min(512, this.added); this.all.count = this.all.n;
       for (let i = 0; i < HURT.length; i++) {
         const moved = this.aim(i, f.camera), whole = moved || this.full[i] || missed; if (!whole && !this.added) continue; if (!touched) { touched = true; r.autoClear = false; r.setClearColor(0, 0); }
-        const u = U.uHurt.value[i], W = HURT[i]; this.win.value.set(u.x, u.y, 2 / W, W / T); this.all.mesh.visible = whole; this.fresh.mesh.visible = !whole; this.wets.mesh.visible = false; r.setRenderTarget(this.maps, i); if (whole) r.clear(true, false, false); r.render(this.scene, this.eye); this.full[i] = false;
+        const u = U.uHurt.value[i], W = HURT[i]; this.win.value.set(u.x, u.y, 2 / W, u.w); this.all.mesh.visible = whole; this.fresh.mesh.visible = !whole; this.wets.mesh.visible = false; r.setRenderTarget(this.maps, i); if (whole) r.clear(true, false, false); r.render(this.scene, this.eye); this.full[i] = false;
       }
       this.added = 0; U.uHurts.value = 1;
     } else U.uHurts.value = 0;

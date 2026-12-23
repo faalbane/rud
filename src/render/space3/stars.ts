@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { AIR_AT } from './air.ts';
 
-const VERT = /* glsl */ `attribute vec4 aStar; uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE, uMoon; uniform vec4 uEye; uniform vec3 uLid; uniform float uCity, uPx; uniform sampler2D tAir; varying vec3 vC;
+const VERT = /* glsl */ `attribute vec4 aStar; uniform mat3 uToBall; uniform vec3 uUp, uSun, uSunFlat, uSunE; uniform vec4 uMoon, uEye; uniform vec3 uLid; uniform float uCity, uPx; uniform sampler2D tAir; varying vec3 vC;
 ${AIR_AT}
 void main() {
-  float c = dot(position, uUp), el = asin(clamp(c, -1.0, 1.0)) + uEye.y, seen = smoothstep(0.004, 0.030, el) * step(uCity, 0.0) * step(dot(position, uMoon), 0.99984) * (1.0 - smoothstep(0.985, 0.9996, dot(position, uSun)) * 0.95), flux = aStar.w * seen;
+  float c = dot(position, uUp), el = asin(clamp(c, -1.0, 1.0)) + uEye.y, seen = smoothstep(0.004, 0.030, el) * step(uCity, 0.0) * step(dot(position, uMoon.xyz), sqrt(1.0 - 1.17 / (uMoon.w * uMoon.w))) * (1.0 - smoothstep(0.985, 0.9996, dot(position, uSun)) * 0.95), flux = aStar.w * seen;
   float size = 1.0 + 0.42 * log2(1.0 + flux * 4.0); vec3 h = position - c * uUp; vec4 air = textureLod(tAir, airAt(acos(clamp(dot(h, uSunFlat) / max(length(h), 1e-5), -1.0, 1.0)), el), 0.0);
   vC = aStar.rgb * flux * air.a / (size * size) + air.rgb * uSunE; // a star does not blend with what is behind it, so it brings along the light of the air it shines through; otherwise it would be a black dot in the blue line
   gl_PointSize = size * uPx; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * (position * uToBall), 1.0); gl_Position = seen > 0.0 ? vec4(p.xy, uLid.y < 1.0 ? p.w : p.w * (uLid.x - 2e-5), p.w) : vec4(2.0, 2.0, 2.0, 1.0); // at the end of the world, or just in front of the lid over a town (earth.ts)

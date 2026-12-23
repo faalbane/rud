@@ -9,6 +9,7 @@ import { isDoom } from '../sim/score.ts';
 import { cleanName } from '../net/protocol.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import { peek } from './link.ts';
+import { sure } from './net.ts';
 import { store } from './settings.ts';
 
 /** index.html asks for this very address before any script runs, see vite.config.ts. */
@@ -18,7 +19,7 @@ const landed = (e: BoardEntry): number => e.where ?? peek(e.code)?.place ?? 0;
 
 export function createQuickBoard(): FullBoard {
   let real: FullBoard | null = null;
-  const arriving = import('../net/leaderboard.ts').then((m) => { const b = m.createLeaderboard(); void Promise.all([b.top(8), b.doom(8)]).then(() => { real = b; }, () => { real = b; }); return b; });
+  const arriving = sure('net/leaderboard.ts', () => import('../net/leaderboard.ts')).then((m) => { const b = m.createLeaderboard(); void Promise.all([b.top(8), b.doom(8)]).then(() => { real = b; }, () => { real = b; }); return b; });
   arriving.catch(() => {}); // whoever asks gets the reason
   const list: Promise<Lists | null> = fetch(BOARD_URL, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((f: (Lists & { v: number }) | null) => (f && f.v === GAME.SIM_VERSION && Array.isArray(f.top) && Array.isArray(f.doom) && Array.isArray(f.recent) ? f : null)).catch(() => null);
   const own = (): BoardEntry[] => { const l = store.get<BoardEntry[]>(`runs.v${GAME.SIM_VERSION}`, []); return Array.isArray(l) ? l.filter((e) => e && typeof e.score === 'number' && typeof e.code === 'string') : []; };

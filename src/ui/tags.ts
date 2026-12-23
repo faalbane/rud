@@ -15,12 +15,12 @@ const WARN = 1.7;
 
 export class Tags {
   private waves: Wave[] = []; private at: Vec3 = [0, 0, 0];
-  reset(): void { this.waves.length = 0; }
+  reset(): void { this.waves.length = 0; this.hand[0] = this.hand[1] = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'wave') { this.waves.push({ lead: e.lead, n: e.n, at: now, label: e.label, pos: [...e.pos] }); if (this.waves.length > 3) this.waves.shift(); } }
 
   /** Four corners round a thing and its name beside it. No room for the name: nothing at all. */
   private tag(c: Ctx, st: Stage, f: HudFrame, o: Thing, a: number): boolean {
-    const { W, H, q, dpr } = st, z = Math.max(14, 2.5 * q); if (a <= 0.02 || !st.project(o.x, o.y, o.z)) return false; const px = st.x, py = st.y, b = clamp((o.r * 1.25 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, 9, H * 0.16); if (px < 8 || px > W - 8 || py < 8 || py > H - 8 || !st.free(px - b, py - b, b * 2, b * 2)) return false;
+    const { W, H, q, dpr } = st, z = Math.max(14, 2.5 * q); if (!st.project(o.x, o.y, o.z)) return false; const px = st.x, py = st.y, wide = (o.r * 1.25 * H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, b = Math.max(9, wide); a *= clamp((H * 0.13 - wide) / (H * 0.04)); /* large enough to speak for itself */ if (a <= 0.02) return false; if (px < 8 || px > W - 8 || py < 8 || py > H - 8 || !st.free(px - b, py - b, b * 2, b * 2)) return false;
     const w = Math.max(slamWidth(o.name, { weight: 700 }), slamWidth(o.price)) * z, h = z * (o.price ? 1.95 : 1), y = py - b, spot = [px + b + 8, px - b - 8 - w].find((x) => x > 5 && x + w < W - 5 && st.free(x, y, w, h)); if (spot === undefined) return false; const left = spot < px;
     c.save(); c.globalAlpha *= a; c.beginPath(); corners(c, px, py, b, b * 0.36); cased(c, o.style === 'cash' ? '#fff' : o.style === 'alarm' ? RED : ICE, 1.7, 'rgba(3,11,28,.5)'); const x = left ? spot + w : spot, align = left ? 'right' as const : 'left' as const; slam(c, dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); if (o.price) slam(c, dpr, o.price, x, y + z * 1.72, z, o.style, { align }); c.restore(); st.take(px - b, py - b, b * 2, b * 2); st.take(spot, y, w, h); return true;
   }
@@ -29,7 +29,7 @@ export class Tags {
   globe(c: Ctx, st: Stage, f: HudFrame, a: number): void {
     const { sim } = f, g = sim.globe; if (!g || a <= 0) return; const reach = 2600, list: Thing[] = [], p = sim.rocket.pos, add = (b: Vec3, r: number, n: string, price: string, style: SlamStyle) => { const dx = b[0] - g.at[0], dy = b[1] - g.at[1], dz = b[2] - g.at[2]; if (dx * dx + dy * dy + dz * dz > reach * reach) return; const l = toLevel(g, p, b); list.push({ x: l[0], y: l[1], z: l[2], r, d: Math.hypot(dx, dy, dz), name: n, price, style }); };
     for (const s of sim.space?.satellites ?? []) if (!s.ring && !sim.satelliteHit[s.id]) { satelliteAt(s, sim.time, this.at); add(this.at, s.r, name(s.label), insured(s.value), 'cash'); }
-    for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id]) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : q.type === 'fuel' ? 'FUEL' : q.type === 'cash' ? 'CASH' : 'MULTIPLIER', q.type === 'half' ? '×½' : q.type === 'fuel' ? `+${Math.round(q.value * 100)}%` : q.type === 'cash' ? insured(q.value) : `×${q.type[1]}`, q.type === 'half' ? 'alarm' : q.type === 'cash' ? 'cash' : 'cool');
+    for (const q of sim.space?.pickups ?? []) if (!sim.spaceTaken[q.id] && (q.type === 'fuel' || q.type === 'half')) add([q.x, q.y, q.z], q.r, q.type === 'half' ? 'AVOID' : 'FUEL', q.type === 'half' ? '×½' : `+${Math.round(q.value * 100)}%`, q.type === 'half' ? 'alarm' : 'cool'); // the others say on their face what they are
     let n = 0; for (const o of list.sort((q, r) => q.d - r.d)) if (n < 2 && o.d > 60 && this.tag(c, st, f, o, a * clamp((reach - o.d) / 500) * clamp((o.d - 60) / 160))) n++;
   }
   moon(c: Ctx, st: Stage, f: HudFrame): void {
@@ -39,6 +39,17 @@ export class Tags {
   falling(c: Ctx, st: Stage, f: HudFrame): void {
     const { sim } = f, z = Math.max(14, 2.5 * st.q); let n = 0; for (const o of sim.orbital) { if (o.landed || o.vel[1] > -1 || o.pos[1] < 8 || n >= 1) continue; const t = o.pos[1] / -o.vel[1]; if (t > 4 || !st.project(o.pos[0], o.pos[1], o.pos[2])) continue; const { x, y } = st, b = clamp((o.r * 1.6 * st.H) / st.d, 9, 40); if (x < 20 || x > st.W - 90 || y < 20 || y > st.H * 0.8) continue; c.save(); c.beginPath(); c.moveTo(x, y - b); c.lineTo(x + b, y); c.lineTo(x, y + b); c.lineTo(x - b, y); c.closePath(); cased(c, ICE, 2); if (st.free(x + b + 6, y - z, z * 3, z * 1.4)) { slam(c, st.dpr, t.toFixed(1), x + b + 7, y + z * 0.36, z * 1.2, t < 1.2 ? 'alarm' : 'cool'); st.take(x + b + 6, y - z, z * 3, z * 1.4); } c.restore(); n++; }
   }
+  /** Which of all these things is me: a small wedge over the wreck, the smaller the wreck, the clearer. And where the hand pushes it: chevrons on the ground, running that way. */
+  wreck(c: Ctx, st: Stage, f: HudFrame): void {
+    const { sim } = f, P = f.push; if (!P || !sim.rocket.live || sim.sinceImpact < 24 || sim.world === 'moon') return; const { x: X, y: Y, z: Z } = P.at, k = 0.5 * st.H * f.camera.projectionMatrix.elements[5], m = Math.min(1, Math.hypot(P.x, P.y)), dt = Math.min(1, st.dt * 9); this.hand[0] += (P.x - this.hand[0]) * dt; this.hand[1] += (P.y - this.hand[1]) * dt;
+    if (!st.project(X, Y + 2.6, Z)) return; const px = st.x, py = st.y, small = clamp((0.17 - (8 * k) / (st.d * st.W)) / 0.07), a = Math.max(small, m > 0.1 ? 0.75 : 0);
+    if (a > 0.02 && px > 0 && px < st.W && py > 0 && py < st.H) { const s = Math.max(7, 1.25 * st.q), y = py - s * 1.4 - (CALM ? 0 : Math.abs(Math.sin(st.now * 5)) * s * 0.35); c.save(); c.globalAlpha *= a; c.beginPath(); c.moveTo(px - s, y - s * 0.9); c.lineTo(px, y - s * 0.45); c.lineTo(px + s, y - s * 0.9); c.lineTo(px, y + s * 0.75); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); c.restore(); }
+    const l = Math.hypot(this.hand[0], this.hand[1]); if (l < 0.12) return; const h = sim.aim ?? 0, C = Math.cos(h), S = Math.sin(h), u = this.hand[0] / l, v = this.hand[1] / l, dx = C * u - S * v, dz = -S * u - C * v, y = Math.max(0.35, Y - 1.4), at = (r: number, s: number): boolean => st.project(X + dx * r - dz * s, y, Z + dz * r + dx * s);
+    c.save(); c.lineCap = 'butt'; c.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { // three of them, one behind the other, lit in turn
+      const r = 5.2 + i * 2.1, w = 1.9 - i * 0.22; if (!at(r - 1.15, w)) continue; const x0 = st.x, y0 = st.y; if (!at(r, 0)) continue; const x1 = st.x, y1 = st.y, d = st.d; if (!at(r - 1.15, -w)) continue; c.globalAlpha = Math.min(1, l * 1.3) * (CALM ? 0.8 : 0.45 + 0.55 * Math.max(0, Math.sin(st.now * 11 - i * 1.25))); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(st.x, st.y); const t = clamp((0.42 * k) / d, 2.5, 2.2 * st.q); c.lineWidth = t + 3; c.strokeStyle = 'rgba(3,11,28,.55)'; c.stroke(); c.lineWidth = t; c.strokeStyle = GOLD; c.stroke(); }
+    c.restore();
+  }
+  private hand = [0, 0];
   /** "40 CARS": over the one in front, until it is there. */
   traffic(c: Ctx, st: Stage, f: HudFrame, now: number): void {
     const { W, H, q, dpr } = st, z = Math.max(17, 3.3 * q); for (const w of this.waves) { // only the warning: once they are in the picture they speak for themselves

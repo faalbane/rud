@@ -116,7 +116,7 @@ export class Shadows {
   /** What this mesh is drawn with, one per material. */
   private depths(m: Caster): THREE.Material[] { return m.customDepthMaterial ? [m.customDepthMaterial] : Array.isArray(m.material) ? m.material.map((x) => this.depthOf(m, x)) : [this.depthOf(m, m.material)]; }
   private one(cam: THREE.OrthographicCamera, m: Caster, mat: THREE.Material, group: THREE.GeometryGroup | null): void {
-    const d = m.customDepthMaterial ?? this.depthOf(m, mat), B = this.build; if (!B.impatient && (!B.ready(m, d, this.none) || (B.virgin(m, d, this.none) && this.firsts++ > 0))) { this.short = true; return; } B.fresh(m, d, this.none); (m.onBeforeShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group); this.r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup);
+    const d = m.customDepthMaterial ?? this.depthOf(m, mat), B = this.build; if (!B.impatient && (!B.ready(m, d, this.none) || (B.virgin(m, d, this.none) && this.firsts++ > 0))) { this.short = true; return; } B.fresh(m, d, this.none); (m.onBeforeShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group); this.r.renderBufferDirect(cam, null as unknown as THREE.Scene, m.geometry, d, m, group as unknown as THREE.GeometryGroup); (m.onAfterShadow as unknown as (...a: unknown[]) => void)(this.r, m, cam, cam, m.geometry, d, group);
   }
   /** Holes cut by a picture, bones and morphs: three's depth material knows how. Everything else is a plain triangle. */
   private depthOf(m: Caster, mat: THREE.Material): THREE.Material {
