@@ -231,6 +231,8 @@ export interface GlobeView {
   /** Degrees of flight left: engine first, then the fall. The ring on the little globe. */ readonly range: number;
   /** The tank is dry and the ship is coming down, wherever that is. Steering still works. */ readonly falling: boolean;
   /** The place we are heading for. angle: degrees to go; bearing: radians, right positive; eta: seconds at this speed. */
+  /** The Endurable in ball space: it turns its docking port (local +Z) towards whoever comes near, so where it points is state, not a function of time. null = gone or docked. (Filled by the flight package.) */
+  readonly ring?: null | { readonly at: Vec3; readonly quat: Quat };
   readonly lock: null | { readonly place: number; readonly angle: number; readonly bearing: number; readonly eta: number; readonly reach: boolean };
 }
 
@@ -404,6 +406,8 @@ export interface SimView {
   readonly space: SpaceLayout;
   /** Number of the place we are at; 0 on the globe. */ readonly place: number;
   /** null from 'entry' on. */ readonly globe: GlobeView | null;
+  /** Degrees: the point of the Earth that is (0, 0) of the city space, and how its axes are turned (PlaceDef.turn). For a real place the same as in layout.def, for "nowhere in particular" wherever the ship came down. */
+  readonly origin?: { readonly lat: number; readonly lon: number; readonly turn: number };
   /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
   readonly start: Start;
   /** Seconds on the crash clock (15 at first contact, then 0), -1 before and after. Counts in seconds of the player, not of the slowed-down world. */ readonly crashLeft: number;
