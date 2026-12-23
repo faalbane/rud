@@ -1,8 +1,9 @@
 /** After first contact: the rocket comes apart, ploughs, gets shoved around (aftertouch) and explodes on demand (crashbreaker). */
-import { CITY, GRAVITY, MACH1, ROCKET, SIM_DT, STACK, WATER_Y } from '../config.ts';
-import type { Quat } from '../types.ts';
+import { COVER } from '../types.ts';
+import { GRAVITY, MACH1, ROCKET, SIM_DT, STACK, WATER_Y } from '../config.ts';
+import type { Quat, RoadUse } from '../types.ts';
 import { clamp, dcos, dsin } from './dmath.ts';
-import { inDryHills, inWoods } from './ground.ts';
+import { coverAt } from './places/land.ts';
 import type { Body } from './physics.ts';
 import type { RudSim, SampledInput } from './sim.ts';
 import { copy3, copy4, len3 } from './vec.ts';
@@ -52,19 +53,24 @@ export class Wreck {
   }
   /** A shallow hit does not leave the road: kerbs, parked cars and guardrails turn it into a very long skid down the lanes. */
   private rail(x: number, z: number, v: number[], high: boolean): void {
-    const s = Math.sqrt(v[0] * v[0] + v[2] * v[2]), P = CITY.PITCH, near = (a: number, a0: number) => Math.abs((a - a0) - Math.round((a - a0) / P) * P) < 9; let axis = -1;
-    if (high && Math.abs(z - CITY.FREEWAY_Z) < CITY.FREEWAY_W / 2 + 4) { if (Math.abs(v[0]) > 0.22 * s) axis = 0; }
-    else if (near(x, CITY.X0) && Math.abs(v[0]) < 0.45 * s) axis = 2; else if (near(z, CITY.Z0) && Math.abs(v[2]) < 0.45 * s) axis = 0;
+    const G = this.sim.layout.grid, P = G.pitch, s = Math.sqrt(v[0] * v[0] + v[2] * v[2]), near = (a: number, a0: number) => Math.abs((a - a0) - Math.round((a - a0) / P) * P) < 9, deck = high ? this.deckAt(x, z, 4) : null; let axis = -1;
+    if (deck) { if (Math.abs(v[deck.axis]) > 0.22 * s) axis = deck.axis; }
+    else if (near(x, G.x0) && Math.abs(v[0]) < 0.45 * s) axis = 2; else if (near(z, G.z0) && Math.abs(v[2]) < 0.45 * s) axis = 0;
     if (axis < 0) return; const o = 2 - axis;
-    v[axis] = (v[axis] < 0 ? -1 : 1) * s * 0.96; v[o] = axis === 0 && high ? (CITY.FREEWAY_Z - z) * 1.2 : v[o] * 0.12;
+    v[axis] = (v[axis] < 0 ? -1 : 1) * s * 0.96; v[o] = deck ? (deck.line - (o ? z : x)) * 1.2 : v[o] * 0.12;
     this.hx = v[0] / s; this.hz = v[2] / s; const l = Math.sqrt(this.hx * this.hx + this.hz * this.hz); this.hx /= l; this.hz /= l;
   }
+  /** The elevated road or bridge at (x, z), give or take `slack` metres. */
+  private deckAt(x: number, z: number, slack: number): RoadUse | null {
+    for (const r of this.sim.layout.roads) { const across = r.axis ? x : z, along = r.axis ? z : x; if (r.y > 5 && Math.abs(across - r.line) < r.width / 2 + slack && along > r.lo && along < r.hi) return r; }
+    return null;
+  }
+  /** Where it says on the invoice that it happened. */
   private place(kind: string, x: number, z: number, cell: number): string {
-    const L = this.sim.layout;
-    if (kind === 'water') return 'the harbour'; if (inDryHills(x, z)) return kind === 'hill' ? 'the dry hills' : cell < 0 ? `the ${L.base.label}` : L.structures[this.sim.st.cs[cell]].name.replace(/^Cloud/, 'the Cloud'); if (kind === 'hill') return inWoods(x, z) ? 'the woods' : 'the outskirts';
-    const the = (n: string) => (/^(AI|First|Management|Members|The |.*’s)/.test(n) ? n : `the ${n}`); if (cell >= 0) return the(L.structures[this.sim.st.cs[cell]].name);
-    const col = Math.floor((x - CITY.X0) / CITY.PITCH), row = Math.floor((z - CITY.Z0) / CITY.PITCH), b = col >= 0 && row >= 0 && col < CITY.COLS && row < CITY.ROWS ? L.blocks[col + CITY.COLS * row] : null;
-    if (Math.abs(z - CITY.FREEWAY_Z) < 16) return 'the freeway'; if (b === 'park') return 'the park'; if (!b) return 'the outskirts';
+    const sim = this.sim, L = sim.layout, G = L.grid, B = L.base, the = (n: string) => (/^(AI|First|Management|Members|The |.*’s)/.test(n) ? n : `the ${n}`);
+    if (kind === 'water') return sim.land.streets(x, z) || L.def.n < 200 ? 'the harbour' : 'the sea'; if (cell >= 0) return the(L.structures[sim.st.cs[cell]].name); if (B && (x - B.x) * (x - B.x) + (z - B.z) * (z - B.z) < B.r * B.r) return `the ${B.label}`;
+    const col = Math.floor((x - G.x0) / G.pitch), row = Math.floor((z - G.z0) / G.pitch), b = col >= 0 && row >= 0 && col < G.cols && row < G.rows ? L.blocks[col + G.cols * row] : null, deck = this.deckAt(x, z, 3);
+    if (deck) return deck.kind === 'elevated' ? 'the freeway' : the(deck.name ?? 'bridge'); if (b === 'park') return 'the park'; if (!b) return OUTSIDE[COVER[coverAt(L.land, x, z)]];
     let name = '', d = 60 * 60; for (const s of L.structures) { const q = (s.x - x) * (s.x - x) + (s.z - z) * (s.z - z) - (s.hero ? 900 : 0); if (q < d) { d = q; name = s.name; } }
     return name ? `the street outside ${the(name)}` : 'an intersection';
   }
@@ -105,7 +111,7 @@ export class Wreck {
     if (hit && sp > 14) { D.chip(hit.cl, hit.k, dx * sp * 0.4, dy * sp * 0.4 + 3, dz * sp * 0.4); if (!fresh) sp *= 0.94; }
     const t = sim.phys.bowl(p[0], p[1], p[2], p[0] + dx * reach, p[1] + dy * reach, p[2] + dz * reach, v[0], v[1], v[2], part ? 3.4 : 5.2);
     if (t) sp *= Math.max(0.72, 1 - t / b.mass * 0.09);
-    if (sp > 16 && (p[1] < 4 || (p[1] < 14.5 && p[1] > 11 && Math.abs(p[2] - CITY.FREEWAY_Z) < 14))) sp -= (14 + 0.42 * sp) * SIM_DT;
+    const deck = p[1] > 6 && p[1] < 50 && sp > 16 ? this.deckAt(p[0], p[2], 1) : null; if (sp > 16 && (p[1] < 4 || (deck && p[1] > deck.y + 1 && p[1] < deck.y + 4.5))) sp -= (14 + 0.42 * sp) * SIM_DT;
     if (sp > 260) sp -= (sp - 260) * 1.5 * SIM_DT; // nothing this shape stays hypersonic for long
     if (!part && sp > MACH1) { this.sonicRun += reach; if (this.sonicRun > SONIC_STEP) { this.sonicRun = 0; sim.hazard.sonic(p[0], p[1], p[2], sp / MACH1); } }
     if (sp !== was) sim.phys.setVel(b, dx * sp, dy * sp, dz * sp);
@@ -146,3 +152,4 @@ export class Wreck {
   }
 }
 const NEAR = new Float64Array(32 * 4);
+const OUTSIDE = { sea: 'the harbour', town: 'the outskirts', trees: 'the woods', grass: 'a meadow', field: 'a field', bare: 'the middle of nowhere', ice: 'the ice' } as const;

@@ -4,9 +4,10 @@ import type { FuelPool } from '../types.ts';
 import { inTunnel, laneX } from './city.ts';
 import type { Body } from './physics.ts';
 import type { RudSim } from './sim.ts';
+import { gridOver, type Grid } from './static.ts';
 
-/** 8 m tiles for falling glass. */
-const T = 8, TX = 160, TZ = 130, X0 = -640, Z0 = -448, TN = TX * TZ;
+/** Edge of the tiles glass falls on. */
+const T = 8;
 const MAX_POOLS = 18, POOL_BURN = 4.5, SONIC_BUDGET = 110;
 
 export class Hazard {
@@ -14,9 +15,9 @@ export class Hazard {
   /** Per vehicle: windows gone. */
   readonly glass: Uint8Array;
   private lightAt: number[] = [];
-  private rain = new Float64Array(TN); private landAt = new Int32Array(TN); private falling: number[] = []; private landed = new Int32Array(TN).fill(-1);
+  private G: Grid; private rain: Float64Array; private landAt: Int32Array; private falling: number[] = []; private landed: Int32Array; private now: number[] = [];
   private fires: { b: Body; at: number; gen: number }[] = []; private sonicCells = 0;
-  constructor(private sim: RudSim) { this.glass = new Uint8Array(sim.layout.vehicles.length); }
+  constructor(private sim: RudSim) { this.glass = new Uint8Array(sim.layout.vehicles.length); const G = (this.G = gridOver(sim.layout, T, 0)); this.rain = new Float64Array(G.n); this.landAt = new Int32Array(G.n); this.landed = new Int32Array(G.n); }
 
   // ───────────── fuel ─────────────
   /** Fuel runs out over the ground and finds a spark within `seconds`. */
@@ -65,16 +66,16 @@ export class Hazard {
   // ───────────── glass ─────────────
   /** A glass cell broke at a height: it comes down later, over the neighbouring tiles as well. */
   shower(x: number, y: number, z: number, vx: number, vz: number): void {
-    const t = Math.sqrt(Math.max(0, y) * 0.143), ix = Math.floor((x + vx * t * 0.4 - X0) / T), iz = Math.floor((z + vz * t * 0.4 - Z0) / T), at = this.sim.step + Math.round(t / SIM_DT);
+    const { x0: X0, z0: Z0, nx: TX, nz: TZ } = this.G, t = Math.sqrt(Math.max(0, y) * 0.143), ix = Math.floor((x + vx * t * 0.4 - X0) / T), iz = Math.floor((z + vz * t * 0.4 - Z0) / T), at = this.sim.step + Math.round(t / SIM_DT);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       if (ix + a < 0 || iz + b < 0 || ix + a >= TX || iz + b >= TZ) continue; const k = ix + a + TX * (iz + b);
       if (!this.rain[k]) this.falling.push(k); this.rain[k] += a || b ? 0.16 : 0.45; this.landAt[k] = Math.max(this.landAt[k], at);
     }
   }
   private land(): void {
-    if (!this.falling.length) return; const sim = this.sim, step = sim.step; let any = false;
-    for (let i = 0, w = 0, n = this.falling.length; i <= n; i++) { if (i === n) { this.falling.length = w; break; } const k = this.falling[i]; if (this.landAt[k] <= step) { this.landed[k] = step; any = true; } else this.falling[w++] = k; }
-    if (!any) return;
+    if (!this.falling.length) return; const sim = this.sim, step = sim.step, { x0: X0, z0: Z0, nx: TX, nz: TZ } = this.G, now = this.now; now.length = 0;
+    for (let i = 0, w = 0, n = this.falling.length; i <= n; i++) { if (i === n) { this.falling.length = w; break; } const k = this.falling[i]; if (this.landAt[k] <= step) { this.landed[k] = step; now.push(k); } else this.falling[w++] = k; }
+    if (!now.length) return;
     const { layout: L, phys, time } = sim, V = L.vehicles;
     for (let i = 0; i < V.length; i++) {
       if (this.glass[i]) continue; const c = phys.car[i], d = V[i], a = c || !d.mode ? 0 : laneX(d, time);
@@ -82,7 +83,7 @@ export class Hazard {
       if (ix < 0 || iz < 0 || ix >= TX || iz >= TZ) continue; const k = ix + TX * iz; if (this.landed[k] !== step || (!c && inTunnel(L, d, a)) || (c && c.hidden)) continue;
       if (sim.rng.next() < this.rain[k]) this.shatter(i, x, (c ? c.pos[1] : d.y + 1), z);
     }
-    for (let k = 0; k < TN; k++) if (this.landed[k] === step) this.rain[k] = 0;
+    for (const k of now) this.rain[k] = 0;
   }
   /** Windows out. */
   shatter(v: number, x: number, y: number, z: number): void { if (this.glass[v]) return; this.glass[v] = 1; this.sim.emit({ t: 'shards', id: v, pos: [x, y, z] }); this.sim.phys.scratch(v, x, y, z); }

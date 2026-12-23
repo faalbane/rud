@@ -1,8 +1,9 @@
 /** Buildings: breakable cells, structural failure, and falling pieces (clusters) that wreck whatever they land on. */
-import { CITY, GRAVITY, SIM_DT, WATER_Y } from '../config.ts';
+import { GRAVITY, SIM_DT, WATER_Y } from '../config.ts';
 import type { CellFate, ClusterState, Quat, StructureDef, Vec3 } from '../types.ts';
 import type { RudSim } from './sim.ts';
-import { BUCKET, BX, BX0, BY, BY0, BZ, BZ0, bucket, type StaticCity } from './static.ts';
+import { BUCKET, bucket, type StaticCity } from './static.ts';
+import type { Terrain } from './terrain.ts';
 import { clamp } from './dmath.ts';
 import { copy3, copy4, len3, qFromAxis, qMat, qRot, qSpin, segDist2 } from './vec.ts';
 
@@ -45,23 +46,22 @@ export class Destruct {
   private m = new Float64Array(9); private t: Vec3 = [0, 0, 0];
   private lv: Float64Array; private dead: number[] = [];
 
-  constructor(private sim: RudSim, st: StaticCity) {
+  constructor(private sim: RudSim, st: StaticCity, private land: Terrain) {
     this.st = st; const n = st.layout.totalCells, ns = st.layout.structures.length;
-    this.alive = st.solid.slice(); this.member = new Uint16Array(n); this.hp = new Float64Array(n);
-    for (const s of st.layout.structures) this.hp.fill(s.hp, s.cell0, s.cell0 + s.cells);
+    this.alive = st.solid.slice(); this.member = new Uint16Array(n); this.hp = st.hp.slice();
     this.px = new Float64Array(n); this.py = new Float64Array(n); this.pz = new Float64Array(n);
     this.count = Uint16Array.from(st.info, (i) => i.cells); this.level = st.levelInit.slice(); this.bucketAlive = st.bucketInit.slice();
     this.pushX = new Float64Array(ns); this.pushZ = new Float64Array(ns); this.stagger = new Float64Array(ns);
     this.collapsedFlag = new Uint8Array(ns); this.byRocket = new Uint16Array(ns); this.byCluster = new Uint16Array(ns); this.queued = new Uint8Array(ns);
-    this.mark = new Uint8Array(n); this.stack = new Int32Array(n); this.lv = new Float64Array(40 * 7);
+    this.mark = new Uint8Array(n); this.stack = new Int32Array(n); this.lv = new Float64Array(7 * st.layout.structures.reduce((m, s) => Math.max(m, s.ny), 1));
   }
 
   /** Fills this.hits with alive cells whose centre is within r of the point; returns how many. */
   query(x: number, y: number, z: number, r: number): number {
-    const { cx, cy, cz, bucketStart, bucketItems } = this.st, hits = this.hits, r2 = r * r;
-    const i0 = clamp(Math.floor((x - r - BX0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + r - BX0) / BUCKET), 0, BX - 1);
-    const j0 = Math.max(0, Math.floor((y - r - BY0) / BUCKET)), j1 = Math.min(BY - 1, Math.floor((y + r - BY0) / BUCKET));
-    const k0 = clamp(Math.floor((z - r - BZ0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + r - BZ0) / BUCKET), 0, BZ - 1);
+    const { cx, cy, cz, bucketStart, bucketItems, grid: G, ny, y0 } = this.st, hits = this.hits, r2 = r * r, BX = G.nx, BZ = G.nz;
+    const i0 = clamp(Math.floor((x - r - G.x0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + r - G.x0) / BUCKET), 0, BX - 1);
+    const j0 = Math.max(0, Math.floor((y - r - y0) / BUCKET)), j1 = Math.min(ny - 1, Math.floor((y + r - y0) / BUCKET));
+    const k0 = clamp(Math.floor((z - r - G.z0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + r - G.z0) / BUCKET), 0, BZ - 1);
     let n = 0;
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const b = i + BX * (k + BZ * j); if (!this.bucketAlive[b]) continue;
@@ -75,7 +75,7 @@ export class Destruct {
   }
   /** First alive cell containing the point, inflated by r. */
   cellAt(x: number, y: number, z: number, r: number): number {
-    if (y > 246) return -1;
+    if (y > this.st.top + r) return -1;
     const n = this.query(x, y, z, r + 10.5), { cx, cy, cz, cs, info } = this.st; let best = -1, bd = 1e9;
     for (let i = 0; i < n; i++) {
       const c = this.hits[i], f = info[cs[c]], dx = x - cx[c], dy = Math.abs(y - cy[c]), dz = z - cz[c];
@@ -111,7 +111,7 @@ export class Destruct {
   private remove(c: number): void {
     const st = this.st, s = st.cs[c], f = st.info[s], S = st.layout.structures[s];
     this.alive[c] = 0; this.count[s]--; this.level[f.level0 + Math.floor((c - S.cell0) / (S.nx * S.nz))]--;
-    this.bucketAlive[bucket(st.cx[c], st.cy[c], st.cz[c])]--;
+    this.bucketAlive[bucket(st, st.cx[c], st.cy[c], st.cz[c])]--;
     if (!this.queued[s]) { this.queued[s] = 1; this.queue.push(s); }
     this.sim.cellGone(S, c);
   }
@@ -230,7 +230,7 @@ export class Destruct {
     for (let i = 0, n = this.clusters.length; i < n; i++) if (!this.clusters[i].done) this.stepCluster(this.clusters[i]);
   }
   private stepCluster(cl: Cluster): void {
-    const { cx, cy, cz, cs, info, layout } = this.st, sim = this.sim, f = info[cl.struct], S = layout.structures[cl.struct], dt = SIM_DT, h = cl.hinge, m = this.m;
+    const { cx, cy, cz, cs, info, layout } = this.st, sim = this.sim, f = info[cl.struct], S = layout.structures[cl.struct], dt = SIM_DT, h = cl.hinge, m = this.m, land = this.land;
     const { px, py, pz } = this, v = cl.vel, w = cl.w, o = cl.origin, p = cl.pos;
     copy3(cl.prev, p); copy4(cl.prevQuat, cl.quat); cl.age++;
     if (h) {
@@ -255,7 +255,7 @@ export class Destruct {
       const c = cells[k], ax = cx[c] - o[0], ay = cy[c] - o[1], az = cz[c] - o[2];
       const rx = m[0] * ax + m[1] * ay + m[2] * az, ry = m[3] * ax + m[4] * ay + m[5] * az, rz = m[6] * ax + m[7] * ay + m[8] * az;
       const x = p[0] + rx, y = p[1] + ry, z = p[2] + rz; px[c] = x; py[c] = y; pz[c] = z;
-      const sea = z > CITY.SHORE_Z, floor = sea ? WATER_Y - 5 : 0, low = y - e - floor;
+      const sea = y < e && land.wet(x, z), floor = sea ? WATER_Y - 5 : 0, low = y - e - floor;
       if (low < 0) { // ── ground
         const cry = ry - e * 0.8, vx = v[0] + w[1] * rz - w[2] * cry, vy = v[1] + w[2] * rx - w[0] * rz, vz = v[2] + w[0] * cry - w[1] * rx;
         const vn = -vy, k2 = rz * rz + rx * rx, me = 1 / (1 / cl.M + k2 / cl.I); contacts++; bearing++;
@@ -275,7 +275,7 @@ export class Destruct {
         }
         continue;
       }
-      if ((k & 1) !== parity || y > 250) continue;
+      if ((k & 1) !== parity || y > this.st.top + 8) continue;
       // ── standing buildings (including our own stump)
       const j = this.touch(x, y, z, ri, h ? cl.struct : -1); if (j < 0) continue;
       const vx = v[0] + w[1] * rz - w[2] * ry, vy = v[1] + w[2] * rx - w[0] * rz, vz = v[2] + w[0] * ry - w[1] * rx, sp = len3(vx, vy, vz);
@@ -330,10 +330,10 @@ export class Destruct {
   }
   /** Alive cell overlapping a falling cell of radius r. skip = structure to ignore. */
   private touch(x: number, y: number, z: number, r: number, skip: number): number {
-    const { cx, cy, cz, cs, bucketStart, bucketItems, info } = this.st, q = r + 6;
-    const i0 = clamp(Math.floor((x - q - BX0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + q - BX0) / BUCKET), 0, BX - 1);
-    const j0 = Math.max(0, Math.floor((y - q - BY0) / BUCKET)), j1 = Math.min(BY - 1, Math.floor((y + q - BY0) / BUCKET));
-    const k0 = clamp(Math.floor((z - q - BZ0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + q - BZ0) / BUCKET), 0, BZ - 1);
+    const { cx, cy, cz, cs, bucketStart, bucketItems, info, grid: G, ny, y0 } = this.st, q = r + 6, BX = G.nx, BZ = G.nz;
+    const i0 = clamp(Math.floor((x - q - G.x0) / BUCKET), 0, BX - 1), i1 = clamp(Math.floor((x + q - G.x0) / BUCKET), 0, BX - 1);
+    const j0 = Math.max(0, Math.floor((y - q - y0) / BUCKET)), j1 = Math.min(ny - 1, Math.floor((y + q - y0) / BUCKET));
+    const k0 = clamp(Math.floor((z - q - G.z0) / BUCKET), 0, BZ - 1), k1 = clamp(Math.floor((z + q - G.z0) / BUCKET), 0, BZ - 1);
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const b = i + BX * (k + BZ * j); if (!this.bucketAlive[b]) continue;
       for (let a = bucketStart[b], e = bucketStart[b + 1]; a < e; a++) {
