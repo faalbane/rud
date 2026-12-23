@@ -3,6 +3,7 @@ import { GLOBE, SIM_DT, WATER_Y } from '../config.ts';
 import type { OrbitalPiece, SatelliteDef, SpaceLayout, Vec3 } from '../types.ts';
 import { clamp, dcos, dsin, PI } from './dmath.ts';
 import { ease } from './helm.ts';
+import { untilGround } from './plunge.ts';
 import { Rng } from './rng.ts';
 import type { RudSim } from './sim.ts';
 import { copy3, len3 } from './vec.ts';
@@ -58,11 +59,11 @@ export class Orbital {
     }
     this.place(); for (const p of this.pieces) copy3(p.prev, p.pos);
   }
-  /** Seconds until the ship gets there, taking a level flight for a slow fall. */
-  private lead(): number { const { pos: p, vel: v } = this.sim.rocket; return Math.min(14, Math.max(0, p[1]) / Math.max(60, -v[1])); }
+  /** Seconds until the ship gets there. */
+  private lead(): number { const { pos: p, speed: v, pitch } = this.sim.rocket; return Math.min(14, untilGround(Math.max(0, p[1]), v, -dsin(pitch) * v)); }
   /** Moves the common aim towards the point the ship is going to hit: k = 1 at once, otherwise unhurried. */
   private aim(k: number): void {
-    const { rocket: { pos: p, vel: v }, layout: { grid: G } } = this.sim, t = this.lead(), x = clamp(p[0] + v[0] * t, G.x0 + 20, G.x0 + G.cols * G.pitch - 20), z = clamp(p[2] + v[2] * t, G.z0 + 20, G.z0 + G.rows * G.pitch - 20);
+    const { rocket: { pos: p, vel: v }, layout: { grid: G } } = this.sim, t = Math.min(14, Math.max(0, p[1]) / Math.max(60, -v[1])), x = clamp(p[0] + v[0] * t, G.x0 + 20, G.x0 + G.cols * G.pitch - 20), z = clamp(p[2] + v[2] * t, G.z0 + 20, G.z0 + G.rows * G.pitch - 20);
     const dx = (x - this.gx) * k, dz = (z - this.gz) * k, l = Math.sqrt(dx * dx + dz * dz), f = k === 1 ? 1 : Math.min(1, 160 * SIM_DT / (l + 1e-9)); this.gx += dx * f; this.gz += dz * f;
   }
   private place(): void { for (const p of this.pieces) { if (p.landed) continue; const d = p.speed * p.eta; copy3(p.prev, p.pos); if (!this.aimed) { p.ax = this.gx + p.ox; p.az = this.gz + p.oz; } p.pos[0] = p.ax + p.bx * d; p.pos[1] = p.by * d; p.pos[2] = p.az + p.bz * d; } }

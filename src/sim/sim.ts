@@ -1,6 +1,6 @@
 /** The simulation: phases, scoring, explosions, time. Deterministic given the same inputs, on every JS engine. */
 import { CRASH, DOOM_SHOW, FAILSAFE, LAUNCH, STACK, INPUT_EVERY, SIM_DT, ORBIT } from '../config.ts';
-import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
+import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, Quat, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
 import { buildLayout, layoutOf, nowhereAt, PLACES, spaceLayout } from './places/index.ts';
 import { laneX } from './city.ts';
 import { clamp, datan2, dcos, dsin, TAU, smooth } from './dmath.ts';
@@ -110,7 +110,7 @@ export class RudSim implements RecordingSim {
 
   constructor(readonly start: Start = LAUNCH) {
     this.open(EMPTY); this.flight = new Flight(this, PLACES, nowhereAt);
-    this.emit({ t: 'phase', phase: 'orbit' });
+    this.emit({ t: 'phase', phase: 'orbit' }); if (start.drop && physicsReady()) this.flight.begin(); // the town is in the first picture
   }
   /** Everything there is to break. */
   private open(L: CityLayout): void {
@@ -123,9 +123,9 @@ export class RudSim implements RecordingSim {
   }
   /** First contact: the crashbreaker has a price now. */
   quote(x: number, y: number, z: number): void { this.boomOf = firstBoom(this.layout, this.time, x, y, z); }
-  /** Down from the globe: from here on every position is in the space of `place`. The flight has turned the ship already (a point p of the level frame is at Ry(yaw) * (p - from) + to); this puts the place there. */
-  arrive(place: number, from: Vec3, to: Vec3, yaw: number): void {
-    this.open(layoutOf(place)); this.place = place; this.emit({ t: 'arrive', place, from: [from[0], from[1], from[2]], to: [to[0], to[1], to[2]], yaw }); this.setPhase('entry');
+  /** Down from the globe: from here on every position is in the space of `place`. The flight turns the ship (see the event in types.ts); this puts the place there. */
+  arrive(place: number, from: Vec3, to: Vec3, yaw: number, turn: Quat = [0, dsin(yaw / 2), 0, dcos(yaw / 2)]): void {
+    this.open(layoutOf(place)); this.place = place; this.emit({ t: 'arrive', place, from: [from[0], from[1], from[2]], to: [to[0], to[1], to[2]], yaw, turn: [turn[0], turn[1], turn[2], turn[3]] }); this.setPhase('entry');
   }
   get globe(): GlobeView | null { return this.flight.globe; }
   get scale(): number { return this.flight.scale; }

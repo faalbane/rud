@@ -19,7 +19,8 @@ export const LIGHT = {
   uSH: { value: Array.from({ length: 9 }, () => v()) },
   /** x haze per metre at sea level, y its height scale (m), z lamps and windows (0 off, 1 on, 2 when they rule the picture), w 0..1 wet streets. */
   uAir: { value: v4(0.0002, 500, 0, 0) },
-  uVeil: { value: v4(0, 0, 0, 0) },
+  /** For a ship that falls out of space, zero at all other times: how much of a town's own haze is not there yet, and in its place the air of the whole Earth between the ship and the ground (light added, share swallowed). The space package fills them. */
+  uThin: { value: 0 }, uVeil: { value: v4(0, 0, 0, 0) },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */
   tEnv: { value: null as THREE.CubeTexture | THREE.Texture | null }, uEnv: { value: new THREE.Vector2(1, 6) },
   /** The street around the camera's subject as a mirror standing there sees it; uStreet = where that is, w = 0 none .. 1. */
@@ -30,7 +31,7 @@ export const LIGHT = {
   tTown: { value: plain as THREE.Texture },
   /** Shadow of the sun: two depth maps with hardware comparison. uShadowM: world -> plane of light (metres), z towards the sun. Per map: C = centre x, y, texels per metre, half its size in texels; D = z of the near plane, 1 / depth, 1 = in use, metres per texel. */
   tShadow: { value: null as THREE.Texture | null }, uShadowM: { value: new THREE.Matrix3() }, uShadowC: { value: [v4(), v4()] }, uShadowD: { value: [v4(), v4()] },
-  /** In orbit: x 1, y sine of how far the horizon lies below eye level. w 1 while the street is being photographed for the mirrors. */
+  /** x how much of what surrounds us is space, 1 in orbit .. 0 over a town; y sine of how far the edge of the Earth lies below eye level. w 1 while the street is being photographed for the mirrors. */
   uPlanet: { value: v4() },
   /** The layer of cumulus (sky module): how far inside a cloud a point is, a tile that repeats. A: x 1 / tile (m), zw where it lies; B: x height of the flat bellies, y 1 / thickness of the layer, z metres they have grown, w 0..1 there are any. */
   tCloud: { value: OPEN as THREE.Data3DTexture }, uCloudA: { value: v4(1 / 6144, 0, 0, 0) }, uCloudB: { value: v4(1250, 1 / 600, 0, 0) },
@@ -40,7 +41,7 @@ export const LIGHT = {
   uTime: { value: 0 },
 };
 /** The part of it AIR_GLSL reads. */
-export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uVeil: LIGHT.uVeil };
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir, uThin: LIGHT.uThin, uVeil: LIGHT.uVeil };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
@@ -75,10 +76,10 @@ const caps = new Float64Array((LAT + 1) * 9);
 }
 const NORM = (() => { const Y0 = 0.282095, Y1 = 0.488603, Y2 = 1.092548, Y3 = 0.315392, Y4 = 0.546274, A = Math.PI, B = 2.094395, C = 0.785398; return [Y0 * A, Y1 * B, Y1 * B, Y1 * B, Y2 * C, Y2 * C, Y3 * C, Y2 * C, Y4 * C]; })();
 const sum = new Float64Array(27), sky = [0, 0, 0], col: [number, number, number] = [0, 0, 0];
-/** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). 0.1 ms in the air, next to nothing in space, where it is wanted most often. */
+/** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). 0.1 ms in the air, next to nothing in space, where it is wanted most often; halfway down it is both, share by share. */
 function project(p: LightPreset, sun: THREE.Vector3): void {
-  const planet = LIGHT.uPlanet.value, space = planet.x > 0.5, edge = space ? -planet.y : 0, S = p.sun, G = p.ground; sky.fill(0);
-  if (!space) { // what every direction above the ground looks like
+  const planet = LIGHT.uPlanet.value, space = planet.x, air = 1 - space, edge = -planet.y * space, S = p.sun, G = p.ground; sky.fill(0);
+  if (air > 0) { // what every direction above the ground looks like
     // Clouds cover some of the blue with white: more light, less colour. Seen from below they are about half as bright as a sunlit sheet of paper.
     const cover = p.clouds * 0.55, high = Math.max(0.15, sun.y), w0 = (S[0] * high + p.horizon[0]) * 0.2, w1 = (S[1] * high + p.horizon[1]) * 0.2, w2 = (S[2] * high + p.horizon[2]) * 0.2;
     for (let o = 0, q = 0; o < dirs.length; o += 13, q += 3) {
@@ -87,11 +88,11 @@ function project(p: LightPreset, sun: THREE.Vector3): void {
     }
   }
   // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
-  const up = space ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = G[0] / Math.PI * (sky[0] + S[0] * up), e1 = G[1] / Math.PI * (sky[1] + S[1] * up), e2 = G[2] / Math.PI * (sky[2] + S[2] * up);
+  for (let i = 0; i < 3; i++) sky[i] *= air; const up = space * Math.max(sun.y * 0.9 + 0.1, 0) + air * Math.max(sun.y, 0) * 0.6, e0 = G[0] / Math.PI * (sky[0] + S[0] * up), e1 = G[1] / Math.PI * (sky[1] + S[1] * up), e2 = G[2] / Math.PI * (sky[2] + S[2] * up);
   // Whole rings of directions look the same: the ground, and in space also the dark (starlight, and a photographer's reflector: whoever flies towards the sun is still a ship and not a hole in the sky).
-  let rings = 0; while (rings < LAT && dirs[rings * LON * 13 + 1] > edge) rings++; const Z = p.zenith;
-  for (let i = 0; i < 9; i++) { const a = caps[rings * 9 + i], b = caps[LAT * 9 + i] - a, d = space ? a : 0; sum[i * 3] = Z[0] * d + e0 * b; sum[i * 3 + 1] = Z[1] * d + e1 * b; sum[i * 3 + 2] = Z[2] * d + e2 * b; }
-  if (!space) for (let o = 4, q = 0; q < rings * LON * 3; o += 13, q += 3) { const r = seen[q], g = seen[q + 1], b = seen[q + 2]; for (let i = 0; i < 9; i++) { const f = dirs[o + i]; sum[i * 3] += r * f; sum[i * 3 + 1] += g * f; sum[i * 3 + 2] += b * f; } }
+  const at = Math.acos(edge) / Math.PI * LAT, ring = Math.min(LAT - 1, Math.floor(at)), part = at - ring, Z = p.zenith; // the edge moves from ring to ring without a jump
+  for (let i = 0; i < 9; i++) { const a = caps[ring * 9 + i] * (1 - part) + caps[ring * 9 + 9 + i] * part, b = caps[LAT * 9 + i] - a, d = a * space; sum[i * 3] = Z[0] * d + e0 * b; sum[i * 3 + 1] = Z[1] * d + e1 * b; sum[i * 3 + 2] = Z[2] * d + e2 * b; }
+  if (air > 0) for (let o = 4, q = 0; q < DIRS / 2 * 3; o += 13, q += 3) { const r = seen[q] * air, g = seen[q + 1] * air, b = seen[q + 2] * air; for (let i = 0; i < 9; i++) { const f = dirs[o + i]; sum[i * 3] += r * f; sum[i * 3 + 1] += g * f; sum[i * 3 + 2] += b * f; } }
   const N = LIGHT.uSH.value; for (let i = 0; i < 9; i++) N[i].set(sum[i * 3] * NORM[i], sum[i * 3 + 1] * NORM[i], sum[i * 3 + 2] * NORM[i]);
 }
 
@@ -105,14 +106,14 @@ export function setLight(p: LightPreset, sun?: THREE.Vector3): void {
   LIGHT.uAir.value.set(p.haze, p.hazeTop, p.night, p.wet); project(p, LIGHT.uSunDir.value);
   for (const f of onLight) f(p);
 }
-/** In orbit the ground is a ball a long way down: `dip` = sine of the angle between eye level and its edge. Null = back on the ground. The engine calls this. */
-export function setPlanet(dip: number | null): void {
-  const P = LIGHT.uPlanet.value, on = dip === null ? 0 : 1; if (P.x === on && (!on || Math.abs(P.y - dip!) < 0.01)) return; P.x = on; P.y = dip ?? 0; project(light.now, LIGHT.uSunDir.value); for (const f of onLight) f(light.now);
+/** In orbit the ground is a ball a long way down: `dip` = sine of the angle between eye level and its edge, `share` = how much of what surrounds us is still that (LOOK.light on the way down, 0 = back on the ground). The engine calls this. */
+export function setPlanet(dip: number, share: number): void {
+  const P = LIGHT.uPlanet.value; if (!share) dip = 0; if ((P.x === share || (Math.abs(P.x - share) < 0.02 && share > 0 && share < 1)) && Math.abs(P.y - dip) < 0.01) return; P.x = share; P.y = dip; project(light.now, LIGHT.uSunDir.value); for (const f of onLight) f(light.now);
 }
-/** Halfway between two times of day; the sun takes the short way round. Whoever comes from space falls into the air at once: a town under a black sky is the one thing nobody may see. */
+/** Halfway between two times of day; the sun takes the short way round. */
 export function mixPreset(a: LightPreset, b: LightPreset, k: number): LightPreset {
-  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180, air = a.haze === 0 && b.haze > 0 ? 1 - 0.5 * (1 - k) ** 3 : k;
-  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, air), horizon: mix3(a.horizon, b.horizon, air), under: mix3(a.under, b.under, air), glow: mix3(a.glow, b.glow, air), ground: mix3(a.ground, b.ground, k), haze: a.haze + (b.haze - a.haze) * air, hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
+  const m = (x: number, y: number) => x + (y - x) * k, turn = ((b.az - a.az + 540) % 360) - 180;
+  return { el: m(a.el, b.el), az: a.az + turn * k, sun: mix3(a.sun, b.sun, k), zenith: mix3(a.zenith, b.zenith, k), horizon: mix3(a.horizon, b.horizon, k), under: mix3(a.under, b.under, k), glow: mix3(a.glow, b.glow, k), ground: mix3(a.ground, b.ground, k), haze: m(a.haze, b.haze), hazeTop: m(a.hazeTop, b.hazeTop), night: m(a.night, b.night), wet: m(a.wet, b.wet), exposure: m(a.exposure, b.exposure), clouds: m(a.clouds, b.clouds) };
 }
 export const preset = (n: LightName): LightPreset => PRESETS[n];
 setLight(PRESETS.dusk);

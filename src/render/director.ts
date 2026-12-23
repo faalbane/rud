@@ -8,11 +8,13 @@ import { START } from '../config.ts';
 import type { TourState } from '../contracts.ts';
 import type { CameraMode, SimEvent, SimView } from '../types.ts';
 import type { Film } from '../clip/film.ts';
+import { LOOK, past } from '../descent.ts';
+import { ballR } from '../sim/globe.ts';
 import { Chase, homePose, heightOf } from './director/chase.ts';
 import { LunarCrash } from './director/lunar.ts';
 import { Crash, type Scene } from './director/crash.ts';
 import { Haze, hero } from './director/haze.ts';
-import { clamp, copyRig, damp, ease, lerp, lookTo, newRig, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
+import { clamp, copyRig, damp, ease, lerp, levelAt, lookTo, newRig, newSubject, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
 import { LunarProbe, OPEN, PlaceProbe, type Probe } from './director/probe.ts';
 import { Street } from './director/street.ts';
 import { Tour } from './director/tour.ts';
@@ -55,7 +57,7 @@ export class Director {
   private chase = new Chase(); private crash = new Crash(); private round = new Tour(); private haze = new Haze(); private street = new Street();
   private place: PlaceProbe | null = null; private lunar: LunarProbe | null = null; private probe: Probe = OPEN; private known: SimView['layout'] | null = null;
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
-  private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
+  private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = newSubject(); private wasAt = new THREE.Vector3();
   /** What the hands ask of the wreck, -1..1, y = away, and where it is drawn. The camera leans into it, the HUD points. */
   readonly push = { x: 0, y: 0, at: this.s.p, sees: (x: number, y: number, z: number): boolean => { const c = this.last.p, w = this.stagehands?.sim; return !w || (1 - this.probe.ray(w, c.x, c.y, c.z, x, y, z)) * Math.hypot(x - c.x, y - c.y, z - c.z) < 4; } };
   private fresh = true; /** How much of the way to the seat is still ahead, 1 to 0, and in how many seconds. */ private idle = 0; private within = 1; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
@@ -113,16 +115,18 @@ export class Director {
     if (this.known !== sim.layout) { this.known = sim.layout; this.place = sim.layout.structures.length || sim.world === 'city' ? new PlaceProbe(sim.layout) : null; this.lunar = null; } const moon = sim.space?.lunar ?? sim.layout.lunar;
     if (sim.world === 'moon') this.probe = this.lunar ??= new LunarProbe(moon); else this.probe = sim.world === 'city' && this.place ? this.place : OPEN;
   }
-  /** The ship or its wreck between two steps. */
+  /** The ship or its wreck between two steps. (Falling out of orbit it covers three kilometres of the town in one; anything else that moves by more than ninety metres has been put somewhere else.) */
   private follow(f: FrameCtx): void {
-    const R = f.sim.rocket, s = this.s, far = Math.abs(R.pos[0] - R.prev[0]) + Math.abs(R.pos[1] - R.prev[1]) + Math.abs(R.pos[2] - R.prev[2]) > 90, a = far ? 1 : f.alpha; s.p.set(lerp(R.prev[0], R.pos[0], a), lerp(R.prev[1], R.pos[1], a), lerp(R.prev[2], R.pos[2], a)); s.v.fromArray(R.vel); s.speed = R.speed; s.rate = f.realDt > 0 ? clamp(f.dt / f.realDt, 0, 4) : f.sim.timeScale;
-    this.q.fromArray(R.prevQuat).slerp(this.r.fromArray(R.quat), a); s.f.set(0, 0, -1).applyQuaternion(this.q); if (f.sim.sinceImpact < 0) { s.pitch = Math.asin(clamp(s.f.y, -1, 1)); s.yaw = Math.abs(s.f.y) > 0.9995 ? R.yaw : Math.atan2(-s.f.x, -s.f.z); s.roll = R.roll; }
+    const { sim } = f, R = sim.rocket, s = this.s, city = sim.world === 'city', falls = city && sim.sinceImpact < 0, far = !falls && Math.abs(R.pos[0] - R.prev[0]) + Math.abs(R.pos[1] - R.prev[1]) + Math.abs(R.pos[2] - R.prev[2]) > 90, a = far ? 1 : f.alpha; s.p.set(lerp(R.prev[0], R.pos[0], a), lerp(R.prev[1], R.pos[1], a), lerp(R.prev[2], R.pos[2], a)); s.v.fromArray(R.vel); s.speed = R.speed; s.rate = f.realDt > 0 ? clamp(f.dt / f.realDt, 0, 4) : sim.timeScale; s.high = Math.max(0, heightOf(sim, s.p)) * sim.scale;
+    this.q.fromArray(R.prevQuat).slerp(this.r.fromArray(R.quat), a); s.f.set(0, 0, -1).applyQuaternion(this.q); if (sim.sinceImpact >= 0) return;
+    if (city) levelAt(s.p, ballR(sim.scale), s.level); else s.level.identity(); const e = this.e.setFromQuaternion(this.q.premultiply(this.r.copy(s.level).invert()), 'YXZ'); s.pitch = e.x; s.yaw = e.y; s.roll = e.z;
   }
   private react(e: SimEvent, f: FrameCtx): void {
     const { sim } = f, C = this.crash, near = (p: readonly number[]) => this.a.fromArray(p).distanceTo(this.last.p);
     switch (e.t) {
-      case 'arrive': { // the world turns and moves under us; relative to the ship nothing changes
-        const c = Math.cos(e.yaw), n = Math.sin(e.yaw), x = this.last.p.x - e.from[0], y = this.last.p.y - e.from[1], z = this.last.p.z - e.from[2]; this.last.p.set(x * c + z * n + e.to[0], y + e.to[1], -x * n + z * c + e.to[2]); this.q.setFromAxisAngle(UP, e.yaw); this.last.q.premultiply(this.q); this.wasAt.copy(this.s.p); this.chase.turn(e.yaw); this.soft.p.applyQuaternion(this.q); break;
+      case 'arrive': { // the world has other axes from now on; relative to the ship nothing changes
+        const T = this.q.fromArray(e.turn), s = this.s, S = this.soft, L = levelAt(this.a.fromArray(e.to), ballR(sim.scale), this.r).invert(); this.last.p.sub(this.wasAt).applyQuaternion(T).add(s.p); this.wasAt.copy(s.p); this.last.q.premultiply(T); S.p.applyQuaternion(T); S.q.premultiply(T).multiply(T.invert()); T.invert();
+        const n = this.b.set(0, 0, -1).applyQuaternion(T).applyQuaternion(L); this.chase.turn(Math.atan2(-n.x, -n.z)); break; // where the old frame's north lies in the new one
       }
       case 'impact': this.addTrauma(0.95); this.haze.puff(e.pos, 20); this.contact(f, e.pos, e.vel); break;
       case 'mach': this.addTrauma(0.3); break;
@@ -163,7 +167,7 @@ export class Director {
     if (this.idle > 0.002) { this.idle = sim.step ? damp(this.idle, 0, 7, dt) : Math.max(0, this.idle - dt / this.within); const u = this.idle * this.idle * (3 - 2 * this.idle); this.q.setFromAxisAngle(UP, 0.2 * u); r.p.sub(s.p).applyQuaternion(this.q).multiplyScalar(1 + 0.45 * u).add(s.p); r.q.premultiply(this.q); }
     if (sim.world === 'city' && this.place && s.speed > 50) { const d = this.b.copy(s.v).normalize(), L = s.speed * 0.45; let u = this.place.ray(sim, s.p.x, s.p.y, s.p.z, s.p.x + d.x * L, s.p.y + d.y * L, s.p.z + d.z * L); if (d.y < -0.02) u = Math.min(u, (s.p.y - Math.max(0, this.place.ground(s.p.x + d.x * L, s.p.z + d.z * L))) / (-d.y * L)); if (u < 1) this.crash.expect(this.scene(sim), this.a.copy(s.p).addScaledVector(d, L * u).setY(s.p.y + d.y * L * u + 1), d); } // half a second to go
     // Shadows and detail care about where we are going, not where we are.
-    if (sim.world !== 'city') this.focus.copy(s.p); else { const t = s.f.y < -0.02 ? Math.min(2600, (s.p.y - 20) / -s.f.y) : 500; this.focus.copy(s.p).addScaledVector(s.f, t); const B = sim.layout.bounds; this.focus.set(clamp(this.focus.x, B.x0, B.x1), 20, clamp(this.focus.z, B.z0, B.z1)); if (heightOf(sim, s.p.y) < 120) this.focus.copy(s.p).addScaledVector(s.f, Math.min(t, 60)); }
+    if (sim.world !== 'city') this.focus.copy(s.p); else { const t = s.f.y < -0.02 ? Math.min(Math.max(2600, s.p.y * 3), (s.p.y - 20) / -s.f.y) : 500; this.focus.copy(s.p).addScaledVector(s.f, t); const B = sim.layout.bounds; this.focus.set(clamp(this.focus.x, B.x0, B.x1), 20, clamp(this.focus.z, B.z0, B.z1)); if (s.p.y < 120) this.focus.copy(s.p).addScaledVector(s.f, Math.min(t, 60)); }
   }
 
   // ── After it ──
@@ -223,7 +227,9 @@ export class Director {
     c.position.set(r.p.x + this.noise(1, 21) * k * 0.3, r.p.y + this.noise(2, 23) * k * 0.3, r.p.z + this.noise(3, 20) * k * 0.3); if (!space && !menu) c.position.y = Math.max(c.position.y, this.probe.ground(c.position.x, c.position.z) + 1.1);
     const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * hand * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
     const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026 + 0.05 * B.side * j)));
-    const upright = c.aspect < 1 && !menu && !this.film; const low = this.probe !== OPEN && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45, near = space ? 1 : low ? 0.3 : 1.5, far = space || sim.phase === 'entry' ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);
+    const upright = c.aspect < 1 && !menu && !this.film; const high = this.s.high / sim.scale, up_ = sim.world === 'city' && sim.sinceImpact < 0 ? smooth(high, 1_500, 6_000) : 0, low = this.probe !== OPEN && !up_ && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45;
+    // High over a town nothing is near but the ship's own tail, and every metre by which the lens may begin further out is one more by which a roof stands clear of its street in the depth buffer.
+    const near = space ? 1 : low ? 0.3 : lerp(1.5, clamp((this.chase.dist - 15) * 0.6, 1.5, 9), up_), far = space || up_ ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);
     if (upright && this.mode !== 'chase') c.rotateX(-rad(fov) * 0.12 * smooth(1.05 - c.aspect, 0, 0.4)); // on a phone the lower half belongs to thumbs and the damage counter
     if (Math.abs(fov - c.fov) > 0.01 || c.near !== near || c.far !== far) { c.fov = fov; c.near = near; c.far = far; c.updateProjectionMatrix(); } c.updateMatrixWorld();
   }
@@ -231,7 +237,7 @@ export class Director {
   /** Drive the camera-related post parameters. In play everything is sharp from the bumper to the horizon; depth of field and motion blur belong to films. */
   applyPost(p: PostState, f: FrameCtx): void {
     const { sim, realDt: dt } = f, ph = sim.phase, film = !!this.film && this.mode === 'cinematic', q = p as PostState & { shutter?: number }; if (this.cut) p.cut = true;
-    p.space = ph === 'orbit' || ph === 'docking' || (sim.world === 'moon' && ph !== 'entry') ? 1 : ph === 'entry' ? 1 - smooth(sim.phaseTime / 1.2, 0.4, 1) : 0; p.wet = sim.world === 'city' ? 1 : 0; p.mist = p.whiteout = p.rush = 0; p.exposure = 1; p.fade = damp(p.fade, 0, 8, dt);
+    p.space = sim.world === 'city' ? 1 - past(this.s.high, LOOK.sky) : 1; p.wet = sim.world === 'city' && p.space < 1 ? 1 : 0; p.mist = p.whiteout = p.rush = 0; p.exposure = 1; p.fade = damp(p.fade, 0, 8, dt);
     p.aberration = damp(p.aberration, smooth(this.trauma, 0.55, 1) * 0.45, 12, dt); p.aperture = film ? this.lens.aperture : 0; p.focusAt = this.lens.focus; if ('shutter' in q) q.shutter = film ? 1 : 0;
     const bars = this.mode === 'tour' ? (this.round.state?.active || this.round.brief ? 1 : 0) : this.film ? 1 : 0; p.bars = this.film?.clip && this.mode !== 'tour' ? 1 : damp(p.bars, bars, 6, dt); p.focus = damp(p.focus, 0.5 * this.hush, this.hush > 0.5 ? 9 : 4, dt); p.sharpWithin = this.mode === 'chase' && this.view !== 2 ? this.chase.dist + 40 : 8;
   }

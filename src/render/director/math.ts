@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 export const { clamp, lerp, smoothstep: smooth, degToRad: rad } = THREE.MathUtils;
+const UP = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3();
 export const damp = (a: number, b: number, rate: number, dt: number) => b + (a - b) * Math.exp(-rate * dt);
 export const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 export const ease = (t: number) => { const x = clamp(t, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
@@ -34,11 +35,18 @@ export const above = (yaw: number, pitch: number, out: THREE.Vector3) => { const
 export interface Rig { readonly p: THREE.Vector3; readonly q: THREE.Quaternion; fov: number }
 export const newRig = (): Rig => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 58 });
 export const copyRig = (a: Rig, b: Rig): Rig => { a.p.copy(b.p); a.q.copy(b.q); a.fov = b.fov; return a; };
-const E = new THREE.Euler(0, 0, 0, 'YXZ'), M = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
+const E = new THREE.Euler(0, 0, 0, 'YXZ'), M = new THREE.Matrix4();
 /** Turn a rig by heading, elevation and roll. */
 export const headTo = (r: Rig, yaw: number, pitch: number, roll: number) => { r.q.setFromEuler(E.set(pitch, yaw, roll)); };
 /** Turn a rig towards a point. */
 export const lookTo = (r: Rig, at: THREE.Vector3) => { r.q.setFromRotationMatrix(M.lookAt(r.p, at, UP)); };
 
 /** Whatever is steered or followed, between two steps of the simulation. */
-export interface Subject { readonly p: THREE.Vector3; readonly v: THREE.Vector3; /** Unit vector along the nose. */ readonly f: THREE.Vector3; yaw: number; pitch: number; roll: number; speed: number; /** Seconds of the world per second of the audience. */ rate: number }
+export interface Subject {
+  readonly p: THREE.Vector3; readonly v: THREE.Vector3; /** Unit vector along the nose. */ readonly f: THREE.Vector3; /** Heading, nose and lean over the ground straight below: the Earth is a ball, and a hundred kilometres before a town up is not the up of its streets. */ yaw: number; pitch: number; roll: number;
+  /** Turns the axes in which that is meant (+Y away from the Earth) into those of the world: a tenth of a degree over the town, nothing on the globe. */ readonly level: THREE.Quaternion; /** Real metres above the ground. */ high: number;
+  speed: number; /** Seconds of the world per second of the audience. */ rate: number;
+}
+export const newSubject = (): Subject => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, level: new THREE.Quaternion(), high: 0, speed: 0, rate: 1 });
+/** Straight up at a point of a town (its ground is a ball of radius R), as the rotation that puts +Y there. */
+export const levelAt = (p: THREE.Vector3, R: number, out: THREE.Quaternion): THREE.Quaternion => { const l = Math.hypot(p.x, R + p.y, p.z); return out.setFromUnitVectors(UP, V.set(p.x / l, (R + p.y) / l, p.z / l)); };

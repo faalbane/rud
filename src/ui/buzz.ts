@@ -23,6 +23,6 @@ export function buzz(events: readonly SimEvent[]): void {
     case 'dock': if (e.state === 'contact') beat(5, 20, 60, 35); break;
     case 'explosion': if (e.radius > 26) beat(4, Math.min(140, 20 + e.radius)); break;
     case 'slam': if (e.strength > 0.5) beat(3, 20 + 30 * Math.min(1, e.strength)); break;
-    case 'mach': beat(1, 14); break;
+    case 'mach': if (e.pos[1] < 1_300) beat(1, 14); break; // higher up there is no air to feel it in
   }
 }

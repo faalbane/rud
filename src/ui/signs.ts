@@ -7,6 +7,8 @@
 import type { HudFrame, PinView } from '../contracts.ts';
 import type { SimEvent } from '../types.ts';
 import { GLOBE, STACK } from '../config.ts';
+import { past, WAY } from '../descent.ts';
+import { realHeight } from '../fall.ts';
 import { placeInfo, wildSign, type AtlasEntry } from './atlas.ts';
 import { SANS } from './fonts.ts';
 import { commas, insured } from './format.ts';
@@ -52,7 +54,7 @@ export class Signs {
     const lane = (st.tall ? 2.6 : 3) * st.q, line = this.line, docked = f.sim.docked; line.x = st.W / 2 - lane; line.y = st.H * 0.14; line.w = lane * 2; line.h = st.H * 0.42; if (!docked) st.taken.push(line); // no words on the flight line; with ten tanks on the nose the Moon is where the line leads, so its words may
     const up = docked && st.tall && pins.some((p) => p.kind === 'moon' && p.visible); if (up && this.big) this.big.at = now; /* upright there is room for one big sign only: with ten tanks and the Moon ahead it is the Moon's */
     const big = up ? null : this.big, mine = fall ?? pins.find((p) => p.kind === 'place' && p.place === big?.place), out = (p: PinView) => !!g?.falling && p.km > g.range * 111.2; if (big && a > 0.01) this.chosen(c, st, f, big, mine, ship, corner);
-    for (const p of pins) if (p.kind === 'ring' || p.kind === 'moon') { if (out(p)) continue; const k = fade(id(p), true); c.save(); c.globalAlpha *= k; if (p.kind === 'ring') this.ring(c, st, f, p, corner); else this.moon(c, st, f, p, corner); c.restore(); } if (docked) st.taken.push(line); if (rest <= 0.01) { st.taken.splice(st.taken.indexOf(line), 1); c.restore(); return; } c.globalAlpha = all * rest;
+    for (const p of pins) if (p.kind === 'ring' || p.kind === 'moon') { if (out(p)) continue; const k = fade(id(p), true) * (1 - past(realHeight(f.sim), WAY.others)); if (k < 0.01) continue; c.save(); c.globalAlpha *= k; if (p.kind === 'ring') this.ring(c, st, f, p, corner); else this.moon(c, st, f, p, corner); c.restore(); } if (docked) st.taken.push(line); if (rest <= 0.01) { st.taken.splice(st.taken.indexOf(line), 1); c.restore(); return; } c.globalAlpha = all * rest;
     let told = 0, arrows = 0; const others = pins.filter((p) => p.kind === 'place' && p !== mine && !out(p));
     for (const p of others.filter((p) => p.visible || p.limb).sort((p, q) => p.angle - q.angle)) { const room = told < MOST && this.small(c, st, f, p, this.seen.get(id(p)) ?? 0); if (room) told++; else if (p.visible) this.dot(c, st, p); fade(id(p), room); }
     for (const p of others.filter((p) => !p.visible && !p.limb).sort((p, q) => Math.abs(p.bearing) - Math.abs(q.bearing))) { if (arrows >= ARROWS) break; c.save(); c.globalAlpha *= fade(id(p) + 100, true) * 0.9; if (this.arrow(c, st, p, this.words(p), corner)) arrows++; c.restore(); }

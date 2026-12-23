@@ -18,6 +18,8 @@ export interface FrameCtx {
   focus: THREE.Vector3;
   /** A flight, not a film: seconds of the way to the Moon (voyage.ts) while it lasts, otherwise -1. */
   voyage?: number;
+  /** How much of the town is in the picture, 0 to 1, and whether its sky is: on the way down it comes up through the photograph that the Earth has of it. The stage says so. */
+  town?: number; dome?: boolean;
 }
 
 /** A visual module. Must be cheap when idle, must never allocate per frame in hot paths, must support reset() for instant retry. */

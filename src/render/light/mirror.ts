@@ -12,10 +12,11 @@ import { AIR, LIGHT, light } from './state.ts';
 export const CUBE_DIR_GLSL = /* glsl */ `vec3 cubeDir(int f, vec2 p) { return normalize(f == 0 ? vec3(1.0, -p.y, -p.x) : f == 1 ? vec3(-1.0, -p.y, p.x) : f == 2 ? vec3(p.x, 1.0, p.y) : f == 3 ? vec3(p.x, -1.0, -p.y) : f == 4 ? vec3(p.x, -p.y, 1.0) : vec3(-p.x, -p.y, -1.0)); }`;
 const FRAG = /* glsl */ `precision highp float; precision highp int; ${AIR_GLSL}${CLOUD_GLSL}${CUBE_DIR_GLSL}${DECODE_GLSL}
 in vec2 vP; out vec4 oC; uniform int uFace, uMode; uniform vec3 uGround, uSH[9]; uniform vec4 uPlanet; uniform float uRough, uEdge; uniform samplerCube tCube; uniform highp sampler2D tShot; uniform mat4 uShotM;
+vec3 aloft(vec3 d) { // the Earth from above: lit where the sun stands high over it, a thin bright line of air at its edge
+  float e = d.y + uPlanet.y, day = clamp(dot(normalize(vec3(d.x, 0.35, d.z)), uSunDir) * 1.2 + 0.1, 0.0, 1.0) * uSunColor.g; vec3 c = uGround * uSunColor * 0.3183 * day / max(uSunColor.g, 0.1);
+  return e < 0.0 ? c * mix(vec3(1.5, 1.7, 1.9), vec3(1.0), smoothstep(0.0, -0.2, e)) : vec3(0.20, 0.42, 0.95) * exp(-e * 38.0) * day * 0.16;
+}
 vec3 open(vec3 d) {
-  if (uPlanet.x > 0.5) { // the Earth from above: lit where the sun stands high over it, a thin bright line of air at its edge
-    float e = d.y + uPlanet.y, day = clamp(dot(normalize(vec3(d.x, 0.35, d.z)), uSunDir) * 1.2 + 0.1, 0.0, 1.0) * uSunColor.g; vec3 c = uGround * uSunColor * 0.3183 * day / max(uSunColor.g, 0.1);
-    return e < 0.0 ? c * mix(vec3(1.5, 1.7, 1.9), vec3(1.0), smoothstep(0.0, -0.2, e)) : vec3(0.20, 0.42, 0.95) * exp(-e * 38.0) * day * 0.16; }
   vec3 up = max(uSH[0] + uSH[1] - uSH[6] - uSH[8], 0.0), g = uGround * 0.3183099 * (up + uSunColor * max(uSunDir.y, 0.0) * 0.6);
   if (d.y > 0.0) { vec4 c = rudCloudFlat(vec2(0.0), d); return rudSky(d) * (1.0 - c.a) + c.rgb; }
   return mix(rudSky(vec3(d.x, 0.0, d.z)) * 0.8, g, smoothstep(0.0, -0.16, d.y));
@@ -23,7 +24,7 @@ vec3 open(vec3 d) {
 float vdc(uint b) { b = (b << 16u) | (b >> 16u); b = ((b & 0x55555555u) << 1u) | ((b & 0xAAAAAAAAu) >> 1u); b = ((b & 0x33333333u) << 2u) | ((b & 0xCCCCCCCCu) >> 2u); b = ((b & 0x0F0F0F0Fu) << 4u) | ((b & 0xF0F0F0F0u) >> 4u); b = ((b & 0x00FF00FFu) << 8u) | ((b & 0xFF00FF00u) >> 8u); return float(b) * 2.3283064365386963e-10; }
 void main() {
   vec3 n = cubeDir(uFace, vP);
-  if (uMode == 0) { oC = vec4(min(open(n), 60.0), 1.0); return; }
+  if (uMode == 0) { oC = vec4(min(uPlanet.x <= 0.0 ? open(n) : uPlanet.x >= 1.0 ? aloft(n) : mix(open(n), aloft(n), uPlanet.x), 60.0), 1.0); return; }
   if (uMode == 1) { vec4 q = uShotM * vec4(n, 0.0); oC = vec4(min(rudDecode(textureLod(tShot, q.xy / q.w * 0.5 + 0.5, 0.0).rgb), 40.0), 1.0); return; }
   // One level: 24 directions around the mirror direction, spread like the highlight of this roughness, each read from a level as coarse as the gap to its neighbours.
   if (uRough <= 0.0) { oC = textureLod(tCube, n, 0.0); return; }

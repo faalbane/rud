@@ -48,7 +48,7 @@ export class Body implements BodyState {
   rb: Rapier.RigidBody | null = null;
   /** Velocity after the previous step: sudden changes are crashes. */
   lx = 0; ly = 0; lz = 0;
-  dmg = 0; slow = 0; tile = -1; kicked = -100; wet = false; afloat = false; spec: VehicleSpec | null = null; ghost = false; groups = 0; hitAt = -100; ramAt = -100;
+  dmg = 0; slow = 0; tile = -1; kicked = -100; wet = false; afloat = false; /** Floats: the nose, for as long as somebody can steer it. */ keel = false; spec: VehicleSpec | null = null; ghost = false; groups = 0; hitAt = -100; ramAt = -100;
   mat: Material = 'steel'; crumple = 0; squash = 1; readonly dents: Dent[] = []; lost = 0;
   /** Angular velocity now and after the previous step; how much of its weight something is carrying; tyres on the road. */
   wx = 0; wy = 0; wz = 0; ox = 0; oy = 0; oz = 0; load = 1; grip = false;
@@ -152,7 +152,7 @@ export class Physics {
     b.rb!.setAngularDamping(1.1); return b;
   }
   /** Ghosts pass through buildings (but not ground, deck or cars). */
-  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = b === this.donut ? (on ? G_ROLLING : G_VEHICLE) : on ? G_GHOST : G_ROCKET; b.rb.collider(0).setCollisionGroups(b.groups); }
+  setGhost(b: Body, on: boolean): void { if (b.ghost === on || !b.rb || b.wet) return; b.ghost = on; b.groups = b === this.donut ? (on ? G_ROLLING : G_VEHICLE) : on ? G_GHOST : G_ROCKET; if (b.keel && b.afloat) b.groups &= NO_GROUND; b.rb.collider(0).setCollisionGroups(b.groups); }
   /** Whoever hits it first decides where it goes: for a second after the ship did, nobody else has a say. */
   wakeDonut(vx: number, vy: number, vz: number, hit = false): void {
     const b = this.donut; if (!b || b.hidden || (!hit && b.rb && this.sim.step - b.kicked < 60)) return;
@@ -216,7 +216,7 @@ export class Physics {
       if (dv > 3.2) this.crashed(b, J[0], J[1], J[2], dv); if (!b.rb) continue;
       if (b.spec) this.wheels(b); else if (b.kind === 'chunk' && b.mat === 'steel' && v[1] < -6) this.nose(b, v, sp); if (b.cab) this.haul(b); if (b.planted) continue;
       if (sp < still && len3(b.wx, b.wy, b.wz) < 1.2) { if (++b.slow > wait) this.rest(b); } else b.slow = b.slow > 1 ? b.slow - 2 : 0;
-      if (b.pos[1] < b.hy + 1.6 && this.land.wet(b.pos[0], b.pos[2])) this.sink(b, sp); if (!b.rb) continue;
+      if (b.keel) this.float(b); else if (b.pos[1] < b.hy + 1.6 && this.land.wet(b.pos[0], b.pos[2])) this.sink(b, sp); if (!b.rb) continue;
       if ((i & 1) === (sim.step & 1) || sp > 25) this.mark(b, i, sim.step); this.visit(b);
       if (b.spec) { if (sp > 1) this.bump(b, i); if (b.pos[1] < 7 && (b.squash > 0.4 || !this.wrecked[b.ref])) { const t = this.tiles.at(b.pos[0], b.pos[2]); if (t >= 0 && this.tiles.crush[t] >= sim.step - 1 && this.tiles.crush[t] > 0) this.buried(b); } }
     }
@@ -281,6 +281,17 @@ export class Physics {
     if (!b.wet) { b.wet = true; b.burning = false; this.sim.emit({ t: 'splash', pos: [b.pos[0], WATER_Y, b.pos[2]], strength: Math.min(2, 0.15 + b.mass * 0.02 + sp * 0.01) }); if (b.spec) { if (!b.how) b.how = 'swimming'; this.total(b, 20, 'water'); } if (b.rb) { b.rb.setLinearDamping(2.5); b.rb.setAngularDamping(2); } }
     if (b.pos[1] < WATER_Y - 5) this.retire(b);
   }
+  /** The nose is the one thing that floats. Fast and flat it skips across the water, slow it lies low in it and can be pushed about, and where the bank comes up it leaps ashore on its own wave. */
+  private float(b: Body): void {
+    const L = this.land, p = b.pos, v = b.vel, y = p[1], over = L.wet(p[0], p[2]); if (!over && !b.afloat) return; if (over && !b.afloat) { if (y < b.hy + 1.6) this.footing(b, false); else return; }
+    const g = GRAVITY * b.rb!.gravityScale(), sp = Math.sqrt(v[0] * v[0] + v[2] * v[2]), low = WATER_Y + 0.9, wash = (k: number) => { if (this.sim.step - b.hitAt < 12) return; b.hitAt = this.sim.step; this.sim.emit({ t: 'splash', pos: [p[0], WATER_Y, p[2]], strength: k }); };
+    if (!over) { if (y > 1.45) this.footing(b, true); else this.push(b, 0, Math.max(0, (1.9 - y) * 12 - v[1]), 0); return; }
+    const T = 0.3; if (y < 2 && sp > 3 && !L.wet(p[0] + v[0] * T, p[2] + v[2] * T)) { const up = (2.2 - y) / T + g * T * 0.5; if (v[1] < up) { this.push(b, 0, up - v[1], 0); wash(0.8); } return; }
+    if (y > low) return; if (v[1] < -4 && sp > 38) { wash(Math.min(2, 0.5 + sp * 0.012)); this.push(b, -v[0] * 0.12, Math.min(11, 4 - v[1] * 0.35) - v[1], -v[2] * 0.12); return; }
+    const k = Math.min(1, 1.3 * SIM_DT); if (sp > 9) wash(Math.min(0.7, 0.1 + sp * 0.012)); this.push(b, -v[0] * k, clamp((low - y) * 4 - v[1], -1.5, 2.5) + g * SIM_DT, -v[2] * k);
+  }
+  /** Ground under it, or none. */
+  private footing(b: Body, on: boolean): void { b.afloat = !on; b.groups = on ? b.groups | ~NO_GROUND : b.groups & NO_GROUND; b.rb!.collider(0).setCollisionGroups(b.groups); }
   /** part: the body that felt it, if that is only the front of b. */
   private crashed(b: Body, dx: number, dy: number, dz: number, dv: number, part: Body = b): void {
     const sim = this.sim, p = part.pos, car = b.spec !== null, o = car || (this.contactBudget > 0 && dv > 5) ? this.touching(part) : null, body = o instanceof Body && (o.truck ?? o) !== b ? o.truck ?? o : null, wall = o instanceof Body ? null : o, om: Material = body ? body.mat : wall ? wall.mat : 'asphalt';

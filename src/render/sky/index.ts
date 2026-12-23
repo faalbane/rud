@@ -7,7 +7,9 @@
  */
 import * as THREE from 'three';
 import { load } from '../../boot/webp/load.ts';
-import type { PlaceLayout, SimEvent } from '../../types.ts';
+import { LOOK, past } from '../../descent.ts';
+import { realHeight } from '../../fall.ts';
+import type { PlaceLayout } from '../../types.ts';
 import { AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
@@ -35,6 +37,7 @@ vec3 dome(vec3 d) {
 void main() { oC = vec4(rudEncode(dome(normalize(vD))), 1.0); }
 #else
 ${DEPTH_GLSL}
+uniform float uThere;
 /** Through the layer, as far as nothing stands in the way (z metres). Premultiplied. */
 vec4 cumulus(vec3 o, vec3 d, float z) {
   float top = uCloudB.x + 1.0 / uCloudB.y, a = (uCloudB.x - o.y) / d.y, b = (top - o.y) / d.y, t0 = max(min(a, b), 0.0), t1 = min(max(a, b), 15000.0); if (o.y > uCloudB.x && o.y < top) { t0 = 0.0; if (abs(d.y) < 1e-3) t1 = 15000.0; }
@@ -55,7 +58,7 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
     t += least; }
   if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.35), 1.0) * al * smoothstep(14500.0, 9000.0, far);
 }
-void main() { float len = length(vD); oC = cumulus(cameraPosition, vD / len, rudSceneZ() * len); }
+void main() { float len = length(vD); oC = cumulus(cameraPosition, vD / len, rudSceneZ() * len) * uThere; }
 #endif`;
 
 /** Metres of cloud between every part of the tile and the sun, handed down from floor to floor along the sun's way, starting at the top. */
@@ -76,9 +79,9 @@ function* sunlit(shape: Uint8Array, sun: THREE.Vector3, grow: number, out: Uint1
 }
 
 export async function createSky(c?: StageCtx): Promise<PlaceModule> {
-  const u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3()), tHigh = u<THREE.Texture | null>(null), tFine = u<THREE.Texture | null>(null), tLit = u<THREE.Texture | null>(null), tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3()), tHigh = u<THREE.Texture | null>(null), tFine = u<THREE.Texture | null>(null), tLit = u<THREE.Texture | null>(null), uThere = u(1), tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
-    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: n ? 'sky clouds' : 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh, tFine, tLit, uGround }, defines: { PART: n }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
+    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: n ? 'sky clouds' : 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh, tFine, tLit, uGround, uThere }, defines: { PART: n }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
     m.layers.set(layer); m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
   };
   // The dome comes after everything solid, only where nothing is, and before the windows of cars.
@@ -109,13 +112,16 @@ export async function createSky(c?: StageCtx): Promise<PlaceModule> {
     A.set(1 / TILE, 0, bx / TILE, bz / TILE);
   };
 
+  /** The clouds have not been laid out for this flight yet. */
+  let due = true;
   return {
     object,
-    *load(l: PlaceLayout) { setTown(l.bounds); B.set(BASE, 1 / TALL, 0, 1); yield* pick(Math.min(1, PRESETS[l.def.light].clouds * 1.5)); arrange(l, 0, BASE + 250, 1300); yield* sunlit(shape, sunVector(PRESETS[l.def.light]), B.z, shade); lit.needsUpdate = true; },
-    onEvents(events: readonly SimEvent[], f: FrameCtx) { if (events.some((e) => e.t === 'arrive')) { const p = f.sim.rocket.pos; arrange(f.sim.layout, p[0], p[1], p[2]); for (const g of onLight) g(light.now); } },
+    *load(l: PlaceLayout) { due = true; setTown(l.bounds); B.set(BASE, 1 / TALL, 0, 1); yield* pick(Math.min(1, PRESETS[l.def.light].clouds * 1.5)); arrange(l, 0, BASE + 250, 1300); yield* sunlit(shape, sunVector(PRESETS[l.def.light]), B.z, shade); lit.needsUpdate = true; },
+    reset() { due = true; },
     update(f: FrameCtx) {
-      const on = f.sim.world === 'city'; object.visible = on; if (!on) return;
-      veil.visible = B.w > 0.5 && !(f.phase === 'entry' && f.sim.phaseTime < 0.75); /* the town's clouds, seen from space, are a scrap in the black */ uGround.value.fromArray(light.now.ground);
+      const on = f.sim.world === 'city'; object.visible = on; if (!on) return; const h = realHeight(f.sim), p = f.sim.rocket.pos;
+      if (due) { due = false; if (f.sim.sinceImpact < 0) { arrange(f.sim.layout, p[0], p[1], p[2]); for (const g of onLight) g(light.now); } } // out of the way that this ship takes
+      dome.visible = past(h, LOOK.sky) > 0; uThere.value = past(h, LOOK.cumulus); veil.visible = B.w > 0.5 && uThere.value > 0; uGround.value.fromArray(light.now.ground);
     },
   };
 }

@@ -10,10 +10,10 @@ export const ENAMEL: Record<PickupType, readonly [number, number, number]> = { x
 const MAX = 24, RINGS: readonly (readonly [number, number])[] = [[0, 0.10], [0.85, 0.10], [0.87, 0.16], [0.965, 0.16], [1, 0.12], [1, -0.12], [0.965, -0.16], [0.87, -0.16], [0.85, -0.10], [0, -0.10]];
 
 const VERT = /* glsl */ `
-attribute vec4 iP, iC; attribute vec2 iS; uniform float uTime; varying vec3 vW, vN; varying vec2 vU; varying float vR; flat varying vec4 vC;
+attribute vec4 iP, iC; attribute vec2 iS; uniform float uTime, uGrow; varying vec3 vW, vN; varying vec2 vU; varying float vR; flat varying vec4 vC;
 void main() {
   vec3 to = cameraPosition - iP.xyz; float d = length(to), q = clamp((uTime - iS.x) * 2.6, 0.0, 1.0), a = 0.42 * sin(uTime * 0.9 + iS.y) + q * q * 9.0, b = 0.12 * sin(uTime * 0.7 + iS.y * 1.7);
-  float size = min(iP.w, 0.080 * d / projectionMatrix[1][1]) * (1.0 + 0.5 * q) * (1.0 - q * q) * smoothstep(iP.w > 20.0 ? 26.0 : 9.0, iP.w > 20.0 ? 62.0 : 19.0, d); // taken: spins away. Too close: makes room for the picture
+  float size = uGrow * min(iP.w, 0.080 * d / projectionMatrix[1][1]) * (1.0 + 0.5 * q) * (1.0 - q * q) * smoothstep(iP.w > 20.0 ? 26.0 : 9.0, iP.w > 20.0 ? 62.0 : 19.0, d); // taken: spins away. Too close: makes room for the picture
   if (iP.w <= 0.0 || size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 F = to / d, R = normalize(cross(vec3(0.0, 1.0, 0.0) + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * 0.01, F)), U = cross(F, R), f = normalize(F * cos(a) + R * sin(a) + U * b), r = normalize(cross(U, f)), u = cross(f, r);
   mat3 M = mat3(r, u, f); vU = position.xy; vR = length(position.xy); vN = M * normal; vW = iP.xyz + vec3(0.0, sin(uTime * 1.3 + iS.y) * iP.w * 0.05, 0.0) + M * position * size; vC = iC; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
@@ -34,21 +34,21 @@ void main() {
 
 export class Signs {
   readonly mesh: THREE.Mesh; private readonly geo = new THREE.InstancedBufferGeometry(); private readonly p = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); private readonly c = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); private readonly s = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 2);
-  private readonly time = { value: 0 }; private readonly pic = { value: null as THREE.Texture | null }; private ids: { id: number; sky: boolean; r: number }[] = [];
+  private readonly time = { value: 0 }; private readonly grow = { value: 1 }; private readonly pic = { value: null as THREE.Texture | null }; private ids: { id: number; sky: boolean; r: number }[] = [];
   constructor(round: number) {
     const pos: number[] = [], nor: number[] = [], ix: number[] = []; // every facet has its own normals across, shared ones around
     for (let k = 0; k + 1 < RINGS.length; k++) { const [r0, z0] = RINGS[k], [r1, z1] = RINGS[k + 1], l = Math.hypot(r1 - r0, z1 - z0), nr = (z0 - z1) / l, nz = (r1 - r0) / l, at = pos.length / 3; for (let i = 0; i <= round; i++) { const a = (i / round) * Math.PI * 2, C = Math.cos(a), S = Math.sin(a); pos.push(C * r0, S * r0, z0, C * r1, S * r1, z1); nor.push(C * nr, S * nr, nz, C * nr, S * nr, nz); if (i < round) { const q = at + i * 2; ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } } }
     const g = this.geo; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(ix); g.setAttribute('iP', this.p); g.setAttribute('iC', this.c); g.setAttribute('iS', this.s); g.instanceCount = 0;
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'fx signs', vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, uTime: this.time, tSign: this.pic }, side: THREE.DoubleSide, toneMapped: false })); this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'fx signs', vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, uTime: this.time, uGrow: this.grow, tSign: this.pic }, side: THREE.DoubleSide, toneMapped: false })); this.mesh.frustumCulled = false; this.mesh.visible = false;
   }
   setPicture(t: THREE.Texture): void { this.pic.value = t; }
   load(l: PlaceLayout): void {
     this.ids = []; for (const d of l.pickups) { if (d.stage === 'orbit' || this.ids.length >= MAX) continue; const i = this.ids.length, sky = d.stage === 'approach', r = sky ? 40 : 5, e = ENAMEL[d.type]; this.ids.push({ id: d.id, sky, r }); this.p.setXYZW(i, d.x, d.y, d.z, r); this.c.setXYZW(i, e[0], e[1], e[2], CELL.indexOf(d.type)); this.s.setXY(i, 1e9, i * 1.9); }
     this.geo.instanceCount = this.ids.length; this.p.needsUpdate = this.c.needsUpdate = this.s.needsUpdate = true;
   }
-  /** show: 0 none, 1 those in the streets, 2 all. */
-  update(time: number, taken: Uint8Array | undefined, show: number): void {
-    this.time.value = time; this.mesh.visible = show > 0 && this.ids.length > 0; if (!this.mesh.visible) return; let news = false;
+  /** show: 0 none, 1 those in the streets, 2 all. grow: 0..1, how much of their size they have: seen from space there are none, and none may pop up. */
+  update(time: number, taken: Uint8Array | undefined, show: number, grow = 1): void {
+    this.time.value = time; this.grow.value = grow; this.mesh.visible = show > 0 && grow > 0.01 && this.ids.length > 0; if (!this.mesh.visible) return; let news = false;
     for (let i = 0; i < this.ids.length; i++) { const s = this.ids[i], gone = !!taken?.[s.id] || (s.sky && show < 2), at = this.s.getX(i); if (gone !== at < 1e8) { this.s.setX(i, gone ? time : 1e9); news = true; } } if (news) this.s.needsUpdate = true;
   }
 }

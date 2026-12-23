@@ -1,9 +1,11 @@
-/** The real Earth and everything around it: globe, fall, and the far ground of every town (earth.ts), its maps (maps.ts), the light on it (sky.ts), stars, hardware, pins. */
+/** The real Earth and everything around it: globe, fall, and the far ground of every town (earth.ts), its maps (maps.ts), the light on it (sky.ts), stars, hardware, pins. What changes on the way down goes by the height alone (LOOK in descent.ts). */
 import * as THREE from 'three';
 import type { PinView } from '../../contracts.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LIGHT } from '../light/index.ts';
 import type { PlaceLayout, Quality, SimEvent, Vec3 } from '../../types.ts';
+import { LOOK, past } from '../../descent.ts';
+import { realHeight } from '../../fall.ts';
 import { spaceLayout } from '../../sim/places/space.ts';
 import { Air, scattered } from './air.ts';
 import { DISC, makeEarth } from './earth.ts';
@@ -40,21 +42,23 @@ export class Space implements PlaceModule {
   want(place: number): void { this.maps.want(place); }
   /** For whoever jumps to a place instead of flying there (tests, photographs, replays): resolves when its close-ups are in the picture, whether frames are drawn or not. */
   async there(place: number): Promise<void> { this.want(place); for (const from = performance.now(); !this.maps.has(place) && performance.now() - from < 12_000;) { this.maps.update(this.eager ? 1 : 0.1, this.eager ? Infinity : 8 << 20); await new Promise((r) => setTimeout(r, 16)); } }
-  globeLight(_f: FrameCtx): GlobeLight['out'] { return this.light.out; }
+  /** Asked before anything is drawn or updated, so that no picture stands in the light of the one before it. */
+  globeLight(f: FrameCtx): GlobeLight['out'] { if (!((f.voyage ?? -1) >= 0) && f.sim.world !== 'moon') { this.look(f); this.looked = true; } return this.light.out; }
+  private looked = false; private look(f: FrameCtx): void { this.eye.update(f); this.light.update(f, this.eye, realHeight(f.sim)); }
   reset(): void { this.eye.home.reset(); this.light.reset(); this.hardware.reset(); this.glow.reset(); }
   pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
   setQuality(_q: Quality): void {}
   onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); else if (e.t === 'impact') this.hardware.crash(e, f); else if (e.t === 'boom') this.hardware.blast(e.pos, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
-    const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
-    u.uDrift.value = (u.uDrift.value + DRIFT * Math.min(f.realDt, 0.1)) % 1; if (trip) this.travel(f, t); else { this.since = Infinity; eye.update(f); this.light.update(f, eye); } maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    const { eye, earth, maps } = this, u = earth.u, s = f.sim, t = f.voyage ?? -1, trip = t >= 0, globe = trip || !!s.globe, away = s.world === 'moon' && !trip, high = trip ? Infinity : realHeight(s), blue = trip ? 0 : past(high, LOOK.sky); LIGHT.uThin.value = globe || away ? 0 : 1 - blue; this.stars.mesh.visible = !away; if (away) { earth.mesh.visible = earth.over.visible = this.glow.mesh.visible = false; this.hardware.update(f, eye, 1); return; }
+    u.uDrift.value = (u.uDrift.value + DRIFT * Math.min(f.realDt, 0.1)) % 1; if (trip) this.travel(f, t); else { this.since = Infinity; if (!this.looked) this.look(f); this.looked = false; } maps.update(this.eager ? 1 : f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
-    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; { const N = this.light, l = N.lamp; u.uNight.value.set(l[0], l[1], l[2], globe ? (trip ? 0.35 : N.dark) : 0); } if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
+    u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); const A = eye.seen; u.uToBall.value.copy(A.toBall); u.uUp.value.fromArray(A.up); u.uSun.value.fromArray(L); u.uDusk.value = this.light.dusk; { const N = this.light, l = N.lamp; u.uNight.value.set(l[0], l[1], l[2], trip ? 0.35 : N.dark); } if (!trip) { this.luna(this.moon[0], this.moon[1], this.moon[2], 1 / 0.0165); if (A !== eye) { for (const v of [u.uSun, u.uMoonX, u.uMoonY]) v.value.applyQuaternion(eye.home.q); this.v.copy(this.moon[0]).applyQuaternion(eye.home.q); this.luna(this.v, null, null, 1 / 0.0165); } } // sun and Moon stay where they are while the ball slides
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.copy(u.uSun.value).addScaledVector(u.uUp.value, -up).normalize();
-    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = globe ? 0 : smooth(0, 0.5, eye.k) * 1.3; u.uTown.value = globe ? 0 : eye.scaleCam / s.layout.def.squeeze; const show = globe ? 1 : smooth(0.66, 0.96, eye.k); earth.uncover(show, f.camera); this.stars.mesh.renderOrder = show > 0 ? -998 : 1000; // right after the Earth and its black sky
+    u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = trip ? 0 : past(high, LOOK.light); u.uBlue.value = blue; u.uFall.value = trip ? 0 : past(high, LOOK.clouds) * 1.3; u.uStars.value = trip ? 1 : 1 - past(high, LOOK.stars); earth.uncover(globe ? 0 : f.town ?? past(high, LOOK.town), f.camera, !globe && f.dome !== false);
     const H = LIGHT.uSH.value as THREE.Vector3[]; u.uSkyUp.value.copy(H[0]).add(H[1]).sub(H[6]).sub(H[8]).max(ZERO);
-    this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); if (!trip) this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - u.uCity.value);
+    this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); if (!trip) this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - blue, 1 - past(high, LOOK.signs));
     // the place ahead: thinner clouds, close-ups
     const lock = s.globe?.lock, n = s.globe ? lock?.place ?? 0 : s.place, spot = spotOf(n || maps.close[0].of); if (lock && lock.place !== this.old) { this.old = lock.place; this.want(lock.place); }
     if (spot) { const b = spot.basis.u; u.uAim.value.set(b[0], b[1], b[2], 0.75); }
@@ -63,12 +67,14 @@ export class Space implements PlaceModule {
     if (eye.home.on && s.step === 0) maps.home(); const [w, m, near, old] = maps.close; u.uGrain.value = old.of === STRAIT ? 2.4 : 0.8; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
     if (!globe) { const o = s.origin ?? s.layout.def; this.ground(s.place, s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
-  /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. */
+  /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. The sum is the one of earth.ts, for the direction of the town. */
   private veil(f: FrameCtx, sun: number): void {
-    const u = this.earth.u, share = 1 - u.uCity.value, V = LIGHT.uVeil.value; if (f.sim.globe || (f.voyage ?? -1) >= 0 || share < 0.002) { V.set(0, 0, 0, 0); return; }
-    const c = f.camera.matrixWorld.elements, l = Math.hypot(c[12], c[13], c[14]) || 1, cv = Math.max(0.05, c[13] / l), at = this.light.out.sun, az = Math.acos(Math.min(1, Math.max(-1, -(c[12] * at.x + c[14] * at.z) / Math.max(1e-3, Math.hypot(c[12], c[14]) * Math.hypot(at.x, at.z)))));
-    const clear = 0.58 + 0.42 * smooth(1.5, 9, 1 / cv); /* as in earth.ts */ const S = scattered(this.eye.km, sun, az, -Math.asin(cv), this.v).multiply(u.uSunE.value).multiplyScalar(share * clear); V.set(S.x, S.y, S.z, share * (1 - Math.exp(-0.122 / (cv + 0.025 * Math.exp(-11 * cv)) * u.uEye.value.z * clear)));
+    const u = this.earth.u, share = 1 - u.uBlue.value, V = LIGHT.uVeil.value; if (f.sim.globe || (f.voyage ?? -1) >= 0 || share < 0.002) { V.set(0, 0, 0, 0); return; }
+    const c = f.camera.matrixWorld.elements, R = u.uEye.value.w, U = this.w, x = c[12], y = c[13], z = c[14], l = Math.hypot(x, y, z) || 1; U.set(x, y + R, z).normalize(); const cv = Math.max(0.05, y / l), el = -Math.asin(Math.min(1, (x * U.x + y * U.y + z * U.z) / l)), at = this.light.out.sun; // cv: how steeply it looks at the ground; el: how far down it looks
+    const s0 = at.x * U.x + at.y * U.y + at.z * U.z, d0 = -(x * U.x + y * U.y + z * U.z), dx = -x - U.x * d0, dy = -y - U.y * d0, dz = -z - U.z * d0, sx = at.x - U.x * s0, sy = at.y - U.y * s0, sz = at.z - U.z * s0, az = Math.acos(Math.min(1, Math.max(-1, (dx * sx + dy * sy + dz * sz) / Math.max(1e-3, Math.hypot(dx, dy, dz) * Math.hypot(sx, sy, sz)))));
+    const clear = 0.58 + 0.42 * smooth(1.5, 9, 1 / cv); /* as in earth.ts */ const S = scattered(this.eye.km, sun, az, el, this.v).multiply(u.uSunE.value).multiplyScalar(share * clear); V.set(S.x, S.y, S.z, share * (1 - Math.exp(-0.122 / (cv + 0.025 * Math.exp(-11 * cv)) * u.uEye.value.z * clear)));
   }
+  private w = new THREE.Vector3();
   private v = new THREE.Vector3();
   /** The way to the Moon (voyage.ts). The sharp picture of it comes with the end of the world (doom), which needs it too; whoever is faster sees the small one. */
   sharp: THREE.Texture | null = null; private trip = new Trip(); private since = Infinity; private from: Vec3 = [0, 1, 0]; private x = new THREE.Vector3(); private y = new THREE.Vector3();

@@ -99,19 +99,18 @@ export const GLOBE = {
   R: 10_000, /** Real metres per game metre. */ REAL: 637.1, /** Where a run begins (lat, lon, height). */ START: [30, -32, 2_000],
   SPEED: 900, BURN_SPEED: 1_900, ACCEL: 700, /** Seconds of burn in a full tank. */ BURN_TIME: 12,
   /** m/s2 along the path when it points straight up or down: climbing costs speed, diving gains it. */ PULL: 270,
-  /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900, /** Which is this high over the city, in city metres. */ TOP: 1_400,
+  /** Highest you can climb. */ CEILING: 30_000, /** The edge of the air: below this height the ship belongs to a town (72 km over it, in its metres). */ ENTRY: 900, /** From this height over the town on, in its metres, the ship goes where its nose points and nothing pulls it. */ TOP: 1_400,
   /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on, degrees off the nose. */ LOCK: 14,
   /** The nose can be raised and lowered this far. */ NOSE: 85,
   /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 5, FALL_NOSE: -25,
   /** Seconds after which the tank begins to leak (with the ring ship on), and how long it then lasts: a run has to fit into a link. */ PATIENCE: 150, PATIENCE_STACK: 240, LEAK: 30,
-  /** A drop-in begins this many degrees short of the place (then it comes down the same line as somebody from the launch, through the same two signs), this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 8.1, BEFORE: 0.25, FUEL: 0.75 },
+  /** A drop-in begins this high over the town, in its metres (two seconds before TOP, on the line somebody from the launch comes down on), with this much in the tank. */ DROP: { HEIGHT: 8_000, FUEL: 0.75 },
 } as const;
 /** The dive, city metres. */
 export const DIVE = {
-  /** Seconds from planet to city. */ ENTRY_TIME: 1.2,
   /** Coasting downhill and uphill; what burning gets you to, and how hard it pushes. */ SPEED: 330, SLOW: 230, BURN_SPEED: 800, THRUST: 70, STACK_SPEED: 900,
   /** Below this speed the nose sinks. */ STALL: 200, /** With an empty tank it can be held DRY_NOSE degrees up at first, DRY_SINK less every second, until it has to point down. */ DRY_NOSE: 30, DRY_SINK: 4, DRY_LEAST: -45,
-  /** Seconds of flight before the tank begins to leak, and how long it then lasts. */ PATIENCE: 20, LEAK: 5,
+  /** Seconds of flight below GLOBE.TOP before the tank begins to leak, and how long it then lasts. */ PATIENCE: 20, LEAK: 5,
   /** From this height on the nose can be raised less and less, a degree for every five metres: the game is down there. */ ROOF: 1_450,
   /** Metres outside the map, for how many seconds, before the nose is pulled back at up to TURN_BACK deg/s. */ OUTSIDE: 700, STRAY: 3, TURN_BACK: 20,
   /** The cushion over a street: pulling up below CUSHION m levels out LEVEL m above it. */ CUSHION: 170, LEVEL: 14,

@@ -12,7 +12,7 @@ export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4, WAKE = 5;
 const STRIDE = 20, MOTES = 900, /** Of these when it is slow. */ FEW = 420;
 
 const VERT = /* glsl */ `
-attribute vec4 i0, i1, i2, i3, i4; uniform float uClock, uFloor, uShut; uniform vec3 uWind; uniform vec2 uFxSize; uniform vec4 uRush; uniform vec3 uBox;
+attribute vec4 i0, i1, i2, i3, i4; uniform float uClock, uFloor, uShut; uniform vec3 uWind; uniform vec2 uFxSize; uniform vec4 uRush; uniform vec3 uBox, uDrift;
 varying vec4 vC; varying vec3 vUvZ;
 ${AIR_GLSL}
 float h1(float p) { p = fract(p * 0.1031); p *= p + 33.33; return fract(p * (p + p)); }
@@ -25,8 +25,8 @@ vec3 at(float t) {
 void main() {
   float fine = clamp(uFxSize.y / 860.0, 1.0, 2.8), far = 46.0 / uBox.x; // as thick on the fine screen of a phone as on a coarse one
   float s = position.y, fade, w, life = i1.w, t = uClock - i0.w, u = t / life; vec3 p, q, c; float solid = 0.0, go = 0.0;
-  if (uRush.w > 0.0) { // grit in the air around the camera: fixed in the world, repeated in a box that travels along
-    vec3 cell = i0.xyz * uBox, d = mod(cell - cameraPosition, uBox) - uBox * 0.5; go = smoothstep(240.0, 620.0, length(uRush.xyz)); p = cameraPosition + d; p = mix(p, p - uRush.xyz * (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go) * far, s); q = p + uRush.xyz * 0.01;
+  if (uRush.w > 0.0) { // grit in the air around the camera: fixed in the world, repeated in a box that travels along. How far it has travelled is counted outside: high up the way of one picture is many boxes long
+    vec3 cell = i0.xyz * uBox, d = mod(cell - uDrift, uBox) - uBox * 0.5; go = smoothstep(240.0, 620.0, length(uRush.xyz)); p = cameraPosition + d; p = mix(p, p - uRush.xyz * (0.010 + 0.016 * i4.w) * (1.0 + 0.7 * go) * far, s); q = p + uRush.xyz * 0.01;
     vec3 e = abs(d) / (uBox * 0.5); fade = uRush.w * smoothstep(1.0, 0.7, max(e.x, max(e.y, e.z))); w = (0.008 + 0.022 * i4.w * i4.w) * (1.0 + go); c = i2.rgb * (1.0 + 1.6 * go); if (p.y < uFloor + 0.1) fade = 0.0;
     vec4 v = projectionMatrix * viewMatrix * vec4(cameraPosition + d, 1.0); fade *= smoothstep(0.22, 0.62, length(v.xy / max(v.w, 0.1)) * 0.75); solid = 0.55 + 0.35 * go; // the middle of the picture stays free
   } else {
@@ -53,14 +53,14 @@ void main() { float x = vUvZ.x, g = exp(-x * x * 3.5) * (1.0 - x * x); g *= step
 
 export class Streaks {
   readonly mesh: THREE.Mesh; readonly motes: THREE.Mesh; clock = 0; private readonly geo: THREE.InstancedBufferGeometry; private readonly u = { uClock: { value: 0 }, uFloor: { value: 0 }, /** Shutter: in slow motion a spark is a point with a short tail, not a yellow stick that hangs in the air. */ uShut: { value: 1 }, uWind: { value: new THREE.Vector3(WIND.x, 0, WIND.z) } };
-  private readonly buf: THREE.InstancedInterleavedBuffer; private readonly ends: Float32Array; private scan = 0; private lo = 1e9; private hi = -1; private high = 0; private readonly rush = new THREE.Vector4(); private readonly shown = new THREE.Vector3();
+  private readonly buf: THREE.InstancedInterleavedBuffer; private readonly ends: Float32Array; private scan = 0; private lo = 1e9; private hi = -1; private high = 0; private readonly rush = new THREE.Vector4(); private readonly shown = new THREE.Vector3(); private readonly drift = new THREE.Vector3(); private readonly box = new THREE.Vector3(46, 26, 46);
   constructor(readonly cap: number, segments: number) {
     const p: number[] = [], ix: number[] = []; for (let i = 0; i <= segments; i++) { p.push(-1, i / segments, 0, 1, i / segments, 0); if (i < segments) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
     const make = (buf: THREE.InstancedInterleavedBuffer): THREE.InstancedBufferGeometry => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); for (let i = 0; i < 5; i++) g.setAttribute('i' + i, new THREE.InterleavedBufferAttribute(buf, 4, i * 4)); g.instanceCount = 0; return g; };
     this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE, 1); this.buf.setUsage(THREE.DynamicDrawUsage); this.geo = make(this.buf); this.ends = new Float32Array(cap);
     const grit = new Float32Array(MOTES * STRIDE); for (let i = 0; i < MOTES; i++) { const o = i * STRIDE, c = 0.5 + Math.random() * 0.5; grit[o] = Math.random(); grit[o + 1] = Math.random(); grit[o + 2] = Math.random(); grit[o + 8] = c; grit[o + 9] = c * 0.94; grit[o + 10] = c * 0.84; grit[o + 19] = Math.random(); }
     const mg = make(new THREE.InstancedInterleavedBuffer(grit, STRIDE, 1)); mg.instanceCount = MOTES;
-    const mat = (rush: THREE.Vector4): THREE.ShaderMaterial => { const m = new THREE.ShaderMaterial({ name: 'fx streaks', vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, ...this.u, uRush: { value: rush }, uBox: { value: new THREE.Vector3(46, 26, 46) } } }); fxBlending(m); return m; };
+    const mat = (rush: THREE.Vector4): THREE.ShaderMaterial => { const m = new THREE.ShaderMaterial({ name: 'fx streaks', vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, ...this.u, uRush: { value: rush }, uBox: { value: this.box }, uDrift: { value: this.drift } } }); fxBlending(m); return m; };
     this.mesh = new THREE.Mesh(this.geo, mat(new THREE.Vector4(0, 0, 0, 0))); this.motes = new THREE.Mesh(mg, mat(this.rush)); for (const m of [this.mesh, this.motes]) { m.frustumCulled = false; m.visible = false; }
   }
   /** width in metres, trail in seconds of flight; colours are radiance at birth and near death (for drops: albedo). */
@@ -77,9 +77,12 @@ export class Streaks {
     if (this.buf.updateRanges.length > 24) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.cap * STRIDE); }
     while (this.high > 0 && this.ends[this.high - 1] <= this.clock) this.high--; this.scan = 0; this.mesh.visible = this.high > 0; this.geo.instanceCount = this.high;
   }
+  /** Where the lens is on its way through the grit. The sum is kept small, or it would lose its centimetres. */
+  travel(to: THREE.Vector3): void { const b = this.box; to.set(to.x - Math.floor(to.x / b.x) * b.x, to.y - Math.floor(to.y / b.y) * b.y, to.z - Math.floor(to.z / b.z) * b.z); this.drift.copy(to); }
   /** A picture held upright is narrow: the air close to the lens has to do it, and longer lines. */
-  shape(aspect: number): void { const k = aspect < 1 ? 0.74 : 1; ((this.motes.material as THREE.ShaderMaterial).uniforms.uBox.value as THREE.Vector3).set(46 * k, 26, 46 * k); }
+  shape(aspect: number): void { const k = aspect < 1 ? 0.74 : 1; this.box.set(46 * k, 26, 46 * k); }
   /** The world has been turned (event 'arrive'), and what rushes past with it. */
-  turn(yaw: number): void { this.shown.applyAxisAngle(this.mesh.up, yaw); }
-  clear(): void { this.clock = 0; this.high = this.scan = 0; this.lo = 1e9; this.hi = -1; this.ends.fill(0); this.mesh.visible = this.motes.visible = false; this.shown.set(0, 0, 0); }
+  turn(by: THREE.Quaternion): void { this.shown.applyQuaternion(by); }
+  /** on: what rushes past the lens goes on. */
+  clear(on = false): void { this.clock = 0; this.high = this.scan = 0; this.lo = 1e9; this.hi = -1; this.ends.fill(0); this.mesh.visible = false; if (!on) { this.motes.visible = false; this.shown.set(0, 0, 0); } }
 }
