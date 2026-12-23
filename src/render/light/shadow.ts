@@ -50,7 +50,7 @@ export class Shadows {
   constructor(private readonly r: THREE.WebGLRenderer, private readonly build: Builder) {
     this.gl = r.getContext() as WebGL2RenderingContext;
     // Drawing outside of render() is not something three allows; so the passes run while it believes it is drawing this one empty triangle.
-    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0); this.hook = new THREE.Mesh(g, this.plain); this.hook.frustumCulled = false; this.hook.onBeforeRender = () => { const w = this.work; this.work = null; w?.(); }; this.rig.add(this.hook); this.rig.matrixWorldAutoUpdate = false;
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setDrawRange(0, 0); this.hook = new THREE.Mesh(g, this.plain); this.hook.frustumCulled = false; this.hook.onBeforeRender = () => { const w = this.work; this.work = null; w?.(); }; this.rig.add(this.hook); this.rig.matrixWorldAutoUpdate = false; build.ask(this.hook, this.plain, this.none); // the first frame of all uses it, and would wait for the driver
   }
 
   /** Edge of one map in texels; 0 = no shadows. */
@@ -124,7 +124,7 @@ export class Shadows {
   *prime(what: readonly Caster[]): Work {
     const all = what.flatMap((m) => this.depths(m).map((d): [Caster, THREE.Material] => [m, d]));
     for (const [m, d] of all) { this.build.ask(m, d, this.none); yield; } while (!all.every(([m, d]) => this.build.ready(m, d, this.none))) yield pause(8);
-    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); }
+    for (const [m, d] of all) if (this.build.virgin(m, d, this.none)) { yield 'program'; this.tiny ??= this.frameFor(new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)); this.run(() => this.draw(this.cam[0], this.tiny!, 4, 0, [some(m)]), [m]); this.build.use(m, d, this.none); }
   }
   private tiny: WebGLFramebuffer | null = null;
   dispose(): void { this.configure(0); this.none.dispose(); this.plain.dispose(); }
