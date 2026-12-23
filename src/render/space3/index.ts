@@ -93,4 +93,4 @@ export class Space implements PlaceModule {
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
 export { headStartMaps } from './head.ts';
-export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); (c as { early?(o: THREE.Object3D): void }).early?.(s.object); await s.maps.first(); s.rest(); return s; } // the driver builds while the maps are being made
+export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); c.early?.(s.object); await s.maps.first(); s.rest(); return s; } // the driver builds while the maps are being made
