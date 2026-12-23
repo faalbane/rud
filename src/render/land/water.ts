@@ -19,12 +19,12 @@ void main() {
 }`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec3 uQuay, uMurk;
-uniform vec2 uMarch;
+uniform vec2 uMarch; uniform int uStrides; // the same number whole: Metal sees that the loop ends
 ${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
 /** The town upside down in the water: along the mirrored line of sight over the map of heights (light/town.ts), further with every step. a = how much of it stands in the way of the sky. */
 vec4 skyline(vec3 a, vec3 r, float soft, float s) {
   float across = max(length(r.xz), 1e-3), up = r.y / across; vec2 d = r.xz / across; vec4 c = vec4(0.0); vec3 n = vec3(-d.x, 0.0, -d.y), sky = rudSH(n) * 0.10, sun = uSunColor * max(dot(n, uSunDir), 0.0) * 0.11, lamps = vec3(0.30, 0.25, 0.19) * uAir.z;
-  for (int i = 0; i < int(uMarch.x); i++) {
+  for (int i = 0; i < uStrides; i++) {
     vec2 p = a.xz + d * s, q = p * uVolA.xz + uVolB.xz; if (c.a > 0.97 || max(abs(q.x - 0.5), abs(q.y - 0.5)) > 0.5) break;
     vec4 h = textureLod(tTown, q, 0.0); float y = a.y + up * s, w = 0.6 + s * soft, k = smoothstep(-w, w, h.b - y) * smoothstep(1.0, 4.0, h.b); if (h.b > 21.0 && h.b < 48.0) k *= mix(1.0, smoothstep(h.b - 9.0, h.b - 7.0, y), step(shoreOf(landAt(p)), 0.0)); // a bridge has air under it
     if (k > 0.004) { vec4 e = textureLod(tNoise, p / 83.0, 2.5), g = textureLod(tNoise, vec2(p.x + p.y, p.y - p.x) / 23.0 + y / 160.0, 3.5); c += (1.0 - c.a) * k * vec4((sky + sun * smoothstep(-2.0, 2.0, y - h.r)) * (0.4 + 1.2 * e.r) + lamps * mix(mix(vec3(1.45, 0.90, 0.48), vec3(0.62, 0.98, 1.50), smoothstep(0.45, 0.6, e.b)), vec3(1.7, 0.35, 0.8), smoothstep(0.62, 0.72, e.a)) * (0.12 + 1.15 * smoothstep(0.50, 0.80, g.r) * smoothstep(0.35, 0.70, e.g)), 1.0); } s *= uMarch.y; }
@@ -70,10 +70,10 @@ const BODY: Record<string, readonly number[]> = {
 
 export class Water {
   readonly mesh: THREE.Mesh; private readonly rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)); private next = 0;
-  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() }, uMarch: { value: new THREE.Vector2() } };
+  private readonly u = { uEye: { value: new THREE.Vector2() }, uHalf: { value: 1587 }, uRing: { value: this.rings }, uRings: { value: 0 }, uDeep: { value: new THREE.Vector3(0.012, 0.032, 0.040) }, uQuay: { value: new THREE.Vector3(0.30, 0.28, 0.25) }, uMurk: { value: new THREE.Vector3() }, uMarch: { value: new THREE.Vector2() }, uStrides: { value: 0 } };
   /** steps: how finely the town is looked up that is reflected in the water; 0 = only as dark or bright. */
   constructor(uniforms: Record<string, THREE.IUniform>, steps: number) {
-    if (steps) this.u.uMarch.value.set(steps, Math.pow(80, 1 / steps));
+    if (steps) this.u.uMarch.value.set(steps, Math.pow(80, 1 / steps)); this.u.uStrides.value = steps;
     const pos: number[] = [0, 0, 0], idx: number[] = [], R = (k: number) => 0.9 * (Math.exp((k / HOOPS) * Math.log(5200 / 0.9 + 1)) - 1) + k * 0.25;
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
     for (let n = 0; n < SPOKES * 2; n++) { const i = n % SPOKES; idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }

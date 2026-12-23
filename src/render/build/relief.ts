@@ -9,15 +9,15 @@ import { type Block, colour, FACES, gridOf, onFaceXZ, planeOf, SIDES } from './t
 
 const FAR = 92, s16 = (x: number): number => Math.round(x * 32767) & 0xffff;
 export class Relief {
-  private faces = new Int32Array(0); private n = 0; private from = new Int32Array(301); private blocks: Block[] = []; private at = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3(); private version = -1; private reach = FAR; private fov = 0; private m = new THREE.Matrix4(); private f = new THREE.Frustum(); private ball = new THREE.Sphere(new THREE.Vector3(), 6.6); private d = new THREE.Vector3(); private o: [number, number] = [0, 0];
+  private faces = new Int32Array(0); private n = 0; private from = new Int32Array(301); private blocks: Block[] = []; private at = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3(); private age = 0; private reach = FAR; private fov = 0; private m = new THREE.Matrix4(); private f = new THREE.Frustum(); private ball = new THREE.Sphere(new THREE.Vector3(), 8.6); private d = new THREE.Vector3(); private o: [number, number] = [0, 0];
   constructor(private readonly st: Store, private readonly a: Assets, private readonly rows: Float32Array, private readonly sw: number) { this.faces = new Int32Array(24000 * 4); }
   /** All outer wall cells: cell, face, column | row << 8, layer. */
   load(blocks: Block[]): void {
     this.blocks = blocks; this.n = 0; const F = this.faces; blocks.forEach((b, i) => { this.from[i] = this.n; if (!b.walled) return; const { s } = b; for (const f of SIDES) { const { layers, nu, nv, at, dl, du, dv } = gridOf(s, f), m = s.mask; for (let l = 0; l < (m ? layers : 1); l++) for (let v = 0; v < nv; v++) for (let u = 0, c = at + l * dl + v * dv; u < nu; u++, c += du) { if ((m && (!m[c] || (l > 0 && m[c - dl]))) || this.n >= 24000) continue; const o = this.n++ * 4; F[o] = s.cell0 + c; F[o + 1] = f; F[o + 2] = u | (v << 8); F[o + 3] = l; } } }); this.from[blocks.length] = this.n; this.at.x = 1e9;
   }
-  update(c: THREE.PerspectiveCamera, sink: THREE.Vector2, version: number): void {
-    const e = c.matrixWorld.elements, X = e[12], Y = e[13], Z = e[14]; this.d.set(e[8], e[9], e[10]); if (this.version === version && this.fov === c.fov && Math.hypot(X - this.at.x, Y - this.at.y, Z - this.at.z) < 0.6 && this.d.dot(this.dir) > 0.9995) return;
-    this.version = version; this.fov = c.fov; this.at.set(X, Y, Z); this.dir.copy(this.d); this.f.setFromProjectionMatrix(this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); const { u, f: fl, view } = this.st, F = this.faces, bays = this.a.bays, R = this.reach; let n = 0, full = false; sink.set(R - 6, R * 0.55);
+  update(c: THREE.PerspectiveCamera, sink: THREE.Vector2): void {
+    const e = c.matrixWorld.elements, X = e[12], Y = e[13], Z = e[14]; this.d.set(e[8], e[9], e[10]); const move = Math.hypot(X - this.at.x, Y - this.at.y, Z - this.at.z), turn = this.d.dot(this.dir); if (this.fov === c.fov && ((move < 0.6 && turn > 0.9995) || (move < 2 && turn > 0.998 && this.age++ < 1))) return; // at most every other picture, unless the camera is in a hurry
+    this.age = 0; this.fov = c.fov; this.at.set(X, Y, Z); this.dir.copy(this.d); this.f.setFromProjectionMatrix(this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); const { u, f: fl, view } = this.st, F = this.faces, bays = this.a.bays, R = this.reach; let n = 0, full = false; sink.set(R - 6, R * 0.55);
     for (let i = 0; i < this.blocks.length && !full; i++) {
       const b = this.blocks[i]; if (!b.walled || Math.hypot(b.cx - X, b.cy - Y, b.cz - Z) - b.r > R) continue; const { s } = b, plan = this.rows[i * this.sw * 4 + 7] * this.sw * 4, seed = this.rows[i * this.sw * 4 + 23], per = this.rows[i * this.sw * 4 + 29], sh = s.sy / b.storeys, rows = s.ny * b.storeys;
       for (let k = this.from[i], z = this.from[i + 1]; k < z && !full; k++) {

@@ -255,7 +255,7 @@ export class Game implements GameHost, ReplayHost {
   private loop = (): void => {
     if (this.frozen || this.raf || document.hidden) return; this.pacer.start(performance.now()); if (!isWebKit()) this.echo ??= new Echo(this.engine.renderer.getContext() as WebGL2RenderingContext); // Safari sends no more than its card takes, and a question to it holds up the page
     const f = (t: number) => {
-      this.raf = requestAnimationFrame(f); const t0 = performance.now(), P = this.pacer, step = P.tick(t, this.lazy, !this.clip && !!this.echo?.full(t)); display.tick(P.raw); if (!step || this.clip) return; const { ms } = P, playing = this.state === 'flight' || this.state === 'crash' || this.state === 'tour';
+      this.raf = requestAnimationFrame(f); const t0 = performance.now(), P = this.pacer, step = P.tick(t, this.lazy, !this.clip && !!this.echo?.full(t)); display.tick(P.raw); if (!step || this.clip) return; this.echo?.sent(); const { ms } = P, playing = this.state === 'flight' || this.state === 'crash' || this.state === 'tour';
       this.pulse.note(this.was, ms, P.goal, this.own, this.hit, this.stage.work.did); this.gone = ms; this.beats[this.nth++ & 7] = ms; this.beat = Math.max(P.goal, third(this.beats)); if (ms > this.times.longest && ++this.calm > 3) this.times.longest = ms;
       if (playing) P.judge(this.was, this.own, this.engine.hold, this.engine.governor.helpless); this.engine.adapt(ms, this.own, playing, P.goal); this.frame(Math.min(0.1, step / 1000)); this.own = performance.now() - t0; // frames with work in them do not count, see Engine.hold
     };
@@ -359,7 +359,8 @@ export class Game implements GameHost, ReplayHost {
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
   async makeClip(o: { code: string; name: string; format: 'wide' | 'tall'; onProgress(p: number): void; signal: AbortSignal }): Promise<Blob> {
-    const tall = o.format === 'tall', { exportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')); return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? 1080 : 1280, h: tall ? 1920 : 720, fps: 30, onProgress: o.onProgress, signal: o.signal });
+    const tall = o.format === 'tall', { exportClip } = await sure('clip/export.ts', () => import('./clip/export.ts')), [long, short] = tall && !PHONE ? [1920, 1080] : [1280, 720]; // a phone holds four copies of every picture while it films, and X makes 720 of it anyway
+    return exportClip(this.clipHost(), { code: o.code, name: o.name, w: tall ? short : long, h: tall ? long : short, fps: 30, onProgress: o.onProgress, signal: o.signal });
   }
   clipHost(): ClipHost {
     return {

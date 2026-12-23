@@ -8,7 +8,7 @@ export const VERTEX = /* glsl */ `
 ${KINDS}
 uniform highp usampler2D tWho; uniform int uFirst; // which vehicle: the list of this pass, and where in it this draw begins
 attribute vec4 aPos; attribute vec2 aNor, aUv; attribute vec4 aInfo;
-uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;
+uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight; uniform int uFive; // 5, from outside: no driver writes the loop out, and Metal sees that it ends
 #ifdef DEPTH
 uniform vec3 uSunDir;
 #else
@@ -60,7 +60,7 @@ void main() {
   bool rolls = wheel && loose < 0; vec4 hb = wheel ? texelFetch(tType, ivec2(4 + wi, type), 0) : vec4(o, 0.0); vec3 at5[5], h5, g5; int count = 0; float hit = 0.0, fold = tB.w - (tB.w + tA.x * 0.5) * 0.46;
   vec3 t5 = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), s5 = cross(n, t5);
   if (gHurt && !shade) { hinge(part, h5, g5); at5[0] = rolls ? hb.xyz : o; at5[1] = o + t5 * 0.035; at5[2] = o + s5 * 0.035; at5[3] = h5; at5[4] = vec3(0.0, tC.x, fold); count = rolls ? 1 : g5 == vec3(0.0) ? 3 : part == 4 && o.z < fold ? 5 : 4; }
-  for (int i = 0; i < count; i++) {
+  for (int i = 0; i < uFive; i++) { if (i >= count) break;
     #ifdef DEPTH
     if (i == 1 || i == 2) continue;
     #endif
@@ -140,8 +140,8 @@ void main() {
   // road dirt from below, dust from above
   if (!inner && kind != K_INSIDE) { float low = smoothstep(0.62, 0.12, vO.y + (grit.r - 0.5) * 0.35) * (0.25 + 0.75 * fract(seed * 3.7)), top = smoothstep(0.75, 1.0, vN.y) * (0.035 + 0.05 * grit.g) * (0.4 + 1.2 * fract(seed * 5.3)), d = clamp(low * 0.75 + top, 0.0, 0.85); s.albedo = mix(s.albedo, vec3(0.13, 0.112, 0.09), d); s.rough = mix(s.rough, 0.9, d); s.coat *= 1.0 - d; s.metal *= 1.0 - d; }
   float hit = vS.z; if (hit > 0.02 && !inner) { // scratched to the primer and to the metal, creases catch the light
-    float h = texture2D(tGrit, uv * 0.9 + 0.37).b, streak = more.g; // streaks along the car, chips, and the paint cracks off where the sheet is folded
-    s.coat *= 1.0 - 0.75 * smoothstep(0.2, 0.7, hit); bool tank = s.metal > 0.9; s.rough = mix(s.rough, tank ? 0.36 : 0.62, smoothstep(0.2, 0.7, hit)); float e = min(hit, 0.72) * 0.72 + max(grit.g, streak) * 0.72 + (1.0 - h) * 0.17 * hit - 0.90, primer = smoothstep(0.0, 0.05, e), bare = smoothstep(0.13, 0.20, e); if (kind == K_PAINTED) { s.albedo = mix(mix(s.albedo, vec3(0.20, 0.188, 0.175), primer), vec3(0.30), bare); s.metal = mix(s.metal * (1.0 - primer), 0.8, bare); s.coat *= 1.0 - primer; s.rough = mix(mix(s.rough, 0.68, primer), 0.5, bare); } vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); s.normal = normalize(abs(det) * N - g * (tank ? 0.014 : 0.035) * hit * near); /* polished steel shows every dent: with all of them it was a sheet of kitchen foil */ }
+    bool tank = s.metal > 0.9; float h = texture2D(tGrit, uv * (tank ? 0.24 : 0.9) + 0.37).b, streak = more.g; // streaks along the car, chips, and the paint cracks off where the sheet is folded
+    s.coat *= 1.0 - 0.75 * smoothstep(0.2, 0.7, hit); s.rough = mix(s.rough, tank ? 0.36 : 0.62, smoothstep(0.2, 0.7, hit)); float e = min(hit, 0.72) * 0.72 + max(grit.g, streak) * 0.72 + (1.0 - h) * 0.17 * hit - 0.90, primer = smoothstep(0.0, 0.05, e), bare = smoothstep(0.13, 0.20, e); if (kind == K_PAINTED) { s.albedo = mix(mix(s.albedo, vec3(0.20, 0.188, 0.175), primer), vec3(0.30), bare); s.metal = mix(s.metal * (1.0 - primer), 0.8, bare); s.coat *= 1.0 - primer; s.rough = mix(mix(s.rough, 0.68, primer), 0.5, bare); } vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); s.normal = normalize(abs(det) * N - g * (tank ? 0.024 : 0.035) * hit * near); /* polished steel shows every dent: few and wide ones, or it is a sheet of kitchen foil */ }
   float b = vC.y; if (b > 0.02) { float big = more.r, m = smoothstep(0.0, 0.25, b * 1.25 - grit.r * 0.45), up = smoothstep(0.3, 0.9, N.y), hot = smoothstep(0.5, 0.95, b), bare = float(kind == K_PAINTED); // soot first; where it burnt longest the metal is bare: rust on the sides, pale and chalky on top
     float rust = hot * bare * smoothstep(0.34, 0.56, big * 0.7 + grit.r * 0.45 - up * 0.10 - smoothstep(0.45, 0.15, vO.y) * 0.3), pale = hot * bare * smoothstep(0.46, 0.66, more.b * 0.7 + grit.r * 0.3 + up * 0.14);
     vec3 c = mix(vec3(0.026, 0.024, 0.0225) * (0.5 + grit.r), mix(vec3(0.050, 0.021, 0.012), vec3(0.21, 0.082, 0.032), grit.r * grit.r + grit.g * 0.3), rust); c = mix(c, vec3(0.27, 0.255, 0.24) * (0.65 + 0.6 * grit.r), pale * 0.85); s.albedo = mix(s.albedo, c, m); s.rough = mix(s.rough, 0.95, m); s.metal *= 1.0 - m; s.coat *= 1.0 - m; }

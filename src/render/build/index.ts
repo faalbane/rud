@@ -51,7 +51,7 @@ export async function createBuildings(c: StageCtx): Promise<PlaceModule> {
     object: root,
     there: () => named,
     *load(l: PlaceLayout) { root.visible = false; yield* town.load(l, heroSigns); const g = l.grid; half.set((g.cols * g.pitch) / 2, (g.rows * g.pitch) / 2); mid.set(g.x0, g.z0).add(half); half.subScalar(160); root.visible = true; },
-    update(f: FrameCtx) { const p = f.camera.position; edge = Math.abs(p.x - mid.x) > half.x || Math.abs(p.z - mid.y) > half.y; town.live.update(f); town.view.update(f.camera, q); town.relief.update(f.camera, uSink.value, town.live.version); },
+    update(f: FrameCtx) { const p = f.camera.position; edge = Math.abs(p.x - mid.x) > half.x || Math.abs(p.z - mid.y) > half.y; town.live.update(f); town.view.update(f.camera, q); town.relief.update(f.camera, uSink.value); },
     onEvents(e: readonly SimEvent[], f: FrameCtx) { town.live.events(e, f); },
     reset() { town.live.reset(); town.view.dirty = true; },
     setQuality(n: Quality) { q = n; town.view.dirty = true; },

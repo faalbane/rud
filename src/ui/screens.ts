@@ -177,24 +177,28 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const ownRow = (kind: Board, spot: string) => { const o = ownBest(kind)!; return boardRow({ id: 'own', name: host.name() || 'You', score: o.score, at: 0, code: o.code, verified: false, mine: true }, '-', kind, spot); };
   /** A young season: the next line down is still to be had. */
   const vacant = (n: number, to: number) => el('li', { class: 'vacant' }, btn('b-row', () => { if (back === 'invoice' && summary) leave(); else launch(to); }, el('span', { class: 'b-rank' }, String(n)), el('span', { class: 'b-name' }, 'Vacant'), el('span', { class: 'b-place' }, 'This could be you. It takes one rocket.'), el('span', { class: 'b-score' }), el('span', { class: 'b-age' }), el('span', { class: 'b-watch' }, el('i', { class: 'play' }), 'Launch')));
+  const nobody = (kind: Board, to: number) => {
+    const fly = btn('slab', () => launch(to), 'Launch'); if (navigator.onLine === false) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly);
+    else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly);
+  };
   /** more: the list is on screen already, and there is something new in it. Whoever is reading it keeps his place. */
   const loadBoard = async (kind: Board, more = false) => {
-    const id = ++loadId, silent = navigator.onLine === false, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind;
+    const id = ++loadId, to = typeof kind === 'number' ? kind : FIRST, held = more ? [...list.children].findIndex((li) => li.contains(document.activeElement)) : -1; shownKind = kind; /** The short list, which the opening screen has had all along; null: it has not come either. */ let few: BoardEntry[] | null = null;
     if (!more) {
       for (const [k, t] of tabs) { t.setAttribute('aria-selected', String(k === kind)); if (k === kind) t.scrollIntoView({ block: 'nearest', inline: 'center' }); } sub.textContent = subs(kind); list.scrollTop = roll.scrollTop = 0; list.setAttribute('aria-busy', 'true');
       const ghosts = Array.from({ length: 8 }, (_, i) => { const g = el('li', { class: 'b-row ghost' }, el('span'), el('i'), el('i'), el('span')); g.style.setProperty('--n', String(i)); return g; }); list.replaceChildren(...ghosts);
-      if (kind === 'top' || kind === 'doom') void host.board[kind](5).then((l) => { if (id === loadId && l.length && list.contains(ghosts[0])) list.replaceChildren(...l.map((e, i) => boardRow(e, String(i + 1), kind)), ...ghosts.slice(l.length)); }, () => undefined); // the opening screen has had these all along
+      if (kind === 'top' || kind === 'doom') void host.board[kind](5).then((l) => { few = l; if (id !== loadId || !list.contains(ghosts[0])) return; if (l.length) list.replaceChildren(...l.map((e, i) => boardRow(e, String(i + 1), kind)), ...ghosts.slice(l.length)); else if (!ownBest(kind)) nobody(kind, to); }, () => undefined);
     }
     try {
       const rows = await (typeof kind === 'number' ? host.board.at(kind, 25) : kind === 'recent' ? host.board.recent(50) : host.board[kind](100)); if (id !== loadId) return; const own = ownBest(kind), listed = !own || rows.some((e) => e.mine && e.score >= own.score);
-      if (!rows.length && !own) { const fly = btn('slab', () => launch(to), 'Launch'); if (silent) note('No signal', 'You appear to be offline. The damage still counts.', fly); else if (kind === 'doom') note('The world is still here', 'Nobody has managed to end it yet. It can be done. We checked, and we are not happy about it.', fly); else note('No claims on file', typeof kind === 'number' ? `Nobody has wrecked ${placeInfo(kind)?.name ?? 'this place'} yet. That seems fixable.` : 'Nobody has wrecked anything yet. That seems fixable.', fly); return; }
+      if (!rows.length && !own) { nobody(kind, to); return; }
       if (kind === 'top' || kind === 'doom') prefs.see(kind, rows.slice(0, 10)); const lines = rows.map((e, i) => boardRow(e, kind === 'recent' ? '' : String(i + 1), kind));
       if (own && !listed) { const n = rows.filter((e) => e.score > own.score).length, sure = n < rows.length || rows.length < (typeof kind === 'number' ? 25 : 100); lines.splice(n, 0, ownRow(kind, prefs.filed(own.code) ? 'Your best' : sure ? `Not filed. Would be #${n + 1}` : 'Your best, not filed')); }
       if (kind !== 'recent' && rows.length < 10) lines.push(vacant(rows.length + 1, to)); list.replaceChildren(...lines);
       if (kind !== 'recent') list.querySelector('.mine')?.classList.add('pinned'); // the list opens at the top, one's own line stays in sight at its edge
       if (held >= 0) list.children[held]?.querySelector('button')?.focus({ preventScroll: true });
     } catch { // nobody picks up: what this browser remembers is better than an empty wall
-      if (id !== loadId || more) return; const own = ownBest(kind), old = kind === 'top' || kind === 'doom' ? prefs.seen(kind) : [], lines = old.map((e, i) => boardRow(e, String(i + 1), kind, isDoom(e.score) ? undefined : '')); if (own && !old.some((e) => e.mine && e.score >= own.score)) lines.push(ownRow(kind, 'Your best'));
+      if (id !== loadId || more) return; const own = ownBest(kind), seen = kind === 'top' || kind === 'doom' ? prefs.seen(kind) : [], short = (few ?? []) as BoardEntry[], old = seen.length ? seen : short; if (few && !old.length && !own) { nobody(kind, to); return; } const lines = old.map((e, i) => boardRow(e, String(i + 1), kind, isDoom(e.score) ? undefined : '')); if (own && !old.some((e) => e.mine && e.score >= own.score)) lines.push(ownRow(kind, 'Your best'));
       note('No answer', `The claims department is not picking up.${lines.length ? ' This is what we remember.' : ''}`, btn('slab', () => void loadBoard(kind), 'Redial')); if (lines.length) { list.firstElementChild!.classList.add('brief'); list.append(...lines); }
     } finally { if (id === loadId) { list.removeAttribute('aria-busy'); if (stale) { stale = false; void loadBoard(kind, true); } } }
   };
