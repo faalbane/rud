@@ -33,7 +33,7 @@ const SUITS: Record<MomentKind, readonly ShotKind[]> = {
 };
 /** Seconds of sim before and after the hit, slowest rate, cruising rate. */
 const PACE: Record<MomentKind, [pre: number, post: number, lo: number, hi: number]> = {
-  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.7, 0.03, 0.14, 0.9], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.18, 1], pileup: [0.45, 0.85, 0.2, 1],
+  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.5, 0.03, 0.14, 0.56], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.18, 1], pileup: [0.45, 0.85, 0.2, 1],
   ram: [0.34, 0.55, 0.12, 1], orbital: [0.7, 0.9, 0.14, 1], ring: [0.6, 1.2, 0.3, 1], slam: [0.3, 0.8, 0.18, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.1, 0.8], core: [0.1, 3, 0.12, 0.8], wave: [0.3, 1.3, 0.3, 1],
 };
 const DT = SIM_DT, steps = (seconds: number) => Math.round(seconds / DT);
@@ -77,13 +77,16 @@ export class Film {
       const picks: Cut[] = [], used = new Map<MomentKind, number>(), room = clip ? (S.doom >= 0 ? 1 : 5) : 12, cap: Partial<Record<MomentKind, number>> = { crush: 1, pileup: 1, wave: 1, ram: clip ? 1 : 3, fall: clip ? 2 : 4, slam: 1, blast: clip ? 2 : 4, orbital: clip ? 2 : 3, ring: 2, boom: clip ? 1 : 3 }, rest = down.filter((m) => m !== first && m !== core && m.step > begin + 8);
       const spent = () => picks.reduce((t, c) => t + this.length(c), 0), budget = clip ? (S.doom >= 0 ? 3.2 : 8.8) : 1e9, ok = (q: Cut) => q.hit - q.from >= 8 && q.to - q.hit >= 12;
       while (picks.length < room && rest.length) { // repeats of the same kind of picture are worth less and less
-        let bi = -1, bs = 0.8; rest.forEach((m, i) => { const u = used.get(m.kind) ?? 0; if (u >= (cap[m.kind] ?? 9)) return; const s = m.weight * 0.72 ** u; if (s > bs) { bs = s; bi = i; } }); if (bi < 0) break;
+        let bi = -1, bs = clip ? 3.4 : 1.2; rest.forEach((m, i) => { const u = used.get(m.kind) ?? 0; if (u >= (cap[m.kind] ?? 9)) return; const s = m.weight * 0.72 ** u; if (s > bs) { bs = s; bi = i; } }); if (bi < 0) break;
         const m = rest.splice(bi, 1)[0], c = of(m, clip ? 0.9 : 1), keep = picks.map((q) => [q, q.from, q.to] as const); c.from = Math.max(c.from, begin); c.to = Math.min(c.to, end); if (!ok(c)) continue;
         for (const q of picks) { if (q.hit < c.hit) { if (q.to > c.from) { const mid = Math.round(q.hit * 0.4 + c.hit * 0.6); q.to = Math.max(Math.min(q.to, c.from), Math.min(mid, q.to)); c.from = Math.max(c.from, q.to); } } else if (c.to > q.from) { const mid = Math.round(c.hit * 0.4 + q.hit * 0.6); c.to = Math.max(Math.min(c.to, q.from), Math.min(mid, c.to)); q.from = Math.max(q.from, c.to); } }
         if (!ok(c) || picks.some((q) => !ok(q)) || spent() + this.length(c) > budget) { for (const [q, a, b] of keep) { q.from = a; q.to = b; } continue; } picks.push(c); used.set(m.kind, (used.get(m.kind) ?? 0) + 1);
       }
-      cuts.push(...picks); // Not much happened? Then the wreck gets the time, seen the way the player saw it.
-      if (clip && S.doom < 0) { let need = LEAST - TAIL - cuts.reduce((t, c) => t + this.length(c), 0); const sorted = [...picks].sort((a, b) => a.from - b.from); for (let i = 0, at = begin; i <= sorted.length && need > 0.6; i++) { const to = Math.min(sorted[i]?.from ?? n, at + steps(need * 0.9)); if (to - at > 40) { cuts.push(live(at, to, 0.9)); need -= (to - at) * DT / 0.9; } at = sorted[i]?.to ?? n; } }
+      cuts.push(...picks); // The rest of the time belongs to the wreck, seen the way the player saw it: where most gets broken, and slower the less there is.
+      if (clip && S.doom < 0) {
+        let need = LEAST - TAIL - cuts.reduce((t, c) => t + this.length(c), 0); const gaps: [number, number][] = [], P = [...picks].sort((a, b) => a.from - b.from); for (let i = 0, at = begin; i <= P.length; i++) { const to = P[i]?.from ?? n; if (to - at > 36) gaps.push([at, to]); at = P[i]?.to ?? n; }
+        const all = gaps.reduce((t, g) => t + g[1] - g[0], 0) * DT, hi = clamp(all / Math.max(need, 0.1), 0.34, 0.9); for (const [a, b] of gaps.sort((p, q) => q[1] - q[0] - p[1] + p[0])) { if (need < 0.7) break; const len = Math.min(b - a, steps(need * hi)), at = S.busiest(a, b, len); cuts.push(live(at, at + len, hi)); need -= (len * DT) / hi; }
+      }
     }
     cuts.sort((a, b) => a.from - b.from); for (let i = cuts.length - 1; i > 0; i--) if (cuts[i].from < cuts[i - 1].to) { if (cuts[i - 1].hit >= cuts[i].from) cuts[i].from = cuts[i - 1].to; else cuts[i - 1].to = cuts[i].from; }
     this.cuts = clip ? cuts : this.fill(cuts, S.done ? n : Math.max(n, begin)); this.pace(n + 1300); if (this.now >= this.cuts.length) this.now = -1;
@@ -154,6 +157,7 @@ export class Film {
       let s = like - (kind === not ? 1.5 : 0); const r = this.recent.lastIndexOf(kind); if (r >= 0) s -= 0.75 * 0.6 ** (this.recent.length - 1 - r); if (s + 0.4 <= beat) return -Infinity; if (space) return s;
       if (p.y < probe.ground(p.x, p.z) + 0.85 || probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return -Infinity; if (city && !own && street.top(p.x, p.y, p.z, 0.7) > -Infinity) return -Infinity;
       for (const [q, w] of [[H, 1.6], [A, 0.8], [Z, 0.8]] as const) { const d = p.distanceTo(q), free = probe.ray(sim, p.x, p.y, p.z, q.x, q.y, q.z) * d; if (free < d - margin) { if (q === H) return -Infinity; s -= w; } s -= haze.along(p, q) * 1.2; }
+      if (size > 18 && kind !== 'foot') { const l = Math.hypot(H.x - p.x, H.z - p.z) + 1e-6, r = size * 0.65, x = ((H.z - p.z) / l) * r, z = ((p.x - H.x) / l) * r; for (const [a, b, e] of [[x, 0, z], [-x, 0, -z], [0, r, 0]] as const) if (probe.ray(sim, p.x, p.y, p.z, H.x + a, H.y + b, H.z + e) * (l + 1) < l - size * 0.7 - 4) s -= 0.5; } // all of it, not a slit between two houses
       if (city) s -= street.between(p, H) * 0.9 + (own ? 0 : street.corner(p, H, Math.tan(rad(28)) * aspect) * 0.5);
       for (let i = 0; i < dirt.length; i += 5) { const when = dirt[i + 4]; if (when < step || when > c.to) continue; const d = Math.hypot(p.x - dirt[i], p.y - dirt[i + 1], p.z - dirt[i + 2]), q = dirt[i + 3]; if (d < q * 0.9 + 2) s -= when < hitStep + 8 ? 1 : 0.5; }
       for (const f of S.falls.values()) if (f.cells > 40 && f.to >= step && f.from <= c.to) { const l = f.path.length - 3; if (Math.hypot(p.x - f.path[l], p.z - f.path[l + 2]) < f.half * 0.7 + 10 && p.y < 60) s -= 1.6; }

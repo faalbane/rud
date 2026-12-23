@@ -48,10 +48,10 @@ export class Street {
     }
     return Math.min(1.5, sum);
   }
-  /** Large things in the first metres, beside the line of sight too: a hedge in the corner of the frame is a black blob. half = tangent of half the horizontal angle of view. */
+  /** Things in the first metres, beside the line of sight too: a hedge in the corner of the frame is a black blob, a lamp post in the middle cuts it in two. half = tangent of half the horizontal angle of view. */
   corner(p: THREE.Vector3, to: THREE.Vector3, half: number): number {
     const A = this.a, l = Math.hypot(to.x - p.x, to.z - p.z) || 1, dx = (to.x - p.x) / l, dz = (to.z - p.z) / l; let sum = 0;
-    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; if (Math.abs(x * dz - z * dx) < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5; }
+    for (let i = 0, k = 0; i < this.n; i++, k += W) { const x = A[k] - p.x, z = A[k + 1] - p.z, r = Math.min(A[k + 4], A[k + 5]) + 0.3, f = x * dx + z * dz; if (f < 0.5 || f > 9 || A[k + 7] < p.y - f * 0.3 || A[k + 6] > p.y + f * 0.5) continue; const a = Math.abs(x * dz - z * dx); if (a < f * half + r) sum += Math.min(1, (r * 1.6) / f) * 0.5 + (a < f * 0.16 + r ? 0.9 : 0); }
     return Math.min(1.5, sum);
   }
 }
