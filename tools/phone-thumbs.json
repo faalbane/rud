@@ -1,6 +1,7 @@
 [
   {"say": "LAUNCH works", "wait": "window.__ready === true", "ms": 400000},
-  {"pause": 2500, "close": true},
+  {"pause": 2500, "touch": [364.5, 620], "say": "the cross of Safari's own hint (iPhone 17)"},
+  {"pause": 1500, "shot": "hint"},
   {"calibrate": true},
   {"shot": "home"},
   {"say": "LAUNCH", "tap": "#home .launch, #launch", "pause": 4000},

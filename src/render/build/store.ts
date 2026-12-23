@@ -71,7 +71,7 @@ export class Store {
   }
   private reach(i: number): number {
     const { f } = this, o = i * W, a1 = this.u[o + 1], mode = (a1 >>> 16) & 255, b = mode === MODE.plain || mode === MODE.part || mode === MODE.dust ? this.box(a1 & 0xffff) : null; if (!b) return (this.rad[i] = 1e9);
-    const x = Math.max(-b[0], b[3]) * Math.abs(f[o + 7]), y = Math.max(-b[1], b[4]) * Math.abs(f[o + 8]), z = Math.max(-b[2], b[5]) * Math.abs(f[o + 9]); return (this.rad[i] = Math.sqrt(x * x + y * y + z * z));
+    const x = Math.max(-b[0], b[3]) * Math.abs(f[o + 7]), y = Math.max(-b[1], b[4]) * Math.abs(f[o + 8]), z = Math.max(-b[2], b[5]) * Math.abs(f[o + 9]); return (this.rad[i] = Math.max(1e-9 /* nothing there yet, but looked at */, Math.sqrt(x * x + y * y + z * z)));
   }
   /**
    * Copies whatever of these units still stands and lies inside four planes (P: normal and distance, four times) to `at`, in the order given, and says how many that were. The first lod[unit] groups. What rides a falling part of a building may be anywhere and always comes along; loose bodies are looked up, with SPARE metres to go until somebody looks again.

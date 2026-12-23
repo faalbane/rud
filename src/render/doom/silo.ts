@@ -7,6 +7,7 @@ import { fxMaterial, fxMesh, HASH_GLSL, lcg, noiseVolume, screenTriangle, shared
 import type { Slices } from '../moon/geo.ts';
 import { LAVA_GLSL } from './globe.ts';
 import { LAYER_FX } from '../passes.ts';
+import { oncePicture } from '../../boot/once.ts';
 
 /** Our silo is a size up from the one in the layout, so it swallows whatever the city draws there, corners included. */
 const WALL = 30, RAD = 10.1, LEN = 64, BODY = 6.2, LIT = 0.16, OPEN = 0.02;
@@ -16,11 +17,12 @@ const SPOT = new THREE.Vector3(-9, 2.4, 52);
 const tailAt = (t: number) => { const u = Math.max(0, t - LIT); return -LEN + 27 + 38 * u + 28 * u * u; };
 
 const wheat = (x: CanvasRenderingContext2D, X: number, Y: number, s: number) => { x.save(); x.translate(X, Y); x.lineWidth = s * 0.05; x.beginPath(); x.moveTo(0, s * 0.62); x.lineTo(0, -s * 0.25); x.stroke(); for (let i = 0; i < 9; i++) { const k = Math.floor(i / 2), side = i === 8 ? 0 : i % 2 ? 1 : -1; x.save(); x.translate(side * s * 0.12, s * (0.18 - k * 0.19) - (i === 8 ? 0.02 * s : 0)); x.rotate(side * 0.55); x.beginPath(); x.ellipse(0, 0, s * 0.072, s * 0.145, 0, 0, 7); x.fill(); x.restore(); } x.restore(); };
-const canvas = function* (w: number, h: number, draw: (x: CanvasRenderingContext2D) => Slices, srgb = true): Slices<THREE.CanvasTexture> { const c = document.createElement('canvas'); c.width = w; c.height = h; yield* draw(c.getContext('2d')!); yield; const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+/** k: painted at that part of its size, for phones. */
+const canvas = function* (w: number, h: number, k: number, draw: (x: CanvasRenderingContext2D) => Slices): Slices<THREE.CanvasTexture> { const c = document.createElement('canvas'), x = (c.width = w * k, c.height = h * k, c.getContext('2d', { willReadFrequently: true })!); x.scale(k, k); yield* draw(x); yield; const t = oncePicture(new THREE.CanvasTexture(c)); t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; };
 const FONT = '"Barlow Condensed","Arial Narrow",Arial,sans-serif';
 
 /** u around the hull with the camera side at 0.5, v from the nozzles up. */
-const hullMap = () => canvas(1024, 2048, function* (x) {
+const hullMap = (k: number) => canvas(1024, 2048, k, function* (x) {
   const W = 1024, H = 2048, r = lcg(9), Y = (m: number) => H * (1 - m / LEN), M = H / LEN; x.fillStyle = '#e6e5df'; x.fillRect(0, 0, W, H);
   for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '70,62,52' : '255,255,255'},${0.02 + 0.05 * r()})`; x.fillRect(r() * W, r() * H, 1 + r() * 5, 20 + r() * 160); if (i % 400 === 399) yield; }
   x.fillStyle = '#17181a'; for (const [a, b] of [[17.2, 18.2], [35.2, 36.2], [46.0, 46.6]]) x.fillRect(0, Y(b), W, (b - a) * M); for (let i = 0; i < 4; i++) x.fillRect(i * W / 4 + (i % 2 ? W / 8 : 0) * 0, Y(9), W / 8, 5 * M); for (let i = 0; i < 4; i++) x.fillRect((i + 0.5) * W / 4, Y(4), W / 8, 4 * M);
@@ -32,7 +34,7 @@ const hullMap = () => canvas(1024, 2048, function* (x) {
   x.fillStyle = '#17181a'; x.textAlign = 'center'; x.font = `800 82px ${FONT}`; x.fillText('GRAIN', cx, cy + s + 86, 250); x.font = `600 38px ${FONT}`; x.fillText('NET WT. 50 MT', cx, cy + s + 132, 250); yield;
   for (let i = 0; i < 90; i++) { const g = x.createLinearGradient(0, H, 0, H - 260 * r()); g.addColorStop(0, 'rgba(30,26,22,.30)'); g.addColorStop(1, 'rgba(30,26,22,0)'); x.fillStyle = g; x.fillRect(r() * W, H - 260, 6 + r() * 30, 260); }
 });
-const canMap = () => canvas(2048, 1024, function* (x) {
+const canMap = (k: number) => canvas(2048, 1024, k, function* (x) {
   const W = 2048, H = 1024, r = lcg(4); x.fillStyle = '#9b9f9e'; x.fillRect(0, 0, W, H); for (let i = 0; i < 24; i++) { x.fillStyle = `rgba(${i % 3 ? '255,255,255' : '40,44,46'},${0.03 + 0.05 * r()})`; x.fillRect(i * W / 24, 0, W / 24, H); x.fillStyle = 'rgba(30,32,34,.45)'; x.fillRect(i * W / 24, 0, 5, H); } yield;
   for (let i = 0; i < 700; i++) { x.fillStyle = `rgba(${r() < 0.6 ? '92,58,34' : '30,32,32'},${0.03 + 0.10 * r()})`; const y = r() * H * 0.9; x.fillRect(r() * W, y, 2 + r() * 7, 30 + r() * 220); if (i % 350 === 349) yield; }
   x.fillStyle = '#e8e3d2'; x.fillRect(W / 2 - 250, 250, 500, 330); x.strokeStyle = '#2b2a26'; x.lineWidth = 10; x.strokeRect(W / 2 - 236, 264, 472, 302); x.fillStyle = '#2b2a26'; x.textAlign = 'center'; x.font = `800 190px ${FONT}`; x.fillText('GRAIN', W / 2, 436, 430); x.font = `600 62px ${FONT}`; x.fillText('(DEFINITELY)', W / 2, 526, 400);
@@ -86,7 +88,7 @@ export function* makeSilo(layout: CityLayout, q: Quality): Slices<Silo> {
   const add = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = group) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; parent.add(o); junk.push(g, m); return o; }, turn = (g: THREE.BufferGeometry) => g.rotateY(toCam + Math.PI); // LatheGeometry: u = 0 faces +z, so put u = 0.5 there instead
   group.position.copy(at);
   { // corrugated steel, real ribs: they catch the low sun
-    const n = low ? 48 : 112, pts = Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(RAD + 0.09 * Math.sin(i / n * Math.PI * 2 * 30), i / n * WALL)), map = yield* canMap(); junk.push(map);
+    const n = low ? 48 : 112, pts = Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(RAD + 0.09 * Math.sin(i / n * Math.PI * 2 * 30), i / n * WALL)), map = yield* canMap(low ? 0.5 : 1); junk.push(map);
     add(turn(new THREE.LatheGeometry(pts, seg)), lit({ map, roughness: 0.42, metalness: 0.55 }, uFire)); yield; add(new THREE.TorusGeometry(RAD + 0.05, 0.22, 8, seg).rotateX(Math.PI / 2).translate(0, WALL, 0), lit({ color: 0x6d7070, roughness: 0.5, metalness: 0.6 }, uFire));
     add(new THREE.CylinderGeometry(RAD - 0.25, RAD - 0.25, 16, seg, 1, true).translate(0, WALL - 8, 0), lit({ color: 0x4a4640, roughness: 0.9, metalness: 0, side: THREE.BackSide }, uFire, true)); yield;
   }
@@ -96,7 +98,7 @@ export function* makeSilo(layout: CityLayout, q: Quality): Slices<Silo> {
   // the missile
   const missile = new THREE.Group(); group.add(missile); {
     const p: [number, number][] = [[4.9, 0], [5.7, 0.7], [BODY, 1.9], [BODY, 35], [5.85, 36.2], [5.85, 46]]; for (let i = 1; i <= 16; i++) { const k = i / 16; p.push([5.85 * Math.sqrt(Math.max(1 - k * k * (0.72 + 0.28 * k), 0)), 46 + k * 18]); } p[p.length - 1][0] = 0.02;
-    const g = turn(new THREE.LatheGeometry(p.map((a) => new THREE.Vector2(...a)), seg)), uv = g.attributes.uv, pos = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, pos.getY(i) / LEN); yield; const map = yield* hullMap(); junk.push(map); add(g, lit({ map, roughness: 0.38, metalness: 0.05 }, uFire), missile); yield;
+    const g = turn(new THREE.LatheGeometry(p.map((a) => new THREE.Vector2(...a)), seg)), uv = g.attributes.uv, pos = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, pos.getY(i) / LEN); yield; const map = yield* hullMap(low ? 0.5 : 1); junk.push(map); add(g, lit({ map, roughness: 0.38, metalness: 0.05 }, uFire), missile); yield;
     const dark = lit({ color: 0x2b2c2f, roughness: 0.45, metalness: 0.7, side: THREE.DoubleSide }, uFire), white = lit({ color: 0xdedcd4, roughness: 0.4, metalness: 0.05 }, uFire);
     const fin = (i: number) => new THREE.ExtrudeGeometry(new THREE.Shape([[BODY - 0.3, 0.6], [BODY + 3.0, -2.0], [BODY + 3.0, 5.0], [BODY - 0.3, 16]].map((a) => new THREE.Vector2(...a as [number, number]))), { depth: 0.36, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 1 }).translate(0, 0, -0.18).rotateY(toCam + Math.PI / 4 + i * Math.PI / 2), bell = (i: number) => { const a = i * Math.PI / 2 + toCam, r = i === 4 ? 0 : 3.15; return new THREE.CylinderGeometry(1.0, 1.8, 3.4, 20, 1, true).translate(Math.cos(a) * r, -1.4, Math.sin(a) * r); };
     add(mergeGeometries([fin(0), fin(2)])!, lit({ color: 0xb3341f, roughness: 0.4, metalness: 0.05 }, uFire), missile); yield; add(mergeGeometries([fin(1), fin(3)])!, white, missile); add(mergeGeometries([0, 1, 2, 3, 4].map(bell))!, dark, missile); yield;

@@ -2,7 +2,7 @@
 import { streetsOf } from '../../sim/places/index.ts';
 import { coverAt, heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import { COVER, type PlaceId, type PlaceLayout, type PropDef } from '../../types.ts';
-import { groundY, outerBlocks, settled } from '../land/height.ts';
+import { airfield, coverOf, groundY, outerBlocks, settled } from '../land/height.ts';
 import type { Shape, Store } from './data.ts';
 import { DYN } from './shader.ts';
 
@@ -97,14 +97,42 @@ export function* plan(l: PlaceLayout, store: Store): Generator<void, Plan, void>
   }
   for (let i = 0; i + 3 < wires.length; i += 3) for (let j = i + 3; j < Math.min(wires.length, i + 12); j += 3) { if (wires[i + 1] !== wires[j + 1] || wires[i + 2] !== wires[j + 2]) continue; const a = wires[i] * 16, b = wires[j] * 16, d = f.data, dx = d[b] - d[a], dz = d[b + 2] - d[a + 2], len = Math.hypot(dx, dz); if (len < 2 || len > 70) continue; const w = f.add('wires', d[a], d[a + 1] + 10.43 * 0.94, d[a + 2], 0, 1, { far: 420 }); if (w < 0) break; const k = w * 16; d[k + 4] = dx; d[k + 5] = d[b + 1] - d[a + 1]; d[k + 6] = dz; d[k + 7] = 0.30 + len * 0.014; f.radius[w] = len / 2 + 2; f.mid[w] = 0; d[k + 8] = wires[i]; d[k + 9] = wires[j]; break; }
   yield;
+  // ── squares and yards: a floor of paving or asphalt with nothing on it is what gives a town away
+  const inside = (x: number, z: number): number => { const u = (x - g.x0) / P, v = (z - g.z0) / P; return Math.min(Math.abs(u - Math.round(u)), Math.abs(v - Math.round(v))) * P; };
+  for (const v of l.vehicles) if (v.mode === 0 && !v.onDeck && inside(v.x, v.z) > 13) for (const q of /bus|semi|truck|tanker|mixer|garbage|rv/.test(v.type) ? [-3.6, 0, 3.6] : [0]) claim(v.x + Math.sin(v.yaw) * q, v.z + Math.cos(v.yaw) * q, 2.2);
+  /** On the grass inside a stadium? Four blocks belong to one. */
+  const bowl = (x: number, z: number): boolean => { if (kindAt(x, z) !== 'stadium') return false; const mid = (v: number, v0: number, on: boolean): number => v0 + (Math.floor((v - v0) / P) + +on) * P; return Math.hypot((x - mid(x, g.x0, kindAt(x + P, z) === 'stadium')) / 88, (z - mid(z, g.z0, kindAt(x, z + P) === 'stadium')) / 77) < 1; };
+  const roomy = (x: number, z: number, R: number): boolean => { if (inside(x, z) < 12 + R || shoreAt(l.land, x, z) < 5 + R) return false; const d = R / Math.ceil(R / 2.4); for (let a = -R; a <= R + 0.1; a += d) for (let b = -R; b <= R + 0.1; b += d) if (!free(x + a, z + b, 1.1) || !open(x + a, z + b, 1)) return false; return true; };
+  const stand = (name: string, x: number, z: number, yaw: number, R: number): void => { for (let a = -R + 1.4; a <= R; a += 2.8) for (let b = -R + 1.4; b <= R; b += 2.8) claim(x + a, z + b, 1.5); const o = f.add(name, x, gy(x, z), z, yaw, 1); if (o >= 0) loose.push(o); };
+  /** Up to n of these on this block, each where it has R metres to every side: names, or 'cafe' = four tables under parasols, 'seats' = benches that face each other. */
+  const furnish = (D: Dice, X: number, Z: number, names: readonly string[], R: number, n: number): void => {
+    for (let t = 0; t < 26 && n > 0 && names.length; t++) {
+      const k = t < 6 ? 14 : 31, x = X + D.in(-k, k), z = Z + D.in(-k, k), quarter = (Math.floor(D.next() * 4) * PI) / 2, name = names[Math.floor(D.next() * names.length)]; if (bowl(x, z) || !roomy(x, z, R)) continue; n--; if (/^(kiosk|fountain|art|play)/.test(name)) names = names.filter((q) => q !== name);
+      if (name === 'cafe') for (const [a, b] of [[-1.55, -1.5], [1.5, -1.6], [-1.45, 1.55], [1.6, 1.5]]) stand('umbrella', x + a + D.in(-0.2, 0.2), z + b + D.in(-0.2, 0.2), D.next() * 6, 1.4);
+      else if (name === 'seats') { for (const q of [-1, 1]) stand('bench', x + Math.sin(quarter) * q * 1.7, z + Math.cos(quarter) * q * 1.7, quarter + (q > 0 ? 0 : PI), 1.2); f.add('trash', x + Math.cos(quarter) * 1.9, gy(x, z), z - Math.sin(quarter) * 1.9, 0, 1); }
+      else stand(name, x, z, quarter + (/bed|carts/.test(name) ? 0 : D.in(-0.25, 0.25)), R);
+    }
+  };
+  for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+    const kind = kindAt(g.x0 + (c + 0.5) * P, g.z0 + (r + 0.5) * P), X = g.x0 + (c + 0.5) * P, Z = g.z0 + (r + 0.5) * P, D = new Dice(X, Z, 9); let near = 0; for (const [a, b] of [[-P, 0], [P, 0], [0, -P], [0, P]]) if (/city|plaza|suburb/.test(kindAt(X + a, Z + b))) near++;
+    if (kind === 'city' || kind === 'plaza') { if (D.hit(0.8)) furnish(D, X, Z, arid ? ['art0', 'art1'] : ['fountain', 'fountain', 'art0', 'art1', 'playground'], 5.4, 1); furnish(D, X, Z, place === 'paris' ? ['cafe', 'cafe', 'kiosk', 'seats'] : ['cafe', 'kiosk', 'seats', 'art1'], 3.2, 3); furnish(D, X, Z, ['bed'], 2.9, D.hit(0.5) ? 5 : 2); }
+    else if (kind === 'park' && !arid && near >= 1) { if (D.hit(0.7)) furnish(D, X, Z, ['fountain', 'playground', 'playground', 'art1', 'art0'], 5.6, 1); furnish(D, X, Z, ['seats', 'seats', 'kiosk'], 3, 3); }
+    else if (kind === 'suburb' && !arid) furnish(D, X, Z, ['playground'], 5.8, D.hit(0.3) ? 1 : 0);
+    else if (kind === 'stadium') { furnish(D, X, Z, ['cafe', 'kiosk'], 3.2, 2); furnish(D, X, Z, ['bed', 'seats'], 2.9, 5); }
+    else if (kind === 'lot') { furnish(D, X, Z, ['carts', 'carts', 'pallets', 'dumpster'], 2.4, 3); furnish(D, X, Z, [LAMP[place] ?? 'lampA'], 1.6, 4); }
+    else if (kind === 'port' || kind === 'refinery' || kind === 'substation') { furnish(D, X, Z, ['pipes', 'spool', 'pallets', 'drums'], 2.8, 5); furnish(D, X, Z, ['drums', 'pallets', 'spool', 'cabinet', 'barrier'], 2.1, 4); }
+    if (++work % 12 === 0) yield;
+  }
+  yield;
   // ── parks: shrubs under and between the trees; courtyards and squares: trees in rows, somewhere to sit
   const parks = l.blocks.reduce((a, k) => a + +(k === 'park'), 0), groups = Math.min(46, Math.ceil(700 / Math.max(1, parks)));
   for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
     const kind = l.blocks[c + g.cols * r], X = g.x0 + (c + 0.5) * P, Z = g.z0 + (r + 0.5) * P, D = new Dice(X, Z, 5); if (kind === 'park' && !arid) for (let i = 0; i < groups; i++) { const x = X + D.in(-30, 30), z = Z + D.in(-30, 30); if (Math.hypot(x - X, z - Z) < 13 || shoreAt(l.land, x, z) < 4 || !free(x, z, 1.1) || !open(x, z, 2)) continue; for (let q = 0; q < 3; q++) { const u = x + D.in(-1, 1), v = z + D.in(-1, 1); f.add(D.hit(0.5) ? 'shrub0' : 'shrub1', u, gy(u, v) - 0.04, v, D.next() * 6, D.in(0.7, 1.35), { tint: [0.9, 0.9 + D.next() * 0.2, 0.85], far: 190 }); } }
-    if ((kind === 'city' || kind === 'plaza') && D.hit(kind === 'plaza' ? 1 : 0.62)) { const m = lined(place, 5, c + r * 31, 0.3, false), close = D.in(0.45, 0.95), off = D.in(-3, 3); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const x = X + off + i * 9.2, z = Z + off + j * 9.2; if (D.next() > close || !open(x, z, 4) || !free(x, z, 2.4)) continue; claim(x, z, 1.6); const y = gy(x, z), h = D.next(); if (h < 0.80) { const o = f.tree(m[0], x, y, z, D.next() * 6, D.in(m[2], m[3]) * 0.86); if (o >= 0) loose.push(o); f.add('grate', x, y, z, 0, 1); } else { const o = f.add(h < 0.9 ? 'planter' : 'bench', x, y, z, (Math.floor(D.next() * 4) * PI) / 2, 1); if (o >= 0) loose.push(o); } } }
+    if (kind === 'city' || kind === 'plaza' || kind === 'stadium') { const many = D.hit(kind === 'city' ? 0.62 : 1), m = lined(place, 5, c + r * 31, 0.3, false), close = many ? D.in(0.45, 0.95) : arid ? 0 : D.in(0.16, 0.34), off = D.in(-3, 3); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const x = X + off + i * 9.2, z = Z + off + j * 9.2; if (D.next() > close || !open(x, z, 4) || !free(x, z, 2.4) || bowl(x, z)) continue; claim(x, z, 1.6); const y = gy(x, z), h = D.next(); if (h < 0.80) { const o = f.tree(m[0], x, y, z, D.next() * 6, D.in(m[2], m[3]) * 0.86); if (o >= 0) loose.push(o); f.add('grate', x, y, z, 0, 1); } else { const o = f.add(h < 0.9 ? 'planter' : 'bench', x, y, z, (Math.floor(D.next() * 4) * PI) / 2, 1); if (o >= 0) loose.push(o); } } }
     if ((c & 3) === 3) yield;
   }
   if (arid) yield* desert(l, f, kindAt, gy, free, open);
+  else for (const r of l.roads) if (r.kind === 'runway') for (let a = r.lo; a <= r.hi; a += 30) for (const e of [-1, 1]) { const o = r.line + e * (r.width / 2 + 2.2), x = r.axis === 0 ? a : o, z = r.axis === 0 ? o : a; f.add('runlight', x, gy(x, z), z, 0, 1, { far: 620 }); } // lamps along the edges of the runway
   if (l.base && l.base.r > 0) yield* base(l, f, gy); if (l.biped && l.biped.r > 0) { const b = l.biped, fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw), x = b.x + fx * 24, z = b.z + fz * 24; f.add('camera', x, gy(x, z), z, b.yaw + PI, 1); }
   if (l.donut && l.donut.R > 2) f.add('cradle', l.donut.x, l.donut.y - l.donut.R - l.donut.r, l.donut.z, l.donut.yaw, 1);
   yield; yield* woods(l, f, place, kindAt, gy);
@@ -135,7 +163,7 @@ function* desert(l: PlaceLayout, f: Field, kindAt: (x: number, z: number) => str
 
 /** Woods where the land says so, single trees in fields, gardens and streets of the town around the blocks. */
 function* woods(l: PlaceLayout, f: Field, place: PlaceId, kindAt: (x: number, z: number) => string, gy: (x: number, z: number) => number): Generator<void, void, void> {
-  const L = l.land, H = landHalf(L) - 6, cell = 12.5, n = Math.floor((2 * H) / cell), DENS: Partial<Record<(typeof COVER)[number], number>> = { trees: 0.80, town: place === 'nevada' ? 0.05 : 0.15, grass: 0.035, field: 0.010, bare: place === 'nevada' || place === 'desert' ? 0.02 : 0.006 };
+  const L = { ...l.land, cover: coverOf(l) }, H = landHalf(L) - 6, cell = 12.5, n = Math.floor((2 * H) / cell), DENS: Partial<Record<(typeof COVER)[number], number>> = { trees: 0.80, town: place === 'nevada' ? 0.05 : 0.15, grass: 0.035, field: 0.010, bare: place === 'nevada' || place === 'desert' ? 0.02 : 0.006 };
   let want = 0; for (let j = 0; j < n; j += 2) { if (j % 32 === 0) yield; for (let i = 0; i < n; i += 2) { const c = COVER[coverAt(L, -H + (i + 0.5) * cell, -H + (j + 0.5) * cell)]; want += (c === 'trees' ? 8 : 4) * (DENS[c] ?? 0); } } yield; let k = 0;
   // the streets of the outer town carry on in the same grid: rows of trees on their pavements, one kind per street; parks in between
   const outer = outerBlocks(l), close = LINED[place][1] * 0.62, most = MAX * 0.72; yield; for (const b of outer) { if (++k % 40 === 0) yield; if (f.n > most) break; const D = new Dice(b.x, b.z, 9); if (b.kind === 'park') for (let i = 0; i < 16; i++) { const x = b.x + D.in(-31, 31), z = b.z + D.in(-31, 31), m = pick(GARDEN[place], D.next()); f.tree(m[0], x, gy(x, z), z, D.next() * 6, D.in(m[2], m[3]) * 1.1); }
@@ -143,7 +171,7 @@ function* woods(l: PlaceLayout, f: Field, place: PlaceId, kindAt: (x: number, z:
   yield; const B = l.biped && l.biped.r > 0 ? l.biped : undefined, thin = Math.min(1, (MAX - f.n - 64) / Math.max(1, want)), grow = Math.min(1.35, 1 / Math.sqrt(thin));
   for (let j = 0; j < n; j++) { if (j % 3 === 0) yield; for (let q = 0; q < n * 2; q++) { // two rounds: in a wood there are two trees to a cell, so that the crowns close
     const i = q % n, again = q >= n ? 5000 : 0, h = rnd(i * 3 + 1 + again, j * 5 + l.seed), cx = -H + (i + 0.5) * cell, cz = -H + (j + 0.5) * cell; if (h > 0.85 * thin && h > 0.85) continue; const k = kindAt(cx, cz); if (k !== 'out' && l.def.blocks[Math.floor((cz - l.grid.z0) / P)]?.[Math.floor((cx - l.grid.x0) / P)] !== '.') continue;
-    const c = COVER[coverAt(L, cx, cz)], d = (DENS[c] ?? 0) * thin; if (h > d || (again && c !== 'trees')) continue; const x = cx + (rnd(i + again, j * 7 + 1) - 0.5) * cell * 0.9, z = cz + (rnd(i * 7 + 2 + again, j) - 0.5) * cell * 0.9; if (shoreAt(L, x, z) < 9) continue; if (c === 'town' && (!settled(x, z, h / d) || Math.abs(((x - l.grid.x0) % P + P) % P - 48) > 32 || Math.abs(((z - l.grid.z0) % P + P) % P - 48) > 32)) continue; if (l.base && l.base.r > 0 && Math.abs(x - l.base.fence.x) < l.base.fence.w / 2 + 4 && Math.abs(z - l.base.fence.z) < l.base.fence.d / 2 + 4) continue;
+    const c = COVER[coverAt(L, cx, cz)], d = (DENS[c] ?? 0) * thin; if (h > d || (again && c !== 'trees')) continue; const x = cx + (rnd(i + again, j * 7 + 1) - 0.5) * cell * 0.9, z = cz + (rnd(i * 7 + 2 + again, j) - 0.5) * cell * 0.9; if (shoreAt(L, x, z) < 9 || airfield(l, x, z, 40)) continue; if (c === 'town' && (!settled(x, z, h / d) || Math.abs(((x - l.grid.x0) % P + P) % P - 48) > 32 || Math.abs(((z - l.grid.z0) % P + P) % P - 48) > 32)) continue; if (l.base && l.base.r > 0 && Math.abs(x - l.base.fence.x) < l.base.fence.w / 2 + 4 && Math.abs(z - l.base.fence.z) < l.base.fence.d / 2 + 4) continue;
     if (B && Math.hypot(x - B.x, z - B.z) < 60) { const u = (x - B.x) * -Math.sin(B.yaw) + (z - B.z) * -Math.cos(B.yaw), v = Math.abs((x - B.x) * -Math.cos(B.yaw) - (z - B.z) * -Math.sin(B.yaw)); if (Math.hypot(x - B.x, z - B.z) < 4 || (u > 0 && u < 34 && v < 6)) continue; }
     const m = pick(c === 'trees' ? WOOD[place] : GARDEN[place], rnd(i + 11 + again, j * 3)); f.tree(m[0], x, heightAt(L, x, z) - 0.1, z, rnd(i + again, j) * 6.28, (m[2] + (m[3] - m[2]) * rnd(j, i + again)) * (c === 'trees' ? grow * 1.25 : 1)); if (f.n >= MAX - 8) return; // trees of a wood are older than those of a street, and their crowns touch
   } }

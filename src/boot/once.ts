@@ -23,7 +23,7 @@ export function once<T extends THREE.BufferGeometry>(g: T): T {
   for (const a of [...Object.values(g.attributes), g.index]) { if (!a) continue; const b = ((a as THREE.InterleavedBufferAttribute).data ?? a) as { array: Arr; onUpload(f: () => void): unknown }; b.onUpload(() => { const a = b.array; b.array = empty(a); free(a); }); }
   return g;
 }
-/** The same for a picture made of an array. */
-export function oncePicture<T extends THREE.Texture>(t: T): T { t.onUpdate = () => { const i = t.image as { data: Arr | null }, d = i.data; i.data = null; free(d); }; return t; }
+/** The same for a picture made of an array, or painted on a canvas that nobody paints on again. */
+export function oncePicture<T extends THREE.Texture>(t: T): T { t.onUpdate = () => { const i = t.image as { data: Arr | null } | HTMLCanvasElement; if (i instanceof HTMLCanvasElement) { i.width = i.height = 0; return; } const d = i.data; i.data = null; free(d); }; return t; }
 /** New contents for such a picture, of the same size. */
 export function pass(t: THREE.DataTexture, data: Uint8Array): void { (t.image as { data: unknown }).data = data; t.needsUpdate = true; }

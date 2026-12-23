@@ -17,8 +17,8 @@ const PILE: Record<number, string> = { 12: 'One claim form.', 30: 'Nobody exchan
 const LINKED = new Set(['tank', 'gas', 'vehicle', 'transformer', 'fireworks', 'propane', 'tnt', 'reactor']);
 
 export class Messages {
-  private cur: Msg | null = null; private next: Msg | null = null; private got: Msg | null = null; private now = 0; private chain = 0; private chainAt = -9; private pile = 0; private pileAt = -9; private shook = -9; private nudged = -9; private denied = false; private late = false;
-  reset(): void { this.cur = this.next = this.got = null; this.chain = this.pile = 0; this.chainAt = this.pileAt = this.shook = this.nudged = -9; this.denied = this.late = false; }
+  private cur: Msg | null = null; private next: Msg | null = null; private got: Msg | null = null; private now = 0; private chain = 0; private chainAt = -9; private pile = 0; private pileAt = -9; private shook = -9; private nudged = -9; private denied = false; private late = false; private down = false;
+  reset(): void { this.cur = this.next = this.got = null; this.chain = this.pile = 0; this.chainAt = this.pileAt = this.shook = this.nudged = -9; this.denied = this.late = this.down = false; }
   hush(): void { this.next = null; if (this.cur) this.cur.hold = Math.min(this.cur.hold, this.now - this.cur.at); }
   clear(): void { this.cur = this.next = this.got = null; }
   say(big: string, line = '', o: Say = {}): void {
@@ -54,6 +54,8 @@ export class Messages {
       case 'phase': if (e.phase === 'settled' || e.phase === 'entry') this.clear(); break;
     }
   }
+  /** Down in the sea, on the ice, in a field: once it is clear that nothing else was in the way, that is worth a word too. */
+  landed(sim: HudFrame['sim'], now: number): void { if (this.down || sim.sinceImpact < 1.6) return; this.down = true; let rest = 0; for (const [k, l] of sim.ledger) if (k !== 'b:ship' && !/^[or]\d/.test(k)) rest += l.value; if (rest > 3e6) return; this.now = now; this.say('MINIMAL DAMAGE', 'Outside of the ship.', { style: 'white', rank: 2, k: 0.9, hold: 2.6 }); }
   /** Fuel is running out by itself: somebody has been sightseeing for too long. */
   delay(now: number): void { if (this.late) return; this.late = true; this.now = now; this.say('TANK LEAKING', 'Insurance has noticed the delay.', { style: 'red', rank: 4, hold: 2.8, k: 0.9 }); }
   /** The ground moved. Once per movement, whoever reports it first. */

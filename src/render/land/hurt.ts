@@ -53,7 +53,7 @@ class Marks {
 
 export class Hurt {
   readonly uniforms = { tHurt: { value: null as THREE.Texture | null }, uHurt: { value: HURT.map((w) => new THREE.Vector4(0, 0, 1 / w, 0)) }, uHurts: { value: 0 }, tWet: { value: null as THREE.Texture | null }, uWet: { value: new THREE.Vector4(0, 0, 1 / 192, 0) }, uFire: { value: new THREE.Vector3() } };
-  /** Keeps the painter's program in the list of what has to be built. */ readonly keep: THREE.Object3D;
+  /** Keeps the painter's program in the list of what has to be built, and says where it paints (Easel in boot/warm.ts). */ readonly keep: THREE.Object3D;
   private readonly maps: THREE.WebGLArrayRenderTarget; private readonly wet = new THREE.WebGLRenderTarget(WET, WET, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly win = { value: new THREE.Vector4() }; private readonly all: Marks; private readonly fresh: Marks; private readonly wets: Marks; private readonly scene = new THREE.Scene(); private readonly eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly dir = new THREE.Vector3(); private readonly clear = new THREE.Color();
   /** Entries: 0..BIG for what matters, the rest a ring for tyre marks. */ private big = 0; private small = 0; private shown = 0; private added = 0;
@@ -63,6 +63,7 @@ export class Hurt {
     const m = new THREE.ShaderMaterial({ name: 'hurt', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { tNoise, uWin: this.win }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false });
     this.all = new Marks(MAX, m); this.fresh = new Marks(512, m); this.wets = new Marks(WETS, m); this.scene.add(this.all.mesh, this.fresh.mesh, this.wets.mesh); this.scene.matrixWorldAutoUpdate = false; this.keep = new THREE.Mesh(this.all.mesh.geometry, m); this.keep.visible = false; this.keep.layers.set(31); this.keep.name = 'land marks';
     this.maps.texture.name = 'hurt'; this.uniforms.tHurt.value = this.maps.texture; this.uniforms.tWet.value = this.wet.texture;
+    this.keep.userData.easel = { scene: this.scene, camera: this.eye, into: this.maps, dab: (r: THREE.WebGLRenderer) => { this.all.count = 1; this.all.mesh.visible = true; this.fresh.mesh.visible = this.wets.mesh.visible = false; r.setRenderTarget(this.maps, 3); r.render(this.scene, this.eye); this.full[3] = true; } }; // one mark without a size
   }
   /** Told of every mark that bends the ground: its middle and how far it reaches. */ onDig: ((x: number, z: number, r: number) => void) | null = null;
   private mark(kind: number, x: number, z: number, yaw: number, hw: number, hl: number, s: number, e = hash(this.big + 7, this.small)): void {
