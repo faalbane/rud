@@ -12,10 +12,11 @@ export interface TourState {
 }
 /** Something on or above the globe with a sign on it, as seen on screen right now. */
 export interface PinView {
-  kind: 'place' | 'ring' | 'moon'; /** PlaceDef.n for a place. */ place: number;
+  kind: 'place' | 'ring' | 'moon' | /** Out of fuel and nothing on course: where the ship comes down if nobody touches anything. */ 'fall'; /** PlaceDef.n for a place, for 'fall' the kind of ground there (240 to 243). */ place: number;
   /** CSS pixels. Ahead but behind the horizon: the point of the horizon above it (`limb`). Out of the picture: a point on its rim, at the side the shorter turn goes to, the lower the further behind. */ x: number; y: number; visible: boolean; limb: boolean;
   /** Which way an arrow there points, radians on the screen: 0 = right, a quarter turn = down. */ dir: number;
   /** Degrees along the ground (ring, moon: degrees from the nose). */ angle: number; /** Radians from the nose, right positive. */ bearing: number; /** Real kilometres, along the ground or through space. */ km: number;
+  /** How a circle on the ground looks from here: height by width, 1 from straight above. */ flat: number;
 }
 export interface HudFrame {
   sim: SimView; events: readonly SimEvent[];
@@ -103,7 +104,7 @@ export interface AudioFrame {
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
   update(f: AudioFrame, now: number): void;
-  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print'): void;
+  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now?: number): void;
   setMuted(m: boolean): void;
   reset(now: number): void;
   readonly output: AudioNode;
@@ -131,7 +132,7 @@ export interface Leaderboard {
   /** Latest submissions, newest first. */
   recent(limit?: number): Promise<BoardEntry[]>;
   submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;
-  /** 1-based rank the score would have among known entries of its class. */
-  rank(score: number): Promise<number>;
+  /** The rank the score would have in its class, or among the runs that came down at a place (PlaceDef.n). 0 = too far down for the list to say, or nobody answered. */
+  rank(score: number, place?: number): Promise<number>;
 }
 export type { InputFrame, Quality };

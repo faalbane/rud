@@ -7,12 +7,13 @@
  *      resolution. That buffer has NO depth attachment: materials must set depthTest:false, depthWrite:false and fade against
  *      the scene themselves with rudSoft(). Blending: CustomBlending, One / OneMinusSrcAlpha (use fxBlending()).
  *   3. Post chain (post.ts): occlusion, FX over scene, bloom, exposure, tone map, sharpening.
- * LAYER_MIRROR marks what the street reflections see; the engine sets it.
+ * LAYER_MIRROR marks what the street reflections see; the engine sets it. userData.mirror = false keeps a mesh (or a group) out of them, isMirror(camera) tells onBeforeRender which of the two is being drawn.
  * LAYER_FX objects render in renderOrder then submission order; sort back-to-front yourselves inside a draw.
  */
 import * as THREE from 'three';
 
 export const LAYER_FX = 1, LAYER_MIRROR = 2;
+export const isMirror = (c: THREE.Camera): boolean => c.layers.mask === 1 << LAYER_MIRROR;
 
 export const DEPTH_UNIFORMS = {
   uSceneDepth: { value: null as THREE.Texture | null },

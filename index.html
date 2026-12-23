@@ -30,23 +30,23 @@ else if(n==='IMG'&&t.closest('#poster')&&k<12){t.k=k+1;t.style.visibility='hidde
 <meta name="format-detection" content="telephone=no">
 <link rel="preload" as="image" href="/assets/poster.webp" media="(orientation:landscape)" fetchpriority="high">
 <link rel="preload" as="image" href="/assets/poster-tall.webp" media="(orientation:portrait)" fetchpriority="high">
-<link rel="preload" as="fetch" crossorigin href="https://raw.githubusercontent.com/faalbane/rud/data/board.json">
+<link rel="preload" as="fetch" crossorigin href="https://raw.githubusercontent.com/faalbane/rud/data/head.json">
 <link rel="canonical" href="https://faalbane.github.io/rud/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="R.U.D.">
 <meta property="og:title" content="R.U.D. - Rapid Unscheduled Disassembly">
 <meta property="og:description" content="Fly a rocket around the real Earth. Crash it where it costs the most. How expensive can one landing get?">
 <meta property="og:url" content="https://faalbane.github.io/rud/">
-<meta property="og:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=3">
+<meta property="og:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=4">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="A scorched rocket, engines out, high above the Earth. It says: fly a rocket around the real Earth, crash it where it costs the most.">
+<meta property="og:image:alt" content="A rocket has landed on a city bus in Los Angeles, nose up, in front of a very large fireball. It says: how to land a rocket. $4,338,774,954.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="R.U.D. - Rapid Unscheduled Disassembly">
 <meta name="twitter:description" content="Fly a rocket around the real Earth. Crash it where it costs the most. How expensive can one landing get?">
-<meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=3">
-<meta name="twitter:image:alt" content="A scorched rocket, engines out, high above the Earth. It says: fly a rocket around the real Earth, crash it where it costs the most.">
+<meta name="twitter:image" content="https://faalbane.github.io/rud/assets/og.jpg?v=4">
+<meta name="twitter:image:alt" content="A rocket has landed on a city bus in Los Angeles, nose up, in front of a very large fireball. It says: how to land a rocket. $4,338,774,954.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%2305070d'/%3E%3Cg transform='rotate(135 32 32)'%3E%3Cpath d='M32 5c6 6 8 13 8 20v15H24V25c0-7 2-14 8-20z' fill='%23f3f1ec'/%3E%3Cpath d='M24 31l-7 9v4h7zM40 31l7 9v4h-7z' fill='%239aa3b2'/%3E%3Cpath d='M25 43h14c0 7-3 11-7 17-4-6-7-10-7-17z' fill='%23ff7a18'/%3E%3Cpath d='M29 43h6c0 4-1 6-3 9-2-3-3-5-3-9z' fill='%23ffd76a'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 @font-face{font-family:"Barlow Condensed";font-weight:900;font-style:italic;font-display:block;src:url(@fontsource/barlow-condensed/files/barlow-condensed-latin-900-italic.woff2) format("woff2")}
@@ -129,7 +129,7 @@ background:url(data:image/webp;base64,UklGRswBAABXRUJQVlA4TMABAAAvN4AIEBcnFkwGkL
 </head>
 <body>
 <div id="app"><canvas id="view"></canvas><div id="poster" aria-hidden="true"><picture><source media="(orientation:portrait)" srcset="/assets/poster-tall.webp"><img src="/assets/poster.webp" alt="" fetchpriority="high" decoding="async"></picture></div><canvas id="hud"></canvas>
-<form id="home" aria-label="R.U.D., opening screen" onsubmit="return false">
+<form id="home" aria-label="R.U.D., opening screen">
 <header><h1 aria-label="R.U.D."><span>R.</span><span>U.</span><span class="d">D.</span></h1><p class="sub">Rapid Unscheduled Disassembly</p></header>
 <nav><details><summary>Settings</summary><div class="set"></div></details><a href="https://github.com/faalbane" target="_blank" rel="noopener">GitHub</a><a href="https://buymeacoffee.com/faalbane" target="_blank" rel="noopener">Buy me a coffee</a></nav>
 <div class="main"><p class="line">Fly a rocket around the real Earth.<br>Crash it where it costs the most.</p>
@@ -154,10 +154,10 @@ background:url(data:image/webp;base64,UklGRswBAABXRUJQVlA4TMABAAAvN4AIEBcnFkwGkL
 <script>
 /* What the opening screen knows before the first module: last visit's medals and board, and that LAUNCH was pressed. src/ui/home.ts takes over from here. */
 (function(){var h=document.getElementById('home'),get=function(k){try{return JSON.parse(localStorage.getItem('rud.'+k))}catch(e){return null}},P=get('places.v3')||{},T=get('seen.top.v3')||[],B=h.querySelector('.board');
-Object.keys(P).forEach(function(n){var l=h.querySelector('input[value="'+n+'"]');if(l)[].slice.call(l.parentNode.querySelectorAll('.m i'),0,P[n].m||0).forEach(function(i,k){i.className='bsg'[k]})});
+Object.keys(P).forEach(function(n){var l=h.querySelector('input[value="'+n+'"]');if(l&&P[n])[].slice.call(l.parentNode.querySelectorAll('.m i'),0,P[n].m||0).forEach(function(i,k){i.className='bsg'[k]})});
 T.slice(0,5).forEach(function(e,i){if(!e||!(e.score<9e14))return;var li=document.createElement('li');li.innerHTML='<button type="button"><span class="r">'+(i+1)+'</span><span class="n"></span><b></b></button>';li.querySelector('.n').textContent=e.name;li.querySelector('b').textContent='$'+Math.round(e.score).toString().replace(/\B(?=(\d{3})+$)/g,',');B.lastChild.appendChild(li);B.classList.remove('blank')});
 var go=function(){if(window.__home)return;window.__go=+h.elements.to.value;h.classList.add('going');document.getElementById('poster').classList.add('go')};
-h.querySelector('.launch').addEventListener('click',go);addEventListener('keydown',function(e){if(!window.__home&&(e.code==='Space'||e.code==='Enter')&&!e.repeat){e.preventDefault();go()}});
+h.onsubmit=function(){return false};h.querySelector('.launch').addEventListener('click',go);addEventListener('keydown',function(e){if(!window.__home&&(e.code==='Space'||e.code==='Enter')&&!e.repeat){e.preventDefault();go()}});
 var s=(history.state||{}).rud;if(s&&s.go){h.elements.to.value=s.go;go()}})();
 </script>
 <noscript><style>#home .launch::after{content:"This game is made of JavaScript. Without it, nothing crashes, which rather defeats the point.";position:absolute;left:0;bottom:120%;width:22em;font:500 16px/1.4 sans-serif;color:#fff;text-transform:none}</style></noscript>

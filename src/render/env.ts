@@ -28,14 +28,14 @@ C.fog_pars_fragment = `#ifdef USE_FOG\n uniform vec3 fogColor; uniform float fog
 C.fog_fragment = `#ifdef USE_FOG\n { vec3 rudW = cameraPosition + (vec4(vRudView, 0.0) * viewMatrix).xyz; gl_FragColor.rgb = rudFog(gl_FragColor.rgb, rudW, cameraPosition, fogDensity); }\n#endif\n#ifdef RUD_CODE_ON\n gl_FragColor.rgb = rudEncode(gl_FragColor.rgb);\n#endif`;
 {
   const patch = (k: 'lights_pars_begin' | 'lights_fragment_begin', from: string, to: string): void => { if (!C[k].includes(from)) console.warn(`[env] three's ${k} changed; its materials stand in the sun without shadows`); else C[k] = C[k].replace(from, to); };
-  // Only for materials share() has handed our uniforms to (RUD_LIT): other people's scenes keep three's own light.
-  C.lights_pars_begin = `#ifdef RUD_LIT\n${PARTS_GLSL}\n#endif\n${C.lights_pars_begin}`;
+  // Only for materials share() has handed our uniforms to (RUD_SUNLIT, not to be confused with the macro RUD_LIT in light/glsl.ts): other people's scenes keep three's own light.
+  C.lights_pars_begin = `#ifdef RUD_SUNLIT\n${PARTS_GLSL}\n#endif\n${C.lights_pars_begin}`;
   patch('lights_fragment_begin', 'getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
-		#ifdef RUD_LIT
+		#ifdef RUD_SUNLIT
 		directLight.color *= rudShadow(cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz, (vec4(geometryNormal, 0.0) * viewMatrix).xyz);
 		#endif`);
   patch('lights_fragment_begin', 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', `
-		#ifdef RUD_LIT
+		#ifdef RUD_SUNLIT
 		irradiance += rudAmbient(cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz, (vec4(geometryNormal, 0.0) * viewMatrix).xyz);
 		#else
 		irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );
@@ -65,7 +65,7 @@ function share(m: THREE.Material): void {
     const { vertexShader: v, fragmentShader: f } = m as THREE.ShaderMaterial; for (const text of [v, f]) for (const [, names] of text.matchAll(SAMPLER)) for (const n of names.split(',')) own[n.trim()] ??= { value: null };
     return;
   }
-  if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial) m.defines = { ...m.defines, RUD_LIT: 1 };
+  if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial) m.defines = { ...m.defines, RUD_SUNLIT: 1 };
   const old = m.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? null : old.toString();
   m.onBeforeCompile = function (s, r) { for (const [k, u] of Object.entries(LIGHT)) s.uniforms[k] ??= u; old.call(m, s, r); };
   if (key !== null) m.customProgramCacheKey = () => key; // three tells programs apart by the text of onBeforeCompile, and all of ours now read the same

@@ -82,7 +82,7 @@ function project(p: LightPreset, sun: THREE.Vector3): void {
   // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
   const up = planet.x > 0.5 ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = p.ground[0] / Math.PI * (sky[0] + p.sun[0] * up), e1 = p.ground[1] / Math.PI * (sky[1] + p.sun[1] * up), e2 = p.ground[2] / Math.PI * (sky[2] + p.sun[2] * up);
   for (let o = 0; o < dirs.length; o += 13) {
-    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) continue; else if (dirs[o + 1] > 0) above(dirs[o], dirs[o + 1], dirs[o + 2]);
+    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) { col[0] = p.zenith[0]; col[1] = p.zenith[1]; col[2] = p.zenith[2]; } /* starlight, and a photographer's reflector: whoever flies towards the sun is still a ship and not a hole in the sky */ else if (dirs[o + 1] > 0) above(dirs[o], dirs[o + 1], dirs[o + 2]);
     for (let i = 0; i < 9; i++) { const b = dirs[o + 4 + i]; sum[i * 3] += col[0] * b; sum[i * 3 + 1] += col[1] * b; sum[i * 3 + 2] += col[2] * b; }
   }
   const N = LIGHT.uSH.value; for (let i = 0; i < 9; i++) N[i].set(sum[i * 3] * NORM[i], sum[i * 3 + 1] * NORM[i], sum[i * 3 + 2] * NORM[i]);

@@ -6,7 +6,7 @@
  *   always   messages.ts: one at a time
  * Rules: nothing in the middle third of a dive, no radar in the crash, at most three price tags, no two things on top of each other (Stage.take, Stage.free).
  */
-import { DOOM_SHOW, ENTRY, LUNAR } from '../config.ts';
+import { DOOM_SHOW, ENTRY, LUNAR, STACK } from '../config.ts';
 import type { Hud, HudFrame } from '../contracts.ts';
 import { isDoom } from '../sim/score.ts';
 import type { DoomCause, Vec3 } from '../types.ts';
@@ -38,7 +38,7 @@ function vocabulary({ W, q, tall, p, u, ml, mr }: Stage): Parameters<typeof warm
 export function createHud(): Hud {
   const st = new Stage(), map = new WorldMap(), signs = new Signs(), cockpit = new Cockpit(), dive = new Dive(), tally = new Tally(), flags = new Flags(), tags = new Tags(), said = new Messages(), dock = new DockScope(), gauges = new Gauges(), coach = new Coach();
   /** Seconds, all -1 until they happen: first contact, arrival at a place, end of the tour's count, silence after the end of the world, end card. */
-  let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1;
+  let now = 0, warmed = 0, crashAt = -1, arriveAt = -1, overAt = -1, silentAt = -1, endAt = -1, tourAt = -1, quiet = 0, last: DoomCause = 'silo', /** Space has been down since before there was anything to set off: that press does not count. */ stuck = false, globeA = 0, tourA = 0, /** The tour has counted everything. */ doneAt = -1, /** Upper margin; where the upper left begins, below the name over a replay; lower edge, above its buttons. */ top = 0, brow = 0, floor = 0;
   const reset = () => { for (const p of [map, signs, cockpit, dive, tally, tags, said, dock, gauges, coach]) p.reset(); flags.clear(); now = quiet = globeA = tourA = 0; crashAt = arriveAt = overAt = silentAt = endAt = tourAt = doneAt = -1; stuck = pad.crashed = pad.docking = false; pad.retry = null; };
 
   const events = (f: HudFrame) => {
@@ -62,8 +62,10 @@ export function createHud(): Hud {
     else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, y = st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const kw = cap * 2.3, tw = slamWidth('INVOICE') * z, x2 = x - cap * 1.1 - tw - kw - cap * 0.25; keycap(c, 'SPACE', x2, y - cap * 0.86, kw, cap, false); slam(c, dpr, 'INVOICE', x2 + kw + cap * 0.25, y, z, 'sign'); st.take(x2 - 6, 0, W, y + cap * 0.4); } }
     c.restore();
   };
+  /** How far above the lower edge the last five seconds stand: over the thumbs, or over the crashbreaker of an upright video. */
+  const rise = (f: HudFrame, watching: boolean) => (st.tall ? (f.clip ? 17 : f.touch && !watching ? 20 : 8) * st.q : 0);
   /** How large our own ship is on screen: signs keep off it. */
-  const hull = (f: HudFrame) => { const p = f.sim.rocket.pos, ok = st.project(p[0], p[1], p[2]), r = ok ? clamp((13 * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, st.H * 0.05, st.H * 0.13) : 0; return { x: ok ? st.x : -999, y: ok ? st.y : -999, r }; };
+  const hull = (f: HudFrame, m = 13, most = 0.13) => { const p = f.sim.rocket.pos, ok = st.project(p[0], p[1], p[2]), r = ok ? clamp((m * st.H * f.camera.projectionMatrix.elements[5] * 0.5) / st.d, st.H * 0.05, st.H * most) : 0; return { x: ok ? st.x : -999, y: ok ? st.y : -999, r }; };
 
   return {
     reset,
@@ -78,25 +80,29 @@ export function createHud(): Hud {
       if (sim.sinceImpact >= 0 && crashAt < 0) crashAt = now; if (sim.place && arriveAt < 0 && sim.sinceImpact < 0) arriveAt = now; // joined in the middle of it
       if (over) { if (overAt < 0) { overAt = now; said.clear(); const S = sim.layout.structures.find((s) => s.style === 'silo'), D = sim.bodies.find((b) => b.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else events(f);
       quiet = over ? Math.min(1, quiet + dt * 4) : 0; if ((doomed || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9)))) && silentAt < 0) silentAt = now;
-      const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
+      const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; top = st.mt; brow = watching ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), top) : top; floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb; if (!crashed) st.mt = brow; // until the hit the upper left belongs to place and speed: under the pilot's name, then if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
       cockpit.watch(f, dt); tally.watch(sim, dt, now); coach.watch(f, dt, hands && !over && !f.ready); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
 
       const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, far = (f.voyage ?? -1) >= 0, cut = far ? 0 : sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - (f.voyage === undefined ? LUNAR.TRANSFER * 0.8 : 0.3)) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
-        let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, 14 * q); };
-        if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); globe(c, f, globeA * (1 - docking), up, quit, hands); }
+        let line = H * 0.62, side: 'left' | 'right' | null = null; const claim = (y: number, at: 'left' | 'right') => { line = y; side = at; if (said.busy) st.take(at === 'left' ? 0 : tall ? W / 2 + 2 * q : W * 0.6 - q, y - q, at === 'left' && !tall ? W * 0.41 : 52 * q, (at === 'left' ? 14 : tall ? 26 : 20) * q); /* beside the ship a remark and what was picked up */ };
+        if (hands && !f.touch && coach.on && !crashed) st.take(W / 2 - 20 * q, H - st.mb - 7 * q, 40 * q, 9 * q); /* what the hands are told: no sign may lie there */ if (!crashed && sim.world === 'orbit' && globeA > 0.01) { claim(H * (tall ? 0.27 : 0.35), 'right'); globe(c, f, globeA * (1 - docking), up, quit, hands); }
         if (f.clip && !crashed && sim.world === 'orbit') { title(c, st, f, 1 - docking); line = H * 0.36; side = null; } // the first picture of a video is its cover
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; side = null; }
         if (sim.world === 'city' && !crashed) { // entry and dive
           const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt + (f.clip ? 1 : 0) /* a clip's first picture is its cover */, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9); claim(up ? y + z * 2.4 : y + 3 * q, 'left');
           if (sim.phase === 'approach' || t > 0.6) { const d = sim.phase === 'approach' ? clamp(sim.phaseTime * 3) : 0; dive.predict(f); dive.mark(c, st, f, d); dive.signs(c, st, Math.max(d, clamp((t - 0.6) * 2.5))); dive.visitors(c, st, f, d); }
         }
-        if (sim.world === 'moon') { if (!crashed) tags.moon(c, st, f); gauges.moon(c, st, sim, W - st.mr - (quit && !tall ? quit.w + 10 : 0), tall && quit ? quit.y + quit.h + 6 : st.mt, 1 - tourA, 0); if (!crashed) { const z = Math.max(17, 3.6 * q); cockpit.figures(c, st, f, st.ml, st.mt + z, z, tall); } line = H * 0.3; }
-        if (crashed) { line = crash(c, f, hands, watching); side = null; }
+        let moonY = 0; if (sim.world === 'moon') { // the same places as round the Earth: figures and fuel at the lower left, or up where thumbs do not cover them
+          if (!crashed) { const z = up ? Math.max(20, 3.7 * q) : 4.7 * q, by = up ? st.mt + z * 2.35 : H - st.mb - 5.2 * q, bw = (up ? 30 : 36) * q; cockpit.tank(c, st, f, st.ml, by, bw, up ? Math.max(7, q) : 1.7 * q); cockpit.figures(c, st, f, st.ml, up ? st.mt + z * 0.86 : by - 3.4 * q, z, up); st.take(0, up ? 0 : by - 9.4 * q, st.ml + Math.max(bw, z * 6.4), up ? by + z : H); }
+          const low = crashed ? easeOut((now - crashAt - 0.2) / 0.4) * (tall ? tally.box.y1 + 1.5 * q - st.mt : f.touch ? 56 : Math.max(18, 3.4 * q) * 1.75) : 0; line = H * 0.3; // once it is a crash the sum or RETRY stands there
+          moonY = gauges.moon(c, st, sim, W - st.mr - (quit && !tall && !crashed ? quit.w + 10 : 0), (tall && quit ? quit.y + quit.h + 6 : tall ? st.mt : top) + low, 1 - tourA); if (!crashed) tags.moon(c, st, f, hull(f, STACK.RADIUS, 0.4));
+        }
+        if (crashed) { line = crash(c, f, hands, watching); side = null; if (tall && sim.world === 'moon') line = Math.max(line, moonY + 1.5 * q); }
         if (crashed && !tour) gauges.countdown(c, st, sim); if (!tour) gauges.notices(c, st, st.ml, H * (tall ? 0.36 : 0.42));
-        const hint = f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q, low = f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? 9 : 3) * q; // what was picked up stands above the hint, if there is one
+        const hint = f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q, late = crashed && !settled && sim.crashLeft > 0 && sim.crashLeft <= 5, low = H - st.mb - floor + Math.max(f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? (f.clip && tall ? 17 : 9) : 3) * q, late ? rise(f, watching) + Math.max(52, 13.5 * q) + q : 0); // what was picked up stands above the hint, if there is one, above the buttons of a replay and above the last seconds
         if (!settled) said.draw(c, st, now, line, 1 - gauges.alarm, crashed, H - st.mb - (hands && coach.on && !said.busy ? Math.max(low, hint + Math.max(19, 4 * q) * 1.75) : low), side);
         if (hands && !settled) { if (f.touch) { if (!over) thumbs(c, st, f, cockpit, stuck, coach.show()); } if (f.ready) startLine(c, st, f, now); else if (!said.busy || sim.phase === 'orbit') coach.draw(c, st, f, W / 2, H - st.mb - hint); }
         c.restore();
@@ -112,7 +118,7 @@ export function createHud(): Hud {
   /** Flying round the Earth. */
   function globe(c: Ctx, f: HudFrame, a: number, up: boolean, quit: { x: number; y: number; w: number; h: number } | null, hands: boolean): void {
     const { sim } = f, g = sim.globe, { W, H, q, tall } = st; if (!g || a <= 0.01) return; c.save(); c.globalAlpha *= a;
-    const r = up ? Math.max(38, tall ? 6.6 * q : 10.5 * q) : 10 * q, x = up ? W - st.mr - r - (quit && !tall ? quit.w + 12 : 0) : st.ml + r, y = up ? st.mt + r + (quit && tall ? quit.h + 4 : 4) : H - st.mb - r - 4, z = up ? Math.max(20, 3.7 * q) : 4.7 * q; st.take(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16);
+    const r = up ? Math.max(38, tall ? 6.6 * q : 10.5 * q) : 10 * q, x = up ? W - st.mr - r - (quit && !tall ? quit.w + 12 : 0) : st.ml + r, y = up ? (tall ? st.mt : top) + r + (quit && tall ? quit.h + 4 : 4) : H - st.mb - r - 4, z = up ? Math.max(20, 3.7 * q) : 4.7 * q; st.take(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16);
     let left = 0; if (up) { cockpit.figures(c, st, f, st.ml, st.mt + z * 0.86, z, true); const by = st.mt + z * 2.35; left = by + z; if (hands && f.touch) { const t = Math.max(13, z * 0.62), low = sim.rocket.fuel / (sim.fuelMax || 1) < 0.15; text(c, cockpit.words(), st.ml, by + t * 0.4, t, { color: low || g.falling ? '#ffb7a4' : '#fff' }); left = by + t * 0.7; } else cockpit.gauge(c, st, f, st.ml, by, 30 * q, Math.max(7, q), true); st.take(0, 0, st.ml + z * 6.4, by + z); }
     else { const bx = x + r + 3.6 * q, bw = 36 * q, h = 1.7 * q, by = H - st.mb - 5.2 * q; cockpit.gauge(c, st, f, bx, by, bw, h); cockpit.figures(c, st, f, bx, by - 3.4 * q, z); st.take(bx - 6, by - 9.4 * q, bw + 12, 15 * q); }
     const ring = f.sim.space?.satellites.find((s) => s.ring), hidden = !ring || !!sim.satelliteHit[ring.id] || sim.docked, at: Vec3 | null = hidden ? null : ringAt(f, [ring.x, ring.y, ring.z]); map.draw(c, g, sim.space, at, x, y, r, 1);
@@ -123,12 +129,12 @@ export function createHud(): Hud {
 
   /** From first contact to the invoice. Returns where a message may stand. */
   function crash(c: Ctx, f: HudFrame, hands: boolean, watching: boolean): number {
-    const { sim, tour } = f, { W, H, q, tall } = st, inn = easeOut((now - crashAt) / 0.3), side = tall ? 'center' as const : watching ? 'right' as const : 'left' as const, tag = watching && tall ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), st.mt) : st.mt, floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb, run = inn * (1 - tourA);
+    const { sim, tour } = f, { W, H, q, tall } = st, inn = easeOut((now - crashAt) / 0.3), side = tall ? 'center' as const : watching ? 'right' as const : 'left' as const, tag = tall ? brow : top, run = inn * (1 - tourA);
     let y = st.mt + 12 * q; if (run > 0.01) y = tally.running(c, st, f, run, side, tag); else if (hands && !f.clip) st.take(W * 0.3, 0, W * 0.4, 1);
     if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active); if (f.clip) { if (tall) { replayTag(c, st, run, st.ml, y - 1.1 * q); replayTag(c, st, tourA, st.ml, st.mt + 3 * q); } else replayTag(c, st, inn, W - st.mr, st.mt + 3.8 * q, true); }
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
-    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.wreck(c, st, f); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
+    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - rise(f, watching)); tags.wreck(c, st, f); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
     if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */

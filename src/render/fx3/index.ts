@@ -39,11 +39,11 @@ const RUBBLE: Record<Material, readonly number[]> = { steel: [SHEET, SHEET, ANGL
 const POWDER: Partial<Record<Material, RGB>> = { concrete: [0.55, 0.51, 0.46], brick: [0.46, 0.30, 0.23], asphalt: [0.26, 0.25, 0.24], dough: [0.66, 0.48, 0.30], wood: [0.42, 0.33, 0.24] };
 const hexTint = (c: number): RGB => { const l = (v: number): number => (v / 255) ** 2.2; return [l((c >> 16) & 255), l((c >> 8) & 255), l(c & 255)]; };
 
-export async function createFx({ renderer, quality, early }: StageCtx & { early?(o: THREE.Object3D): void }): Promise<Fx3> {
+export async function createFx({ renderer, quality, early, files }: StageCtx): Promise<Fx3> {
   const kit = makeKit(quality), blasts = makeBlasts(kit), { S, K, D, W, ground, flashes, emitters, waves, queue, recent, eye, st, light, jolt, front, emitter, tint, fireball, puff, billow, glow, sparks, glitter, embers, rubble, panes, papers, skirt, burn, kindle, detonate, spray, drops, grit, bloom, past } = kit;
   const signs = new Signs(quality.tier === 'low' ? 32 : 56);
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
-  const sheets = await loadSheets(renderer, quality.tier === 'low'); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
+  const sheets = await loadSheets(renderer, quality.tier === 'low', files); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
   const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
   let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, wispAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
