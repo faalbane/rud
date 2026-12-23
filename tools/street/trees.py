@@ -134,11 +134,11 @@ def young():
 def cherry(): return broadleaf('cherry0', 101, 5.7, blob([(0, 4.0, 0, 2.6, 1.25, 2.5), (1.6, 3.7, .8, 1.5, .95, 1.4), (-1.6, 3.6, -.5, 1.5, .95, 1.5), (.2, 3.7, -1.7, 1.4, .95, 1.3), (-.4, 4.6, .9, 1.5, .9, 1.4)]), .15, 'smooth', ['blossom'], 1240, .88, 1.55, lean=.25)
 
 def conifer(v):
-    rnd = np.random.default_rng(121 + v); H = (11.2, 9.4)[v]; W = (2.35, 2.2)[v]; C, F, U, S_, P, par, rr = [], [], [], [], [(0, -.06, 0)], [-1], [.17]; n = 26
+    rnd = np.random.default_rng(121 + v); H = (11.2, 9.4)[v]; W = (2.35, 2.2)[v]; low = (.08, .20)[v]; C, F, U, S_, P, par, rr = [], [], [], [], [(0, -.06, 0)], [-1], [.17]; n = 26
     for i in range(1, n + 1): t = i / n; P.append((.05 * math.sin(t * 5 + v), H * .985 * t, .05 * math.cos(t * 4))); par.append(i - 1); rr.append(.165 * (1 - t) ** .9 + .012)
     turn = 0.
     for k in range(34):
-        t = .07 + .92 * (k / 33) ** .95; y = H * t; L = W * (1 - t) ** .80 * rnd.uniform(.86, 1.12) + .18; turn += 2.4; m = 8 if t < .6 else 6 if t < .85 else 4
+        t = low + (.99 - low) * (k / 33) ** .95; y = H * t; L = W * (1 - t) ** .80 * rnd.uniform(.86, 1.12) + .18; turn += 2.4; m = 8 if t < .6 else 6 if t < .85 else 4
         for j in range(m):
             a = turn + j * 2 * math.pi / m + rnd.normal() * .16; l = L * rnd.uniform(.78, 1.10); down = -.20 - .24 * (1 - t) + .80 * max(0, t - .74); d = np.array([math.cos(a), down, math.sin(a)]); d /= np.linalg.norm(d); base = np.array([0, y + rnd.normal() * .06, 0]); near = min(int(t * n), n); P.append(tuple(base + d * l * .60)); par.append(near); rr.append(.012 + .010 * (1 - t)); sd = np.array([-d[2], 0, d[0]])
             for q, sz, out in ((.72, .56, 0.), (.40, .46, .5), (.40, .46, -.5), (.16, .40, 0.)) if l > 1.3 else ((.66, .56, 0.), (.26, .50, 0.)) if l > .7 else ((.52, .60, 0.),):

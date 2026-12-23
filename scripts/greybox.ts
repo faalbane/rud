@@ -8,7 +8,7 @@ import { cellCenter, laneX } from '../src/sim/city.ts';
 import { lunarHeight } from '../src/sim/moon.ts';
 import { heightAt, shoreAt } from '../src/sim/places/land.ts';
 import { crowns } from '../src/render/director/trees.ts';
-import { rubbleAt } from '../src/render/rubble.ts';
+import { eachPlate, rubbleAt } from '../src/render/rubble.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
 import { toLevel } from '../src/sim/globe.ts';
 import type { SimEvent, SimView, Vec3 } from '../src/types.ts';
@@ -28,6 +28,7 @@ export class Grey {
   readonly rgb: Uint8Array; private z: Float32Array; private puffs: { p: Vec3; r: number; t: number; fire: boolean }[] = [];
   private m = new THREE.Matrix4(); private eye = new THREE.Vector3(); private P: number[] = []; private a = new THREE.Vector3(); private q = new THREE.Quaternion(); private c = new THREE.Vector3(); private n = new THREE.Vector3(); private cell: Vec3 = [0, 0, 0];
   constructor(readonly w: number, readonly h: number) { this.rgb = new Uint8Array(w * h * 3); this.z = new Float32Array(w * h); }
+  /** The real particles are painted instead of the guess (fire.ts). */ real = false;
   clear(): void { this.puffs.length = 0; }
   /** Smoke and fire, roughly where and as long as they would be. Call for every frame, drawn or not. */
   see(events: readonly SimEvent[], dt: number): void {
@@ -45,7 +46,8 @@ export class Grey {
     if (globe) { for (const s of sim.space.satellites) { if (sim.satelliteHit[s.id] || !sim.globe) continue; const p: Vec3 = [0, 0, 0]; satelliteAt(s, sim.time, p); toLevel(sim.globe, R.pos, p, p); if (Math.hypot(p[0] - E.x, p[1] - E.y, p[2] - E.z) < 4000) this.box(p[0], p[1], p[2], s.r * 0.5, s.r * 0.3, s.r, this.q.identity(), [210, 190, 90]); } }
     else if (!moon) this.town(sim); this.loose(sim); this.ship(sim, alpha);
     if (!globe && !moon) for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) { const x = (Math.round(E.x / 1.5) + i) * 1.5, y = (Math.round(E.z / 1.5) + j) * 1.5, k = rubbleAt(x, y); if (k > 0.2) this.box(x, k / 2, y, 0.75, k / 2, 0.75, this.q.identity(), [150 + 20 * hash(i * 61 + j), 128, 100]); }
-    for (const p of this.puffs) { const near = this.c.set(...p.p).distanceTo(E); if (near > 900) continue; const r = p.fire && p.t < 0.35 ? p.r * (0.4 + p.t) : p.r * (0.55 + p.t * 0.12); this.disc(p.p[0], p.p[1] + p.t * 3, p.p[2], r, p.fire && p.t < 0.35 ? [255, 190, 80] : [120, 116, 110], p.fire && p.t < 0.35 ? 0.9 : 0.55 * (1 - p.t / 4)); }
+    if (!globe && !moon) eachPlate((x, z, r, top) => { if (Math.hypot(x - E.x, z - E.z) < 50) this.box(x, top - 0.3, z, r * 0.75, 0.3, r * 0.75, this.q.identity(), [188, 184, 176]); });
+    if (!this.real) for (const p of this.puffs) { const near = this.c.set(...p.p).distanceTo(E); if (near > 900) continue; const r = p.fire && p.t < 0.35 ? p.r * (0.4 + p.t) : p.r * (0.55 + p.t * 0.12); this.disc(p.p[0], p.p[1] + p.t * 3, p.p[2], r, p.fire && p.t < 0.35 ? [255, 190, 80] : [120, 116, 110], p.fire && p.t < 0.35 ? 0.9 : 0.55 * (1 - p.t / 4)); }
   }
   private town(sim: SimView): void {
     const L = sim.layout, E = this.eye, q = this.q, Y = new THREE.Vector3(0, 1, 0), at = this.cell; for (const s of L.structures) {
@@ -85,6 +87,11 @@ export class Grey {
     const near = 0.15, Q: number[] = []; const n = P.length / 3; for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = P[i * 3 + 2], c = P[j * 3 + 2]; if (a > near) Q.push(P[i * 3], P[i * 3 + 1], a); if (a > near !== c > near) { const t = (near - a) / (c - a); Q.push(P[i * 3] + (P[j * 3] - P[i * 3]) * t, P[i * 3 + 1] + (P[j * 3 + 1] - P[i * 3 + 1]) * t, near); } } const m = Q.length / 3; if (m < 3) return; const { w, h, z, rgb } = this, S: number[] = []; let y0 = 1e9, y1 = -1e9; for (let i = 0; i < m; i++) { const k = 1 / Q[i * 3 + 2], X = (Q[i * 3] * k * 0.5 + 0.5) * w, Y = (0.5 - Q[i * 3 + 1] * k * 0.5) * h; S.push(X, Y, k); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
     for (let y = Math.max(0, Math.ceil(y0 - 0.5)); y <= Math.min(h - 1, Math.floor(y1 - 0.5)); y++) { const Y = y + 0.5; let xa = 1e9, xb = -1e9, ka = 0, kb = 0; for (let i = 0; i < m; i++) { const j = (i + 1) % m, Ya = S[i * 3 + 1], Yb = S[j * 3 + 1]; if (Ya <= Y === Yb <= Y) continue; const t = (Y - Ya) / (Yb - Ya), X = S[i * 3] + (S[j * 3] - S[i * 3]) * t, k = S[i * 3 + 2] + (S[j * 3 + 2] - S[i * 3 + 2]) * t; if (X < xa) { xa = X; ka = k; } if (X > xb) { xb = X; kb = k; } }
       if (xb < 0 || xa > w) continue; const dk = (kb - ka) / Math.max(1e-6, xb - xa); for (let x = Math.max(0, Math.ceil(xa - 0.5)); x < Math.min(w, Math.ceil(xb - 0.5)); x++) { const D = 1 / (ka + (x + 0.5 - xa) * dk), o = y * w + x; if (D >= z[o]) continue; z[o] = D; const f = Math.exp(-D / 2600), edge = seam && (x + 0.5 - xa < 0.9 || xb - x - 0.5 < 0.9 || Y - y0 < 0.9 || y1 - Y < 0.9) ? 0.72 : 1, i = o * 3; rgb[i] = Math.min(255, r * edge * f + 196 * (1 - f)); rgb[i + 1] = Math.min(255, g * edge * f + 208 * (1 - f)); rgb[i + 2] = Math.min(255, b * edge * f + 222 * (1 - f)); } }
+  }
+  /** One particle: an ellipse with a soft rim, tested against the depth; `add` = light on top of what is there. `kind` remembers what covers a pixel. */
+  sprite(x: number, y: number, z: number, rx: number, ry: number, turn: number, c: RGB, k: number, add: boolean, name: number, kind: Uint8Array): void {
+    const e = this.m.elements, W = e[3] * x + e[7] * y + e[11] * z + e[15]; if (W < 0.5) return; const X = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / W * 0.5 + 0.5) * this.w, Y = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / W * 0.5) * this.h, s = (Math.hypot(e[1], e[5], e[9]) * this.h) / 2 / W, A = Math.max(0.6, rx * s), B = Math.max(0.6, ry * s), R = Math.max(A, B), co = Math.cos(turn), si = Math.sin(turn);
+    for (let j = Math.max(0, Math.floor(Y - R)); j < Math.min(this.h, Y + R); j++) for (let i = Math.max(0, Math.floor(X - R)); i < Math.min(this.w, X + R); i++) { const u = i - X, v = Y - j, d = Math.hypot((u * co + v * si) / A, (v * co - u * si) / B); if (d > 1) continue; const at = j * this.w + i, gap = this.z[at] - W; if (gap <= 0) continue; const a = k * (add ? (1 - d) ** 3 : Math.min(1, (1 - d) * 3.2)) * Math.min(1, gap / 2), o = at * 3; for (let q = 0; q < 3; q++) this.rgb[o + q] = add ? Math.min(255, this.rgb[o + q] + c[q] * a) : this.rgb[o + q] + (c[q] - this.rgb[o + q]) * a; if (a > 0.45 || (add && this.rgb[o + 2] > 225)) kind[at] = name; }
   }
   private disc(x: number, y: number, z: number, r: number, c: RGB, k: number): void {
     const e = this.m.elements, W = e[3] * x + e[7] * y + e[11] * z + e[15]; if (W < 1) return; const X = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / W * 0.5 + 0.5) * this.w, Y = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / W * 0.5) * this.h, R = Math.min(this.w * 2, (r * Math.hypot(e[1], e[5], e[9]) * this.h) / 2 / W);
