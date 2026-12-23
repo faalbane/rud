@@ -75,4 +75,6 @@ export class Messages {
     c.save(); c.globalAlpha *= a * Math.min(1, age * 12) * (1 - smooth((age - m.hold) / 0.2)); slam(c, dpr, m.big, x ?? W / 2, y + (1 - easeOut(age / 0.16)) * z * 0.7, z, m.style, { align: x === null ? 'center' : 'left' }); c.restore();
   }
   get busy(): boolean { return !!this.cur && this.now - this.cur.at < this.cur.hold; }
+  /** Two words about what was picked up, and nothing else. */
+  get brief(): boolean { return !!this.got && !this.busy; }
 }

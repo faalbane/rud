@@ -9,7 +9,9 @@ import type { Hardware } from './hardware.ts';
 import { SPOTS } from './places.ts';
 import { oncePicture } from '../../boot/once.ts';
 
-const CENTRE: Vec3 = [0, 0, 0], MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
+const CENTRE: Vec3 = [0, 0, 0], MAX = 128, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
+/** The Endurable's lamps: one between every two modules, metres from the hub, rounds per second of the light that runs along them. That is how one knows her from far away. */
+const LAMPS = 12, RIM = 41.5, ROUNDS = 0.55;
 /** Colours of the signs; fx3 uses the same ones at a place. */
 export const COIN_COLOR: Record<PickupType, readonly [number, number, number]> = { x2: [1.0, 0.62, 0.16], x3: [1.0, 0.42, 0.10], x4: [1.0, 0.36, 0.11], x5: [1.0, 0.30, 0.12], half: [0.8, 0.2, 0.2], heartbreaker: [0.8, 0.2, 0.2], crashbreaker: [1.0, 0.42, 0.10], fuel: [0.45, 1.0, 0.6], cash: [0.25, 0.9, 0.35] };
 const GLYPH: Record<PickupType, number> = { x2: 0, x3: 1, x4: 2, x5: 2, half: 3, heartbreaker: 3, fuel: 4, crashbreaker: 4, cash: 5 };
@@ -72,6 +74,7 @@ export class Glow {
         const t = COIN_COLOR[d.type], size = d.r * 0.8, fade = Math.min(1, (5200 - far) / 900) * Math.min(1, Math.max(0, (far / size - 1.3) / 2.6)) * calm; /* nobody needs a coin that fills the picture */ this.add(v.x, v.y, v.z, COIN + GLYPH[d.type] / 16, 0, 0, 0, size, t[0], t[1], t[2], fade);
       }
       for (const t of hardware.things) { if (sim.satelliteHit[t.def.id] || (t.def.ring && sim.docked)) continue; const far = eye.level(t.ball, v).distanceTo(c.position); if (far < 500 || far > 9000 || !eye.above(t.ball)) continue; const k = Math.min(1, (far - 500) / 900) * Math.min(1, (9000 - far) / 2500) * (0.65 + 0.35 * Math.sin(f.time * 1.7 + t.def.id * 2.1)); this.add(v.x, v.y, v.z, GLINT, 0, 0, 0, 10, 1.0, 0.95, 0.85, k * 0.9); }
+      for (const t of hardware.things) if (t.def.ring && t.mesh.visible && !sim.docked) { const far = eye.level(t.ball, v).distanceTo(c.position), k = calm * Math.min(1, Math.max(0, (far - 60) / 200)); for (let i = 0; k > 0 && i < LAMPS; i++) { const a = (i + 0.5) / LAMPS * Math.PI * 2, run = Math.pow(Math.max(0, Math.cos((i / LAMPS - f.time * ROUNDS) * Math.PI * 2)), 6); v.set(Math.cos(a) * RIM, Math.sin(a) * RIM, 0).applyMatrix4(t.mesh.matrix); this.add(v.x, v.y, v.z, GLINT, 0, 0, 0, Math.max(5, far * u.uView.value.w * 0.0065), 0.62, 0.88, 1.0, k * (1.2 + 5 * run)); } }
     }
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i], k = (f.time - q.born) / 0.7; if (k >= 1 || k < 0) { this.pops.splice(i, 1); continue; } for (let j = 0; j < 3; j++) q.at[j] += sim.rocket.vel[j] * Glow.RIDE * f.dt; this.add(q.at[0], q.at[1], q.at[2], POP, 0, 0, 0, q.size, q.tint[0], q.tint[1], q.tint[2], k); }
     this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; this.buf.needsUpdate = true;
