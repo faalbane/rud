@@ -7,21 +7,22 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout, SimEvent } from '../../types.ts';
-import { AIR, AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
+import { AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 import url from './sky.webp?url';
 
 const TILE = 6144, BASE = 1250, TALL = 600, FLOORS = 16;
-const VERT = /* glsl */ `varying vec3 vD; varying vec2 vP;
+const VERT = /* glsl */ `in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vD; out vec2 vP;
 void main() { vP = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); vD = transpose(mat3(viewMatrix)) * vec3(position.x / projectionMatrix[0][0], position.y / projectionMatrix[1][1], -1.0); }`;
-const FRAG = /* glsl */ `varying vec3 vD; varying vec2 vP; uniform float uPart, uFloor, uTime; uniform sampler2D tHigh; uniform sampler3D tFine, tLit; uniform vec3 uGround, uSH[9]; uniform vec4 uPlanet; ${AIR_GLSL}${CLOUD_GLSL}${CODE_GLSL}${DEPTH_GLSL}
+const FRAG = /* glsl */ `precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D;
+#define texture2D texture
+in vec3 vD; in vec2 vP; out highp vec4 oC; uniform float uPart, uFloor; uniform sampler2D tHigh; uniform sampler3D tFine, tLit; uniform vec3 cameraPosition, uGround, uSH[9]; uniform vec4 uPlanet; ${AIR_GLSL}${CLOUD_GLSL}${CODE_GLSL}${DEPTH_GLSL}
 float h31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 vec3 dome(vec3 d) {
   vec3 c = rudSky(d); float s = dot(d, uSunDir), up = max(d.y, 0.0);
-  if (uAir.z > 0.3 && d.y > 0.0) { // stars, and the glow of a town over its roofs
-    vec3 q = d * 210.0, i = floor(q), o = vec3(h31(i), h31(i + 7.1), h31(i + 13.7)); float m = h31(i + 3.3), r = length(fract(q) - 0.2 - 0.6 * o); c += mix(vec3(1.0, 0.8, 0.6), vec3(0.75, 0.85, 1.0), o.x) * (step(0.986, m) * smoothstep(0.17, 0.05, r) * (0.05 + 1.3 * pow(o.y, 9.0)) * smoothstep(0.04, 0.4, up) * smoothstep(0.3, 1.0, uAir.z));
-    c += vec3(0.10, 0.062, 0.034) * uAir.z * exp(-up * 9.0); }
+  if (uAir.z > 0.3 && d.y > 0.0) { // stars
+    vec3 q = d * 210.0, i = floor(q), o = vec3(h31(i), h31(i + 7.1), h31(i + 13.7)); float m = h31(i + 3.3), r = length(fract(q) - 0.2 - 0.6 * o); c += mix(vec3(1.0, 0.8, 0.6), vec3(0.75, 0.85, 1.0), o.x) * (step(0.986, m) * smoothstep(0.17, 0.05, r) * (0.05 + 1.3 * pow(o.y, 9.0)) * smoothstep(0.04, 0.4, up) * smoothstep(0.3, 1.0, uAir.z)); }
   if (d.y > 0.02) { // cirrus: ice, lets the sun through and glows around it
     vec2 p = d.xz / (d.y + 0.10); float a = texture2D(tHigh, p * 0.105 + 0.13).r, t = a * (0.75 + 0.9 * texture2D(tHigh, p.yx * 0.29 + 0.41).r); c = mix(c, c * 0.35 + uSunColor * (0.13 + 0.10 * pow(max(s, 0.0), 12.0)) + uSky[1] * 0.2, clamp(t * smoothstep(0.02, 0.22, d.y) * 0.75, 0.0, 0.8)); }
   c += uSunColor * (smoothstep(0.999955, 0.99998, s) * 34.0 + exp((s - 1.0) * 5200.0) * 0.35) * step(-0.01, d.y); // the disc, half a degree across, and the bright haze right around it
@@ -53,8 +54,8 @@ vec4 cumulus(vec3 o, vec3 d, float z) {
   if (w < 0.004) return vec4(0.0); float al = smoothstep(0.0, 0.97, 1.0 - T); far /= w; return vec4(rudFog(L / w, o + d * far, o, 0.8), 1.0) * al * smoothstep(14500.0, 9000.0, far);
 }
 void main() {
-  if (uPart > 1.5) { gl_FragColor = vec4(sunward(), 0.0, 0.0, 1.0); return; }
-  float len = length(vD); vec3 d = vD / len; if (uPart > 0.5) gl_FragColor = cumulus(cameraPosition, d, rudSceneZ() * len); else gl_FragColor = vec4(rudEncode(dome(d)), 1.0);
+  if (uPart > 1.5) { oC = vec4(sunward(), 0.0, 0.0, 1.0); return; }
+  float len = length(vD); vec3 d = vD / len; if (uPart > 0.5) oC = cumulus(cameraPosition, d, rudSceneZ() * len); else oC = vec4(rudEncode(dome(d)), 1.0);
 }`;
 
 export async function createSky({ renderer: r }: StageCtx): Promise<PlaceModule> {
@@ -64,8 +65,9 @@ export async function createSky({ renderer: r }: StageCtx): Promise<PlaceModule>
   const high = (() => { const o = new Uint8Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) o[j * 512 + i] = px[((512 + j) * 1024 + i) * 4]; const t = new THREE.DataTexture(o, 512, 512, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; })();
   const lit = new THREE.WebGL3DRenderTarget(128, 128, FLOORS, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }); lit.texture.wrapS = lit.texture.wrapT = THREE.RepeatWrapping;
   const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), view = new THREE.Camera(), u = <T>(value: T) => ({ value }), uFloor = u(0), uGround = u(new THREE.Vector3());
-  const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> => {
-    const m = new THREE.Mesh(tri, new THREE.ShaderMaterial({ name: 'sky', vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh: u(high), tFine: u(fine), tLit: u<THREE.Texture | null>(n === 2 ? null : lit.texture), uGround, uFloor, uPart: u(n) }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
+  // Raw: three builds a ShaderMaterial again for every number of lights, and there are none while the tile is lit.
+  const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
+    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh: u(high), tFine: u(fine), tLit: u<THREE.Texture | null>(n === 2 ? null : lit.texture), uGround, uFloor, uPart: u(n) }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
     m.layers.set(layer); m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
   };
   // The dome comes after everything solid, only where nothing is, and before the windows of cars. The third is in the scene only so that it is built with the others; bake() uses it.

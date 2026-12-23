@@ -192,6 +192,37 @@ def bushy(name, C, F, size, cells, rnd, core=None):
         set_lod(l); m = Model(f'{name}@{l}'); m.add(core) if core is not None else m.add(ico(1, seg(1, 0), M('#1b2712', .95)).scale(.36, .36, .34).at(0, .34, 0)); m.cards = c if not l else thin_out(c, .30, 1.7, rnd); res.append(m)
     set_lod(0); return res
 
+def rays(rnd, n, lo, hi, size, at=(0, 0, 0), wide=.5):
+    """Sprays that leave one point in all directions between two elevations (degrees)."""
+    a = np.arange(n) * 2.39996 + rnd.normal(size=n) * .25; e = np.radians(rnd.uniform(lo, hi, n)); d = np.stack([np.cos(a) * np.cos(e), np.sin(e), np.sin(a) * np.cos(e)], 1); side = np.stack([-np.sin(a), 0 * a, np.cos(a)], 1); H = size * rnd.uniform(.70, 1.15, n); F = np.cross(side, d); F *= np.where(F[:, 1:2] < 0, -1, 1); return np.asarray(at) + d * H[:, None] * 1.02, F + rnd.normal(size=(n, 3)) * .38, d, H * wide, H
+def dry(name, rnd, sprays, cells, wood_=None, share=.34, big=1.5, soft=.4):
+    """Plants of the desert: loose, you see the ground through them."""
+    C, F, U, W, H = [np.concatenate(x) for x in zip(*sprays)]; n = len(C); names = list(CELL); norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9); F, U = norm(F), norm(U); c = foliage(C, F, U, W, H, [names.index(cells[i % len(cells)]) if isinstance(cells, list) else names.index(cells(i)) for i in range(n)], rnd, .45, soft); c['N'] = norm(c['N'] * .65 + F * .3 + [0, .3, 0]); c['ao'] = np.clip(c['ao'] * np.clip(.50 + .7 * C[:, 1] / C[:, 1].max(), 0, 1), .2, 1); res = []
+    for l in (0, 1):
+        set_lod(l); m = Model(f'{name}@{l}')
+        if wood_: wood_(m)
+        m.cards = c if not l else thin_out(c, share, big, rnd); res.append(m)
+    set_lod(0); return res
+def sage(v):
+    """Grey, bitter, everywhere. Colour comes from the tint of each object."""
+    rnd = np.random.default_rng(201 + v); T = rnd.uniform(0, 6.28, 5)
+    def stems(m): [m.add(tube([(0, -.04, 0), (.09 * math.cos(a), .12, .09 * math.sin(a)), (.24 * math.cos(a), .30 - .08 * v, .24 * math.sin(a))], [.017, .012, .006], 3, BARK['smooth'], cap=False)) for a in T] if not LOD else None
+    return dry(f'sage{v}', rnd, [rays(rnd, 38, 12, 80, .32), rays(rnd, 20, 35, 88, .24, (.08, .10, .05))] if not v else [rays(rnd, 30, 6, 48, .40), rays(rnd, 16, 30, 85, .25, (-.10, .05, .06))], ['firA', 'firB'], stems)
+def tuft(): rnd = np.random.default_rng(211); return dry('tuft0', rnd, [rays(rnd, 14, 48, 88, .18, wide=.42)], ['firB'], share=.5, big=1.4)
+def joshua():
+    """The tree of the high desert: forks, a ball of spikes at every end, last year's leaves hanging under it."""
+    rnd = np.random.default_rng(223); limbs, sprays, kinds = [], [], []
+    def limb(p, d, L, r, deep):
+        q = [p + d * L * t + np.array([0, .10 * L * t * t, 0]) for t in np.linspace(0, 1, 5)]; limbs.append((q, r)); e = q[-1] - q[-2]; e /= np.linalg.norm(e); side = np.cross(e, [.3, .2, .93]); side /= np.linalg.norm(side); up = np.cross(side, e)
+        if deep < 2:                                                                             # the dead ones first
+            n = 9; a = np.arange(n) * 2.4; o = np.cos(a)[:, None] * side + np.sin(a)[:, None] * up; t = rnd.uniform(.35, 1., n); h = rnd.uniform(.15, .20, n); sprays.append((np.array([p + (q[-1] - p) * x for x in t]) + o * (r + .05) - e * .12, o, e + o * -.35, h * .8, h)); kinds.extend(['dead'] * n)
+        if not deep:
+            n = 15; y = 1 - 1.35 * (np.arange(n) + .5) / n; a = np.arange(n) * 2.39996; o = (np.cos(a)[:, None] * side + np.sin(a)[:, None] * up) * np.sqrt(1 - y * y)[:, None] + e * y[:, None]; h = rnd.uniform(.19, .25, n); sprays.append((q[-1] + o * h[:, None] * .95, np.cross(o, np.cross(e + .3, o)) + rnd.normal(size=(n, 3)) * .3, o, h * .85, h)); kinds.extend(['fan', 'firA', 'fan'] * 5); return
+        k = 2 + int(rnd.random() < .5); a0 = rnd.random() * 6.28
+        for j in range(k): a = a0 + j * 2 * math.pi / k + rnd.normal() * .3; nd = e * .62 + (side * math.cos(a) + up * math.sin(a)) * .72 + np.array([0, .42, 0]); limb(q[-1], nd / np.linalg.norm(nd), L * rnd.uniform(.60, .82), r * .80, deep - 1)
+    limb(np.array([0, -.08, 0.]), np.array([.06, .998, .03]), 1.75, .20, 3)
+    return dry('joshua0', rnd, sprays, lambda i: kinds[i], lambda m: [m.add(tube([tuple(x) for x in (q if not LOD else q[::4])], [r * (1 - .18 * t) for t in np.linspace(0, 1, 5 if not LOD else 2)], seg(8, 4), BARK['palm'], cap=False)) for q, r in limbs], share=.34, big=1.45, soft=.5)
+
 def extent(m):
     """Half width, half height and middle of the picture of a tree, trunk included."""
     s = m.soup() if m.parts else None; P = [s['P'].reshape(-1, 3)] if s else []
@@ -212,18 +243,18 @@ def impostor(m, atlas, barks):
             out[j * FRAME:(j + 1) * FRAME, i * FRAME:(i + 1) * FRAME] = bleed(draw(pix, C, (FRAME, FRAME), 5, U, tx, atlas).astype(np.float32))
     return out, (W, H, Y)
 
-def all_trees(): return [*plane(0), *plane(1), *maple(0), *maple(1), *lime(), *young(), *conifer(0), *conifer(1), *fanpalm(), *datepalm(), *cherry(), *shrub(0), *shrub(1), *hedge()]
+def all_trees(): return [*plane(0), *plane(1), *maple(0), *maple(1), *lime(), *young(), *conifer(0), *conifer(1), *fanpalm(), *datepalm(), *cherry(), *shrub(0), *shrub(1), *hedge(), *sage(0), *sage(1), *tuft(), *joshua()]
 if __name__ == '__main__':
     import sys, time; from PIL import Image; from raster import srgb; from leaves import atlas
     t = time.time(); A = atlas(); T_ = all_trees(); print('trees %.1fs' % (time.time() - t)); near = {m.name[:-2]: m for m in T_ if m.name.endswith('@0')}; far = {m.name[:-2]: m for m in T_ if m.name.endswith('@1')}; tiles = []
     for k, m in near.items():
         n = [(len(x.soup()['P']) if x.parts else 0) + (2 * len(x.cards['C']) if x.cards is not None else 0) for x in (m, far[k])]; print(k, 'triangles', n, 'extent', [round(x, 2) for x in extent(m)])
-    for k in ('plane0', 'plane1', 'maple0', 'lime0', 'young0', 'conifer0', 'fanpalm0', 'datepalm0', 'cherry0', 'shrub0', 'hedge0'):
+    for k in ('plane0', 'plane1', 'maple0', 'lime0', 'young0', 'conifer0', 'fanpalm0', 'datepalm0', 'cherry0', 'shrub0', 'hedge0', 'sage0', 'sage1', 'tuft0', 'joshua0'):
         row = []
         for m in (near[k], far[k]):
-            W, H, Y = extent(near[k]); s = m.soup(); pal = np.array([p[:3] for p in PAL]); lay = np.array([p[5] for p in PAL]); sol = lay[s['m']] != LEAF; P, C, U, tx = [], [], [], []; L = np.array([.5, .6, .62]); lit = lambda N: .35 + .75 * np.clip(N @ L, 0, 1)[..., None]
+            W, H, Y = extent(near[k]); s = m.soup() if m.parts else None; pal = np.array([p[:3] for p in PAL]); lay = np.array([p[5] for p in PAL]); sol = lay[s['m']] != LEAF if s else np.zeros(0, bool); P, C, U, tx = [], [], [], []; L = np.array([.5, .6, .62]); lit = lambda N: .35 + .75 * np.clip(N @ L, 0, 1)[..., None]
             if sol.any(): P.append(s['P'][sol]); C.append(np.broadcast_to(pal[s['m'][sol]][:, None] * .42, (sol.sum(), 3, 3)) * lit(s['N'][sol])); U.append(np.zeros((sol.sum(), 3, 2))); tx.append(np.zeros(sol.sum()))
-            if (~sol).any(): P.append(s['P'][~sol]); C.append(np.ones((*s['P'][~sol].shape[:2], 3)) * lit(s['N'][~sol])); U.append(s['U'][~sol] / 8 * [2048, 1024]); tx.append(np.ones((~sol).sum()))
+            if s and (~sol).any(): P.append(s['P'][~sol]); C.append(np.ones((*s['P'][~sol].shape[:2], 3)) * lit(s['N'][~sol])); U.append(s['U'][~sol] / 8 * [2048, 1024]); tx.append(np.ones((~sol).sum()))
             if m.cards is not None:
                 q, u = corners(m.cards); c = (m.cards['ao'][:, None] * lit(m.cards['N']))[:, None]
                 for t_ in ([0, 1, 2], [0, 2, 3]): P.append(q[:, t_]); U.append(u[:, t_]); C.append(np.broadcast_to(c, (len(q), 3, 3)) * 1.); tx.append(np.ones(len(q)))

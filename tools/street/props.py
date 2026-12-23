@@ -266,7 +266,10 @@ def rubble():
     """A handful of broken concrete and brick for the feet of what fell over."""
     m = Model('rubble'); rnd = np.random.default_rng(8); [m.add(ico(1, 0, M(c, .92, 0, 'conc'), 20).warp(lambda V: V * (1 + .35 * np.sin(V[:, [2, 0, 1]] * 9 + i)), 20).scale(*(rnd.uniform(.05, .14, 3) * [1.2, .7, 1.])).rot('y', rnd.uniform(0, 360)).at(rnd.normal() * .35, .04, rnd.normal() * .35)) for i in range(seg(16, 6)) for c in (('#9d9991', '#8d5a45', '#77746e')[i % 3],)]; return m
 
-PROPS = [lampA, lampB, lampC, signal, hydrant, mailbox, bench, meter, trash, planter, scooter, hotdog, tubeman, umbrella, portapotty, billboardpost]; EXTRAS = SIGNS + [bollard, rack, bike, newsrow, cabinet, shelter, pole, cone, barrier, closed, suitcase, parcel, bags, grate, pit, vending, column, dumpster]
+def runlight():
+    """Edge light of a runway that is on no map."""
+    m = Model('runlight'); m.add(cyl(.11, .04, seg(8, 5), CONC).at(0, .015, 0)); m.add(cyl(.022, .22, seg(6, 4), PT('#c9782c')).at(0, .14, 0)); m.add(lathe([(.055, .24), (.078, .27), (.072, .34), (.04, .385), (0, .39)], seg(9, 5), LAMPW)); return m
+PROPS = [lampA, lampB, lampC, signal, hydrant, mailbox, bench, meter, trash, planter, scooter, hotdog, tubeman, umbrella, portapotty, billboardpost]; EXTRAS = SIGNS + [bollard, rack, bike, newsrow, cabinet, shelter, pole, cone, barrier, closed, suitcase, parcel, bags, grate, pit, vending, column, dumpster, runlight]
 def both(f):
     out = []
     for l in (0, 1): set_lod(l); random.seed(7); m = f(); m.name = f'{m.name}@{l}'; out.append(m)

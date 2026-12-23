@@ -15,13 +15,15 @@ export interface Feed {
   /** The latest runs submitted since then (unix seconds, 0 = any time), oldest first. best: also this many of the best of each class, whenever they were flown. Throws if nobody answers. */
   read(since: number, limit: number, best?: number): Promise<Submission[]>;
   add(s: { name: string; score: number; code: string; player: string }): Promise<{ ok: boolean; id: string }>;
+  /** The code of one run, or null. The board carries only the first few of every place in full. */
+  one(id: string): Promise<string | null>;
   /** Every run after `since`, for the referee, and up to when it got (unix seconds). Throws if the database does not answer. */
   all(since: number): Promise<{ runs: Submission[]; readTo: number }>;
 }
 
-/** The same inputs always get the same id, whatever name is on them: a run cannot be posted twice, or by somebody else. */
+/** The same start and inputs always get the same id, whatever name is on them: a run cannot be posted twice, or by somebody else. */
 export async function runId(code: string): Promise<string> {
-  const inputs = decodeReplay(code).frames.map((f) => `${f.sx},${f.sy},${+f.burn}${+f.boom}`).join(';');
+  const r = decodeReplay(code), inputs = `${r.start.place}${r.start.drop ? 'd' : ''}|` + r.frames.map((f) => `${f.sx},${f.sy},${+f.burn}${+f.boom}`).join(';');
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(inputs)));
   return Array.from(h.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -72,6 +74,7 @@ export function firebaseFeed(base: string, timeout = 6000): Feed {
       }
       return { ok: false, id };
     },
+    async one(id) { const r = await fetch(`${root}/${id}.json`, { signal: AbortSignal.timeout(timeout) }); return r.ok ? parseRow(id, await r.json())?.code ?? null : null; },
     async all(since) {
       const runs = new Map<string, Submission>(), page = 500; let from = since * 1000;
       for (let i = 0; i < 60; i++) {

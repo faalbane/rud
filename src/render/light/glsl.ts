@@ -16,7 +16,7 @@ uniform vec3 uSunDir, uSunColor; uniform vec3 uSky[4]; uniform vec4 uAir;
 vec3 rudSky(vec3 d) {
   float h = max(d.y, 0.0), s = dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5)) * 0.5 + 0.5, s2 = s * s, g = max(dot(d, uSunDir), 0.0), g8 = g * g; g8 *= g8; g8 *= g8;
   vec3 hor = mix(uSky[1], uSky[2], s2 * s2), mid = mix(hor, uSky[0], 0.58), c = mix(hor, mix(mid, uSky[0], smoothstep(0.02, 0.8, h)), 1.0 - exp(-h * (7.5 - 2.5 * s)));
-  float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5);
+  float g64 = g8 * g8; g64 *= g64; g64 *= g64; c += uSky[3] * (g8 * 0.12 + g64 * 0.5) + vec3(0.10, 0.062, 0.034) * (uAir.z * exp(-h * 9.0)); // the last: a town's lamps on its own haze
   return c * mix(1.0, 0.7, smoothstep(0.0, -0.3, d.y));
 }
 /** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. */
@@ -122,6 +122,8 @@ float rudGgx(float rough, float nh, float nl, float nv) { float a = max(rough * 
 export const LIGHT_GLSL = /* glsl */ `${PARTS_GLSL}${BLAST_GLSL}
 #ifndef RUD_LIGHT
 #define RUD_LIGHT
+/** Even noise per pixel (Jimenez 2014), for whatever is dithered instead of blended. */
+float rudIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 /** A point of a surface. Start from rudSurf() and change what you know. */
 struct Surf {
   vec3 albedo;   // base colour, linear. Asphalt 0.05-0.10, concrete 0.30-0.45, white paint 0.75
