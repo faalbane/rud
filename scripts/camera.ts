@@ -2,10 +2,12 @@
  * The camera as numbers: flies whole runs at 60 pictures a second, with the real director and no picture, and measures what a viewer would complain about.
  *   npx tsx scripts/camera.ts [filter] [--trace] [--tall] [--n 24]
  * First contact until the clock runs out: metres to the wreck (median, 5 %, 95 %), share of the picture's width the wreck takes (median; share of the time below 12 %; share of the time it is out of the picture),
- * share of the time it is hidden behind something and the same for the first 1.2 seconds, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
+ * share of the time it is hidden behind something and the same for the first 1.5 seconds, share of the picture that is a wall nearer than 25 m in the first 1.5 s and nearer than 70 m in the first 0.7 s, share of the time in which more
+ * than a third is a wall nearer than 12 m, pictures with the lens in a wall or a vehicle, lens height above the ground (median) and above the wreck (median), cuts and the shortest time between two, largest unannounced
  * step (metres in one picture, by itself or beyond what the wreck did, whichever is less), fastest turn (degrees per second, 99 %), worst angle between "away from the camera" and "stick up" (98 %), milliseconds per picture (mean, 99.9 %).
  *   --places 3,6 [--each 5]: other places than New York and Los Angeles, and how many targets in each. --studio: the seven flights of the photo studio, __rud.dropIn(1..7).
  *   --special: the ring ship, the Moon, visitors, the sea (scripts/playtest.ts) instead of the landmarks of New York and Los Angeles.
+ *   --trace: the path in words, every flick and every step. --fine 16.4: every single picture of 0.6 s from there, with and without the shaking.
  *   --fps 30: as on a slow machine, and as the photo studio does it (two steps of the simulation between two pictures).
  *   --film: makes the clip of every run instead and measures that: its length, the shots, pictures in walls, share of the time the subject is hidden, metres to it, first sight of it.
  *   --tour: runs every crash, then the round of the damage after it.
