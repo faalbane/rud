@@ -20,10 +20,10 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   (c as { early?(o: THREE.Object3D): void }).early?.(object);
   const [[whole], skin, form, mask] = await Promise.all([loadShapes('ship.glb'), loadPicture('skin-s.webp', true, aniso), loadPicture('form-s.webp', false, aniso), loadPicture('mask-s.webp', false, aniso)]);
   body.geometry = whole; u.tSkin.value = skin; u.tForm.value = form; u.tMask.value = mask; pieces.forEach((p) => { p.geometry = whole; });
-  void launched.then(() => loadShapes('wreck.glb', true)).then((g) => g.forEach((s, i) => { pieces[i].geometry = s; })).catch((e: unknown) => console.warn('[ship] pieces', e));
+  void launched.then(() => loadShapes('wreck.glb', true)).then((g) => { g.forEach((s, i) => { pieces[i].geometry = s; }); split = true; }).catch((e: unknown) => console.warn('[ship] pieces', e));
   if (!low) void (async () => { await launched; for (const [slot, name] of [[u.tSkin, 'skin'], [u.tForm, 'form'], [u.tMask, 'mask']] as const) { const t = await sharpen(renderer, `${name}.webp`, slot === u.tSkin, aniso), old = slot.value; slot.value = t; old.dispose(); } })().catch((e: unknown) => console.warn('[ship] sharp pictures', e)); // 86 kB show the ship at once, the other 480 follow
 
-  const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, at = new THREE.Vector3(), q = new THREE.Quaternion(), back = new THREE.Quaternion(); let time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, vapour = 0, embers = 0, wasWrecked = false;
+  const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, at = new THREE.Vector3(), q = new THREE.Quaternion(), back = new THREE.Quaternion(); let split = false, time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, vapour = 0, embers = 0, wasWrecked = false;
   const place = (o: THREE.Object3D, b: { pos: readonly number[]; prev: readonly number[]; quat: readonly number[]; prevQuat: readonly number[] }, a: number): void => { o.position.set(b.prev[0], b.prev[1], b.prev[2]).lerp(at.set(b.pos[0], b.pos[1], b.pos[2]), a); o.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(q.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), a); };
   const local = (v: { mesh: THREE.Mesh; eye: THREE.Vector3; time: { value: number } }, f: FrameCtx): void => { v.time.value = time; v.eye.copy(f.camera.position).sub(ship.position).applyQuaternion(back); };
   const api: Ship = {
@@ -33,8 +33,8 @@ export async function createShip(c: StageCtx): Promise<Ship> {
     update(f: FrameCtx): void {
       const { sim, dt } = f, r = sim.rocket, there = sim.bodies.some((b) => b.kind === 'rocket' && !b.hidden), whole_ = !r.wrecked || !there; time = (time + dt) % 512; ship.visible = whole_;
       for (const p of pieces) p.visible = false;
-      if (r.wrecked && !wasWrecked) embers = 1; wasWrecked = r.wrecked; embers = ease(embers, 0.28, 0.22, dt); torn.value = embers * (0.88 + 0.12 * Math.sin(time * 9));
-      if (!whole_) { u.uFold.value = 0; u.uHeat.value = 0.25 * embers; u.uFlame.value = 0; shimmer.strength = 0; for (const b of sim.bodies as readonly BodyState[]) if (b.kind === 'rocket' && !b.hidden && pieces[b.ref]) { pieces[b.ref].visible = true; place(pieces[b.ref], b, f.alpha); } return; }
+      if (r.wrecked && !wasWrecked) embers = 1; wasWrecked = r.wrecked; embers = ease(embers, 0.04, 0.4, dt); torn.value = embers * (0.88 + 0.12 * Math.sin(time * 9));
+      if (!whole_) { u.uFold.value = 0; u.uHeat.value = 0.25 * embers; u.uFlame.value = 0; shimmer.strength = 0; for (const b of sim.bodies as readonly BodyState[]) if (b.kind === 'rocket' && !b.hidden && pieces[b.ref] && (split || b.ref === 1)) { /* a very slow line: the ship stays in one piece, it does not become three */ pieces[b.ref].visible = true; place(pieces[b.ref], b, f.alpha); } return; }
       place(ship, r, f.alpha); ship.updateMatrixWorld(); back.copy(ship.quaternion).invert(); const alt = Number.isFinite(r.altKm) ? r.altKm : 408, moon = sim.world === 'moon', city = sim.world === 'city' && f.phase !== 'orbit' && f.phase !== 'docking', air = moon ? 0 : city && f.phase !== 'entry' ? 1 : 1 - smooth(14, 70, alt), flying = !r.wrecked;
       // steering: what the fins and the engines do about it is read off the way the ship turns
       const h = Math.max(dt, 1 / 240), dy = Math.atan2(Math.sin(r.yaw - lastYaw), Math.cos(r.yaw - lastYaw)) / h, dp = (r.pitch - lastPitch) / h; lastYaw = r.yaw; lastPitch = r.pitch; const Y = Math.max(-1, Math.min(1, dy * 1.6)), P = Math.max(-1, Math.min(1, dp * 1.6)), R = Math.max(-1, Math.min(1, (r.roll ?? 0) * 0.4)), k = 1 - Math.exp(-9 * dt), F = u.uFin.value, G = u.uGimbal.value;
