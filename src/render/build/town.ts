@@ -51,24 +51,31 @@ export class Pen {
     if (this.live) this.st.walls.more(this.unit, a0, a1, a2, a3, wx, s.y + y, wz, w, h, 1, qx, qy, qz, qw); else this.st.walls.add(this.unit, group, a0, a1, a2, a3, wx, s.y + y, wz, w, h, 1, qx, qy, qz, qw);
   }
 }
-/** Column and row of a face's grid -> the cell behind it, and how far out the face is (in cells from the middle). */
-export function cellBehind(s: StructureDef, f: number, layer: number, u: number, v: number): [number, number, number] {
-  switch (f) { case 0: return [s.nx - 1 - layer, v, s.nz - 1 - u]; case 1: return [layer, v, u]; case 4: return [u, v, s.nz - 1 - layer]; case 5: return [s.nx - 1 - u, v, layer]; case 2: return [u, s.ny - 1 - layer, s.nz - 1 - v]; default: return [u, layer, v]; }
+/** A face as a grid of its own: layers from the outside in, columns from left to right as seen from outside, rows upwards. at + l * dl + u * du + v * dv = the cell behind it, l - 1 = the one in front of that. */
+export interface Grid { layers: number; nu: number; nv: number; at: number; dl: number; du: number; dv: number; }
+export function gridOf(s: StructureDef, f: number): Grid {
+  const { nx, ny, nz } = s, Y = nx * nz;
+  switch (f) {
+    case 0: return { layers: nx, nu: nz, nv: ny, at: nx - 1 + (nz - 1) * nx, dl: -1, du: -nx, dv: Y }; case 1: return { layers: nx, nu: nz, nv: ny, at: 0, dl: 1, du: nx, dv: Y };
+    case 4: return { layers: nz, nu: nx, nv: ny, at: (nz - 1) * nx, dl: -nx, du: 1, dv: Y }; case 5: return { layers: nz, nu: nx, nv: ny, at: nx - 1, dl: nx, du: -1, dv: Y };
+    case 2: return { layers: ny, nu: nx, nv: nz, at: (ny - 1) * Y + (nz - 1) * nx, dl: -Y, du: 1, dv: -nx }; default: return { layers: ny, nu: nx, nv: nz, at: 0, dl: Y, du: 1, dv: nx };
+  }
 }
-export const gridOf = (s: StructureDef, f: number): [layers: number, nu: number, nv: number] => f < 2 ? [s.nx, s.nz, s.ny] : f > 3 ? [s.nz, s.nx, s.ny] : [s.ny, s.nx, s.nz];
 /** How far the face of a layer is from the middle, in cells (up: from the base). */
 export const planeOf = (s: StructureDef, f: number, layer: number): number => f < 2 ? s.nx / 2 - layer : f > 3 ? s.nz / 2 - layer : f === 2 ? s.ny - layer : layer;
 
 const used = new Uint8Array(64 * 64);
 /** Every outer face of the grid as few rectangles. hit(f, layer, u, v, nu, nv, cell) */
-export function rectangles(s: StructureDef, hit: (f: number, layer: number, u: number, v: number, nu: number, nv: number, cell: number) => void, under = true): void {
+export function rectangles(s: StructureDef, hit: (f: number, layer: number, u: number, v: number, nu: number, nv: number, cell: number) => void): void {
+  const m = s.mask;
   for (let f = 0; f < 6; f++) {
-    if (f === 3 && !under) continue; const [layers, NU, NV] = gridOf(s, f), n = FACES[f].n;
-    for (let l = 0; l < layers; l++) {
-      used.fill(0, 0, NU * NV); const open = (u: number, v: number): boolean => { if (used[u + v * NU]) return false; const [x, y, z] = cellBehind(s, f, l, u, v); return has(s, x, y, z) && !has(s, x + n[0], y + n[1], z + n[2]) && !(f === 3 && y === 0); };
-      for (let v = 0; v < NV; v++) for (let u = 0; u < NU; u++) {
-        if (!open(u, v)) continue; let nu = 1, nv = 1; while (u + nu < NU && open(u + nu, v)) nu++; grow: while (v + nv < NV) { for (let k = 0; k < nu; k++) if (!open(u + k, v + nv)) break grow; nv++; }
-        for (let b = 0; b < nv; b++) for (let a = 0; a < nu; a++) used[u + a + (v + b) * NU] = 1; const [x, y, z] = cellBehind(s, f, l, u, v); hit(f, l, u, v, nu, nv, s.cell0 + local(s, x, y, z)); u += nu - 1;
+    const { layers, nu: NU, nv: NV, at, dl, du, dv } = gridOf(s, f);
+    for (let l = 0; l < (m ? layers : 1); l++) {
+      if (f === 3 && l === 0) continue; used.fill(1, 0, NU * NV); let any = false; // 1 = nothing to draw here
+      for (let v = 0, k = 0; v < NV; v++) for (let u = 0, c = at + l * dl + v * dv; u < NU; u++, k++, c += du) if (!m || (m[c] && (l === 0 || !m[c - dl]))) { used[k] = 0; any = true; }
+      if (any) for (let v = 0; v < NV; v++) for (let u = 0; u < NU; u++) {
+        const k = u + v * NU; if (used[k]) continue; let nu = 1, nv = 1; while (u + nu < NU && !used[k + nu]) nu++; grow: while (v + nv < NV) { for (let i = 0; i < nu; i++) if (used[k + nv * NU + i]) break grow; nv++; }
+        for (let b = 0; b < nv; b++) used.fill(1, k + b * NU, k + b * NU + nu); hit(f, l, u, v, nu, nv, s.cell0 + at + l * dl + u * du + v * dv); u += nu - 1;
       }
     }
   }
