@@ -42,15 +42,15 @@ export class Wreck {
     sim.setPhase('crash'); sim.impactStep = sim.step;
     const surface = kind === 'hill' ? 'ground' : kind;
     sim.emit({ t: 'impact', pos: [x, y, z], vel: [v[0], v[1], v[2]], energy: 500 * m * sp * sp, surface });
-    const deck = cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'deck', e = m * sp * sp / 1e7 * CRASH.ENERGY, n0 = e < 1 ? e : 1 + 1.1 * (Math.sqrt(e) - 1), norm = n0 > 4 ? 4 + (n0 - 4) * 0.3 : n0, flat = kind === 'ground' || kind === 'vehicle' || kind === 'hill' || (deck && dy > -0.7), bite = kind === 'hill' ? 1 : flat ? Math.min(1.15, 0.45 + 1.2 * -dy) : 1;
+    const deck = cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'deck', e = m * sp * sp / 1e7 * CRASH.ENERGY, n0 = e < 1 ? e : 1 + 1.1 * (Math.sqrt(e) - 1), norm = n0 > 4 ? 4 + (n0 - 4) * 0.3 : n0, flat = kind === 'ground' || kind === 'vehicle' || kind === 'hill' || kind === 'water' || (deck && dy > -0.7), bite = kind === 'hill' ? 1 : kind === 'water' ? 0.3 : flat ? Math.min(1.15, 0.45 + 1.2 * -dy) : 1;
     r.fuel = fuel; sim.fuelMax = 1; sim.shipLost(x, Math.max(2, y), z); sim.sighting(x, z); if (stack) sim.ring.release(sim.ringShip, x, y, z, v[0], v[1], v[2]);
-    if (kind === 'water') { sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 3 }); this.sunk = true; r.live = false; r.vel[0] = r.vel[1] = r.vel[2] = 0; return; }
     if (sp > MACH1 * 1.15) for (let k = 1; k < 6; k++) sim.boomTrail(x - dx * k * 30, y - dy * k * 30, z - dz * k * 30, sp / MACH1, k * 3); // its own noise catches up with it
     if (cell >= 0 && sim.layout.structures[sim.st.cs[cell]].style === 'silo') sim.siloHit(x, y, z, sp);
+    if (kind === 'water') sim.emit({ t: 'splash', pos: [x, WATER_Y, z], strength: 3 });
     sim.phys.traffic.bang(x, z); sim.quote(x, y, z); sim.hazard.shed(x, y, z, v[0], v[2], fuel);
     const px = x + dx * (flat ? 0 : 5), py = Math.max(1.5, y + dy * (flat ? 0 : 5)), pz = z + dz * (flat ? 0 : 5);
     sim.detonate('impact', px, py, pz, (3 + 2.2 * norm) * bite, (34 + 12 * norm) * (0.55 + 0.45 * bite), false);
-    if (flat && dy > -0.62) this.rail(x, z, v, y > 6);
+    if (flat && dy > -0.62 && kind !== 'water') this.rail(x, z, v, y > 6);
     const rng = sim.rng, q = r.quat, w = len3(v[0], v[1], v[2]) + 1e-6, keep = flat ? Math.min((0.86 - 0.35 * -dy) * (kind === 'hill' ? 0.4 : 1), SKID / w) : Math.min(0.9, CARRY / w);
     for (let i = 0; i < 3; i++) {
       const [k, half, dry, wet] = CUT[i], low = SHIP.RADIUS + 0.1, bx = r.pos[0] - dx * k, by = Math.max(low + (kind === 'hill' ? y : 0), r.pos[1] - dy * k), bz = r.pos[2] - dz * k;
@@ -60,7 +60,7 @@ export class Wreck {
       const b = sim.phys.rocketPart(i, dry + wet * fuel, half, bx, by, bz, q as Quat, vx, vy, vz, rng.range(-3, 3) * (1 + i), rng.range(-2, 2), rng.range(-3, 3) * (1 + i));
       b.rb!.setGravityScale(i ? 1.4 : WRECK_G, false); this.parts.push(b);
     }
-    this.lead = this.parts[0]; this.shockAt = sim.step; this.lastStruct = cell >= 0 ? sim.st.cs[cell] : -1;
+    this.lead = this.parts[0]; this.lead.keel = true; this.shockAt = sim.step; this.lastStruct = cell >= 0 ? sim.st.cs[cell] : -1;
     copy3(r.pos, this.lead.pos); copy3(r.prev, r.pos); copy4(r.prevQuat, r.quat); this.face();
   }
   /** A shallow hit does not leave the road: kerbs, parked cars and guardrails turn it into a very long skid down the lanes. */
@@ -134,7 +134,7 @@ export class Wreck {
   /** It belongs on the street: 140 tonnes do not hop off a bus (only an explosion of its own throws them), and quays hold, for a drowned wreck has nothing left to steer. */
   private stay(b: Body, held: boolean): void {
     const sim = this.sim, P = sim.phys, L = sim.land, [x, y, z] = b.pos, [vx, vy, vz] = b.vel; if (!b.rb) return;
-    if (sim.step - this.boomAt > 50) { if (vy > HOP) P.push(b, 0, HOP - vy, 0); else if (held && y - L.height(x, z) > SHIP.RADIUS + 2) P.push(b, 0, -HOLD * SIM_DT, 0); }
+    if (sim.step - this.boomAt > 50) { if (vy > HOP) P.push(b, 0, HOP - vy, 0); else if (held && !b.afloat && y - L.height(x, z) > SHIP.RADIUS + 2) P.push(b, 0, -HOLD * SIM_DT, 0); }
     if (L.wet(x, z) || !L.wet(x + vx * 0.25, z + vz * 0.25) || this.deckAt(x, z, 4)) return;
     let nx = 0, nz = 0; for (const [ex, ez] of ROUND) if (L.wet(x + ex * 22, z + ez * 22)) { nx += ex; nz += ez; } const l = Math.sqrt(nx * nx + nz * nz) + 1e-6, out = (vx * nx + vz * nz) / l;
     if (out > 0) P.push(b, -nx / l * out * 1.3, 0, -nz / l * out * 1.3);
@@ -200,7 +200,7 @@ export class Wreck {
     const sim = this.sim, r = sim.rocket, b = this.lead; if (!b) return;
     copy3(r.prev, b.prev); copy3(r.pos, b.pos); copy4(r.prevQuat, b.prevQuat); copy4(r.quat, b.quat); copy3(r.vel, b.vel);
     r.speed = len3(b.vel[0], b.vel[1], b.vel[2]); r.mach = r.speed / MACH1; r.altKm = Math.max(0, b.pos[1]) / 1000;
-    if (!r.live) return; if (b.wet || b.hidden) { r.live = false; this.sunk = true; return; }
+    if (!r.live) return; if (b.hidden) { r.live = false; this.sunk = true; return; }
     if (b.pos[1] > 7) sim.stats.airtime += SIM_DT;
     for (const p of sim.layout.pickups) if (p.stage === 'crash' && !sim.pickupTaken[p.id]) { const q = p.r * 1.0 + SHIP.RADIUS; if (segDist2(p.x, p.y, p.z, r.prev[0], r.prev[1], r.prev[2], r.pos[0], r.pos[1], r.pos[2]) < q * q) sim.collect(p); }
   }
