@@ -31,8 +31,8 @@ export function past(h: number, [from, to]: Span): number { const x = clamp(Math
 
 /** How much air there is, the way eyes and ears count it: none above 140 km, all of it from 9 km down. */
 export const airAt = (h: number): number => past(h, [140 * KM, 9 * KM]);
-/** What the air does to the hull: begins to glow at 105 km, is brightest at 55, is dark again at 26. */
-export const glowAt = (h: number): number => past(h, [105 * KM, 62 * KM]) * (1 - past(h, [48 * KM, 26 * KM]));
+/** What the air does to the hull: begins to glow at 125 km, half of it is there at 87, is brightest at 55, half of it is left at 33 and nothing at 22. */
+export const glowAt = (h: number): number => past(h, [125 * KM, 60 * KM]) * (1 - past(h, [50 * KM, 22 * KM]));
 
 /** What the air sounds like, one after the other and each into the next: a thin hiss that nobody is sure of, */
 export const hissAt = (h: number): number => past(h, [260 * KM, 84 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
