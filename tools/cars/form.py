@@ -186,7 +186,7 @@ class Shell:
         if s.f is not None and len(i): g = grad(s.f, s.V[i]); s.N[i] = unit(g)
     def region(s, g, where=None, m=None, p=None):
         """Cuts along g = 0 and returns the mask of the faces inside (g < 0), given a material and part if named."""
-        fn = where if where is not None else (lambda c, n: np.ones(len(c), bool)); s.cut(g, fn(s.mid, s.fn)); r = (g(*s.mid.T) < 0) & fn(s.mid, s.fn)
+        fn = where if where is not None else (lambda c, n: np.ones(len(c), bool)); s.cut(g, fn(s.mid, s.fn)); c = s.mid; r = fn(c, s.fn); r[r] = g(*c[r].T) < 0
         if m is not None: s.m[r] = m
         if p is not None: s.p[r] = p
         return r
@@ -194,7 +194,7 @@ class Shell:
         """A line w wide along g = 0."""
         fn = where if where is not None else (lambda c, n: np.ones(len(c), bool))
         for q in (-w / 2, w / 2): s.cut(lambda x, y, z: g(x, y, z) - q, fn(s.mid, s.fn), snap=.05)
-        r = (np.abs(g(*s.mid.T)) < w / 2) & fn(s.mid, s.fn); s.m[r] = m; return r
+        c = s.mid; r = fn(c, s.fn); r[r] = np.abs(g(*c[r].T)) < w / 2; s.m[r] = m; return r
     def border(s, r):
         """Directed boundary edges of a set of faces, region on the left. Edges on the mirror plane do not count."""
         e = s.edges(r); k = e[:, 0] * (len(s.V) + 1) + e[:, 1]; b = e[:, 1] * (len(s.V) + 1) + e[:, 0]; e = e[~np.isin(k, b)]; return e[~((s.V[e] [:, :, 0] < 1e-5).all(1))]

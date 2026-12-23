@@ -1,49 +1,66 @@
 /** The real Earth and everything around it: globe, fall, and the far ground of every town (earth.ts), its maps (maps.ts), the light on it (sky.ts), stars, hardware, pins. */
 import * as THREE from 'three';
+import type { PinView } from '../../contracts.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LIGHT } from '../light/index.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
-import { Air } from './air.ts';
+import { spaceLayout } from '../../sim/places/space.ts';
+import { Air, scattered } from './air.ts';
 import { makeEarth } from './earth.ts';
 import { Eye } from './eye.ts';
 import { DEG, dot, EARTH, smooth } from './geo.ts';
+import { Glow } from './glow.ts';
 import { GROUND } from './ground.ts';
+import { Hardware } from './hardware.ts';
 import { Maps } from './maps.ts';
+import { pins } from './pins.ts';
 import { spotOf } from './places.ts';
 import { GlobeLight } from './sky.ts';
+import { makeStars } from './stars.ts';
 
 const DIR = `${import.meta.env.BASE_URL}assets/space3/`;
 const picture = (url: string): THREE.Texture => { const t = new THREE.TextureLoader().load(DIR + url); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t; };
 
 export class Space implements PlaceModule {
-  readonly object = new THREE.Group(); readonly eye = new Eye(); readonly maps: Maps; readonly air = new Air(); readonly light = new GlobeLight(); readonly earth: ReturnType<typeof makeEarth>;
+  readonly object = new THREE.Group(); readonly eye = new Eye(); readonly maps: Maps; readonly air = new Air(); readonly light = new GlobeLight(); readonly earth: ReturnType<typeof makeEarth>; readonly stars: ReturnType<typeof makeStars>; readonly hardware: Hardware; readonly glow: Glow; readonly layout = spaceLayout();
   /** Test pages: maps go to the card at once. */ eager = false;
   private m = new THREE.Matrix4(); private old = 0;
   constructor(private c: StageCtx) {
-    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, picture('moon.webp')); this.object.add(this.earth.mesh, this.air.mesh);
+    this.object.name = 'space'; this.maps = new Maps(c.renderer, c.quality); this.earth = makeEarth(this.maps, this.air.target.texture, picture('moon.webp')); const low = c.quality.tier === 'low'; this.stars = makeStars(low ? 2600 : 5200, this.earth.u); this.hardware = new Hardware(this.layout, this.maps.billow.tex, !low); this.glow = new Glow(this.layout);
+    this.object.add(this.earth.mesh, this.stars.mesh, this.hardware.object, this.glow.mesh, this.air.mesh); const M = this.earth.u, moon = M.uMoon.value.fromArray(this.layout.moon).normalize(); M.uMoonX.value.crossVectors(new THREE.Vector3(0, 1, 0), moon).normalize(); M.uMoonY.value.crossVectors(moon, M.uMoonX.value);
   }
   *load(l: PlaceLayout): Generator<void, void, void> { this.want(l.def.n); yield; }
   shows(f: FrameCtx): boolean { return f.phase !== 'lunar' && f.phase !== 'doom'; }
   want(place: number): void { this.maps.want(place); }
   globeLight(_f: FrameCtx): GlobeLight['out'] { return this.light.out; }
-  reset(): void { this.light.reset(); }
+  reset(): void { this.light.reset(); this.hardware.reset(); this.glow.reset(); }
+  pins(f: FrameCtx, w: number, h: number, out: PinView[]): PinView[] { return pins(f, this.eye, this.layout, w, h, out); }
   setQuality(_q: Quality): void {}
-  onEvents(events: readonly SimEvent[], _f: FrameCtx): void { for (const e of events) if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); }
+  onEvents(events: readonly SimEvent[], f: FrameCtx): void { for (const e of events) { if (e.t === 'lock' && e.place) this.want(e.place); else if (e.t === 'arrive') this.want(e.place); else if (e.t === 'satellite') this.hardware.hit(e, f); this.glow.onEvent(e, f); } }
 
   update(f: FrameCtx): void {
-    const { eye, earth, maps } = this, u = earth.u, s = f.sim; eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager ? Infinity : undefined); const L = this.light.sun, U = eye.up;
+    const { eye, earth, maps } = this, u = earth.u, s = f.sim; eye.update(f); this.light.update(f, eye); maps.update(f.realDt, this.eager || f.realDt > 0.3 ? Infinity : undefined); const L = this.light.sun, U = eye.up;
     this.air.update(f.renderer, eye.km, L[0] * U[0] + L[1] * U[1] + L[2] * U[2]);
     u.uUnproject.value.multiplyMatrices(this.m.copy(f.camera.matrixWorld).setPosition(0, 0, 0), f.camera.projectionMatrixInverse); u.uToBall.value.copy(eye.toBall); u.uUp.value.fromArray(U); u.uSun.value.fromArray(L);
     const up = L[0] * U[0] + L[1] * U[1] + L[2] * U[2]; u.uSunFlat.value.set(L[0] - U[0] * up, L[1] - U[1] * up, L[2] - U[2] * up).normalize();
     u.uEye.value.set(eye.e, Math.atan(Math.sqrt(eye.e * (2 + eye.e))), 1 - Math.exp(-eye.km / 8.4), EARTH / eye.scaleCam); u.uCity.value = s.globe ? 0 : smooth(0.4, 0.97, eye.k); u.uFall.value = s.globe ? 0 : smooth(0, 0.5, eye.k) * 1.3;
     const H = LIGHT.uSH.value as THREE.Vector3[]; u.uSkyUp.value.copy(H[0]).add(H[1]).sub(H[6]).sub(H[8]).max(ZERO);
+    this.stars.px.value = Math.max(1, f.renderer.domElement.height / 1100); const day = smooth(-0.05, 0.5, up); this.hardware.update(f, eye, day); this.glow.update(f, eye, this.light.out.sun, this.hardware, 1 - u.uCity.value);
     // the place ahead: thinner clouds, close-ups
     const lock = s.globe?.lock, n = s.globe ? lock?.place ?? 0 : s.place, spot = spotOf(n || maps.close[0].of); if (lock && lock.place !== this.old) { this.old = lock.place; this.want(lock.place); }
     if (spot) { const b = spot.basis.u; u.uAim.value.set(b[0], b[1], b[2], 0.75); }
+    this.veil(f, up);
     this.axes(maps.close[0].of || maps.close[1].of || maps.close[2].of, u.uQ.value, u.uAxes.value, u.uLat.value); this.axes(maps.close[3].of, u.uQo.value, u.uAxesO.value, u.uLatO.value);
     const [w, m, near, old] = maps.close; u.uOn.value.set(fade(near.on), fade(m.on), fade(w.on), fade(old.on)); u.tWide.value = w.sheet.tex; u.tOld.value = old.sheet.tex; u.uWide.value = w.map; u.uOld.value = old.map;
-    if (!s.globe) this.ground(s.layout.def.squeeze, s.layout.def.turn, s.layout.def.lat, s.layout.def.lon);
+    if (!s.globe) { const o = s.origin ?? s.layout.def; this.ground(s.layout.def.squeeze, o.turn, o.lat, o.lon); }
   }
+  /** The air of the whole Earth between the falling ship and its town: everything built stands behind the same blue as the ground around it, and no edge of the town shows. */
+  private veil(f: FrameCtx, sun: number): void {
+    const u = this.earth.u, share = 1 - u.uCity.value, V = LIGHT.uVeil.value; if (f.sim.globe || share < 0.002) { V.set(0, 0, 0, 0); return; }
+    const c = f.camera.matrixWorld.elements, l = Math.hypot(c[12], c[13], c[14]) || 1, cv = Math.max(0.05, c[13] / l), at = this.light.out.sun, az = Math.acos(Math.min(1, Math.max(-1, -(c[12] * at.x + c[14] * at.z) / Math.max(1e-3, Math.hypot(c[12], c[14]) * Math.hypot(at.x, at.z)))));
+    const S = scattered(this.eye.km, sun, az, -Math.asin(cv), this.v).multiply(u.uSunE.value).multiplyScalar(share); V.set(S.x, S.y, S.z, share * (1 - Math.exp(-0.122 / (cv + 0.025 * Math.exp(-11 * cv)) * u.uEye.value.z)));
+  }
+  private v = new THREE.Vector3();
   /** The eye and the axes of the world as seen from the middle of a place's close-ups. */
   private axes(n: number, q: THREE.Vector3, axes: THREE.Matrix3, lat: THREE.Vector2): void {
     const s = spotOf(n); if (!s) { q.set(9, 9, 9); return; } const { e, n: N, u: Up } = s.basis, E = this.eye, d = dot, U = E.up;
@@ -58,4 +75,4 @@ export class Space implements PlaceModule {
   }
 }
 const ZERO = new THREE.Vector3(), fade = (x: number): number => x * x * (3 - 2 * x);
-export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); void s.maps.rest(); return s; }
+export async function createSpace(c: StageCtx): Promise<Space> { const s = new Space(c); await s.maps.first(); void s.maps.rest(); void s.hardware.load().catch((e: unknown) => console.warn('[space] models', e)); return s; }

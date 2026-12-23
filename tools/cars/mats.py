@@ -1,13 +1,13 @@
 """What cars are made of. One table for the builder, the preview and the game (pack.mjs copies it into the glb): name, linear albedo, roughness, metal, clear coat, kind."""
 def lin(c): c = [int(c.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)]; return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
 # kinds the shader knows
-PLAIN, PAINTED, GLASSY, LENSY, HEADL, TAILL, TURN, BEACON, SKIN, TYRE, MESH, INSIDE, STRIPE, REVERSE, SCREENY, BAG = range(16)
+PLAIN, PAINTED, GLASSY, LENSY, HEADL, TAILL, TURN, BEACON, SKIN, TYRE, MESH, INSIDE, STRIPE, REVERSE, SCREENY, BAG, SEAM = range(17)
 T = [
  # name        albedo                 rough metal coat kind
  ('PAINT',    (1, 1, 1),              .45, .0, 1., PAINTED),
  ('WHITE',    (.74, .74, .72),        .45, .0, 1., PLAIN),     # second colour, lacquered
  ('BLACKP',   (.012, .012, .014),     .40, .0, 1., PLAIN),     # black lacquer
- ('GAP',      (.004, .004, .004),     1.0, .0, 0., PLAIN),
+ ('GAP',      (.004, .004, .004),     1.0, .0, 0., SEAM),      # shut lines; thinner than a pixel from a few metres on, so they fade into the paint
  ('PLASTIC',  (.022, .022, .024),     .72, .0, 0., PLAIN),     # grained bumper plastic
  ('GLOSS',    (.008, .008, .009),     .16, .0, .7, PLAIN),     # piano black, window frames
  ('CHROME',   (.78, .79, .80),        .10, 1., 0., PLAIN),
@@ -59,7 +59,10 @@ T = [
  ('CONCRETE', (.30, .29, .27),        .92, .0, 0., PLAIN),     # splashes on the mixer
  ('SIGN',     (.90, .82, .58),        .35, .0, .3, SCREENY),   # lit roof sign
  ('AIRBAG',   (.72, .72, .70),        .90, .0, 0., BAG),       # hidden until the crash
- ('GLOW',     (0, 0, 0),              1.0, .0, 0., PLAIN),
+ ('SKINO',    (1, 1, .9),             .45, .0, 1., SKIN),      # a picture only some of them have, three to choose from
+ ('TAG',      (1, 1, 1),              .45, .0, 0., STRIPE),    # number plate, one of 32
+ ('SKINW',    (.74, .74, .72),        .45, .0, 1., SKIN),      # a picture over white, over black
+ ('SKINK',    (.012, .012, .014),     .45, .0, 1., SKIN),
 ]
 NAMES = [t[0] for t in T]; ID = {n: i for i, n in enumerate(NAMES)}
 for n, i in ID.items(): globals()[n] = i

@@ -48,7 +48,7 @@ export function createHud(): Hud {
     if (f.touch) { // upright, while things break, the only free spot is between the thumbs
       const quit = pad.quit, h = 44, bw = Math.max(96, w + 30), between = st.tall && !f.tour && f.sim.phase !== 'settled', x = between ? W / 2 - bw / 2 : (quit ? quit.x - 6 : W - st.mr) - bw, y = between ? st.H - f.inset.b - 34 - h : quit ? quit.y : st.mt, s = h * 0.21; c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + bw, y); c.lineTo(x + bw - s, y + h); c.lineTo(x, y + h); c.closePath(); c.fillStyle = 'rgba(3,11,28,.42)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.75)'; c.stroke(); slam(c, dpr, 'RETRY', x + bw / 2, y + h / 2 + z * 0.35, z, 'sign', { align: 'center' }); pad.retry = { x: x - 4, y: y - 4, w: bw + 8, h: h + 8 }; st.take(x, y, bw, h);
     }
-    else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, y = st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const t = z * 0.82, k = t * 1.2, kw = k * 2.3, tw = slamWidth('INVOICE', { weight: 700 }) * t, x2 = W - st.mr - tw - kw - k * 0.2, y2 = y + cap * 1.05; keycap(c, 'SPACE', x2, y2 - k * 0.86, kw, k, false); slam(c, dpr, 'INVOICE', x2 + kw + k * 0.2, y2, t, 'sign', { weight: 700 }); st.take(x2 - 6, 0, W, y2 + k * 0.4); } }
+    else { const cap = z * 1.2, x = W - st.mr - w - cap * 1.25, y = st.mt + cap * 0.86; keycap(c, 'R', x, y - cap * 0.86, cap, cap, false); slam(c, dpr, 'RETRY', x + cap * 1.25, y, z, 'sign'); st.take(x - 6, 0, W, y + cap * 0.4); if (tour) { const kw = cap * 2.3, tw = slamWidth('INVOICE') * z, x2 = x - cap * 1.1 - tw - kw - cap * 0.25; keycap(c, 'SPACE', x2, y - cap * 0.86, kw, cap, false); slam(c, dpr, 'INVOICE', x2 + kw + cap * 0.25, y, z, 'sign'); st.take(x2 - 6, 0, W, y + cap * 0.4); } }
     c.restore();
   };
   /** How large our own ship is on screen: signs keep off it. */
@@ -74,8 +74,8 @@ export function createHud(): Hud {
       if (live > 0.01) {
         c.save(); c.globalAlpha = live; if (!CALM && !tour && sim.quake > 0.02) c.translate(Math.sin(now * 67) * sim.quake * q * 0.9, Math.cos(now * 59) * sim.quake * q * 0.8);
         if (quit) st.take(quit.x - 4, quit.y - 4, quit.w + 8, quit.h + 8); for (const r of watching ? pad.cover : []) st.take(r.x - 6, r.y - 6, r.w + 12, r.h + 12); if (hands && f.touch && !settled) keepThumbs(st, f);
-        let line = H * (tall ? 0.6 : 0.62);
-        if (!crashed && sim.world === 'orbit' && globeA > 0.01) globe(c, f, globeA * (1 - docking), up, quit, hands);
+        let line = H * 0.62;
+        if (!crashed && sim.world === 'orbit' && globeA > 0.01) { globe(c, f, globeA * (1 - docking), up, quit, hands); line = Math.min(Math.max(line, signs.bottom), H - st.mb - (tall ? (f.touch && hands ? 178 : 0) + 15 * q : 28 * q)); }
         if (sim.phase === 'docking' || docking > 0) { dock.draw(c, st, sim, { touch: f.touch, coach: hands }); line = H * 0.14; }
         if (sim.world === 'city' && !crashed) { // entry and dive
           const a = 1 - clamp((now - arriveAt - 40) * 4), t = sim.phase === 'entry' ? sim.phaseTime / ENTRY.DURATION : 1, y = dive.header(c, st, f, now - arriveAt, a), z = Math.max(17, 3.3 * q); cockpit.figures(c, st, f, st.ml, up ? y + z * 1.5 : H - st.mb - z * 0.1, z); st.take(0, up ? y : H - st.mb - z * 1.4, st.ml + z * 13, z * 1.9);
@@ -84,7 +84,7 @@ export function createHud(): Hud {
         if (sim.world === 'moon') { if (!crashed) tags.moon(c, st, f); gauges.moon(c, st, sim, W - st.mr - (quit && !tall ? quit.w + 10 : 0), tall && quit ? quit.y + quit.h + 6 : st.mt, 1 - tourA, 0); if (!crashed) { const z = Math.max(17, 3.6 * q); cockpit.figures(c, st, f, st.ml, st.mt + z, z, tall); } line = H * 0.3; }
         if (crashed) line = crash(c, f, hands, watching);
         if (crashed && !tour) gauges.countdown(c, st, sim); if (!tour) gauges.notices(c, st, st.ml, H * (tall ? 0.36 : 0.42));
-        if (!settled) said.draw(c, st, now, line, 1 - gauges.alarm);
+        if (!settled) said.draw(c, st, now, line, 1 - gauges.alarm, crashed, H - st.mb - (f.touch && !watching && !f.clip ? (tall ? 196 : 6 * q) : (crashed ? 9 : 3) * q));
         if (hands && !settled) { if (f.touch) { if (!over) thumbs(c, st, f, cockpit, stuck); } const y = H - st.mb - (f.touch ? (tall ? 178 : 12) : crashed ? 9.5 * q : 1.2 * q); if (!said.busy) coach.draw(c, st, f.touch, W / 2, y); }
         c.restore();
       }
@@ -116,7 +116,7 @@ export function createHud(): Hud {
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
     else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor, stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
-    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const at = Math.max(y + 1.5 * q, H * (tall ? 0.2 : 0.17)); if (!tour && said.busy) st.take(W / 2 - 34 * q, at, 68 * q, 15 * q); flags.draw(c, st, st.taken.slice(), null, tour ? (tall || st.small ? 3 : 4) : 3); return at;
+    if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const at = tall ? y + 1.5 * q : H * 0.125; if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), null, tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */
   function tourDone(f: HudFrame): boolean { const t = f.tour; if (!t) return false; const done = t.counted >= f.sim.damage * 0.9995 || t.t >= t.duration; if (done && doneAt < 0) doneAt = now; if (!done) doneAt = -1; return done; }

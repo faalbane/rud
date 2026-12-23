@@ -51,7 +51,7 @@ export class Loose {
     B.vy -= G * h; const dr = Math.exp(-B.drag * h), q = B.q; B.vx *= dr; B.vz *= dr; B.vy *= dr; const wd = Math.exp(-(0.15 + B.drag) * h); B.wx *= wd; B.wy *= wd; B.wz *= wd;
     const ox = B.x, oz = B.z; B.x += B.vx * h; B.y += B.vy * h; B.z += B.vz * h; if (this.walls.high(B.x, B.z) > B.y - B.hy * 0.5) { if (this.walls.high(B.x, oz) > B.y) { B.vx *= -0.35; B.x = ox; } if (this.walls.high(ox, B.z) > B.y) { B.vz *= -0.35; B.z = oz; } B.wy += (B.vx - B.vz) * 0.05; }
     const nx = q[0] + 0.5 * h * (B.wx * q[3] + B.wy * q[2] - B.wz * q[1]), ny = q[1] + 0.5 * h * (B.wy * q[3] + B.wz * q[0] - B.wx * q[2]), nz = q[2] + 0.5 * h * (B.wz * q[3] + B.wx * q[1] - B.wy * q[0]), nw = q[3] - 0.5 * h * (B.wx * q[0] + B.wy * q[1] + B.wz * q[2]), l = 1 / Math.hypot(nx, ny, nz, nw); q[0] = nx * l; q[1] = ny * l; q[2] = nz * l; q[3] = nw * l;
-    const ix = 3 / (B.hy * B.hy + B.hz * B.hz + 0.01), iy = 3 / (B.hx * B.hx + B.hz * B.hz + 0.01), iz = 3 / (B.hx * B.hx + B.hy * B.hy + 0.01), floor = Math.min(B.floor, this.floorAt(B.x, B.z)); let deep = 0, touch = 0;
+    const ix = 3 / (B.hy * B.hy + B.hz * B.hz + 0.01), iy = 3 / (B.hx * B.hx + B.hz * B.hz + 0.01), iz = 3 / (B.hx * B.hx + B.hy * B.hy + 0.01), floor = this.floorAt(B.x, B.z); let deep = 0, touch = 0;
     for (let c = 0; c < 8; c++) {
       turn(q, c & 1 ? B.hx : -B.hx, c & 2 ? B.hy : -B.hy, c & 4 ? B.hz : -B.hz, T); const rx = T[0], ry = T[1], rz = T[2], y = B.y + ry - floor; if (y > 0) continue; touch++; deep = Math.max(deep, -y); const ux = B.vx + B.wy * rz - B.wz * ry, uy = B.vy + B.wz * rx - B.wx * rz, uz = B.vz + B.wx * ry - B.wy * rx; if (uy > 0) continue;
       // push along +Y: r x n = (-rz, 0, rx), through the inertia of the box

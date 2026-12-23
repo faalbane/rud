@@ -9,7 +9,7 @@ class _Lod:
     v = 0
     def __bool__(s): return s.v > 0
 LOD = _Lod()                                  # truthy while the far version is built: fewer segments, no small parts
-def seg(hi, lo): return lo if LOD else hi
+def seg(hi, lo): return lo if LOD else hi if hi <= 10 else max(10, round(hi * .8))
 
 # ── materials ────────────────────────────────────────────────────────────────────────────────
 LAYERS = ['paint', 'worn', 'metal', 'conc', 'wood', 'barkA', 'barkB', 'palm', 'pageA', 'pageB']      # layers of surfaces.webp
@@ -97,27 +97,27 @@ class Model:
     def soup(s):
         lay = np.array([p[5] for p in PAL])
         for p in s.parts:                       # without coordinates of its own (code 1) a part is mapped like a box, in the fragment shader
-            if p.U is not None and (lay[p.m] < 8).all() and np.sort(np.ptp(p.P.reshape(-1, 3), axis=0))[1] < .12: p.U = None      # nobody can tell on a thin pipe, and it costs half its vertices
+            if p.U is not None and ((lay[p.m] < 4).all() or (lay[p.m] < 8).all() and np.sort(np.ptp(p.P.reshape(-1, 3), axis=0))[1] < .12): p.U = None      # paint and metal have no direction, on a thin pipe nobody can tell; coordinates cost half as much again
             p.code = np.full(len(p.P), int(p.U is None))
             if p.U is None: p.U = np.zeros((len(p.P), 3, 2))
         c = lambda f: np.concatenate([f(p) for p in s.parts]); return dict(P=c(lambda p: p.P), N=c(lambda p: p.N), U=c(lambda p: p.U), code=c(lambda p: p.code), m=c(lambda p: p.m), e=c(lambda p: p.e), w=c(lambda p: p.w))
 
 # ── primitives ───────────────────────────────────────────────────────────────────────────────
-def box(w, h, d, mat, bev=0., n=1):
-    """Rounded edges when bev > 0: 108 triangles with n = 1, 300 with n = 2."""
-    H = np.array([w, h, d], float) / 2; P, N, E = [], [], []
-    if LOD or bev <= 0: bev = 0.; t = np.array([-1., 1.]); flat = True
-    else: bev = min(bev, H.min() * .98); a = np.tan(np.pi / 4 * (1 - np.arange(n + 1) / n)); t = np.concatenate([-a, a[::-1]]); flat = False
-    k = len(t); sg = np.sign(np.arange(k) - (k - 1) / 2)
-    for ax in range(3):
-        for s in (1, -1):
-            u, v = (ax + 1) % 3, (ax + 2) % 3; G = np.zeros((k, k, 3)); D = np.zeros((k, k, 3)); D[..., ax] = s
-            G[..., u] = (sg * (H[u] - bev))[:, None]; G[..., v] = (sg * (H[v] - bev))[None]; G[..., ax] = s * (H[ax] - bev); e = np.zeros((k, k))
-            if not flat: D[..., u] = t[:, None]; D[..., v] = t[None]; e = np.maximum(np.abs(t)[:, None], np.abs(t)[None]); D /= np.linalg.norm(D, axis=-1, keepdims=True); G = G + D * bev
-            for i in range(k - 1):
-                for j in range(k - 1):
-                    q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; q = q if s > 0 else q[::-1]
-                    for tr in ((0, 1, 2), (0, 2, 3)): P.append([G[q[x]] for x in tr]); N.append([D[q[x]] for x in tr]); E.append([e[q[x]] for x in tr])
+def box(w, h, d, mat, bev=0.):
+    """bev > 0: every edge and corner cut once, the normals of the faces run across the cut, so that it catches the light like a rounding: 44 triangles."""
+    H = np.array([w, h, d], float) / 2; P, N, E = [], [], []; bev = 0. if LOD or bev <= 0 else min(bev, H.min() * .98); I = np.eye(3)
+    def face(pts, nor, e):
+        if np.cross(pts[1] - pts[0], pts[2] - pts[0]) @ np.sum(nor, 0) < 0: pts, nor = pts[::-1], nor[::-1]
+        for t in ((0, 1, 2), (0, 2, 3))[:len(pts) - 2]: P.append([pts[i] for i in t]); N.append([nor[i] for i in t]); E.append([e] * 3)
+    at = lambda sg, a: sg * (H - bev * (1 - I[a]))                                       # the corner with signs sg as it lies on the face of axis a
+    for a in range(3):
+        u, v = (a + 1) % 3, (a + 2) % 3
+        for s in (1., -1.):
+            q = [s * I[a] + x * I[u] + y * I[v] for x, y in ((1, 1), (-1, 1), (-1, -1), (1, -1))]; face([at(g, a) for g in q], [s * I[a]] * 4, 0.)
+            if bev:
+                for x in (1., -1.): g = [s * I[a] + x * I[u] + y * I[v] for y in (1, -1)]; face([at(g[0], a), at(g[1], a), at(g[1], u), at(g[0], u)], [s * I[a], s * I[a], x * I[u], x * I[u]], .95)
+    if bev:
+        for k in range(8): g = np.array([1. if k >> b & 1 else -1. for b in range(3)]); face([at(g, a) for a in range(3)], [g[a] * I[a] for a in range(3)], 1.)
     return Part(P, mat, N, None, E)
 def plank(w, h, d, mat, bev=.004):
     """A box whose wood grain runs along its longest side."""

@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { file: [codecs, contact, flight, net, places, referee, sim] }
+      matrix: { file: [codecs, contact, crash, flight, net, places, referee, replay, sim] }
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.commit }}" }

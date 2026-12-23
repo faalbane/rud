@@ -65,6 +65,12 @@ export function queue(b: Builder, axis: 0 | 2, line: number, from: number, full:
     while (q < 76) { const type = b.rng.weighted(b.traffic), L = VEHICLES[type].l; if (q + L > 78) break; if (b.rng.chance(full) && b.vehicles.length < FLEET) { const p = dir > 0 ? from + P - q - L / 2 : from + q + L / 2, x = axis === 0 ? p : line + lane, z = axis === 0 ? line + lane : p; if (!b.taken(x, z, 4) && !under(b, axis, line, p) && (!b.wet(x, z) || b.def.roads.some((r) => byHand(r, axis, line, from)))) push(b, { type, mode: 0, axis, dir, speed: 0, lo: 0, hi: 1, onDeck: false }, p, line + lane, 0); } q += L + b.rng.range(1.2, 3.4); }
   }
 }
+/** Two queues have met on a crossing and nobody has given way: something long across the middle, somebody in every mouth. */
+export function gridlock(b: Builder, x: number, z: number): void {
+  b.at(0, 0); if (b.vehicles.some((v) => v.mode === 0 && Math.abs(v.x - x) < 9 && Math.abs(v.z - z) < 9)) return;
+  b.car(b.rng.weighted([['tanker', 3], ['bus', 3], ['boxtruck', 1.5], ['garbage', 1]] as const), x, z, b.rng.range(0.6, 0.95) + (b.rng.chance(0.5) ? PI / 2 : 0));
+  for (const [dx, dz] of [[13, 0], [-13, 0], [0, 13], [0, -13]] as const) for (const k of [-1, 1]) if (b.rng.chance(0.8)) b.car(b.rng.weighted([['taxi', 3], ['sedan', 4], ['suv', 2], ['hatch', 2], ['sports', 0.5]] as const), x + dx + (dx ? 0 : k * 3.9), z + dz + (dx ? k * 3.9 : 0), (dx ? PI / 2 : 0) + (b.rng.chance(0.5) ? PI : 0) + b.rng.range(-0.16, 0.16));
+}
 /** An elevated road with a jam that crawls at walking pace: `n` lanes, half of them each way. */
 export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.traffic, gaps: readonly [number, number] = [2.5, 9]): void {
   for (let i = 0; i < r.lanes; i++) {
@@ -74,17 +80,19 @@ export function jam(b: Builder, r: RoadUse, lo: number, hi: number, traffic = b.
 }
 
 /** Cars at the kerb, lamps, signals, trees and the small stuff along every stretch between two blocks. `busy`: 0..1, how close to where things happen. */
-export function furnish(b: Builder, busy: (x: number, z: number) => number): void {
+export function* furnish(b: Builder, busy: (x: number, z: number) => number): Generator<void, void, void> {
   const all = streetsOf(b), g = b.grid, stretches = all.reduce((a, s) => a + (s.hi - s.lo) / P, 0), thin = Math.min(1, 165 / stretches);
   const SMALL: readonly (readonly [PropType, number])[] = [['trash', 3], ['bench', 2.4], ['meter', 3], ['mailbox', 1], ['hotdog', 1.3], ['planter', 2], ['scooter', 2.6], ['umbrella', 1.2], ['portapotty', 0.4]];
   const legend = b.def.legend;
   // what is left of the fleet decides how full the kerbs are, so that no quarter goes without
   const kerb = (letter: string, B: number) => (legend[letter]?.parked ?? 0.13) * (0.55 + 0.9 * B); let wish = 0;
   for (const s of all) for (let a = s.lo; a < s.hi - 1; a += P) for (const side of [-1, 1]) { const k = Math.round((a - (s.axis === 0 ? g.x0 : g.z0)) / P), n = side < 0 ? s.i - 1 : s.i, letter = b.letter(s.axis === 0 ? k : n, s.axis === 0 ? n : k); if (lettered(letter)) wish += 7.4 * kerb(letter, busy(s.axis === 0 ? a + P / 2 : s.line, s.axis === 0 ? s.line : a + P / 2)); }
-  const share = Math.min(1, (FLEET - b.vehicles.length) / wish); b.at(0, 0);
+  const share = Math.min(1, (FLEET - b.vehicles.length) / wish); b.at(0, 0); yield; let done = 0;
   for (const s of all) for (let a = s.lo; a < s.hi - 1; a += P) {
+    if (++done % 40 === 0) yield;
     const out = a < (s.axis === 0 ? g.x0 : g.z0) - 1 || a > (s.axis === 0 ? g.x0 + g.cols * P : g.z0 + g.rows * P) - 1; if (out) continue; const k = Math.round((a - (s.axis === 0 ? g.x0 : g.z0)) / P); b.luck(300 + s.axis * 40 + s.i, k);
-    const mid = a + P / 2, B = busy(s.axis === 0 ? mid : s.line, s.axis === 0 ? s.line : mid), put = (type: PropType, off: number, along: number, yaw: number, scale = 1) => b.prop(type, s.axis === 0 ? a + along : s.line + off, s.axis === 0 ? s.line + off : a + along, yaw, scale);
+    const mid = a + P / 2, kindAt = (n: number) => b.blocks[(s.axis === 0 ? k : n) + g.cols * (s.axis === 0 ? n : k)]; if (kindAt(s.i - 1) === 'stadium' && kindAt(s.i) === 'stadium') continue; // that is the pitch
+    const B = busy(s.axis === 0 ? mid : s.line, s.axis === 0 ? s.line : mid), put = (type: PropType, off: number, along: number, yaw: number, scale = 1) => b.prop(type, s.axis === 0 ? a + along : s.line + off, s.axis === 0 ? s.line + off : a + along, yaw, scale);
     for (const side of [-1, 1] as const) {
       const c = s.axis === 0 ? k : side < 0 ? s.i - 1 : s.i, r = s.axis === 0 ? (side < 0 ? s.i - 1 : s.i) : k, letter = b.letter(c, r); if (!lettered(letter)) continue;
       const full = kerb(letter, B) * share;
@@ -95,10 +103,9 @@ export function furnish(b: Builder, busy: (x: number, z: number) => number): voi
       const n = b.rng.chance(thin) ? b.rng.int(0, 2) + (B > 0.6 ? 1 : 0) : 0; for (let q = 0; q < n; q++) put(b.rng.weighted(SMALL), side * 12.3, b.rng.range(18, 78), s.axis === 0 ? 0 : PI / 2);
     }
   }
-  // signals where two streets cross
+  yield; // signals where two streets cross
   for (let i = 0; i <= g.cols; i++) for (let j = 0; j <= g.rows; j++) {
     const arms = [hasStreet(b, 0, j, i - 1), hasStreet(b, 0, j, i), hasStreet(b, 2, i, j - 1), hasStreet(b, 2, i, j)]; if ((!arms[0] && !arms[1]) || (!arms[2] && !arms[3])) continue; b.luck(700 + i, j); const x = g.x0 + i * P, z = g.z0 + j * P;
     if (arms.filter(Boolean).length > 2 && b.rng.chance(Math.max(thin, busy(x, z)))) { b.prop('signal', x + 11.2, z + 11.2, 0); b.prop('signal', x - 11.2, z - 11.2, PI); }
   }
 }
-export const typesOf = (...t: (readonly [VehicleType, number])[]) => t;
