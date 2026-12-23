@@ -21,7 +21,7 @@ const FRAGMENT = /* glsl */ `
 varying vec3 vW; varying float vOpen; uniform sampler2D tWave, tNoise; uniform vec4 uRing[${RINGS}]; uniform int uRings; uniform float uNow; uniform vec3 uDeep; uniform vec3 uQuay, uMurk;
 ${NOT_YET_GLSL}${FILTER_GLSL}${LAND_FIELD_GLSL}${GROUND_GLSL}${RIM_GLSL}
 void main() {
-  vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), line = beyond(p, 255.0), out_ = smoothstep(-300.0 - 600.0 * uRim.w, -20.0, line + outward(p) - max(abs(p.x), abs(p.y)));
+  vec3 E = cameraPosition - vW; float dist = length(E); vec3 V = E / dist; vec2 p = vW.xz, dx = dFdx(p), dy = dFdy(p); float t = uNow, f = max(length(dx), length(dy)), fine = min(length(dx), length(dy)); vec4 l = landAt(p); float off = -shoreOf(l), town = smoothstep(0.3, 0.7, l.b), line = beyond(p, 255.0), out_ = smoothstep(-300.0 - max(600.0 * uRim.w, 800.0 * smoothstep(120.0, 700.0, cameraPosition.y)), -20.0, line + outward(p) - max(abs(p.x), abs(p.y))); // from high up both seas are in one picture: there they need a long way to become each other
   if (line > 0.0) discard; // from the ragged line on the Earth's own sea, and its own coast
   if (notYet(p * (1.0 + 0.0011 * max(off, 0.0) * (1.0 - town)))) discard; // the open sea comes last: until then the one in the picture does better
   // slopes of the waves: swell, chop, ripples, each on its own way; the parts below a pixel are gone from the pictures and come back as roughness
@@ -43,8 +43,8 @@ void main() {
   if (town > 0.05 && off < 40.0 && off > -1.0) { vec2 g = vec2(shoreOf(landAt(p + vec2(3.0, 0.0))) - shoreOf(landAt(p - vec2(3.0, 0.0))), shoreOf(landAt(p + vec2(0.0, 3.0))) - shoreOf(landAt(p - vec2(0.0, 3.0)))) / 6.0; float to = dot(R.xz, g), h = max(off, 0.05) * R.y / max(to, 1e-3), k = town * smoothstep(0.05, 0.2, to) * smoothstep(3.5, 3.0, h) * smoothstep(40.0, 20.0, off); vec2 n = -normalize(g + 1e-5); refl = mix(refl, uQuay * 0.3183 * mix(0.45, 1.0, smoothstep(0.2, 1.2, h)) * (uSunColor * max(dot(vec3(n.x, 0.0, n.y), uSunDir), 0.0) + rudSH(vec3(n.x, 0.0, n.y))), k); }
   col = mix(col, refl, F); vec3 H = normalize(V + uSunDir); float nl = max(dot(N, uSunDir), 0.0); col += uSunColor * sun_ * nl * min(rudGgx(rough, max(dot(N, H), 0.0), nl, nv), 90.0) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
   if (out_ > 0.0) { // before it the very sum that sea is made of (space3/earth.ts), or the path of the sun would break there; the satellite picture is a fifth of its colour
-    rudGroundPx = f; vec4 there = rudGroundAt(p); vec3 g = there.rgb, day = uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0)), r = reflect(-V, vec3(0.0, 1.0, 0.0)), h = normalize(uSunDir + V); float c = max(V.y, 0.0), n = max(h.y, 1e-3), w = min(exp((1.0 - 1.0 / (n * n)) / 0.031) / (0.0974 * 4.0 * max(c, 0.10) * n * n * n * n), 40.0);
-    vec3 sea = mix(vec3(0.0089, 0.0280, 0.0396), vec3(0.0084, 0.0258, 0.0354) + 0.072 * g, uGroundK.x) * day * 0.3183 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - c, 5.0) * 0.6) + uSunColor * w * (0.02 + 0.98 * pow(1.0 - max(dot(h, V), 0.0), 5.0));
+    rudGroundPx = f; vec4 there = rudGroundAt(p); vec3 g = mix(there.rgb, vec3(0.018, 0.032, 0.040), uRim.w > 0.5 ? 0.0 : smoothstep(-60.0, 5.0, there.a)) /* land in the picture that is water here must not shimmer through */, day = uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0)), r = reflect(-V, vec3(0.0, 1.0, 0.0)), h = normalize(uSunDir + V); float c = max(V.y, 0.0), n = max(h.y, 1e-3), w = min(exp((1.0 - 1.0 / (n * n)) / 0.031) / (0.0974 * 4.0 * max(c, 0.10) * n * n * n * n), 40.0) * (0.02 + 0.98 * pow(1.0 - max(dot(h, V), 0.0), 5.0));
+    vec3 sea = mix(vec3(0.0089, 0.0280, 0.0396), vec3(0.0084, 0.0258, 0.0354) + 0.072 * g, uGroundK.x) * day * 0.3183 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - c, 5.0) * 0.6) + uSunColor * w / (1.0 + w * uSunColor.g);
     col = mix(col, uRim.w > 0.5 && there.a > 0.0 ? bare(g) * day * 0.3183 : sea, out_); } // the channel in the ice freezes over again
 
   // foam: it laps at walls, runs up beaches in lines, breaks off crests in a wind
@@ -56,7 +56,7 @@ void main() {
 
 /** Colour of deep water (linear albedo), and how fast each colour is lost in it, per metre. */
 const BODY: Record<string, readonly number[]> = {
-  sea: [0.011, 0.036, 0.050, 0.62, 0.20, 0.17], losangeles: [0.016, 0.042, 0.054, 0.70, 0.26, 0.22], newyork: [0.026, 0.044, 0.050, 1.5, 0.95, 1.0], tokyo: [0.022, 0.042, 0.048, 1.4, 0.85, 0.95], paris: [0.040, 0.050, 0.034, 1.7, 1.2, 1.6], cern: [0.020, 0.044, 0.050, 0.9, 0.40, 0.40],
+  sea: [0.011, 0.036, 0.050, 0.62, 0.20, 0.17], losangeles: [0.016, 0.042, 0.054, 0.70, 0.26, 0.22], newyork: [0.017, 0.033, 0.048, 1.5, 0.95, 1.0], tokyo: [0.022, 0.042, 0.048, 1.4, 0.85, 0.95], paris: [0.040, 0.050, 0.034, 1.7, 1.2, 1.6], cern: [0.020, 0.044, 0.050, 0.9, 0.40, 0.40],
 };
 
 export class Water {
@@ -65,15 +65,21 @@ export class Water {
   constructor(uniforms: Record<string, THREE.IUniform>) {
     const pos: number[] = [0, 0, 0], idx: number[] = [], R = (k: number) => 0.9 * (Math.exp((k / HOOPS) * Math.log(5200 / 0.9 + 1)) - 1) + k * 0.25;
     for (let k = 1; k <= HOOPS; k++) for (let i = 0; i < SPOKES; i++) { const a = ((i + (k & 1) * 0.5) / SPOKES) * 2 * Math.PI; pos.push(Math.cos(a) * R(k), 0, Math.sin(a) * R(k)); }
-    for (let i = 0; i < SPOKES; i++) { idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }
+    for (let n = 0; n < SPOKES * 2; n++) { const i = n % SPOKES; idx.push(0, 1 + ((i + 1) % SPOKES), 1 + i); for (let k = 1; k < HOOPS; k++) { const a = 1 + (k - 1) * SPOKES, b = a + SPOKES, j = (i + 1) % SPOKES; if (k & 1) idx.push(a + i, b + j, b + i + (0), a + i, a + j, b + j); else idx.push(a + i, a + j, b + i, a + j, b + j, b + i); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water';
+    this.mesh = new THREE.Mesh(g, rudMaterial({ name: 'water', vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...GROUND, ...uniforms, ...this.u }, rest: { side: THREE.DoubleSide } })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'land water'; this.mesh.onBeforeRender = (_r, _s, c) => this.sector(c as THREE.PerspectiveCamera);
   }
   place(id: string, half: number, style: number): void {
     const [r, g, b, x, y, z] = BODY[id] ?? BODY.sea; this.u.uDeep.value.set(r, g, b); this.u.uMurk.value.set(x, y, z);
     this.u.uHalf.value = half; this.u.uQuay.value.set(0.30, 0.28, 0.25).multiplyScalar(style === 1 ? 1.1 : 0.95); this.reset();
   }
   update(eye: THREE.Vector3): void { this.u.uEye.value.set(eye.x, eye.z); }
+  /** Only the spokes in view: the net lies around the camera, and its lens is a cone. Every camera that stands elsewhere (mirrors) gets all of them. The buffer goes round twice, so one stretch is enough. */
+  private sector(c: THREE.PerspectiveCamera): void {
+    const m = c.matrixWorld.elements, e = this.u.uEye.value, all = SPOKES * 3 * (2 * HOOPS - 1), g = this.mesh.geometry; g.setDrawRange(0, all); if (Math.abs(m[12] - e.x) + Math.abs(m[14] - e.y) > 0.01) return;
+    const x = -m[8], z = -m[10], flat = Math.sqrt(x * x + z * z), wide = Math.tan((c.fov * Math.PI) / 360) * Math.sqrt(1 + c.aspect * c.aspect), k = wide / Math.sqrt(1 + wide * wide) / Math.max(flat, 1e-3); if (k > 0.98) return; // steeply up or down: all round
+    const half = Math.asin(k) + (3 * Math.PI) / SPOKES, a = Math.atan2(z, x) - half, s = SPOKES / (2 * Math.PI), i0 = Math.floor((a < 0 ? a + 2 * Math.PI : a) * s) % SPOKES, n = Math.min(SPOKES, Math.ceil(2 * half * s) + 1); g.setDrawRange((i0 * all) / SPOKES, (n * all) / SPOKES);
+  }
   /** Something fell in. k 0..1.6. */
   splash(x: number, z: number, time: number, k: number): void { this.rings[this.next++ % RINGS].set(x, z, time, Math.min(k, 1.6)); this.u.uRings.value = Math.min(RINGS, this.next); }
   reset(): void { this.next = 0; this.u.uRings.value = 0; }

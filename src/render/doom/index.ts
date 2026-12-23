@@ -5,7 +5,7 @@ import type { CityLayout, DoomCause, Quality, SimEvent } from '../../types.ts';
 import type { FrameCtx, RenderModule } from '../module.ts';
 import { smoothstep, spaceReady } from '../space/util.ts';
 import { makeBits, type Bits } from './bits.ts';
-import { DOOM_SUN, Globe, moonMap, makeCore, makeUniforms, MAX_SLABS } from './globe.ts';
+import { DOOM_SUN, fetchMaps, Globe, moonMap, makeCore, makeUniforms, MAX_SLABS } from './globe.ts';
 import { makeHaze, type Haze } from './haze.ts';
 import type { Slices } from '../moon/geo.ts';
 import { makeBackdrop } from './sky.ts';
@@ -44,6 +44,7 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), ease = (a: number, b
 
 interface Move { rel: number; dir: THREE.Vector3; A: number; B: number; axis: THREE.Vector3; w: number; slow: number; seed: number; fly: number }
 
+export { fetchMaps };
 export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
   const object = new THREE.Group(), space = new THREE.Group(); object.name = 'doom'; object.visible = false; space.scale.setScalar(R); object.add(space);
   const u = makeUniforms(), extra = { ...u, uBreak: { value: 9 }, uHitT: { value: 9 } }, q = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), eul = new THREE.Euler(), m4 = new THREE.Matrix4(), hitA = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), clean = new THREE.Matrix4(), still = new THREE.PerspectiveCamera();
@@ -143,7 +144,7 @@ export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
   };
 
   return {
-    object, moon: moonMap(quality.tier === 'low' ? 2 : 8),
+    object, moon: moonMap(quality),
     preload: async () => { await pump(); await spaceReady(); if (built) silo.warm(); }, // again, in case the models came later than we did
     camera(f, cam) {
       const t = read(f); if (t < 0) return false; step(1e9); clock = t; shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t);

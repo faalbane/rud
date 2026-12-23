@@ -30,8 +30,11 @@ export interface RenderModule {
   setQuality?(q: Quality): void;
 }
 
-/** Handed to every city module when it is made. */
-export interface StageCtx { renderer: THREE.WebGLRenderer; quality: Quality; }
+/**
+ * Handed to every module when it is made. early(o): the driver may begin with the programs of these meshes. It needs seconds for some of them, so make materials first and hang them on meshes, call this, and only then ask for
+ * files, after files(): that lets modules in by turns, in the order of need. (Uniforms can be filled in later, and what the meshes are made of, too: a program depends on the source, the defines, and whether there are normals.)
+ */
+export interface StageCtx { renderer: THREE.WebGLRenderer; quality: Quality; early?(o: THREE.Object3D): void; files?(): Promise<void> }
 /**
  * A module of the city is made ONCE, at boot, for the biggest place there is: it fetches its own assets, builds its materials, and allocates its
  * buffers (limits: LIMITS in src/config.ts). load() then only writes numbers into what exists. It is a generator: every `yield` is a point where the

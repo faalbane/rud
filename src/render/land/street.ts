@@ -6,7 +6,7 @@
 import type * as THREE from 'three';
 import { rudMaterial } from '../light/index.ts';
 import { KERB } from './height.ts';
-import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
+import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, PLAIN_WILD_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 import { SPAN, TEXELS } from './tiles.ts';
 
 const VERTEX = /* glsl */ `
@@ -39,6 +39,39 @@ const FRAGMENT = /* glsl */ `
 varying vec3 vW, vN; varying vec2 vB, vK; centroid varying float vFace; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
 uniform sampler2D tGlyph, tWall; uniform highp sampler2D tFeat; uniform vec4 uTile; uniform vec4 uSite; uniform int uStyle; uniform float uHand; // 0 American, 1 European, 2 Japanese; 1 = drive on the right, -1 = left
 ${FILTER_GLSL}${MATERIAL_GLSL}${NOT_YET_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
+#ifdef PLAIN
+${PLAIN_WILD_GLSL}
+/** Mean colour of every kind of plot (0..10): material, tint. */
+const int LA[11] = int[11](M_concrete, M_grass, M_grass, M_concrete, M_concrete, M_asphaltOld, M_grass, M_granite, M_gravel, M_dirt, M_concrete);
+const vec3 TA[11] = vec3[11](vec3(0.72, 0.69, 0.66), vec3(1.04, 1.0, 0.82), vec3(0.86, 1.06, 0.84), vec3(0.62, 0.59, 0.55), vec3(0.52, 0.50, 0.47), vec3(1.0), vec3(1.0, 0.96, 0.79), vec3(0.88, 0.84, 0.78), vec3(1.05, 1.04, 1.02), vec3(1.0), vec3(0.72, 0.69, 0.66));
+/** The small edition, for as long as Direct3D's compiler needs for the other one (src/boot/warm.ts): the same plan of the ground in the same mean colours, the lines that make a street of it, sun and shadow. */
+void main() {
+  vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
+  if (notYet(P)) discard; int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = landAt(P); if (vInfo.z > 0.5) { coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
+  vec2 cs = vec2(b.x < 0.0 ? vRoad.x : vRoad.y, b.y < 0.0 ? vRoad.z : vRoad.w), hv = step(0.5, cs); float R = hv.x * hv.y * 3.0; vec2 q = a - 64.0 + 26.0 * hv + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R;
+  bool ground = kind == 9; int zone = int(vZone + 0.5); if (kd < -0.25) zone = 2; if (ground && zone == 1) zone = kd > -0.02 ? 0 : 2; if (ground && zone == 0 && max(cs.x, cs.y) > 5.5 && min(48.0 - a.x + 99.0 * (1.0 - hv.x), 48.0 - a.y + 99.0 * (1.0 - hv.y)) > 7.1) zone = 2;
+  vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0); int la = M_concrete; vec3 ta = vec3(0.80, 0.79, 0.765), pc = vec3(0.70, 0.69, 0.67); float pk = 0.0, ao = 1.0, lamp = 0.0;
+  if (zone == 0) {
+    bool inX = hv.x > 0.5 && a.x > 38.0, cross_ = inX == (hv.y > 0.5 && a.y > 38.0); vec2 u = inX ? vec2(b.x, -b.y) : b.yx, sd = inX ? vSeed.xy : vSeed.zw; float ax = 48.0 - abs(u.x), al = 48.0 - abs(u.y), s2 = fract((u.x < 0.0 ? sd.x : sd.y) * 57.31); int cls = int((inX ? cs.x : cs.y) - 0.5); vec2 fa = inX ? fw : fw.yx;
+    bool open_ = cls == 5, old = open_ || !(cls == 1 || (cls == 0 && s2 > 0.62) || (uStyle == 2 && cls != 4)); la = old ? M_asphaltOld : M_asphaltNew; ta = vec3(old ? 0.92 : 1.14); if (cls == 3) { la = M_concrete; ta = vec3(0.70, 0.69, 0.67); } if (uStyle == 1 && cls == 2) { la = M_cobble; ta = vec3(0.95, 0.96, 1.0); } if (open_ && uTile.w > 0.5) { la = M_snow; ta = vec3(0.78, 0.80, 0.84); }
+    if (!cross_) { if (cls == 1 && uStyle != 1 && al > 17.3 && ax > 3.43 && ax < 7.3) ta = mix(ta, uStyle == 0 ? vec3(1.95, 0.70, 0.60) : vec3(1.75, 0.86, 0.62), 0.80 * smoothstep(0.18, 0.60, nA.g * 0.6 + nB.r * 0.5)); // bus lane
+      vec3 k = bars(vec3(ax - (uStyle == 0 ? 0.165 : 0.0), ax - 3.43, ax - 7.38), vec3(uStyle == 0 ? 0.055 : 0.068, 0.055, 0.053), vec3(fa.x)) * dashes(vec3(u.y + 96.0), vec3(12.0, 8.0, 1.0), vec3(cls == 4 ? 3.0 : 12.0, 3.0, 1.0), vec3(fa.y)) * smoothstep(17.3, 17.32, al);
+      pk = (k.x + (cls == 4 || cls == 2 ? 0.0 : k.y + k.z) + (cls == 3 || open_ ? 0.0 : bar(al - 14.2, 1.5, fa.y) * dash(u.x + 96.0, 1.2, 0.6, fa.x) * step(ax, 9.45))) * step(float(la), 1.5); if (uStyle == 0 && k.x > k.y + k.z) pc = vec3(0.62, 0.335, 0.03); }
+    ta *= 1.0 - 0.45 * exp(-max(kd, 0.0) * 5.0);
+  } else if (zone == 2 && (kd < -4.5 || ground)) {
+    vec2 u = (P - uSite.xy) * uSite.z; float wall = 1.0; if (vInfo.w < 0.5 && min(u.x, u.y) > 0.0 && max(u.x, u.y) < 1.0) { vec4 w = textureLod(tWall, u, 0.0); lamp = w.g; wall = w.r; ao = mix(0.42, 1.0, smoothstep(0.0, 0.25, wall)); }
+    la = LA[kind]; ta = TA[kind]; if (kind == 0 && vInfo.y < 0.42) { la = M_asphaltOld; ta = vec3(1.1); }
+    if (vInfo.w > 0.5) { vec2 c = vInfo.y > 0.5 ? b : b.yx, y = vec2(kind == 6 ? 16.75 : 22.333, 33.5), p = (c + 33.5) / y; float h = h21(floor(p) + vInfo.y * 93.0); p = fract(p) * y; vec2 e = min(p, y - p); if (kind == 0 || kind == 5) { la = h < 0.34 ? M_concrete : h < 0.70 ? M_asphaltOld : h < 0.84 ? M_gravel : M_pavers; ta = h < 0.34 ? vec3(0.70, 0.685, 0.65) : h < 0.70 ? vec3(1.0) : vec3(0.98, 0.90, 0.80); if (kind == 0 && fract(h * 91.0) > 0.62 && abs(p.y - 33.5 * step(0.5, floor((c.y + 33.5) / y.y))) < 11.0) { la = M_grass; ta = vec3(1.0, 0.98, 0.85); } } ta *= (0.84 + 0.30 * h) * (1.0 - 0.45 * bar(min(e.x, e.y), 0.25, f)); } // parcels
+    else if (kind == 10 && coast > 7.5) { float h = h21(floor((P + 9.6) / vec2(32.0, 48.0)) + 11.0); if (h < 0.42) { la = M_grass; ta = vec3(1.05, 0.99, 0.79); } else if (h < 0.72) la = M_asphaltOld; } // behind the promenade
+    if (kind == 1) { float r = length(b * vec2(1.0, 1.1)); if (wall < 0.167 || min(abs(r - 23.0), abs(a.x - a.y) * 0.7071) < 1.5) { la = M_gravel; ta = wall < 0.167 ? vec3(1.1) : vec3(1.35, 1.15, 0.90); } }
+    if (kind == 2) { vec2 c = P - vGroup.xy; if (vGroup.w > vGroup.z) c = c.yx; vec2 hs = vec2(42.0, 26.0) * clamp(min(vGroup.z, vGroup.w) / 96.0, 0.42, 1.0); float el = length(c / (hs * 1.6)); if (el > 1.0) { la = M_concrete; ta = vec3(0.72); } else if (el > 0.8) { la = M_asphaltNew; ta = vec3(3.4, 0.98, 0.72); } }
+    if (ground) { vec4 t = plainWild(P, field, nA, nB, f); la = int(t.a + 0.5); ta = t.rgb; }
+  } else if (zone == 2 && uStyle != 0) { la = uStyle == 1 ? M_asphaltNew : M_pavers; ta = uStyle == 1 ? vec3(1.75, 1.72, 1.72) : vec3(0.79, 0.73, 0.67); }
+  Mat A = mat(la, P, dx, dy); Surf s = rudSurf(mix(mix(uLo[la], uHi[la], A.tone) * ta * (0.80 + 0.26 * nB.r + 0.16 * nA.g), pc, clamp(pk, 0.0, 1.0) * 0.72), normalize(normalize(vN) + vec3(-A.slope.x, 0.0, -A.slope.y))); s.rough = mix(uLay[la].z, uLay[la].w, A.tone); s.ao = ao; float wet = uAir.w * step(float(zone), 1.5);
+  if (uHurts > 0.5 && hurtEdge(P, 2) < 0.99) { vec4 d = hurtLevel(P, 2); s.albedo = mix(mix(s.albedo, vec3(0.33, 0.31, 0.27), 0.8 * smoothstep(0.04, 0.62, d.g)), vec3(0.03, 0.028, 0.026), 0.95 * smoothstep(0.05, 0.98, d.r)); }
+  s.albedo *= mix(1.0, 0.52, wet); s.rough = mix(s.rough, 0.3 * s.rough + 0.05, wet); s.emit = s.albedo * vec3(1.0, 0.70, 0.40) * (1.6 * uAir.z * lamp); gl_FragColor = vec4(rudShade(s, vW), 1.0 - 0.3333 * smoothstep(0.3, 0.7, wet));
+}
+#else
 /** Yards and car parks are mended in rectangles. x: this one is newer, y: distance to its edge, metres. */
 vec2 relaid(vec2 b, vec2 z, float seed, float share) { vec2 q = (b + 48.0) / z, id = floor(q), e = (0.5 - abs(q - id - 0.5)) * z; float n = step(1.0 - share, h21(id + seed * 71.0)); return vec2(n, min(e.x, e.y)); }
 /** Sign n of the lettering atlas at uv 0..1 (x to the right, y down), w = width of a pixel in uv. */
@@ -227,6 +260,7 @@ void main() {
     else if (kind != 9) { vec2 o = (b.yx + 48.0 + 12.0 * sg) / 48.0, r = 48.0 - a - 9.0; vec2 dice = fract((floor(o) + 2.0 * sg) * vec2(0.618, 0.755) + vInfo.y * vec2(17.0, 29.0)); o = (fract(o) - 0.5) * 48.0; o = 1.0 + (o * o + r * r) / mix(71.0, 45.0, high); o = 0.6 / (o * sqrt(o)); g = dot(o * vec2(has), step(dice, vec2(lit(P, nB)))); }
     s.emit += s.albedo * vec3(1.0, 0.70, 0.40) * 1.6 * uAir.z * g * (1.0 - 0.40 * high); } // from the air a town at dusk is points and soft lines
   gl_FragColor = vec4(rudShade(s, vW), 1.0 - mirror);
-}`;
+}
+#endif`;
 
-export const streetMaterial = (uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial => rudMaterial({ name: 'street', vertex: VERTEX, fragment: FRAGMENT, uniforms, defines: { ...layerDefines(), FLAMES: '' } });
+export const streetMaterial = (uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial => rudMaterial({ name: 'street', vertex: VERTEX, fragment: FRAGMENT, uniforms, defines: { ...layerDefines(), FLAMES: '' }, plain: true });

@@ -22,8 +22,8 @@ vec3 rudSky(vec3 d) {
 /** Aerial perspective: what is far away takes on the colour of the sky behind it. density 1 = the light preset's own haze. Beyond the town a map is folded up, every metre there stands for eight: so haze thickens with distance. This is the air of the town alone; everybody but the Earth itself calls rudFog(). */
 vec3 rudHaze(vec3 color, vec3 wp, vec3 cam, float density) {
   vec3 v = wp - cam; float dist = length(v); vec3 d = v / max(dist, 1e-3); float a = d.y / uAir.y;
-  float od = uAir.x * density * exp(-max(cam.y, 0.0) / uAir.y) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a) * (1.0 + dist * 2.5e-4), f = 1.0 - exp(-max(od, 0.0));
-  return mix(color, rudSky(normalize(vec3(d.x, max(d.y, 0.0), d.z))) * mix(0.55, 1.0, exp(min(d.y, 0.0) * 4.0)), clamp(f, 0.0, 1.0));
+  float od = uAir.x * density * exp(-max(cam.y, 0.0) / uAir.y) * (abs(a * dist) < 1e-3 ? dist : (1.0 - exp(-a * dist)) / a) * (1.0 + dist * 2.5e-4), f = 1.0 - exp(-max(od, 0.0)), flat_ = exp(min(d.y, 0.0) * 4.0); vec3 s = rudSky(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
+  return mix(color, mix(vec3(dot(s, vec3(0.3, 0.5, 0.2))), s, 0.5 + 0.5 * flat_) * mix(0.55, 1.0, flat_), clamp(f * mix(0.6, 1.0, flat_), 0.0, 1.0)); // looking down there is less of it and it is paler: a blue veil over grass and roofs is teal
 }
 /** The same, and while the ship falls out of space also the air of the whole Earth between it and the ground (uVeil: light added, share swallowed; filled by the space package, zero at all other times). */
 vec3 rudFog(vec3 color, vec3 wp, vec3 cam, float density) { vec3 c = rudHaze(color, wp, cam, density); float far_ = clamp(length(wp - cam) * 0.002 - 0.1, 0.0, 1.0); return c * (1.0 - uVeil.a * far_) + uVeil.rgb * far_; }
