@@ -54,7 +54,11 @@ void main() {
     vec3 X = normalize(vec3(V.z, 0.0, -V.x) + vec3(1e-5, 0.0, 0.0)), U = cross(V, X); float a = fract((atan(V.x, V.z) - 2.0 * atan(T1.y, T1.w)) / 6.2831853) * 8.0, el = degrees(asin(clamp(V.y, -1.0, 1.0))); int row = el < 12.0 ? 0 : el < 37.0 ? 1 : el < 65.0 ? 2 : 3; float er = radians(row == 0 ? 0.0 : row == 1 ? 24.0 : row == 2 ? 50.0 : 80.0);
     int q = int(position.y + 0.5) + (position.x > 0.5 && position.y > 0.5 ? 1 : 0); vec2 o = vec2(q == 1 || q == 2 ? 1.0 : -1.0, q > 1 ? 1.0 : -1.0), h = vec2(im.x, im.y * cos(er) + im.x * sin(er)) * (32.0 / 30.0) * T0.w;
     vW = c + X * o.x * h.x + U * o.y * h.y; vec2 at = vec2(1024 + (sp & 1) * 512, (sp >> 1) * 256 + row * 64) + vec2(o.x * 0.5 + 0.5, 0.5 - o.y * 0.5) * 64.0; vU = vec4(at.x + 64.0 * float(int(a) & 7), at.y, 0.60 + 0.38 * o.y, k); vV = vec4(at.x + 64.0 * float((int(a) + 1) & 7), at.y, smoothstep(0.25, 0.75, fract(a)), 1.0);
-    vN = normalize(X * o.x * 0.95 + U * o.y * 0.55 + V * 0.55 + vec3(0.0, 0.35, 0.0)); vC = vec4(1.0, 1.0, 1.0, 0.62); vM = vec4(0.0, 99.0, sp == 7 ? ${K.bloom}.0 : ${K.leaf}.0, 5.0); vW.xz += g.xz * smoothstep(-1.0, 1.0, o.y) * T0.w; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return;
+    vN = normalize(X * o.x * 0.95 + U * o.y * 0.55 + V * 0.55 + vec3(0.0, 0.35, 0.0)); vC = vec4(1.0, 1.0, 1.0, 0.62); vM = vec4(0.0, 99.0, sp == 7 ? ${K.bloom}.0 : ${K.leaf}.0, 5.0); vW.xz += g.xz * smoothstep(-1.0, 1.0, o.y) * T0.w; vL = vec3(o, h.x); vO = V;
+#ifdef DEPTH
+    vW -= V * h.x * 0.8; // the shadow comes from the far side of the crown: from its middle a flat picture would shade one half of itself, along a straight line
+#endif
+    gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return;
   }
 #endif
   int ti = int(aPart.x & 65535u) * 64 + int(position.x + 0.5); uvec4 tr = texelFetch(tTri, ivec2(ti & 1023, ti >> 10), 0); int vi = int(aPart.y >> 8) + int(position.y < 0.5 ? tr.x : position.y < 1.5 ? tr.y : tr.z); uvec4 v = texelFetch(tVert, ivec2(vi & 1023, vi >> 10), 0);
@@ -137,12 +141,12 @@ float spots(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3.0 - 2.0 * f); ve
 `;
 
 const SOLID_FRAGMENT = /* glsl */ `${COMMON}
-precision mediump sampler2DArray; uniform sampler2DArray tSurf; uniform float uSig[6]; uniform float uTime;
+precision mediump sampler2DArray; uniform sampler2DArray tSurf; uniform float uSig[6]; uniform float uTime, uName;
 float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
 void main() {
   vec3 N = normalize(vN), c, base = vC.rgb; float layer = vM.y, rough = vC.a, metal = vM.x, wear = vM.w; vec2 uv, gx, gy; vec3 dx = dFdx(vL), dy = dFdy(vL), an = abs(vO); if (KIND(${K.tint})) base *= vT.rgb;
   if (vV.w < 0.002) { uv = vU.xy; gx = dFdx(uv); gy = dFdy(uv); } else if (an.x > an.y && an.x > an.z) { uv = vec2(vL.z, -vL.y); gx = vec2(dx.z, -dx.y); gy = vec2(dy.z, -dy.y); } else if (an.y > an.z) { uv = vL.zx; gx = dx.zx; gy = dy.zx; } else { uv = vec2(vL.x, -vL.y); gx = vec2(dx.x, -dx.y); gy = vec2(dy.x, -dy.y); }
-  if (layer < 7.5) uv += vT.w * 3.7 * step(0.002, vV.w); c = textureGrad(tSurf, vec3(uv, layer), gx, gy).rgb; float lum = dot(c, vec3(0.3, 0.5, 0.2)), px = length(dx) + length(dy);
+  if (layer < 7.5) uv += vT.w * 3.7 * step(0.002, vV.w); else if (layer < 8.5 && uv.x > 0.5 && uv.x < 0.793 && uv.y > 0.336 && uv.y < 0.494) uv.y += uName; c = textureGrad(tSurf, vec3(uv, layer), gx, gy).rgb; float lum = dot(c, vec3(0.3, 0.5, 0.2)), px = length(dx) + length(dy);
   vec3 al = base * c * 2.0; if (layer > 7.5) al = c * base; else { float k = wear * smoothstep(0.045, 0.13, c.r - c.b); al = mix(al, c, k); rough = mix(rough, 0.92, k); metal *= 1.0 - k;
     float e = smoothstep(0.80, 1.0, vV.y + (lum - 0.5) * 1.6) * min(wear * 1.4, 1.0) * clamp(1.6 - px * 60.0, 0.0, 1.0); al = mix(al, vec3(0.27, 0.26, 0.25), e * 0.8); rough = mix(rough, 0.45, e); } // where hands and shoes pass, the paint is gone
   float relief = layer < 0.5 ? 0.0004 : layer < 1.5 ? 0.0012 : layer < 2.5 ? 0.0003 : layer < 3.5 ? 0.004 : layer < 4.5 ? 0.003 : layer < 5.5 ? 0.004 : layer < 6.5 ? 0.030 : layer < 7.5 ? 0.030 : 0.0; relief *= clamp(1.5 - px * 14.0, 0.0, 1.0);
@@ -164,7 +168,7 @@ void main() {
 const LEAF_FRAGMENT = /* glsl */ `${COMMON}${LEAF_ALPHA}
 uniform float uTime;
 void main() {
-  vec3 N = normalize(vN), V = normalize(cameraPosition - vW); float a = 1.0; vec4 t = vec4(1.0); Surf s;
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), at = vW; float a = 1.0; vec4 t = vec4(1.0); Surf s;
   if (KIND(${K.wire})) { s = rudSurf(vec3(0.03), N); s.rough = 0.6; a = vU.w; }
   else if (KIND(${K.glass})) { s = rudSurf(vec3(0.02, 0.026, 0.026), faceforward(N, -V, N)); s.rough = 0.05; s.coat = 0.0; float f = pow(1.0 - abs(dot(N, V)), 5.0); a = 0.20 + 0.75 * f; }
   else if (KIND(${K.mesh})) { vec2 q = vU.xy * 2.0, gx = dFdx(q) * 256.0, gy = dFdy(q) * 256.0; float l = clamp(0.25 * log2(max(dot(gx, gx), 1e-7) * max(dot(gy, gy), 1e-7)), 0.0, 5.0); t = textureLod(tLeaf, (vec2(256.0, 768.0) + clamp(fract(q), 0.004, 0.996) * 256.0) / vec2(2048.0, 1024.0), min(l, 4.0) - leafLess()); a = l > 2.0 ? mix(t.a, 0.24, clamp(l - 2.0, 0.0, 1.0)) : t.a; s = rudSurf(t.rgb, faceforward(N, -V, N)); s.rough = 0.45; s.metal = 0.5; }
@@ -173,15 +177,16 @@ void main() {
     float thread = 0.6 * spots(g) + 0.4 * spots(g * vec2(2.7, 2.3) + 5.0), thick = rain ? 0.86 * sqrt(max(1.0 - dot(e, e), 0.0)) : (1.0 - e.x * e.x) * (0.62 + 0.75 * vL.z) * smoothstep(0.0, 0.22, vL.z);
     a = smoothstep(0.34, 0.62, thick * (0.18 + 1.25 * thread)) * vU.w; s = rudSurf(vec3(0.70, 0.75, 0.78) * (0.70 + 0.45 * thread), N); s.rough = 0.35; if (dot(N, uSunDir) < 0.0) s.normal = -N; }
   else {
-    float lit = dot(N, uSunDir); vec3 al; t = card(); a = vU.w;
-    if (vM.w > 4.0) { vec4 w = leafAt(vV.xy, vV.xy, 3.0); vec3 c = mix(t.rgb * t.a, w.rgb * w.a, vV.z); t.a = mix(t.a, w.a, vV.z); t.rgb = c / max(t.a, 1e-3); } // a picture: two neighbouring sides, blended
+    float lit = dot(N, uSunDir); vec3 al; t = card(); a = vU.w; bool pic = vM.w > 4.0;
+    if (pic) { vec4 w = leafAt(vV.xy, vV.xy, 3.0); vec3 c = mix(t.rgb * t.a, w.rgb * w.a, vV.z); t.a = mix(t.a, w.a, vV.z); t.rgb = c / max(t.a, 1e-3); at += vO * vL.z * 0.8 * sqrt(max(0.0, 1.0 - dot(vL.xy, vL.xy))); } // a picture: two neighbouring sides, blended
     else a *= smoothstep(0.22, 0.34, abs(dot(normalize(cross(dFdx(vW), dFdy(vW))), V))); // a card seen from the side is only a bundle of lines: leave it out
     a *= edge(t.a); al = t.rgb * vT.rgb; s = rudSurf(al, N); s.rough = 0.8; s.ao = 0.70 + 1.05 * vU.z;
-    if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.95, 1.0, 0.45); } else s.albedo = al * vec3(0.60, 0.68, 0.90); s.normal = normalize(s.normal + vec3(0.0, 0.3, 0.0)); } // light comes through a leaf warmer and greener than it goes back, and the sky from both sides
+    if (pic) s.albedo = al * (KIND(${K.bloom}) ? vec3(1.0) : mix(vec3(0.80, 0.86, 0.42), vec3(0.52, 0.59, 0.78), smoothstep(0.0, 0.5, lit))); // a whole crown lets no light through, only its rim glows
+    else if (KIND(${K.leaf})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.95, 1.0, 0.45); } else s.albedo = al * vec3(0.60, 0.68, 0.90); s.normal = normalize(s.normal + vec3(0.0, 0.3, 0.0)); } // light comes through a leaf warmer and greener than it goes back, and the sky from both sides
     else if (KIND(${K.bloom})) { if (lit < 0.0) { s.normal = -N; s.albedo = al * vec3(0.85, 0.66, 0.68); s.rough = 0.9; } }
     else if (KIND(${K.fly})) { if (!gl_FrontFacing) s.normal = -N; }
   }
-  if (a < mix(0.04, 0.5, uHard)) discard; gl_FragColor = vec4(rudShade(s, vW), a);
+  if (a < mix(0.04, 0.5, uHard)) discard; gl_FragColor = vec4(rudShade(s, at), a);
 }`;
 const DEPTH_FRAGMENT = /* glsl */ `${COMMON}${LEAF_ALPHA}
 void main() { if (vM.y > 90.0) { if (KIND(${K.wire}) || KIND(${K.glass}) || KIND(${K.water}) || KIND(${K.fly})) discard; if (KIND(${K.mesh})) { vec2 q = abs(fract(vec2(vU.x + vU.y, vU.x - vU.y) * 10.0) - 0.5); if (max(q.x, q.y) < 0.40) discard; } else { if (card().a * vU.w < 0.45) discard; } } gl_FragColor = vec4(1.0); }`;

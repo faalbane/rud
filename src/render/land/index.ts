@@ -5,6 +5,7 @@ import { COVER, type PlaceLayout, type Quality, type SimEvent } from '../../type
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { GROW, grow } from './grow.ts';
+import { coverOf } from './height.ts';
 import { Hurt } from './hurt.ts';
 import { type GroundMaps, loadMaps } from './maps.ts';
 import { Site } from './site.ts';
@@ -35,8 +36,8 @@ export async function createLand(c: StageCtx): Promise<PlaceModule> {
   return {
     object,
     *load(l: PlaceLayout) {
-      const f = l.land, w = [0, 0, 0, 0, 0, 0, 0]; hurt.reset(); uStyle.value = styleOf(l); uHand.value = l.def.traffic.left ? -1 : 1; uLand.value.set(1 / (f.n * f.cell), DRY[l.def.id] ?? 0, CITY.includes(l.def.id) ? 0 : 1, SEASIDE.includes(l.def.id) ? 1 : 0);
-      for (let j = 0; j < f.n; j++) { for (let i = 0; i < f.n; i++) { const k = i + f.n * j, o = k * 4, v = f.cover[k]; land[o] = f.shore[k] + 128; land[o + 1] = f.height[k]; w.fill(0); let seaside = v; if (COVER[v] === 'sea') { let best = 1e9; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const I = i + a, J = j + b; if (I < 0 || J < 0 || I >= f.n || J >= f.n) continue; const n = f.cover[I + f.n * J], d = a * a + b * b; if (COVER[n] !== 'sea' && d < best) { best = d; seaside = n; } } if (best > 1e8) seaside = 5; } // under water: what the nearest shore is made of
+      const f = l.land, own = coverOf(l), w = [0, 0, 0, 0, 0, 0, 0]; hurt.reset(); uStyle.value = styleOf(l); uHand.value = l.def.traffic.left ? -1 : 1; uLand.value.set(1 / (f.n * f.cell), DRY[l.def.id] ?? 0, CITY.includes(l.def.id) ? 0 : 1, SEASIDE.includes(l.def.id) ? 1 : 0);
+      for (let j = 0; j < f.n; j++) { for (let i = 0; i < f.n; i++) { const k = i + f.n * j, o = k * 4, v = own[k]; land[o] = f.shore[k] + 128; land[o + 1] = f.height[k]; w.fill(0); let seaside = v; if (COVER[v] === 'sea') { let best = 1e9; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const I = i + a, J = j + b; if (I < 0 || J < 0 || I >= f.n || J >= f.n) continue; const n = own[I + f.n * J], d = a * a + b * b; if (COVER[n] !== 'sea' && d < best) { best = d; seaside = n; } } if (best > 1e8) seaside = 5; } // under water: what the nearest shore is made of
         w[seaside] = 255; land[o + 2] = w[1]; land[o + 3] = 255; cover[o] = w[2]; cover[o + 1] = w[3]; cover[o + 2] = w[4]; cover[o + 3] = w[5]; } if (j % 24 === 23) yield; }
       tLand.needsUpdate = tCover.needsUpdate = true; yield;
       yield* tiles.load(l, (x, z) => heightAt(f, x, z), (x, z) => shoreAt(f, x, z)); yield* site.load(l); yield* terrain.load(l); const H = landHalf(f) - 0.5; if (l.def.n >= 240) terrain.uRim.value.set(H - 690, H - 340, H - 50, 1); else terrain.uRim.value.set(H - 330, H - 50, H - 50, 0); uTile.value.w = l.def.id === 'ice' ? 1 : 0; water.place(l.def.id, H, uStyle.value); water.mesh.visible = terrain.wet;

@@ -66,9 +66,19 @@ export class Plots {
 /** Decks of bridges whose top lies as high as the street (y = 0). They reach a few metres onto the land at both ends: middle and half sizes. */
 export const lowDecks = (l: PlaceLayout): { x: number; z: number; w: number; d: number }[] => l.structures.filter((s) => s.style === 'deck' && Math.abs(s.y + s.ny * s.sy) < 0.3).map((s) => ({ x: s.x, z: s.z, w: (s.nx * s.sx) / 2, d: (s.nz * s.sz) / 2 }));
 
+/** Within m metres of a runway? Grass is all that may grow there. */
+export const airfield = (l: PlaceLayout, x: number, z: number, m: number): boolean => l.roads.some((r) => { const a = r.axis === 0 ? x : z; return r.kind === 'runway' && Math.abs((r.axis === 0 ? z : x) - r.line) < r.width / 2 + m && a > r.lo - m && a < r.hi + m; });
+const grown = new WeakMap<PlaceLayout, Uint8Array>();
+/** The cover of the land as it is drawn. On the open squares inside the plan nobody lives, whatever the map of the land says: gardens without houses give the game away. So there is a meadow, with a wood in it here and there. */
+export function coverOf(l: PlaceLayout): Uint8Array {
+  let out = grown.get(l); if (out) return out; const f = l.land, g = l.grid, m = (f.n - 1) / 2, GRASS = COVER.indexOf('grass'), TREES = COVER.indexOf('trees'); out = f.cover.slice();
+  const open = (x: number, z: number): boolean => l.def.blocks[Math.floor((z - g.z0) / g.pitch)]?.[Math.floor((x - g.x0) / g.pitch)] === '.', soft = (u: number, v: number): number => { const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; return (hash(i, j + 41) * (1 - a) + hash(i + 1, j + 41) * a) * (1 - b) + (hash(i, j + 42) * (1 - a) + hash(i + 1, j + 42) * a) * b; };
+  for (let k = 0; k < out.length; k++) { if (out[k] !== TOWN) continue; const x = ((k % f.n) - m) * f.cell, z = (Math.floor(k / f.n) - m) * f.cell; if (x < g.x0 || z < g.z0 || x > g.x0 + g.cols * g.pitch || z > g.z0 + g.rows * g.pitch) continue; if (open(x, z) || open(x - 25, z) || open(x + 25, z) || open(x, z - 25) || open(x, z + 25)) out[k] = soft(x / 70, z / 70) > 0.54 && !airfield(l, x, z, 95) ? TREES : GRASS; }
+  grown.set(l, out); return out;
+}
 /** Share of town in the cover around a point, 0..1, without steps. */
 function townAt(l: PlaceLayout, x: number, z: number): number {
-  const f = l.land, m = f.n - 1, u = Math.min(m - 1e-4, Math.max(0, x / f.cell + m / 2)), v = Math.min(m - 1e-4, Math.max(0, z / f.cell + m / 2)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + f.n * j, t = (n: number) => (f.cover[n] === TOWN ? 1 : 0);
+  const f = l.land, own = coverOf(l), m = f.n - 1, u = Math.min(m - 1e-4, Math.max(0, x / f.cell + m / 2)), v = Math.min(m - 1e-4, Math.max(0, z / f.cell + m / 2)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + f.n * j, t = (n: number) => (own[n] === TOWN ? 1 : 0);
   return (t(k) * (1 - a) + t(k + 1) * a) * (1 - b) + (t(k + f.n) * (1 - a) + t(k + f.n + 1) * a) * b;
 }
 /** Open ground, away from the squares of the town. The last 16 m of natural land slope down into the water (y = -3) and on below it. */
