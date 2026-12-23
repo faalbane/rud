@@ -1,7 +1,7 @@
-/** What the rest of the game needs to light a guest correctly up here: key light by position, and something for its hull to reflect. */
+/** What the rest of the game needs to light a guest correctly up here: key light by position. */
 import * as THREE from 'three';
 import type { LunarLayout } from '../../types.ts';
-import { EARTH_DIR, EARTHSHINE, PALETTE, smooth, SUN_AZ, SUN_POWER, SUN_WHITE, sunTan } from './common.ts';
+import { EARTHSHINE, PALETTE, smooth, SUN_AZ, SUN_POWER, SUN_WHITE, sunTan } from './common.ts';
 
 export interface MoonSun {
   /** Direction TOWARDS the key light, its linear colour and intensity (three DirectionalLight units). Sun by day, the glow of the city by night. */
@@ -25,13 +25,4 @@ export function makeSun(L: LunarLayout, shadowAt: (x: number, z: number) => numb
       this.sky.copy(EARTHSHINE).multiplyScalar(0.5); this.ground.setRGB(0.36, 0.34, 0.31).multiplyScalar(seen).lerp(night, (1 - seen) * 0.6 * gone); this.ambient = 0.30 + 0.34 * seen + 0.5 * gone; return this;
     },
   };
-}
-
-/** Reflections for the ship: bright regolith below by day, neon horizon by night. night: 0 or 1. */
-export function makeMoonEnv(r: THREE.WebGLRenderer, night: number): THREE.Texture {
-  const s = new THREE.Scene(), m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uE: { value: EARTH_DIR }, uS: { value: new THREE.Vector3(SUN_AZ.x, 0.34, SUN_AZ.y).normalize() }, uN: { value: night } }, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `varying vec3 vD; uniform vec3 uE, uS; uniform float uN; float sq(float x) { return x * x; } void main() { vec3 d = normalize(vD); float g = smoothstep(0.02, -0.10, d.y), back = max(dot(d.xz / max(length(d.xz), 1e-4), -normalize(uS.xz)), 0.0); vec3 day = vec3(0.46, 0.44, 0.40) * g * (0.65 + 0.55 * back) + vec3(0.002) + vec3(1.0, 0.96, 0.9) * 60.0 * smoothstep(0.990, 0.998, dot(d, uS));
-      float a = atan(d.x, d.z), bands = 0.5 + 0.5 * sin(a * 5.0 + sin(a * 2.0) * 2.0), town = exp(-sq((d.y - 0.04) / 0.13)); vec3 night = mix(vec3(0.05, 0.95, 0.82), vec3(1.0, 0.1, 0.52), bands) * town * (0.35 + 0.6 * pow(0.5 + 0.5 * sin(a * 23.0), 4.0)) + vec3(0.02, 0.10, 0.11) * g + vec3(0.66, 0.46, 1.0) * 5.0 * smoothstep(0.93, 1.0, dot(d, normalize(vec3(0.2, 0.0, -1.0))));
-      vec3 c = mix(day, night, uN); float e = dot(d, uE); c += vec3(0.30, 0.55, 1.0) * smoothstep(0.985, 0.992, e) * 2.2 + vec3(0.05, 0.09, 0.2) * smoothstep(0.7, 1.0, e); gl_FragColor = vec4(c, 1.0); }` });
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), m)); const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, 0.01, 0.1, 100).texture; p.dispose(); m.dispose(); return t;
 }
