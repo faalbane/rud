@@ -34,6 +34,8 @@ let twin: Twin | null = null;
 export const engage = (t: Twin | null): void => { twin = t; };
 /** Who counts at the moment, and how he has done, for the curious: pictures of crashes, those that had to wait, ms for a step, what has happened. */
 export const twinned = () => (twin ? { ...twin.state, diary: [...twin.diary] } : null);
+/** The same as a line of the performance report. */
+export function counted(): string { const t = twin?.state; return !t?.shown ? `by the page${t ? `, the worker is ${t.is}` : ''}` : `by a worker, ${t.cost.toFixed(1)} ms a step of the last crash, ${t.late} of ${t.shown} pictures had to wait; a step of the dive ${t.here.toFixed(2)} ms here, ${t.there.toFixed(2)} there`; }
 /** Somebody may come down there. */
 export const expect = (place: number): void => twin?.prepare(place);
 /** Run as many fixed steps as `seconds` allow. `read` supplies live input every INPUT_EVERY steps. real: a picture of the live loop, so many seconds after the last one, may leave the counting to the worker; whoever steps by hand counts here. */

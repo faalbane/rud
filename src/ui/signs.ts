@@ -1,6 +1,6 @@
 /**
  * Signs over the globe. The flight line in the middle stays free: the place you are heading for speaks at its left (name, one dry line, what it is insured for), money at its right (messages.ts).
- * The ring ship and the Moon always say what they are good for, in the picture or at its edge. Other places say name and price where there is room; what lies outside the picture is an arrow
+ * The ring ship and the Moon always say what they are good for, beside the thing itself or at the edge of the picture; upright always at the edge, with a line to it while it is in the picture, so the words stand still while the world rushes. Other places say name and price where there is room; what lies outside the picture is an arrow
  * at its edge with a name and the way there, red if the fuel does not reach. With an empty tank the callout belongs to the place where the ship comes down, with the seconds left,
  * and whatever cannot be reached any more keeps quiet.
  */
@@ -18,9 +18,11 @@ const METAL = ['#d08a4e', '#cfd8e3', GOLD] as const;
 /** Places that talk besides the big one, in the picture and at its edge. */
 const MOST = 4, ARROWS = 2;
 /** Where an arrow looks for room, in steps of its own height along the edge. The ring ship and the Moon find some wherever it is. */
-const NEAR = [0, 1, -1, 2, -2, 3], FAR = [0, 1, -1, 2, -2, 3, -3, -4, -5, -6, -7];
+const NEAR = [0, 1, -1, 2, -2, 3], FAR = [0, 1, -1, 1.5, 2, 2.5, -2, 3, 4, 4.5, 5, -3, -4, -5, -6, -7];
 /** How near the ring ship has to be before it says how to dock, m, and how slow, m/s (DOCK.SPEED in the simulation, with some room). */
 const DOCKING = 5_000, SLOW = 1_250;
+/** Degrees off the nose from which on nobody is flying at it: then its words may stand at the edge. */
+const ASIDE = 11;
 const DARK = 'rgba(3,11,28,.5)';
 
 /** Three dots: which medals of this place are yours. */
@@ -36,21 +38,21 @@ interface Words { name: string; sub: string; style: SlamStyle; info?: AtlasEntry
 const downIn = (f: HudFrame): number => { const g = f.sim.globe; return g ? ((g.range * Math.PI) / 180) * (GLOBE.R + g.height * 0.6) / Math.max(200, f.sim.rocket.speed) : 0; };
 
 export class Signs {
-  private big: Big | null = null; /** Opacity of every sign by place (ring ship -1, Moon -2), so that nothing pops. */ private seen = new Map<number, number>(); private away = Infinity; private shut = 0; /** From the ship to where it is going, on the screen. */ private line = { x: 0, y: 0, w: 0, h: 0 };
-  reset(): void { this.big = null; this.seen.clear(); this.away = Infinity; this.shut = 0; }
+  private big: Big | null = null; /** Opacity of every sign by place (ring ship -1, Moon -2), so that nothing pops. */ private seen = new Map<number, number>(); private away = Infinity; private shut = 0; /** How many steps from where it belongs the arrow of a place found room last: it stays there. */ private step = new Map<number, number>(); /** From the ship to where it is going, on the screen. */ private line = { x: 0, y: 0, w: 0, h: 0 };
+  reset(): void { this.big = null; this.seen.clear(); this.step.clear(); this.away = Infinity; this.shut = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'lock') this.big = { place: e.place, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; }
 
-  draw(c: Ctx, st: Stage, f: HudFrame, a: number, /** Our own ship: nothing may lie on it. */ ship: Ship, /** Upright, the upper corners are taken: left edge and lower edge of the little globe, lower edge of the figures. */ corner: Corner | null = null, /** The same as a, for all but the place one is heading for. */ rest = a): void {
+  draw(c: Ctx, st: Stage, f: HudFrame, a: number, /** Our own ship. What it covers is taken already. */ ship: Ship, /** Upright, the upper corners are taken: left edge and lower edge of the little globe, lower edge of the figures. */ corner: Corner | null = null, /** The same as a, for all but the three that matter: the place one is heading for, the ring ship and the Moon. */ rest = a): void {
     if (Math.max(a, rest) <= 0.01) return; const { now, dt } = st, g = f.sim.globe, pins = f.pins, fall = pins.find((p) => p.kind === 'fall'), to = fall ? fall.place : (g?.lock?.place ?? 0), id = (p: PinView) => (p.kind === 'place' ? p.place : p.kind === 'ring' ? -1 : -2), fade = (k: number, on: boolean) => { const v = clamp((this.seen.get(k) ?? 0) + (on ? dt * 5 : -1)); this.seen.set(k, v); return Math.max(0.12, v); }, all = c.globalAlpha; c.save(); c.globalAlpha = all * a;
     if (to && this.big?.place !== to) {
       const b = this.big; if (!b || !fall || b.place < 240) this.big = { place: to, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; // joined in the middle of it
       else if (b.next !== to) { b.next = to; b.since = now; } else if (now - b.since! > 0.3) b.place = to; // coasts pass quickly under the end of a fall: the words change, the sign stays
     }
     if (this.big && !to) { this.big.gone ||= now; if (now - this.big.gone > 0.3) this.big = null; } else if (this.big) this.big.gone = 0;
-    st.take(ship.x - ship.r, ship.y - ship.r, ship.r * 2, ship.r * 2); st.take(ship.x - ship.r * 0.5, ship.y - ship.r * 1.75, ship.r, ship.r * 3.5); /* and it is longer than wide */ const lane = (st.tall ? 2.6 : 3) * st.q, line = this.line, docked = f.sim.docked; line.x = st.W / 2 - lane; line.y = st.H * 0.14; line.w = lane * 2; line.h = st.H * 0.42; if (!docked) st.taken.push(line); // no words on the flight line; with ten tanks on the nose the Moon is where the line leads, so its words may
+    const lane = (st.tall ? 2.6 : 3) * st.q, line = this.line, docked = f.sim.docked; line.x = st.W / 2 - lane; line.y = st.H * 0.14; line.w = lane * 2; line.h = st.H * 0.42; if (!docked) st.taken.push(line); // no words on the flight line; with ten tanks on the nose the Moon is where the line leads, so its words may
     const up = docked && st.tall && pins.some((p) => p.kind === 'moon' && p.visible); if (up && this.big) this.big.at = now; /* upright there is room for one big sign only: with ten tanks and the Moon ahead it is the Moon's */
-    const big = up ? null : this.big, mine = fall ?? pins.find((p) => p.kind === 'place' && p.place === big?.place), out = (p: PinView) => !!g?.falling && p.km > g.range * 111.2; if (big && a > 0.01) this.chosen(c, st, f, big, mine, ship, corner); if (rest <= 0.01) { st.taken.splice(st.taken.indexOf(line), 1); c.restore(); return; } c.globalAlpha = all * rest;
-    for (const p of pins) if (p.kind === 'ring' || p.kind === 'moon') { if (out(p)) continue; const k = fade(id(p), true); c.save(); c.globalAlpha *= k; if (p.kind === 'ring') this.ring(c, st, f, p, corner); else this.moon(c, st, f, p, corner); c.restore(); } if (docked) st.taken.push(line);
+    const big = up ? null : this.big, mine = fall ?? pins.find((p) => p.kind === 'place' && p.place === big?.place), out = (p: PinView) => !!g?.falling && p.km > g.range * 111.2; if (big && a > 0.01) this.chosen(c, st, f, big, mine, ship, corner);
+    for (const p of pins) if (p.kind === 'ring' || p.kind === 'moon') { if (out(p)) continue; const k = fade(id(p), true); c.save(); c.globalAlpha *= k; if (p.kind === 'ring') this.ring(c, st, f, p, corner); else this.moon(c, st, f, p, corner); c.restore(); } if (docked) st.taken.push(line); if (rest <= 0.01) { st.taken.splice(st.taken.indexOf(line), 1); c.restore(); return; } c.globalAlpha = all * rest;
     let told = 0, arrows = 0; const others = pins.filter((p) => p.kind === 'place' && p !== mine && !out(p));
     for (const p of others.filter((p) => p.visible || p.limb).sort((p, q) => p.angle - q.angle)) { const room = told < MOST && this.small(c, st, f, p, this.seen.get(id(p)) ?? 0); if (room) told++; else if (p.visible) this.dot(c, st, p); fade(id(p), room); }
     for (const p of others.filter((p) => !p.visible && !p.limb).sort((p, q) => Math.abs(p.bearing) - Math.abs(q.bearing))) { if (arrows >= ARROWS) break; c.save(); c.globalAlpha *= fade(id(p) + 100, true) * 0.9; if (this.arrow(c, st, p, this.words(p), corner)) arrows++; c.restore(); }
@@ -63,7 +65,7 @@ export class Signs {
     const inside = !!pin && (pin.visible || pin.limb), px = inside ? pin.x : W / 2, py = inside ? pin.y : H * 0.44, reach = !fall && lock?.reach !== false, way = g?.falling ? `DOWN IN ${Math.ceil(downIn(f))} s` : `${commas(Math.round((pin?.km ?? 0) / 50) * 50)} km`, ways = cash * (g?.falling ? 1.15 : 0.82), lw = slamWidth(way, { weight: 700 }) * ways + cash * 0.75, worth = fall ? '' : insured(info.worth), vw = slamWidth(worth) * cash, r = cash * 0.19, dots = fall ? -cash * 1.25 : r * 7.8, nw = slamWidth(name) * z, sum = lw + vw + cash * 0.5 + dots, /* our own hull is in front of it */ hidden = inside && Math.abs(px - ship.x) < ship.r * 0.36 && py > ship.y - ship.r * 1.9;
     c.font = `500 ${line}px ${SANS}`; const says = wrap(c, info.hint, Math.max(nw * 1.05, Math.min(room, 24 * q))), w = Math.max(nw, sum, ...says.map((l) => c.measureText(l).width)), under = line * (0.5 + 1.22 * says.length) + cash * 1.35;
     // Its right end stays at the left of the flight line and of the place itself, a little above it; it follows slowly, so the eye can read while the world turns.
-    const tx = Math.max(st.ml + w, Math.min(px, W / 2) - lane), over = px < tx + lane * 0.5, top = (corner ? corner.left : st.mt) + z * 0.9, ty = big && tall ? top : clamp(over ? py - 3 * q - under : py - (tall ? 2.6 : 3.4) * q, top, Math.max(top, H * 0.56));
+    const tx = Math.max(st.ml + w, Math.min(px, W / 2) - lane), over = px < tx + lane * 0.5, top = (corner ? corner.left + 1.6 * q : st.mt) + z * 0.95, ty = big && tall ? top : clamp(over ? py - 3 * q - under : py - (tall ? 2.6 : 3.4) * q, top, Math.max(top, H * 0.56));
     if (b.fresh || Number.isNaN(b.x)) { b.x = tx; b.y = ty; b.fresh = false; } else { const k = Math.min(1, dt * 5); b.x += (tx - b.x) * k; b.y += (ty - b.y) * k; }
     const inn = easeOut(age / 0.22), out = b.gone ? 1 - clamp((now - b.gone) / 0.25) : 1, x = b.x, y = b.y, t1 = smooth((age - 0.16) / 0.2), tint = reach ? GOLD : RED; c.save(); c.globalAlpha *= out;
     // Underline and a line to the place, where a ring closes on it once and stays.
@@ -89,21 +91,22 @@ export class Signs {
     for (const [px, y, align] of spots) { const x = align === 'center' ? clamp(px, 7 + w / 2, st.W - 7 - w / 2) : px, x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2; if (x0 < 6 || x0 + w > st.W - 6 || y < st.mt * 0.5 || y + h > st.H - st.mb * 0.5 || !st.free(x0 - 5, y - 3, w + 10, h + 6)) continue; slam(c, st.dpr, o.name, x, y + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, x, y + z + s * 0.82, s, o.style, { weight: 700, align }); st.take(x0 - 5, y - 3, w + 10, h + 6); return true; }
     return false;
   }
-  /** Can the thing itself be seen? What stands on the flight line can: only words keep off it. */
-  private clear(st: Stage, p: PinView): boolean { const { q, taken: t } = st, i = t.indexOf(this.line); if (i >= 0) t.splice(i, 1); const ok = p.visible && st.free(p.x - q, p.y - q, 2 * q, 2 * q); if (i >= 0) t.push(this.line); return ok; }
+  /** Can the thing itself be seen, m up and down from its middle? What stands on the flight line can: only words keep off it. */
+  private clear(st: Stage, p: PinView, m: number): boolean { const { taken: t } = st, i = t.indexOf(this.line); if (i >= 0) t.splice(i, 1); const ok = p.visible && st.free(p.x - 1, p.y - m, 2, m * 2); if (i >= 0) t.push(this.line); return ok; }
   /** Where words beside it start: g away from its middle, and outside of the flight line if it stands on that. */
   private beside(p: PinView, g: number, side: 1 | -1): number { const { x, w } = this.line, on = p.x > x && p.x < x + w; return side > 0 ? Math.max(p.x + g, on ? x + w + 6 : 0) : Math.min(p.x - g, on ? x - 6 : 1e9); }
   /** The Endurable: brackets round the real thing, and how to get on board once it is near. */
   private ring(c: Ctx, st: Stage, f: HudFrame, p: PinView, corner: Corner | null): void {
     const { H, q } = st, o = this.words(p), d = (p.km * 1000) / GLOBE.REAL, r = f.sim.rocket, z = Math.max(15, 3 * q), closer = d < this.away; this.away = d; if (d < DOCKING && p.angle < 40 && closer && (r.burning || r.speed > SLOW)) { o.sub = 'LET GO AND IT DOCKS'; o.style = 'gold'; }
-    if (!this.clear(st, p)) { this.arrow(c, st, p, o, corner); return; } const b = clamp((STACK.RADIUS * 1.3 * H * f.camera.projectionMatrix.elements[5] * 0.5) / Math.max(1, d), 1.7 * q, H * 0.4), g = b + 1.1 * q; if (b < H * 0.3) { c.beginPath(); corners(c, p.x, p.y, b, b * 0.34); cased(c, ICE, 2, DARK); }
-    st.take(p.x - b, p.y - b, b * 2, b * 2); const h = z * 1.8, R = this.beside(p, g, 1), L = this.beside(p, g, -1); this.pair(c, st, o, z, [[R, p.y - h / 2, 'left'], [L, p.y - h / 2, 'right'], [p.x, p.y + g, 'center'], [p.x, p.y - g - h, 'center'], [R, p.y + b * 0.5, 'left'], [L, p.y + b * 0.5, 'right']]);
+    if (!this.clear(st, p, q)) { this.arrow(c, st, p, o, corner); return; } const b = clamp((STACK.RADIUS * 1.3 * H * f.camera.projectionMatrix.elements[5] * 0.5) / Math.max(1, d), 1.7 * q, H * 0.4), g = b + 1.1 * q; if (b < H * 0.3) { c.beginPath(); corners(c, p.x, p.y, b, b * 0.34); cased(c, ICE, 2, DARK); }
+    st.take(p.x - b, p.y - b, b * 2, b * 2); const h = z * 1.8, R = this.beside(p, g, 1), L = this.beside(p, g, -1), aside = p.angle > ASIDE, tie = b * 1.25; if (st.tall && aside && this.arrow(c, st, p, o, corner, false, tie)) return; if (!this.pair(c, st, o, z, [[R, p.y - h / 2, 'left'], [L, p.y - h / 2, 'right'], [p.x, p.y + g, 'center'], [p.x, p.y - g - h, 'center'], [R, p.y + b * 0.5, 'left'], [L, p.y + b * 0.5, 'right']]) && aside) this.arrow(c, st, p, o, corner, false, tie);
   }
   /** The Moon. With ten tanks on the nose it says what to do, and a circle closes while it is being done. */
   private moon(c: Ctx, st: Stage, f: HudFrame, p: PinView, corner: Corner | null): void {
     const { q } = st, { sim } = f, o = this.words(p), z = Math.max(15, 3 * q), go = sim.docked, on = go && p.angle < 11, big = z * (go ? (st.tall ? 1.45 : 1.3) : 1), low = (corner ? corner.left : st.mt) + q; if (go) { o.sub = on ? (sim.rocket.burning ? 'KEEP BURNING' : 'NOW BURN') : 'POINT AT IT AND BURN'; o.style = 'gold'; }
-    if (!this.clear(st, p)) { this.arrow(c, st, p, o, corner, go); return; } const r = (go ? 4.4 : 2.6) * q, g = r + 1.2 * q, h = big * 1.8; this.shut += (clamp(sim.tli) - this.shut) * Math.min(1, st.dt * 12); c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); cased(c, on ? GOLD : ICE, go ? 2.4 : 1.6, DARK);
-    if (this.shut > 0.01) { c.beginPath(); c.arc(p.x, p.y, r + 1.1 * q, -TAU / 4, -TAU / 4 + TAU * this.shut); cased(c, GOLD, 1.1 * q, DARK); } st.take(p.x - r, p.y - r, r * 2, r * 2); this.pair(c, st, o, big, [[go ? p.x + g : this.beside(p, g, 1), Math.max(p.y - h / 2, st.mt * 0.55), 'left'], [go ? p.x - g : this.beside(p, g, -1), p.y - h / 2, 'right'], [p.x, p.y + g, 'center'], [p.x, p.y - g - h, 'center'], [p.x, Math.max(p.y + g, low), 'center'], [st.W / 2, Math.max(p.y + g, corner ? corner.y + 2.4 * q : low), 'center']]);
+    const r = (go ? 4.4 : 2.6) * q; if (!this.clear(st, p, go ? q : r * 0.8)) { this.arrow(c, st, p, o, corner, go); return; } const g = r + 1.2 * q, h = big * 1.8; this.shut += (clamp(sim.tli) - this.shut) * Math.min(1, st.dt * 12); c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); cased(c, on ? GOLD : ICE, go ? 2.4 : 1.6, DARK);
+    if (this.shut > 0.01) { c.beginPath(); c.arc(p.x, p.y, r + 1.1 * q, -TAU / 4, -TAU / 4 + TAU * this.shut); cased(c, GOLD, 1.1 * q, DARK); } st.take(p.x - r, p.y - r, r * 2, r * 2); const aside = !go && p.angle > ASIDE; if (st.tall && aside && this.arrow(c, st, p, o, corner, false, r)) return; const below = Math.max(p.y + g, low), under: [number, number, 'center'][] = [[p.x, below, 'center'], [st.W / 2, Math.max(p.y + g, corner ? corner.y + 2.4 * q : low), 'center']]; if (go && st.tall && this.pair(c, st, o, big, under)) return; /* upright always under it: beside it there is room only now and then */
+    if (!this.pair(c, st, o, big, [[go ? p.x + g : this.beside(p, g, 1), Math.max(p.y - h / 2, st.mt * 0.55), 'left'], [go ? p.x - g : this.beside(p, g, -1), p.y - h / 2, 'right'], [p.x, p.y + g, 'center'], [p.x, p.y - g - h, 'center'], ...under]) && aside) this.arrow(c, st, p, o, corner, false, r);
   }
   /** Name and price: on a thin mast, or beside the dot where the mast would run into something. Beyond the horizon: name and distance, on the edge of the world. False if there is no room at all. */
   private small(c: Ctx, st: Stage, f: HudFrame, p: PinView, was: number): boolean {
@@ -114,13 +117,15 @@ export class Signs {
     slam(c, dpr, o.name, x, top + z * 0.8, z, 'sign', { weight: 700, align: 'center' }); const y2 = top + z + s * 0.76; slam(c, dpr, o.sub, x - (sw + dots) / 2, y2, s, p.limb ? (far ? 'alarm' : 'sign') : 'cash', { weight: wt }); if (dots) medalDots(c, x - (sw + dots) / 2 + sw + z * 0.3, y2 - s * 0.33, z * 0.115, prefs.medal(p.place)); c.restore(); return true;
   }
   private dot(c: Ctx, st: Stage, p: PinView): void { const r = Math.max(3.4, st.q * 0.52); c.beginPath(); c.arc(p.x, p.y, r + 1.4, 0, TAU); c.fillStyle = DARK; c.fill(); c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); c.fillStyle = '#ff4f2b'; c.fill(); c.lineWidth = 1.7; c.strokeStyle = '#fff'; c.stroke(); }
-  /** Beside you, behind you, or above: which way to turn, what is there, and how far. Moves up or down along the edge until it finds room. */
-  private arrow(c: Ctx, st: Stage, p: PinView, o: Words, corner: Corner | null, loud = false): boolean {
-    const { W, H, q } = st, r = (loud ? 1.9 : 1.25) * q + 2, z = Math.max(14, (p.kind === 'place' ? 2.4 : 2.8) * q) * (loud && p.kind === 'moon' ? 1.35 : 1), edge = Math.abs(Math.cos(p.dir)) < 0.3, left = p.x < W / 2, s = Math.max(12.5, z * 0.72), w = Math.max(slamWidth(o.name, { weight: 700 }) * z, slamWidth(o.sub, { weight: 700 }) * s), h = z + s * 1.1, box = edge ? w : r * 2.6 + w, tall = edge ? r * 2.4 + h : Math.max(h, r * 2); if (p.kind === 'place') o.style = 'sign';
-    for (const n of p.kind === 'place' ? NEAR : FAR) {
-      const x = edge ? clamp(p.x + n * w * 1.1, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2) : left ? st.ml * 0.55 + r : W - st.mr * 0.55 - r, y = edge ? (p.y < H / 2 ? (corner ? corner.left + r : st.mt * 0.7 + r) : H - st.mb * 0.7 - r) : p.y + n * tall * 1.12, x0 = edge ? x - w / 2 : left ? x - r : x + r - box, y0 = edge ? (p.y < H / 2 ? y - r : y + r - tall) : y - tall / 2; if (y0 < st.mt * 0.5 || y0 + tall > H - st.mb * 0.5 || !st.free(x0 - 4, y0 - 3, box + 8, tall + 6)) continue;
-      st.take(x0 - 4, y0 - 3, box + 8, tall + 6); pointer(c, x, y, r, p.dir, loud ? GOLD : p.kind === 'place' ? '#fff' : ICE);
-      const align = edge ? 'center' as const : left ? 'left' as const : 'right' as const, tx = edge ? x : left ? x + r * 1.6 : x - r * 1.6, ty = edge ? (p.y < H / 2 ? y + r * 1.4 : y - r * 1.4 - h) : y - h / 2; slam(c, st.dpr, o.name, tx, ty + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, tx, ty + z + s * 0.82, s, o.style, { weight: 700, align }); return true;
+  /** Beside you, behind you, or above: which way to turn, what is there, and how far. Moves up or down along the edge until it finds room. With `tie` the thing is in the picture, that large: a line leads to it instead. */
+  private arrow(c: Ctx, st: Stage, p: PinView, o: Words, corner: Corner | null, loud = false, tie = 0): boolean {
+    const { W, H, q } = st, place = p.kind === 'place', id = place ? p.place : p.kind === 'ring' ? -1 : -2, r = (loud ? 1.9 : 1.25) * q + 2, z = Math.max(14, (place ? 2.4 : 2.8) * q) * (loud && p.kind === 'moon' ? 1.35 : 1), up = Math.abs(Math.cos(p.dir)) < 0.3, edge = up && !tie && (place || !st.tall), left = place ? p.x < W / 2 : p.bearing < 0, s = Math.max(12.5, z * 0.72), w = Math.max(slamWidth(o.name, { weight: 700 }) * z, slamWidth(o.sub, { weight: 700 }) * s), h = z + s * 1.1, box = edge || tie ? w : r * 2.6 + w, tall = edge ? r * 2.4 + h : Math.max(h, r * 2); if (place) o.style = 'sign';
+    const home = edge ? p.y : up ? H * (st.tall ? 0.42 : 0.33) : p.y + (st.tall && !place ? H * 0.09 : 0) /* below the figures of the count, above the ship */, list = place ? NEAR : FAR, last = this.step.get(id) ?? 0;
+    for (let i = -1; i < list.length; i++) {
+      const n = i < 0 ? last : list[i], x = edge ? clamp(p.x + n * w * 1.1, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2) : left ? st.ml * 0.55 + r : W - st.mr * 0.55 - r, y = edge ? (p.y < H / 2 ? (corner ? corner.left + r + 4 : st.mt * 0.7 + r) : H - st.mb * 0.7 - r) : home + n * tall * 1.12, x0 = edge ? x - w / 2 : left ? x - r : x + r - box, y0 = edge ? (p.y < H / 2 ? y - r : y + r - tall) : y - tall / 2; if (y0 < st.mt * 0.5 || y0 + tall > H - st.mb * 0.5 || !st.free(x0 - 4, y0 - 3, box + 8, tall + 6)) continue;
+      this.step.set(id, n); st.take(x0 - 4, y0 - 3, box + 8, tall + 6); const colour = loud ? GOLD : place ? '#fff' : ICE;
+      if (tie) { const ax = clamp(p.x, x0 + 4, x0 + box - 4), ay = p.y < y ? y0 - 1 : y0 + tall + 2, dx = p.x - ax, dy = p.y - ay, l = Math.hypot(dx, dy) || 1; if (l > tie + q) { c.beginPath(); c.moveTo(ax, ay); c.lineTo(p.x - (dx / l) * tie, p.y - (dy / l) * tie); cased(c, colour, 1.4, DARK); } } else pointer(c, x, y, r, p.dir, colour);
+      const align = edge ? 'center' as const : left ? 'left' as const : 'right' as const, tx = edge ? x : tie ? (left ? x0 : x0 + box) : left ? x + r * 1.6 : x - r * 1.6, ty = edge ? (p.y < H / 2 ? y + r * 1.4 : y - r * 1.4 - h) : y - h / 2; slam(c, st.dpr, o.name, tx, ty + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, tx, ty + z + s * 0.82, s, o.style, { weight: 700, align }); return true;
     }
     return false;
   }

@@ -64,7 +64,7 @@ export class Flags {
       l.shown += (l.value - l.shown) * Math.min(1, dt * 9); if (l.value - l.shown < Math.max(1, l.value * 1e-3)) l.shown = l.value;
       const newest = l.tour && l === L[0], big = newest ? 1.55 : l.hero || l.value > 2e7 ? 1.18 : l.value < 3e4 && !l.again ? 0.86 : 1, nw = this.title(l), note = newest ? l.note : '';
       l.k = k; l.nsz = Math.min(18.5 * k * big, (W - 40) / nw); l.vs = 25 * k * big; if (l.worth !== l.value) { l.worth = l.value; l.mw = slamWidth(money(l.value), TAB); } l.tw = Math.max(nw * l.nsz, l.mw * l.vs); const bh = l.nsz + l.vs * 1.02 + (note ? 19 * k : 0), gap = 8 * k;
-      if (l.docked) { const out = l === L[0] ? clamp((l.life + 0.35 - (now - l.touched)) / 0.35) : 0; l.alpha = out ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) l.alpha = 0; if (out) { st.take(l.bx - 4, l.top - 3, l.tw + 9, bh + 7); n++; } continue; }
+      if (l.docked) { const out = l === L[0] ? clamp((1.9 - (now - l.born)) / 0.35) /* the camera has long moved on */ : 0; l.alpha = out ? l.alpha + (out - l.alpha) * Math.min(1, dt * 14) : l.alpha * Math.exp(-dt * 16); if (l.alpha < 0.02) l.alpha = 0; if (out) { st.take(l.bx - 4, l.top - 3, l.tw + 9, bh + 7); n++; } continue; }
       for (let i = 0; i < 3; i++) l.pos[i] += (l.to[i] - l.pos[i]) * Math.min(1, dt * 8);
       const seen = st.project(l.pos[0], l.pos[1], l.pos[2]), ax = st.x, ground = Math.min(st.y, H + 10), rim = l.tour ? 0.02 : 0.06; let ay = ground, roof = st.mt; for (const t of solid) if (ax > t.x && ax < t.x + t.w) { if (t.y < H * 0.4) roof = Math.max(roof, t.y + t.h); else if (ay > t.y) ay = t.y; }
       let want = n < max && seen && ax > W * rim && ax < W * (1 - rim) && st.y > st.mt && st.y < H * 1.2;
