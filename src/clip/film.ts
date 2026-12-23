@@ -120,7 +120,7 @@ export class Film {
   // ───────────── the camera ─────────────
   /** The shot for this frame, or null to leave it to the live camera. `step` is fractional, `dt` seconds of the audience. */
   frame(sim: SimView, step: number, dt: number, probe: Probe, street: Street, haze: Haze, aspect: number): Shot | null {
-    let i = this.now; const C = this.cuts, R = this.rig; this.fresh = false; this.wide = aspect; if (sim.phase === 'settled' || sim.doom) { this.take = null; return null; }
+    let i = this.now; const C = this.cuts, R = this.rig; this.fresh = false; this.wide = aspect; if (sim.doom) { this.take = null; return null; } if (sim.phase === 'settled') return this.take ? R : null; // over: hold the last picture until the round or the total begins
     if (i < 0 || step < C[i].from || step >= C[i].to) { i = C.findIndex((c) => step >= c.from && step < c.to); if (i < 0 && this.clip && this.now >= 0) i = this.now; /* between two cuts of a clip: hold until the jump */ if (i !== this.now || i < 0) { this.fresh = i >= 0 ? this.take !== null || C[i].kinds[0] !== 'live' || this.clip : this.take !== null; this.now = i; this.take = null; this.redone = 0; this.rest = 0.4; if (i >= 0 && C[i].kinds[0] !== 'live') this.compose(C[i], sim, step, probe, street, haze, aspect); } }
     const T = this.take; if (i < 0 || !T) return null; this.t += dt; T.at(step, sim, this.s); if (this.fresh) R.look.copy(this.s); else R.look.lerp(this.s, 1 - Math.exp(-T.chase * dt)); T.place(step, sim, this.t, R.p); this.set(T, dt);
     // Something moved into the picture: look for a better place, but not every other frame, and not for the last two of a cut.
