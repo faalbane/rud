@@ -3,7 +3,8 @@
  * afterwards. Explosions are in blasts.ts, the building blocks in kit.ts, the particle systems in cloud.ts (flip-book sprites), streaks.ts, debris.ts and shock.ts.
  */
 import * as THREE from 'three';
-import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle } from '../../types.ts';
+import { GRAVITY } from '../../config.ts';
+import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle, StructureDef } from '../../types.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
 import { makeBlasts } from './blasts.ts';
@@ -12,7 +13,8 @@ import { ANGLE, BRICK, LUMP, ROD, SHEET, SLAB, SPLINTER, TUFT } from './debris.t
 import { E, makeKit, type Emitter, type Flash, type RGB, rnd, SOIL, SOOT, STEAM, STREET, TAU, TIER } from './kit.ts';
 import { BLAST, LAMPS } from './lamps.ts';
 import { loadSheets } from './sheets.ts';
-import { EMBER, SPARK } from './streaks.ts';
+import { ENAMEL, Signs } from './signs.ts';
+import { EMBER, GLINT, SPARK } from './streaks.ts';
 
 /** What post.ts reads: a refracting front. strength 0 = slot unused. */
 export interface Wave { x: number; y: number; z: number; radius: number; width: number; strength: number }
@@ -32,12 +34,13 @@ const RUBBLE: Record<Material, readonly number[]> = { steel: [SHEET, SHEET, ANGL
 const POWDER: Partial<Record<Material, RGB>> = { concrete: [0.55, 0.51, 0.46], brick: [0.46, 0.30, 0.23], asphalt: [0.26, 0.25, 0.24], dough: [0.66, 0.48, 0.30], wood: [0.42, 0.33, 0.24] };
 const hexTint = (c: number): RGB => { const l = (v: number): number => (v / 255) ** 2.2; return [l((c >> 16) & 255), l((c >> 8) & 255), l(c & 255)]; };
 
-export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
+export async function createFx({ renderer, quality, early }: StageCtx & { early?(o: THREE.Object3D): void }): Promise<Fx3> {
   const kit = makeKit(quality), blasts = makeBlasts(kit), { S, K, D, W, ground, flashes, emitters, waves, queue, recent, eye, st, light, jolt, front, emitter, tint, fireball, puff, billow, glow, sparks, glitter, embers, rubble, panes, papers, skirt, burn, kindle, detonate, spray, drops, grit } = kit;
-  const sheets = await loadSheets(renderer, quality.tier === 'low'); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n);
-  const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group);
+  const signs = new Signs(quality.tier === 'low' ? 32 : 56);
+  const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
+  const sheets = await loadSheets(renderer, quality.tier === 'low'); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
   const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(24), last = new THREE.Vector3(), rush = new THREE.Vector3(), v3 = new THREE.Vector3();
-  let layout: PlaceLayout | null = null, lastBig = -9, fires = 0, wakeAcc = 0, warm = false; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
+  let layout: PlaceLayout | null = null, lastBig = -9, fires = 0, wakeAcc = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
   const dustOf = (s: number): RGB => { const S0 = layout?.structures[s]; if (!S0) return STREET; const t = S0.tint, p = POWDER[S0.mat] ?? STREET; return [p[0] * 0.8 + t[0] * 0.14, p[1] * 0.8 + t[1] * 0.13, p[2] * 0.8 + t[2] * 0.12]; };
@@ -77,13 +80,14 @@ export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
         if (e.surface === 'water') { blasts.splash(x, z, 1.7 * s); detonate(x, y + 4, z, s * 0.5, vx * k * 0.5, 14, vz * k * 0.5, { ring: 0 }); break; }
         const soil = e.surface === 'ground' ? SOIL : STREET, wall = e.surface === 'building'; detonate(x, y, z, s, vx * k, Math.max(-8, vy * k * 0.3), vz * k, { sparks: 1.6, front: 1.4, ring: 1.2, dirt: STREET });
         for (let i = st.low ? 1 : 3; i > 0; i--) { const t = i / 3; fireball(x, y + 2, z, (vx * k * 2 + rnd(-10, 10)) * t, rnd(2, 12), (vz * k * 2 + rnd(-10, 10)) * t, rnd(11, 16) * s, rnd(2.8, 4), 1.05, rnd(0, 0.1), 1.6); } // the tongue that goes on where the ship cannot
-        kit.spikes(wall ? 6 : 10, x, y, z, 150, 2.4 * s, 3.4, wall ? STREET : soil, 0.15, 1.3, vx * k * 0.6, vz * k * 0.6); rubble(150, x, y + 4, z, vx * 0.14, 20, vz * 0.14, 38, 0.2, 2, [SHEET, ANGLE, SHEET, LUMP, SLAB, LUMP], [0.42, 0.41, 0.40], 7 * s); panes(90, x, y + 6, z, vx * 0.1, 18, vz * 0.1, 36, 0.04, 0.9, 6); grit(260, x, y + 1, z, vx * 0.004, 0.8, vz * 0.004, 0.7, 95, 3.4, [0.12, 0.10, 0.08], 0.18);
+        kit.spikes(wall ? 5 : 9, x, y, z, 52 * s, 3.4 * s, 3.4, wall ? STREET : soil, 0.15, 1.2, (vx / v) * 0.6, (vz / v) * 0.6, 0.8); rubble(150, x, y + 4, z, vx * 0.14, 20, vz * 0.14, 38, 0.2, 2, [SHEET, ANGLE, SHEET, LUMP, SLAB, LUMP], [0.42, 0.41, 0.40], 7 * s); panes(90, x, y + 6, z, vx * 0.1, 18, vz * 0.1, 36, 0.04, 0.9, 6); grit(260, x, y + 1, z, vx * 0.004, 0.8, vz * 0.004, 0.7, 95, 3.4, [0.12, 0.10, 0.08], 0.18);
         blasts.windows(layout, x, z, 170, 36, 420); burn(x, Math.max(ground.land(x, z), Math.min(y, ground.top(x, z))), z, 6 * s); kindle(x, y, z, 70, 3, 3); break; }
       case 'boom': {
         lastBig = st.time; const [x, y, z] = e.pos, s = Math.min(1.5, 0.8 + 0.45 * e.power), g = ground.top(x, z); S.sweep(x, y, z, 90 * s, 85); detonate(x, y, z, s, 0, 12, 0, { heat: 1.2, life: 4.4, rise: 1.3, ring: 1.4, trail: 1.5, front: 0 });
-        glow(LOOK.flare, x, y, z, 120 * s, 170 * s, 0.14, 26, 30, 40); light(x, y + 14, z, 160000 * s, 0.4, 0.75, 0.85, 1.1, 1.4, 14); front(x, y, z, 340 * s, 560, 270, 0.9, 1.1, 3, [0.8, 0.9, 1.1]); front(x, y, z, 220 * s, 330, 200, 0, 0.7, 1.4, [1, 0.6, 0.3], 0.1); kit.wave(x, y, z, 380, 0.9, 1); jolt(x, y, z, 1, 420, 1);
-        kit.spikes(8, x, y, z, 210, 2.4 * s, 3, STREET, 0.1, 1.4); if (y - g < 26) skirt(x, z, 14 * s, 11, 105, 7, 19, 4, STREET, 0.8); burn(x, g, z, 5 * s); kindle(x, y, z, 90, 3, 3); blasts.windows(layout, x, z, 240, 44, 480); break; }
-      case 'explosion': blasts.explode(layout, e, lastBig); break;
+        glow(LOOK.flare, x, y, z, 120 * s, 170 * s, 0.14, 26, 30, 40); light(x, y + 14, z, 48000 * s, 0.3, 0.75, 0.85, 1.1, 1.4, 14); front(x, y, z, 340 * s, 560, 270, 0.9, 1.1, 3, [0.8, 0.9, 1.1]); front(x, y, z, 220 * s, 330, 200, 0, 0.7, 1.4, [1, 0.6, 0.3], 0.1); kit.wave(x, y, z, 380, 0.9, 1); jolt(x, y, z, 1, 420, 1);
+        kit.spikes(8, x, y, z, 74 * s, 3.6 * s, 3, STREET, 0.1, 1.4, 0, 0, 1); if (y - g < 26) skirt(x, z, 14 * s, 11, 105, 7, 19, 4, STREET, 0.8); burn(x, g, z, 5 * s); kindle(x, y, z, 90, 3, 3); blasts.windows(layout, x, z, 240, 44, 480); break; }
+      case 'explosion': { blasts.explode(layout, e, lastBig); const [x, , z] = e.pos, S0 = chains.find((c) => Math.abs(c.x - x) < 1 && Math.abs(c.z - z) < 1); // what hangs on the same pipe: you can see it coming
+        for (const c of S0?.explosive?.lights ?? []) { const T = layout?.structures[c.id]; if (!T) continue; const t = Math.max(0.3, c.after); emitter(E.Fuse, x, ground.land(x, z) + 0.3, z, (T.x - x) / t, 0, (T.z - z) / t, 1, t); } break; }
       case 'orbitalHit': { const v = f.sim.orbital?.[e.id]?.vel; if (v) { const l = Math.hypot(v[0], v[1], v[2]) + 1e-3; blasts.incoming[0] = v[0] / l; blasts.incoming[1] = v[1] / l; blasts.incoming[2] = v[2] / l; } break; }
       case 'satellite': blasts.knock(e, 16); break; case 'airborne': blasts.knock(e, layout?.airborne[e.id]?.r ?? 8); break;
       case 'cell': batch.push(e); break;
@@ -113,6 +117,7 @@ export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
       case 'mach': { const r = f.sim.rocket.pos; front(r[0], r[1], r[2], 46, 120, 60, 1.1, 0); kit.wave(r[0], r[1], r[2], 200, 0.4, 0.5); jolt(r[0], r[1], r[2], 0.3, 120); break; }
       case 'splash': blasts.splash(e.pos[0], e.pos[2], Math.min(2, 0.35 + e.strength)); break;
       case 'firework': { const m = emitter(E.Shell, ...e.pos, ...e.vel, 1, e.fuse); m.r = e.hue; break; }
+      case 'pickup': { if (e.space) break; const [x, y, z] = e.pos, c = ENAMEL[e.type], big = e.pos[1] > 300 ? 5 : 1, C: RGB = [2 + c[0] * 26, 2 + c[1] * 26, 2 + c[2] * 26]; spray(GLINT, 90, x, y, z, 0, 0.1, 0, 1, 8 * big, 34 * big, 0.6, 1.5, 0.12 * big, 0.03, GRAVITY * 0.6, 0.8, C, [9, 9, 9], 0, 4 * big); spray(SPARK, 60, x, y, z, 0, 0, 0, 1, 14 * big, 40 * big, 0.3, 0.8, 0.10 * big, 0.06, 6, 1.6, C, C, 0, 4 * big); light(x, y, z, 5000 * big * big, 0.35, c[0], c[1], c[2], 1.6, 4 * big); break; }
       case 'silo': if (e.state === 'launch') { const [x, , z] = e.pos; skirt(x, z, 6, 9, 46, 8, 24, 9, STEAM, 0.95); } break;
       case 'arrive': { for (const p of [last]) p.set(0, 0, 0); warm = false; break; } // a new frame of reference: yesterday's camera speed means nothing in it
     }
@@ -135,7 +140,10 @@ export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
         if (m.acc <= 0) { m.acc = 1.8 / n; const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * s * 0.75; flame(m.x + Math.cos(a) * r, m.y - 0.2, m.z + Math.sin(a) * r, rnd(1.4, 2.4) * (0.5 + s * 0.06) * k + 0.4); }
         if (m.acc2 <= 0) { m.acc2 = 0.55 / Math.max(0.35, S.room); smoke(m.x + rnd(-0.5, 0.5) * s, m.y + 3, m.z + rnd(-0.5, 0.5) * s, 1.2 + s * 0.16, rnd(6, 9)); } break; }
       case E.Trail: { const k = m.age / m.life; m.vy -= 14 * dt; m.vx *= 1 - 0.25 * dt; m.vz *= 1 - 0.25 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; if (st.air && m.y < ground.land(m.x, m.z) + 0.4) { sparks(16, m.x, m.y + 0.3, m.z, 0, 0.6, 0, 0.8, 16, 0.9, 0.07); if (Math.random() < 0.35) burn(m.x, ground.land(m.x, m.z), m.z, s * 0.9); m.kind = E.Off; break; }
-        S.spot(LOOK.glow, m.x, m.y, m.z, s * 2.2, 9 * (1 - k * 0.6), 3.6 * (1 - k * 0.7), 0.9); m.acc += dt * Math.max(8, Math.hypot(m.vx, m.vy, m.vz) / (s * 1.7)); while (m.acc > 1) { m.acc -= 1; const b = Math.random() * dt, p = puff(m.x - m.vx * b, m.y - m.vy * b, m.z - m.vz * b, m.vx * 0.12, 0.6, m.vz * 0.12, s * 0.55, s * rnd(1.8, 2.5), rnd(1.6, 2.8), SOOT, 0.85, 0, 0.4); if (p) { p.fadeIn = 0.02; p.drag = 2; } } break; }
+        const v = Math.hypot(m.vx, m.vy, m.vz) + 1e-3, X = m.vx / v, Y = m.vy / v, Z = m.vz / v, step = s * 2.5; m.acc += v * dt; m.acc2 += dt * 34 * (1 - k); // one unbroken line of smoke, burning where it is youngest
+        while (m.acc > step) { m.acc -= step; const p = puff(m.x - X * m.acc, m.y - Y * m.acc, m.z - Z * m.acc, m.vx * 0.04, 0.5, m.vz * 0.04, s * 1.6, s * 2.5, rnd(1.3, 2) * (1.15 - 0.5 * k), SOOT, 0.88, 0, 0.6); if (!p) continue; p.slim = 0.40; p.ax = X; p.ay = Y; p.az = Z; p.f0 = 0.22; p.f1 = 0.9; p.fadeIn = 0.02; p.fadeOut = 0.3; p.drag = 1.5; p.wind = 0.5; p.heat = 1 - k; p.cool = 5; }
+        while (m.acc2 > 1) { m.acc2 -= 1; K.add(SPARK, m.x, m.y, m.z, m.vx * 0.75 + rnd(-4, 4), m.vy * 0.75 + rnd(-4, 4), m.vz * 0.75 + rnd(-4, 4), rnd(0.2, 0.6), 0.10, 0.07, 9, 0.8, 24, 11, 3, 16, 4, 0.6); } break; }
+      case E.Fuse: { m.x += m.vx * dt; m.z += m.vz * dt; m.y = ground.land(m.x, m.z) + 0.4; m.acc += Math.hypot(m.vx, m.vz) * dt; if (m.acc < 1.8) break; m.acc = 0; const p = fireball(m.x, m.y + 0.6, m.z, m.vx * 0.1, 2, m.vz * 0.1, rnd(1.6, 2.4), rnd(0.5, 0.9), 1.3, 0, 0.6); if (p) p.pace = 1; if (Math.random() < 0.6) billow(m.x, m.z, rnd(-3, 3), rnd(-3, 3), 1, rnd(3, 4.5), rnd(1.4, 2.2), STREET, 0.7, 0, 0.4); sparks(8, m.x, m.y, m.z, m.vx * 0.004, 0.6, m.vz * 0.004, 0.7, 14, 0.6, 0.06); light(m.x, m.y + 2, m.z, 1600, 0.2, 1, 0.55, 0.2, 1, 2); break; }
       case E.Shell: { m.vy -= 9 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; S.spot(LOOK.glow, m.x, m.y, m.z, 2.4, 14, 9, 4); m.acc += dt * 60; while (m.acc > 1) { m.acc -= 1; K.add(SPARK, m.x, m.y, m.z, m.vx * 0.2 + rnd(-2, 2), m.vy * 0.2 + rnd(-2, 2), m.vz * 0.2 + rnd(-2, 2), rnd(0.4, 1), 0.12, 0.08, 6, 1.4, 20, 11, 3, 14, 4, 0.6); } break; }
       case E.Jet: { const k = 1 - m.age / m.life; m.acc += dt * 22; while (m.acc > 1) { m.acc -= 1; const p = fireball(m.x, m.y, m.z, m.vx * rnd(0.8, 1.1), m.vy, m.vz * rnd(0.8, 1.1), s * rnd(0.9, 1.3), 0.7, 1.2 * k + 0.2, 0, 0.8); if (p) { p.drag = 2.2; p.f0 = 0.05; p.f1 = 0.75; p.s0 = s * 0.4; } } light(m.x + m.vx * 0.2, m.y + 4, m.z + m.vz * 0.2, 5000 * k, 0.12, 1, 0.55, 0.2, 1, 3); break; }
       case E.Billow: { const k = 1 - m.age / m.life; m.acc += dt * 3.2 * k * Math.max(0.3, S.room); while (m.acc > 1) { m.acc -= 1; const a = rnd(0, TAU), v = rnd(10, 26); billow(m.x + Math.cos(a) * s * 0.6, m.z + Math.sin(a) * s * 0.6, Math.cos(a) * v, Math.sin(a) * v, s * 0.8, s * rnd(2, 2.8), rnd(6, 9), [m.r, m.g, m.b], 0.92); } break; }
@@ -168,7 +176,7 @@ export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
   const api: Fx3 = {
     object, distortions: waves, blast, shake: 0, flash: 0, stats: { sprites: 0, layers: 0, debris: 0, fires: 0 },
     *load(l: PlaceLayout): Generator<void, void, void> {
-      layout = l; api.reset(); vents.length = 0; yield; yield* ground.load(l); yield;
+      layout = l; api.reset(); vents.length = 0; signs.load(l); chains = l.structures.filter((s) => s.explosive?.lights?.length); yield; yield* ground.load(l); yield;
       for (const s of l.structures) if (s.style === 'cooling' || (s.style === 'brick' && s.nx === 1 && s.nz === 1 && s.ny > 3)) { const steam = s.style === 'cooling'; if (vents.length < 10) vents.push({ x: s.x, y: s.y + s.ny * s.sy, z: s.z, r: steam ? s.nx * s.sx * 0.32 : 2.2, s: s.id, steam, acc: Math.random() }); }
     },
     onEvents,
@@ -180,7 +188,7 @@ export async function createFx({ renderer, quality }: StageCtx): Promise<Fx3> {
       for (const w of waves) if (w.strength > 0) { w.age += dt; const u = w.age / w.life; if (u >= 1) { w.strength = 0; continue; } w.radius += w.speed * dt; w.width = 2 + w.radius * 0.05; w.strength = w.peak * (1 - u) * (1 - u); }
       if (warm && realDt > 0) rush.copy(camera.position).sub(last).divideScalar(Math.max(realDt, 1e-3)); if (rush.lengthSq() > 4e6) rush.set(0, 0, 0); last.copy(camera.position); warm = true;
       const v = rush.length(), low = st.air ? Math.min(1, 0.25 + 60 / Math.max(20, camera.position.y - ground.land(camera.position.x, camera.position.z))) : sim.rocket.burning ? 1 : 0.35, grit3 = sim.phase === 'crash' || sim.phase === 'settled' ? 0 : Math.min(1, Math.max(0, (v - 45) / 160)) * low;
-      S.simulate(dt, realDt, f.time, st.air); S.build(camera, f.focus, sim.phase === 'crash' ? 0.72 : sim.phase === 'settled' ? 0.4 : 0); K.update(dt, ground.land(f.focus.x, f.focus.z), st.air, grit3, rush); D.update(dt); W.update(dt);
+      S.simulate(dt, realDt, f.time, st.air); S.build(camera, f.focus, sim.phase === 'crash' ? 0.72 : sim.phase === 'settled' ? 0.4 : 0); K.update(dt, ground.land(f.focus.x, f.focus.z), st.air, grit3, rush); D.update(dt); W.update(dt); signs.update(f.time, sim.pickupTaken, !st.air ? 0 : sim.phase === 'approach' ? 2 : sim.phase === 'crash' ? 1 : 0);
       api.shake = st.shake; api.flash = st.flash; const s = api.stats; s.sprites = S.n; s.layers = S.layers; s.debris = D.count; s.fires = fires;
     },
     reset(): void { S.clear(); K.clear(); D.clear(); W.clear(); queue.length = 0; batch.length = 0; clusterOf.clear(); for (const m of emitters) m.kind = E.Off; for (const f of flashes) { f.life = 0; f.now = 0; } for (const w of waves) w.strength = 0; for (const r of recent) r.on = false; for (const c of BLAST.uBlastCol.value) c.set(0, 0, 0); st.time = 0; st.shake = st.flash = 0; st.dust = 14; st.rubble = 420; lastBig = -9; warm = false; blasts.reset(); blast.intensity = 0; },

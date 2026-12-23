@@ -22,12 +22,13 @@ interface Big { place: number; at: number; gone: number; x: number; y: number; f
 
 export class Signs {
   private big: Big | null = null; /** Opacity of every sign by place, so that nothing pops. */ private seen = new Map<number, number>();
-  /** Where the big sign points, for others that keep out of its way. */
-  reset(): void { this.big = null; this.seen.clear(); }
+  /** Below this there is nothing of the place you are heading for: messages stand there. */
+  bottom = 0;
+  reset(): void { this.big = null; this.seen.clear(); this.bottom = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'lock') this.big = { place: e.place, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; }
 
   draw(c: Ctx, st: Stage, f: HudFrame, a: number, /** Our own ship: nothing may lie on it. */ ship: { x: number; y: number; r: number }, /** Lower edge of what stands in the upper corners. */ under = 0): void {
-    if (a <= 0.01) return; const { now, dt } = st, lock = f.sim.globe?.lock ?? null, pins = f.pins; c.save(); c.globalAlpha *= a;
+    this.bottom = 0; if (a <= 0.01) return; const { now, dt } = st, lock = f.sim.globe?.lock ?? null, pins = f.pins; c.save(); c.globalAlpha *= a;
     if (lock && this.big?.place !== lock.place) this.big = { place: lock.place, at: now, gone: 0, x: NaN, y: NaN, fresh: true }; // joined in the middle of it
     if (this.big && !lock) { this.big.gone ||= now; if (now - this.big.gone > 0.3) this.big = null; } else if (this.big) this.big.gone = 0;
     st.take(ship.x - ship.r, ship.y - ship.r, ship.r * 2, ship.r * 2);
@@ -53,7 +54,7 @@ export class Signs {
     c.translate(x, bottom - h); c.save(); c.translate(0, z * 0.76); const s = lerp(1.5, 1, inn); c.scale(s, s); slam(c, dpr, name, 0, 0, z, 'sign', { align: 'center', alpha: Math.min(1, age * 9) }); c.restore(); c.globalAlpha *= t1;
     text(c, info.hint, 0, z * 0.8 + line * 1.12, line, { align: 'center' }); const y2 = z * 0.8 + line * 1.45 + cash * 1.12, label = 'INSURED FOR', lw = slamWidth(label, { weight: 700 }) * cash * 0.72, worth = insured(info.worth), vw = slamWidth(worth) * cash, r = cash * 0.2, gap = cash * 0.36, dots = r * 7.8, all = lw + gap + vw + gap * 1.5 + dots; let cx = -all / 2;
     slam(c, dpr, label, cx, y2, cash * 0.72, 'sign', { weight: 700 }); cx += lw + gap; slam(c, dpr, worth, cx, y2, cash, 'cash'); cx += vw + gap * 1.5; medalDots(c, cx, y2 - cash * 0.33, r, prefs.medal(b.place));
-    c.restore(); st.take(x - w / 2, bottom - h, w, h + q); if (inside) st.take(px - 12, py - 12, 24, 24);
+    c.restore(); st.take(x - w / 2, bottom - h, w, h + q); this.bottom = bottom + q * (reach ? 1 : 5); if (inside) { st.take(px - 12, py - 12, 24, 24); this.bottom = Math.max(this.bottom, py + q * 3); }
     if (!reach && lock && out > 0.5) { const s2 = Math.max(16, cash * 0.92); c.save(); c.globalAlpha *= t1 * (now % 0.9 < 0.6 ? 1 : 0.78); slam(c, dpr, 'TOO FAR', x, Math.min(bottom + s2 * 1.1, H - 60), s2, 'alarm', { align: 'center' }); c.restore(); }
   }
 

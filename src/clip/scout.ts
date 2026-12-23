@@ -68,7 +68,7 @@ export class Scout {
       case 'arrive': this.arrive = step; this.layout = sim.layout; break;
       case 'satellite': { const s = sim.space.satellites[e.id]; add('satellite', e.pos, s.r, 1.5 + Math.log10(1 + e.value / 1e7) * 2.2, e.id); break; }
       case 'dock': if (e.state === 'contact') add('dock', e.pos, 45, 9); break;
-      case 'wave': add('wave', e.pos, 26, 3 + Math.min(2.5, e.n * 0.12), e.lead); break;
+      case 'wave': { const l = this.n + Math.round(e.eta * sim.timeScale / SIM_DT), R = sim.rocket.pos; this.raw.push({ kind: 'wave', step: l, pos: [R[0], Math.max(2, R[1]), R[2]], world, size: 22, weight: 3 + Math.min(2.5, e.n * 0.15), id: e.lead }); break; } // the moment they get there, not the one they turn the corner
       case 'impact': add(world === 'moon' ? 'moon' : 'impact', e.pos, 24, 30); this.dirt.push(...e.pos, 34, step); break;
       case 'visitor': add('visitor', e.pos, 26, 16, e.id); break; // nobody will believe it without footage
       case 'boom': add('boom', e.pos, 34, 5); this.dirt.push(...e.pos, 34, step); break;
@@ -77,7 +77,7 @@ export class Scout {
         this.falls.set(e.id, { id: e.id, s: e.s, cells: e.cells, from: step, to: step + 200, hit: -1, half: Math.max(8, (hi - lo + S.sy) / 2), path: [...e.pos] }); break; }
       case 'clusterHit': { const f = this.falls.get(e.id); if (f && e.crushed > 0) { if (f.hit < 0) f.hit = step; this.dirt.push(...e.pos, Math.min(40, 12 + e.crushed * 1.5), step); } break; }
       case 'clusterEnd': { const f = this.falls.get(e.id); if (f) { f.to = step; if (f.cells > 20) this.dirt.push(e.pos[0], 12, e.pos[2], Math.min(60, 20 + f.cells * 0.16), step); } break; }
-      case 'vehicle': { this.cars.push({ step, x: e.pos[0], z: e.pos[2] }); const b = sim.bodies.find((q) => q.id === e.body); if (b && b.squash < 0.75 && b.pos[1] < 20) add('crush', e.pos, 5, 3 + 3 * (1 - b.squash), e.body); break; }
+      case 'vehicle': { this.cars.push({ step, x: e.pos[0], z: e.pos[2] }); const b = sim.bodies.find((q) => q.id === e.body); if (b && b.squash < 0.75 && b.pos[1] < 20) add('crush', e.pos, 5, 1.2 + 2.4 * (1 - b.squash), e.body); break; }
       case 'contact': if (e.ram && e.strength > 0.55 && e.pos[1] < 14 && this.impact >= 0 && step > this.impact + 20) add('ram', e.pos, 6, 2.2 + 2.6 * Math.min(1.2, e.strength)); break;
       case 'orbitalHit': add('orbital', e.pos, 22, 3.5 + Math.min(4, Math.log10(1 + e.energy / 1e8)), e.id); break;
       case 'silo': if (e.state === 'launch') add('launch', e.pos, 30, 24); break;
@@ -100,6 +100,10 @@ export class Scout {
     this.raw.sort((a, b) => b.weight - a.weight); const must = (m: Moment) => m.kind === 'impact' || m.kind === 'moon' || m.kind === 'core' || m.kind === 'launch'; for (const m of this.raw) if (must(m) || !this.moments.some((q) => q.world === m.world && (Math.abs(q.step - m.step) < 26 || (Math.abs(q.step - m.step) < 60 && Math.hypot(q.pos[0] - m.pos[0], q.pos[2] - m.pos[2]) < 45)))) this.moments.push(m);
   }
 
+  /** Between two steps: where the `len` steps begin in which most gets broken. */
+  busiest(from: number, to: number, len: number): number {
+    if (to - from <= len) return from; let at = from, best = -1; for (let a = from; a <= to - len; a += 6) { let v = 0; for (const b of this.bills) if (b.step >= a && b.step < a + len) v += Math.log10(1 + b.add / 2e4); if (v > best + 0.5) { best = v; at = a; } } return at;
+  }
   /** Rocket or wreck at a fractional step. */
   ship(s: number, out: Vec3): Vec3 { const a = Math.max(0, Math.min(this.n - 2, s)), i = Math.floor(a), t = a - i, k = i * 3, P = this.pos; for (let q = 0; q < 3; q++) out[q] = P[k + q] + (P[k + 3 + q] - P[k + q]) * (i + 1 === this.arrive ? 0 : t); return out; }
   /** Centre of a falling piece. */
