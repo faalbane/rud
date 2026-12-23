@@ -17,7 +17,7 @@ function garage(b: Builder, c: number, r: number, hero: boolean): void {
 }
 function dress(b: Builder): void {
   // the tallest thing in town
-  b.claim(5, 3, 'plaza').add('glass', 0, 0, 5, 32, 5, 7.6, 7.4, 7.6, { name: 'AI Startup HQ', note: 'Pre-revenue. Pre-product. Post-building.', hero: true, tint: [0.1, 0.16, 0.24], worth: 1.5, mask: setback(5, 32, 5, [[0.62, 1], [0.88, 2]]) });
+  b.claim(5, 3, 'plaza').add('glass', 2, 13, 5, 32, 5, 7.6, 7.4, 7.6, { name: 'AI Startup HQ', note: 'Pre-revenue. Pre-product. Post-building.', hero: true, tint: [0.1, 0.16, 0.24], worth: 1.5, mask: setback(5, 32, 5, [[0.62, 1], [0.88, 2]]) });
   for (const [dx, dz] of [[-30, -30], [30, -30], [-30, 30], [30, 30]]) b.prop('billboardpost', dx, dz);
   b.zone('downtown', 'DOWNTOWN', 'Tall. Expensive. Leaning.', 0, 0, 120, 1, 'tower');
   b.claim(4, 4).add('concrete', -14, 0, 3, 30, 3, 7, 7.4, 7, { name: 'Luxury Condos (all vacant)', note: '0 residents displaced. 312 LLCs displaced.', hero: true, tint: [0.72, 0.7, 0.67], worth: 2.6 }); b.bldg('retail', 20, 0, 22, 58, 7.4, { name: 'Members-Only Salad Bar' });
@@ -47,7 +47,7 @@ function dress(b: Builder): void {
 export const LOS_ANGELES: Place = {
   def: {
     id: 'losangeles', n: 1, name: 'LOS ANGELES', hint: 'Bring a car. Everybody else did.', lat: 33.797, lon: -118.21, turn: 0, squeeze: 8, seed: CITY.SEED, light: 'gold',
-    blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#D#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
+    blocks: ['EEEEEEhh#h', '#E#MMMM#E#', 'E####D#MM#', 'E##DD#M#M#', 'EEMp#D#MM#', 'EE##D#DM##', '#EEMM#####', '##E#EE#EEE'],
     legend, prices: 1, traffic: { density: 0.45, left: false, mix: {} }, medals: [100e6, 400e6, 1200e6],
     kits: [
       { kit: 'stadium', col: 1, row: 2 }, { kit: 'refinery', col: 8, row: 5 }, { kit: 'fireworks', col: 9, row: 3 }, { kit: 'tnt', col: 9, row: 4 }, { kit: 'reactor', col: 9, row: 2 }, { kit: 'grain', col: 8, row: 0 }, { kit: 'substation', col: 9, row: 1 },
