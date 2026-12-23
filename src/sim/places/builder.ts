@@ -23,6 +23,7 @@ export interface Place {
   /** Streets full of standing cars: axis, line index, from block, to block (inclusive), how full. */ queues: readonly (readonly [0 | 2, number, number, number, number])[];
   names?: Partial<Record<StructStyle, readonly string[]>>;
   palms?: boolean;
+  /** Elevated roads by name: what stands on them if it is not the usual traffic, and what is to be said. */ decks?: Readonly<Record<string, { traffic?: readonly (readonly [VehicleType, number])[]; note?: string }>>;
   dress(b: Builder): void;
 }
 export interface Opts {
