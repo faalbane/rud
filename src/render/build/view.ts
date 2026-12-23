@@ -43,7 +43,7 @@ export class View {
   update(c: THREE.PerspectiveCamera, q: Quality): void {
     this.frustum(c); const e = c.matrixWorld.elements, X = e[12], Y = e[13], Z = e[14], t = TIER[q.tier] * Math.min(1.6, 57 / c.fov) * SIGHT.ease, { box, kept: k, was, dist, lod, order, hit, kit, st, ps } = this; let changed = this.dirty;
     for (let i = 0; i < this.n; i++) {
-      const r = this.r[i]; let l = 0; if (r > 0) { const x = this.cx[i] - X, y = this.cy[i] - Y, z = this.cz[i] - Z, d = Math.max(0, Math.sqrt(x * x + y * y + z * z) - r); dist[i] = d; if (d < this.far[i]) { const seen = this.sees(this.cx[i], this.cy[i], this.cz[i], r + d * TURN + MOVE); if (seen) l = d < REACH[2] * t ? 4 : d < REACH[1] * t ? 3 : d < REACH[0] * t ? 2 : 1; else if (d < CAST) l = 16 + (d < 40 ? 3 : 2); } }
+      const r = this.r[i]; let l = 0; if (r > 0) { const x = this.cx[i] - X, y = this.cy[i] - Y, z = this.cz[i] - Z, d = Math.max(0, Math.sqrt(x * x + y * y + z * z) - r); dist[i] = d; if (d < this.far[i]) { const seen = this.sees(this.cx[i], this.cy[i], this.cz[i], r + d * TURN + MOVE); if (seen) l = d < REACH[2] * t ? 5 : d < REACH[1] * t ? 4 : d < REACH[0] * t ? 3 : 2; else if (d < CAST) l = 16 + (d < 40 ? 4 : 3); } }
       if (l !== was[i]) { was[i] = l; changed = true; }
     }
     const moved = !this.stays(c) || (this.loose && ++this.age >= 4), light = !this.holds() || k[8] > box[8] * 3 + 24; if (!changed && !moved && !light && !this.stirred.length) { st.walls.flush(); for (const s of kit) s.flush(); return; }
