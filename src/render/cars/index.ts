@@ -44,8 +44,8 @@ export function paintOf(v: { type: string; color: number; mode?: number }, i: nu
   if (hash2(i, 31) < (sweet > 90 && r < 1.6 * b + 90 || sweet > 135 ? 0.75 : 0.32)) return GREYS[Math.floor(hash2(i, 37) * GREYS.length)]; const m = 0.18 * (r * 0.3 + g * 0.59 + b * 0.11), k = (x: number): number => Math.round(x * 0.82 + m); return (k(r) << 16) | (k(g) << 8) | k(b);
 }
 const CIVIL = new Set(['sedan', 'hatch', 'suv', 'pickup', 'van', 'sports', 'rv']);
-async function picture(url: string, colour: boolean, half = false): Promise<THREE.Texture> {
-  const t = sheet(await load(url, { half }), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
+async function picture(url: string, colour: boolean, twin = false): Promise<THREE.Texture> {
+  const t = sheet(await load(url, { twin }), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
 }
 
 class Cars implements PlaceModule {
