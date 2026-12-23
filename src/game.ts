@@ -210,10 +210,13 @@ export class Game implements GameHost, ReplayHost {
   /** Play recorded inputs through the live camera (tests). */
   fly(code: string): void { const r = this.playable(code); if (!r) return; this.prepare(this.placeOf(r)); this.begin(session(createSim(r.start), r.name, r.frames, code, false)); this.screens.show('run'); }
   skipTour(): void { if (this.state !== 'tour') return; const T = this.director.tour; if (T?.active) { this.director.skipTour(); this.wait = 0.25; } else this.wait = Math.min(this.wait, 0.02); }
+  /** When the last key or thumb came down that would say "seen enough". */
+  private struck = 0;
   private action(a: 'retry' | 'skip' | 'menu' | 'camera' | 'mute' | 'confirm'): void {
+    const now = performance.now(), hammering = now - this.struck < 700; if (a === 'skip') this.struck = now;
     if (this.clip) return; if (a === 'skip' && this.trip > VOYAGE.HOLD) this.trip = VOYAGE.LENGTH; const paper = this.state === 'invoice' && this.screens.current === 'invoice', on = this.state === 'flight' || this.state === 'crash' || this.state === 'tour' || this.state === 'replay';
     if (a === 'mute') this.setMuted(!this.muted()); else if (a === 'retry' && (this.state === 'invoice' ? paper : OVER.has(this.state))) this.retry(); else if (a === 'menu' && (on || paper)) this.menu();
-    else if (a === 'camera' && (this.state === 'flight' || this.state === 'crash')) this.director.cycleView(); else if (this.state === 'tour' && a === 'skip' && (this.director.tour?.t ?? 1) > 0.15) this.skipTour();
+    else if (a === 'camera' && (this.state === 'flight' || this.state === 'crash')) this.director.cycleView(); else if (this.state === 'tour' && a === 'skip' && (this.director.tour?.t ?? 9) > (hammering ? 2.5 : 0.6)) this.skipTour(); // whoever hammers the crashbreaker as the wreck comes to rest wants to see what it did
   }
   private finish(): void {
     const s = this.s!, { sim } = s; if (settings.tier === 'auto' && this.engine.governor.overloaded) { this.auto = lowerTier(this.engine.quality.tier); this.applyTier(); }
