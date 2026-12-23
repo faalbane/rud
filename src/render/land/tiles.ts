@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
+import { isMirror } from '../passes.ts';
 import { CORNER, diceOf, HALF, hash, KINDS, lowDecks, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
@@ -63,16 +64,16 @@ const REACH = [95, 60, 300, 1e9];
 export const TEXELS = 5;
 
 export class Tiles {
-  readonly tTile: THREE.DataTexture; readonly meshes: THREE.Mesh[] = []; readonly uTile = { value: new THREE.Vector4() };
-  private readonly many = new Int32Array(4); private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
+  readonly tTile: THREE.DataTexture; /** One for each fineness, and coarse squares around the subject for the mirrors alone. */ readonly meshes: THREE.Mesh[] = []; readonly uTile = { value: new THREE.Vector4() };
+  private readonly many = new Int32Array(5); private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
   /** Per used square: index, middle, lowest and highest point. */
   private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0; /** Something has dug into this square, or it lies on a slope. */ private readonly bent = new Uint8Array(SPAN * SPAN);
   constructor(material: THREE.Material) {
     this.tTile = new THREE.DataTexture(new Float32Array(SPAN * TEXELS * SPAN * 4), SPAN * TEXELS, SPAN, THREE.RGBAFormat, THREE.FloatType); this.tTile.needsUpdate = true;
-    for (const make of LODS) {
-      const b = make(), g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
+    const far = LODS[3](), shapes = LODS.map((make, i) => (i === 3 ? far : make())); for (const b of [...shapes, far]) {
+      const g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
       const a = new Float32Array(SPAN * SPAN), at = new THREE.InstancedBufferAttribute(a, 1); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTile', at); g.instanceCount = 0; this.list.push(a); this.attr.push(at);
-      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; this.meshes.push(m);
+      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; const last = this.meshes.length === 4; m.userData.mirror = last; if (last) m.onBeforeRender = (_r, _s, c) => { g.instanceCount = isMirror(c) ? this.many[4] : 0; }; this.meshes.push(m);
     }
   }
   /** Writes a place into the texture. `lift`: height of the ground at a point. */
@@ -101,14 +102,14 @@ export class Tiles {
   /** Something digs into the ground here. */
   dig(x: number, z: number, r: number): void { r += 48; for (let i = 0; i < this.n; i++) if (Math.abs(this.x[i] - x) < r && Math.abs(this.z[i] - z) < r) this.bent[i] |= 2; }
   reset(): void { for (let i = 0; i < this.n; i++) this.bent[i] &= 1; }
-  /** Picks fineness and throws out what is not in view, except around the subject: mirrors look at that from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
+  /** Picks fineness and throws out what is not in view; mirrors look at the surroundings of the subject from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
   cull(see: (x: number, y: number, z: number, r: number) => number, subject: THREE.Vector3): void {
     const { list, attr, meshes, many } = this; many.fill(0);
     for (let i = 0; i < this.n; i++) {
-      const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); let k = 3; if (d < 0) { if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) >= 130) continue; }
-      else { const e = d - 48; k = this.bent[i] && e < REACH[0] ? 0 : e < REACH[1] ? 1 : e < REACH[2] ? 2 : 3; } list[k][many[k]++] = this.ids[i];
+      const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) < 340) list[4][many[4]++] = this.ids[i]; if (d < 0) continue;
+      const e = d - 48, k = this.bent[i] && e < REACH[0] ? 0 : e < REACH[1] ? 1 : e < REACH[2] ? 2 : 3; list[k][many[k]++] = this.ids[i];
     }
-    for (let k = 0; k < 4; k++) { const n = many[k]; (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n; meshes[k].visible = n > 0; if (n) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n); attr[k].needsUpdate = true; } }
+    for (let k = 0; k < 5; k++) { const n = many[k]; (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n; meshes[k].visible = n > 0; if (n) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n); attr[k].needsUpdate = true; } }
   }
 }
 /** 0 ordinary, 1 avenue (new asphalt, bus lane), 2 old (patched; cobbles in Paris), 3 industrial (concrete), 4 residential, 5 country road. The same along a whole line unless the plots on both sides say otherwise. */
