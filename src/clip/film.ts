@@ -158,7 +158,8 @@ export class Film {
     const judge = (kind: ShotKind, p: THREE.Vector3, like: number, near: number, margin: number, beat: number, own = false): number => {
       let s = like - (kind === not ? 1.5 : 0); const r = this.recent.lastIndexOf(kind); if (r >= 0) s -= 0.75 * 0.6 ** (this.recent.length - 1 - r); if (s + 0.4 <= beat) return -Infinity; if (space) return s;
       if (p.y < probe.ground(p.x, p.z) + 0.85 || probe.roof(sim, p.x, p.y, p.z, near) > -Infinity) return -Infinity; if (city && !own && street.top(p.x, p.y, p.z, 0.7) > -Infinity) return -Infinity;
-      for (const [q, w] of [[H, 1.6], [A, 0.8], [Z, 0.8]] as const) { const d = p.distanceTo(q), free = probe.ray(sim, p.x, p.y, p.z, q.x, q.y, q.z) * d; if (free < d - margin) { if (q === H) return -Infinity; s -= w; } s -= haze.along(p, q) * 1.2; }
+      for (const [q, w] of [[H, 1.6], [A, 0.8], [Z, 0.8]] as const) { const d = p.distanceTo(q), free = probe.ray(sim, p.x, p.y, p.z, q.x, q.y, q.z) * d; if (free < d - margin) { if (q === H) return -Infinity; s -= q === A && m?.kind === 'flyby' ? 2.4 : w; } // the last seconds before the hit are about seeing it come
+        s -= haze.along(p, q) * 1.2; }
       if (size > 18 && kind !== 'foot') { const l = Math.hypot(H.x - p.x, H.z - p.z) + 1e-6, r = size * 0.65, x = ((H.z - p.z) / l) * r, z = ((p.x - H.x) / l) * r; for (const [a, b, e] of [[x, 0, z], [-x, 0, -z], [0, r, 0]] as const) if (probe.ray(sim, p.x, p.y, p.z, H.x + a, H.y + b, H.z + e) * (l + 1) < l - size * 0.7 - 4) s -= 0.5; } // all of it, not a slit between two houses
       if (city) s -= street.between(p, H) * 1.8 + (own ? 0 : street.corner(p, H, Math.tan(rad(28)) * aspect) * 0.5);
       for (let i = 0; i < dirt.length; i += 5) { const when = dirt[i + 4]; if (when < step || when > c.to) continue; const d = Math.hypot(p.x - dirt[i], p.y - dirt[i + 1], p.z - dirt[i + 2]), q = dirt[i + 3]; if (d < q * 0.9 + 2) s -= when < hitStep + 8 ? 1 : 0.5; }

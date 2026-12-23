@@ -105,7 +105,7 @@ export class Director {
       case 'dock': if (e.state !== 'start') this.addTrauma(e.state === 'failed' ? 1 : 0.3); break;
       case 'quake': this.addTrauma(0.7); break;
       case 'visitor': this.addTrauma(0.8); break;
-      case 'moonNudge': if (e.value >= 1) this.addTrauma(1); break;
+      case 'moonNudge': if (e.value >= 1) { const L = sim.space.lunar, c = L.targets[L.core]; this.addTrauma(1); this.offer([c.x, c.y + c.r, c.z], 520, -1, 0); this.big.until = this.clock + 4; } break;
       case 'satellite': this.addTrauma(0.65); break;
       case 'airborne': this.addTrauma(0.35); break;
       case 'boom': this.addTrauma(1); this.haze.puff(e.pos, 24); C.boom(); break;
