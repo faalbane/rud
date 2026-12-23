@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { at, Pilot, race, to, type Street } from '../scripts/pilot.ts';
+import { attempt, mutate, quests } from '../scripts/solve.ts';
 import { DIVE, DOCK, GLOBE, INPUT_EVERY, LUNAR, SIM_DT, STACK } from '../src/config.ts';
 import { Flight } from '../src/sim/flight.ts';
 import { angleOf, arrival, ballOf, bearingOf, cityToBall, cross3, dot3, earthPose, frameOf, latLonOf, sightDown, toBall, toLevel, turn, turnBack, unit3, type Origin } from '../src/sim/globe.ts';
@@ -320,6 +321,9 @@ test('whatever flies about down there can be hit', () => {
 // ───────────── the same again ─────────────
 test('three times the same keys: three times the same flight, bit for bit', () => {
   const run = () => { const s = new RudSim({ drop: false, place: 2 }), him = new Pilot(s, 9), way = to(1, 33.797, -118.21), marks: number[] = []; while (s.sinceImpact < 240 && s.time < 60) { him.tick(way); s.drain(); if (s.step % 120 === 0) marks.push(s.hash()); } marks.push(s.hash()); s.free(); return marks.join(); }; const a = run(); assert.ok(a.split(',').length > 5); assert.equal(run(), a); assert.equal(run(), a);
+});
+test('the rare endings are rare, not impossible: somebody who knows what he is doing gets there within fifteen attempts', () => {
+  for (const c of ['silo', 'moon'] as const) { const q = quests[c], g = new Rng(3), at = q.dials.map((d) => d.at); let n = 0, cause = ''; while (n++ < 15 && !cause) { const { sim } = attempt(q, q.bot(n > 1 ? mutate(q, g, at, 0.8) : at)); cause = sim.doom?.cause ?? ''; sim.free(); } assert.equal(cause, c, `${n - 1} attempts`); }
 });
 test('a step on the globe costs a few microseconds and makes no new arrays', () => {
   const s = new RudSim({ drop: false, place: 2 }), g = orbitOf(s); (g as unknown as { places: readonly Spot[] }).places = SEVEN; g.put([0, -0.6, 0.8], [1, 0, 0]); const parts = [g.at, g.up, g.ahead, g.frame, g.ring, g.ring!.quat]; for (let k = 0; k < 2_000; k++) s.tick({ ...IDLE, sx: 1 }); s.drain();

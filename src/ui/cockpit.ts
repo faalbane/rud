@@ -3,7 +3,7 @@ import { ENTRY, GLOBE } from '../config.ts';
 import type { HudFrame } from '../contracts.ts';
 import type { SimView } from '../types.ts';
 import { commas } from './format.ts';
-import { GOLD, RED, clamp, easeOut, lerp, text, type Ctx, type Stage } from './ink.ts';
+import { GOLD, RED, clamp, lerp, text, type Ctx, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
 /** Degrees the ship still falls round the Earth after the tank is dry: the pale start of the bar. */
@@ -51,6 +51,4 @@ export class Cockpit {
   arc(c: Ctx, st: Stage, f: HudFrame, x: number, y: number, r: number): void {
     const { rocket, fuelMax } = f.sim, v = clamp(rocket.fuel / (fuelMax || 1)), low = v < 0.15; c.lineWidth = 6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,.3)'; c.stroke(); if (v > 0.004) { c.strokeStyle = low ? (st.now % 0.6 < 0.36 ? RED : '#ffb7a4') : this.hot > 0.4 ? '#ffb33a' : '#fff'; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * v); c.stroke(); }
   }
-  /** Digits that have just begun to matter come in with a small jump. */
-  static pop(age: number): number { return lerp(1.35, 1, easeOut(age / 0.25)); }
 }

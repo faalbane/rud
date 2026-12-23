@@ -12,6 +12,8 @@ const legend: Record<string, Recipe> = {
   T: { kind: 'city', plan: 'quad', mix: [['brick', 5, 'mansard'], ['concrete', 2], ['glass', 1]], floors: [6, 9], cover: 0.92, tints: PLASTER, parked: 0.36 },
   h: { kind: 'suburb', plan: 'houses', mix: [['house', 1]], floors: [1, 2], cover: 0.62, tints: PLASTER, parked: 0.12 },
 };
+/** All eight wear the same colour: whoever sees the circle from above knows that they belong together. */
+const ORANGE: Vec3 = [0.74, 0.27, 0.07];
 /** The ring, clockwise from Point 1: block, what they call it, and what they say. */
 const POINTS: readonly (readonly [number, number, string, string | undefined])[] = [
   [4, 10, 'Experiment Hall 1', 'Found what it was looking for'], [8, 9, 'Point 8: Beauty', 'Now slightly less'], [10, 6, 'Point 7: Beam Cleaning', 'Missed a spot'], [9, 3, 'Point 6: The Beam Dump', 'Finally used as intended'],
@@ -22,10 +24,10 @@ function dress(b: Builder): void {
   const ring: StructureDef[] = [];
   for (const [i, [c, r, name, note]] of POINTS.entries()) {
     const main = i % 4 === 0; b.claim(c, r, 'lot');
-    ring.push(main ? b.bldg('warehouse', -2, -8, 58, 34, 24, { name, note, look: 'collider', yaw: 0, hero: true, tint: [0.62, 0.62, 0.6], worth: 5, explosive: { kind: 'transformer', power: 4, radius: 50, delay: 0.25 } }, 8.4)
-      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: [0.56, 0.58, 0.6], worth: 3, explosive: { kind: 'transformer', power: 2.2, radius: 30, delay: 0.25 } }, 8.4));
+    ring.push(main ? b.bldg('warehouse', -4, -8, 59, 42, 34, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3.4, explosive: { kind: 'transformer', power: 4, radius: 50, delay: 0.25 } }, 8.4)
+      : b.bldg('warehouse', -4, -12, 42, 24, 17, { name, note, look: 'collider', yaw: 0, hero: true, tint: ORANGE, worth: 3, explosive: { kind: 'transformer', power: 2.2, radius: 30, delay: 0.25 } }, 8.4));
     sphere(b, 33, -24, 12, main ? 2.2 : 1.5, { name: 'Liquid Helium', note: i === 2 ? 'Everybody sounds funny now' : undefined, tint: [0.8, 0.82, 0.84] }); if (main) sphere(b, 33, -8, 12, 2.2, { name: 'Liquid Helium', tint: [0.8, 0.82, 0.84] });
-    b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 24 : 21, 15, main ? 2 : 3, 4.3, 10.5, main ? 0.95 : 0.7);
+    b.lot([['hatch', 6], ['sedan', 5], ['van', 2], ['boxtruck', 0.6]], 0, main ? 27 : 21, 15, main ? 1 : 3, 4.3, 10.5, main ? 0.95 : 0.7);
     b.zone(i ? `p${i}` : 'hall1', name.toUpperCase().replace(/^POINT \d: /, ''), i ? 'One of eight' : 'One of eight. They are connected', 0, 0, i ? 48 : 70, i ? 0.6 : 1, i ? 'atom' : 'star');
   }
   // somebody planted a tree every eighteen metres above the tunnel. From up here it is a perfect circle
