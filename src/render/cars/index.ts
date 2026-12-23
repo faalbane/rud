@@ -1,5 +1,5 @@
 /**
- * Everything on wheels. Up to 1,500 vehicles in three draw calls: one multi-draw each for bodywork, glass and the sun's view of them.
+ * Everything on wheels. Up to 1,500 vehicles, one instanced draw per type and level of detail; levels go by the pixels a car gets.
  * Cars that only drive or stand cost nothing but a look at their distance: the vertex shader works out where they are from the lane, the same way laneX() does.
  * Cars that have been hit get a row of numbers (wrecks.ts) that bends them in the vertex shader (glsl.ts).
  */
@@ -14,15 +14,18 @@ import { LIGHT, rudDepth, rudMaterial } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
 import { floorAt, Loose } from './loose.ts';
-import { loadPack, type CarType } from './pack.ts';
+import { loadPack, LODS, PART, SHUT, type CarType, type Pack, type Range } from './pack.ts';
 import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
+import { pixels } from '../sight.ts';
 import { Wrecks } from './wrecks.ts';
 
-const N = LIMITS.VEHICLES, NEAR = 45, MID = 140, TRIANGLES = 300_000; // the last: full and middle level together; what is further away costs little and cannot be cut
+const N = LIMITS.VEHICLES, TRIANGLES = 150_000; // the last: the first three levels together; what is further away costs little and cannot be cut
+/** Length on the screen, in pixels, down to which each level is drawn (the last one: down to nothing much). */
+const FROM = [190, 95, 44, 13, 1.5];
 
 export async function createCars(c: StageCtx): Promise<PlaceModule> {
   const base = `${import.meta.env.BASE_URL}assets/cars/`, [pack, grit, skin] = await Promise.all([loadPack(base + 'cars.glb'), picture(base + 'grit.webp', false), picture(base + 'skins.webp', true)]);
-  return new Cars(c, pack.geometry, pack.types, new Tables(pack.types, pack.mats), grit, skin, pack.span);
+  return new Cars(c, pack, new Tables(pack.types, pack.mats), grit, skin);
 }
 /** Real traffic is mostly white, silver, grey and black. The layout has more colours than that: some of its coloured cars turn grey here, the rest lose a little of their sweetness. */
 const GREYS = [0xf0f1ef, 0xd9dbdd, 0xb9bdc1, 0x8d9297, 0x4a4f56, 0x1b1d20];
@@ -37,18 +40,19 @@ async function picture(url: string, colour: boolean): Promise<THREE.Texture> {
 
 class Cars implements PlaceModule {
   readonly object = new THREE.Group();
-  private readonly seen = new DrawList(); private readonly glass = new DrawList(); private readonly sun = new DrawList(); private readonly wrecks: Wrecks; private readonly solid: ManyMesh;
+  private readonly seen: DrawList; private readonly glass: DrawList; private readonly sun: DrawList; private readonly wrecks: Wrecks; private readonly solid: ManyMesh; private readonly types: CarType[]; /** Number of the first loose part in the list of ranges. */ private readonly parts: number; private readonly cards: Range[]; private readonly card: Range;
   private readonly u: Record<string, THREE.IUniform>; private layout: PlaceLayout | null = null; private n = 0; private readonly kind = new Uint8Array(N); private readonly seeds = new Float32Array(N); private readonly tunnel = new Uint8Array(N);
   /** Where every vehicle is this frame: x, y, z, and what the lists need to know: 0 = not there, 1 = in the traffic, 2 = hit. */
-  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
+  private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly F = new Float64Array(20); /** Pixels per metre at one metre. */ private px = 900; private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
-  constructor(c: StageCtx, geo: THREE.BufferGeometry, private readonly types: CarType[], private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture, span: number) {
+  constructor(c: StageCtx, { geometry: geo, types, span, card, beam }: Pack, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
+    this.types = types; this.parts = types.length * LODS; const bodies = [...types.flatMap((x) => x.solid), ...types.flatMap((x) => x.parts)]; this.seen = new DrawList(bodies); this.sun = new DrawList(bodies); this.cards = [card, beam]; this.glass = new DrawList([(this.card = [...card]), ...types.flatMap((x) => x.clear)]);
     this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
-    const solid = rudMaterial({ name: 'cars', vertex: VERTEX, fragment: SOLID, uniforms: this.u, rest: { side: THREE.DoubleSide } });
-    const clear = rudMaterial({ name: 'cars glass', vertex: VERTEX, fragment: CLEAR, uniforms: this.u, rest: { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } });
-    this.solid = new ManyMesh(geo, solid, t.car, this.seen); this.solid.castShadow = true; const depth = rudDepth('cars depth', VERTEX, this.u, 'void main() { gl_FragColor = vec4(1.0); }'); depth.defines = { DEPTH: 1 }; this.solid.customDepthMaterial = depth;
-    this.solid.onBeforeShadow = (_r, _o, _c, cam) => { this.shine(cam as THREE.OrthographicCamera); this.solid.use(this.sun); };
-    const g = new ManyMesh(geo, clear, t.car, this.glass); g.renderOrder = 5; this.object.add(this.solid, g); this.setQuality(c.quality);
+    const list = (l: DrawList) => ({ ...this.u, tWho: { value: l.who }, uFirst: { value: 0 } }), solid = rudMaterial({ name: 'cars', vertex: VERTEX, fragment: SOLID, uniforms: list(this.seen), rest: { side: THREE.DoubleSide } });
+    const clear = rudMaterial({ name: 'cars glass', vertex: VERTEX, fragment: CLEAR, uniforms: list(this.glass), rest: { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } });
+    this.solid = new ManyMesh(geo, solid, c.renderer, this.seen); this.solid.castShadow = true; const depth = rudDepth('cars depth', VERTEX, list(this.sun), 'void main() { gl_FragColor = vec4(1.0); }'); depth.defines = { DEPTH: 1 }; this.solid.customDepthMaterial = depth;
+    this.solid.onBeforeShadow = (_r, _o, _c, cam) => { this.shine(cam as THREE.OrthographicCamera); this.solid.first(this.sun); };
+    const g = new ManyMesh(geo, clear, c.renderer, this.glass); g.renderOrder = 5; this.object.add(this.solid, g); this.setQuality(c.quality);
   }
   setQuality(q: Quality): void { this.lod = q.lod; this.wrecks.loose.limit = q.tier === 'low' ? 50 : 160; }
   reset(): void { this.wrecks.reset(); this.alarm.fill(-99); }
@@ -86,17 +90,27 @@ class Cars implements PlaceModule {
   }
   /** Which vehicles are in the picture, and how closely one can see them. */
   private look(cam: THREE.PerspectiveCamera): void {
-    const { planes: P, seen, glass, at, state, types } = this; this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const e = this.m.elements; for (let i = 0; i < 3; i++) { P[i * 2].setComponents(e[3] + e[i], e[7] + e[4 + i], e[11] + e[8 + i], e[15] + e[12 + i]).normalize(); P[i * 2 + 1].setComponents(e[3] - e[i], e[7] - e[4 + i], e[11] - e[8 + i], e[15] - e[12 + i]).normalize(); }
-    const eye = this.eye.setFromMatrixPosition(cam.matrixWorld), zoom = Math.tan((cam.fov * Math.PI) / 360) / 0.5774 / this.lod; seen.clear(); glass.clear(); let close = 0;
-    const level = (x: number, y: number, z: number, r: number): number => { for (let k = 0; k < 5; k++) { const p = P[k].normal; if (p.x * x + p.y * y + p.z * z + P[k].constant < -r) return -1; } const d = (Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r) * zoom; return d < this.reach * NEAR ? 0 : d < this.reach * MID ? 1 : d < 1500 ? 2 : -1; };
-    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const T = types[this.kind[i]], g = level(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], T.L * 0.5); if (g < 0) continue; const s = state[i] === 2 ? this.wrecks.slot[i] + 1 : 0; seen.add(T.solid[g], i, s, 0, g); glass.add(T.clear[g], i, s, 0, g); if (g < 2) close += T.solid[g][1] + T.clear[g][1]; }
-    const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && level(p.x, p.y, p.z, 1) >= 0 && level(p.x, p.y, p.z, 1) < 2) seen.add(types[p.type].parts[p.part], p.from, Loose.row(i) + 1, p.part + 1, 0); }
-    seen.done(); glass.done(); const most = TRIANGLES * 3 * this.lod; this.reach = close > most ? Math.max(0.45, this.reach * 0.93) : close < most * 0.85 ? Math.min(1, this.reach * 1.04) : this.reach;
+    const { planes: P, seen, glass, at, state, types, kind, F } = this; this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const e = this.m.elements; for (let i = 0; i < 3; i++) { P[i * 2].setComponents(e[3] + e[i], e[7] + e[4 + i], e[11] + e[8 + i], e[15] + e[12 + i]).normalize(); P[i * 2 + 1].setComponents(e[3] - e[i], e[7] - e[4 + i], e[11] - e[8 + i], e[15] - e[12 + i]).normalize(); } for (let i = 0; i < 5; i++) { const p = P[i]; F[i * 4] = p.normal.x; F[i * 4 + 1] = p.normal.y; F[i * 4 + 2] = p.normal.z; F[i * 4 + 3] = p.constant; }
+    this.eye.setFromMatrixPosition(cam.matrixWorld); this.px = pixels(cam) * Math.min(1, 0.55 + 0.45 * this.lod); seen.clear(); glass.clear(); let close = 0; const night = this.u.uNight.value >= 0.05; this.card[0] = this.cards[+night][0]; this.card[1] = this.cards[+night][1];
+    for (let i = 0; i < this.n; i++) {
+      if (!state[i]) continue; const k = kind[i], T = types[k], g = this.level(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], T.L); if (g < 0) continue; const s = state[i] === 2 ? this.wrecks.slot[i] + 1 : 0;
+      seen.add(k * LODS + g, i, s, 0, g); if (g < LODS - 1) glass.add(0, i, s, 0, g); if (g < SHUT) glass.add(1 + k * SHUT + g, i, s, 0, g); if (g < 3) close += T.solid[g][1];
+    }
+    const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (!p.on) continue; const g = this.level(p.x, p.y, p.z, 4.5); if (g >= 0 && g < 3) seen.add(this.parts + p.type * PART.COUNT + p.part, p.from, Loose.row(i) + 1, p.part + 1, 0); }
+    seen.done(); glass.done(); const most = TRIANGLES * 3 * this.lod; this.reach = close > most ? Math.max(0.6, this.reach * 0.93) : close < most * 0.85 ? Math.min(1, this.reach * 1.04) : this.reach;
+  }
+  /** Level of detail of something `long` metres at a place, -1 = not in the picture. */
+  private level(x: number, y: number, z: number, long: number): number {
+    const { F, eye } = this, r = long * 0.5; for (let k = 0; k < 20; k += 4) if (F[k] * x + F[k + 1] * y + F[k + 2] * z + F[k + 3] < -r) return -1;
+    const d = Math.sqrt((x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2) - r, p = d > 1 ? (long * this.px * this.reach) / d : 1e9; for (let g = 0; g < LODS; g++) if (p >= FROM[g]) return g; return -1;
   }
   /** The same for the sun: everything inside its box, one level coarser. */
   private shine(cam: THREE.OrthographicCamera): void {
-    const { sun, at, state, types } = this, e = cam.matrixWorldInverse.elements, w = cam.right, h = cam.top, eye = this.eye; sun.clear();
-    for (let i = 0; i < this.n; i++) { if (!state[i]) continue; const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2], T = types[this.kind[i]], r = T.L * 0.6; if (Math.abs(e[0] * x + e[4] * y + e[8] * z + e[12]) > w + r || Math.abs(e[1] * x + e[5] * y + e[9] * z + e[13]) > h + r) continue; const g = Math.hypot(x - eye.x, y - eye.y, z - eye.z) < 45 * this.lod ? 1 : 2; sun.add(T.solid[g], i, state[i] === 2 ? this.wrecks.slot[i] + 1 : 0, 0, g); }
-    const L = this.wrecks.loose.pieces; for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && Math.hypot(p.x - eye.x, p.z - eye.z) < 30) sun.add(types[p.type].parts[p.part], p.from, Loose.row(i) + 1, p.part + 1, 0); } sun.done();
+    const { sun, at, state, types, kind, eye } = this, e = cam.matrixWorldInverse.elements, w = cam.right, h = cam.top, texel = (2 * w) / 2048; sun.clear();
+    for (let i = 0; i < this.n; i++) {
+      if (!state[i]) continue; const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2], k = kind[i], long = types[k].L, r = long * 0.6; if (Math.abs(e[0] * x + e[4] * y + e[8] * z + e[12]) > w + r || Math.abs(e[1] * x + e[5] * y + e[9] * z + e[13]) > h + r) continue;
+      const p = (long * this.px) / Math.max(1, Math.sqrt((x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2)), g = texel < 0.08 && p > FROM[0] ? 1 : texel < 0.12 && p > FROM[1] ? 2 : texel < 0.3 ? 3 : 4; sun.add(k * LODS + g, i, state[i] === 2 ? this.wrecks.slot[i] + 1 : 0, 0, g);
+    }
+    const L = this.wrecks.loose.pieces; if (texel < 0.12) for (let i = 0; i < L.length; i++) { const p = L[i]; if (p.on && (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 < 900) sun.add(this.parts + p.type * PART.COUNT + p.part, p.from, Loose.row(i) + 1, p.part + 1, 0); } sun.done();
   }
 }
