@@ -59,7 +59,10 @@ T = [
  ('CONCRETE', (.30, .29, .27),        .92, .0, 0., PLAIN),     # splashes on the mixer
  ('SIGN',     (.90, .82, .58),        .35, .0, .3, SCREENY),   # lit roof sign
  ('AIRBAG',   (.72, .72, .70),        .90, .0, 0., BAG),       # hidden until the crash
- ('GLOW',     (0, 0, 0),              1.0, .0, 0., PLAIN),
+ ('SKINO',    (1, 1, .9),             .45, .0, 1., SKIN),      # a picture only some of them have, three to choose from
+ ('TAG',      (1, 1, 1),              .45, .0, 0., STRIPE),    # number plate, one of 32
+ ('SKINW',    (.74, .74, .72),        .45, .0, 1., SKIN),      # a picture over white, over black
+ ('SKINK',    (.012, .012, .014),     .45, .0, 1., SKIN),
 ]
 NAMES = [t[0] for t in T]; ID = {n: i for i, n in enumerate(NAMES)}
 for n, i in ID.items(): globals()[n] = i
