@@ -1,7 +1,7 @@
 /** What the crash costs: the total, how far it is to the next medal, the multiplier, the crashbreaker that wreckage winds up, and the last five seconds. */
 import type { HudFrame } from '../contracts.ts';
 import type { SimEvent, SimView } from '../types.ts';
-import { MEDALS, money, moneyWords, multiplierText, nextGoal } from './format.ts';
+import { MEDALS, goalShare, money, moneyWords, multiplierText, nextGoal } from './format.ts';
 import { CALM, GOLD, clamp, easeOut, keycap, lerp, smooth, text, type Ctx, type Stage } from './ink.ts';
 import { slam, slamWidth } from './slam.ts';
 
@@ -20,8 +20,8 @@ export class Tally {
 
   /** The goals as three notches on a line that fills. (x, y) = left end. */
   bar(c: Ctx, st: Stage, x: number, y: number, w: number, h: number, value: number, medals: readonly number[]): void {
-    const top = Math.max(medals[2], value) || 1; c.fillStyle = 'rgba(3,11,28,.5)'; c.fillRect(x - 2, y - 2, w + 4, h + 4); c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(x, y, w, h); const tier = medals.filter((m) => value >= m).length; c.fillStyle = tier ? METAL[tier] : '#fff'; c.fillRect(x, y, w * clamp(value / top), h);
-    medals.forEach((m, i) => { const px = x + (w * m) / top, got = value >= m, r = h * (got ? 1.25 : 1.05) * (got && this.medal === i + 1 ? 1 + 0.9 * (1 - easeOut((st.now - this.medalAt) / 0.5)) : 1); c.beginPath(); c.arc(px, y + h / 2, r + 2, 0, 7); c.fillStyle = 'rgba(3,11,28,.75)'; c.fill(); c.beginPath(); c.arc(px, y + h / 2, r, 0, 7); c.fillStyle = got ? METAL[i + 1] : 'rgba(9,24,48,.9)'; c.fill(); c.lineWidth = 1.8; c.strokeStyle = got ? '#fff' : METAL[i + 1]; c.stroke(); });
+    c.fillStyle = 'rgba(3,11,28,.5)'; c.fillRect(x - 2, y - 2, w + 4, h + 4); c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(x, y, w, h); const tier = medals.filter((m) => value >= m).length; c.fillStyle = tier ? METAL[tier] : '#fff'; c.fillRect(x, y, w * goalShare(value, medals), h);
+    medals.forEach((m, i) => { const px = x + w * goalShare(m, medals), got = value >= m, r = h * (got ? 1.25 : 1.05) * (got && this.medal === i + 1 ? 1 + 0.9 * (1 - easeOut((st.now - this.medalAt) / 0.5)) : 1); c.beginPath(); c.arc(px, y + h / 2, r + 2, 0, 7); c.fillStyle = 'rgba(3,11,28,.75)'; c.fill(); c.beginPath(); c.arc(px, y + h / 2, r, 0, 7); c.fillStyle = got ? METAL[i + 1] : 'rgba(9,24,48,.9)'; c.fill(); c.lineWidth = 1.8; c.strokeStyle = got ? '#fff' : METAL[i + 1]; c.stroke(); });
   }
   /** "$120 M TO SILVER", or what there is to say with gold in hand. */
   private distance(value: number, medals: readonly number[]): [string, string] { const g = nextGoal(value, medals); return g ? [moneyWords(g.missing).toUpperCase(), ` TO ${MEDALS[g.tier].toUpperCase()}`] : ['GOLD', '. KEEP GOING']; }
