@@ -35,11 +35,14 @@ void main() {
     else if (i4.z > 1.5) { float f = h1(floor(t * (i4.z > 2.5 ? 18.0 : 26.0) + i4.w * 91.0) + i4.w * 777.0); fade *= i4.z > 2.5 ? pow(f, 18.0) * 6.0 + 0.03 : (u > 0.45 ? step(0.55, f) * 3.2 : 1.0); }
     else if (i4.z > 0.5) fade *= 0.65 + 0.35 * sin(t * 9.0 + i4.w * 50.0);
   }
-  vec4 a = viewMatrix * vec4(p, 1.0), b = viewMatrix * vec4(q, 1.0); if (-a.z < 0.4 || fade <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec4 a = viewMatrix * vec4(p, 1.0), b = viewMatrix * vec4(q, 1.0); if (fade <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // a line that passes the lens has one end behind it: cut it off there. (To throw away one corner only would draw a line across the picture.)
+  float near = -a.z; if (near < 0.5 && uRush.w > 0.0) { vec3 r = (viewMatrix * vec4(uRush.xyz, 0.0)).xyz; float t = (near - 0.5) / (abs(r.z) > 1e-3 ? r.z : 1e-3), l = 0.010 + 0.016 * i4.w; if (t < l * (s - 1.0) || t > l * s) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } a.xyz += r * t; b.xyz += r * t; near = 0.5; }
+  a.z = min(a.z, -0.4);
   vec2 d = b.xy / max(-b.z, 0.5) - a.xy / max(-a.z, 0.5); float l = length(d); d = l > 1e-6 ? d / l : vec2(0.0, 1.0);
   float px = projectionMatrix[1][1] * uFxSize.y * 0.5 / max(-a.z, 0.5); w = min(w, 0.85 / px) * (s < 0.01 ? 0.4 : 1.12 - 0.75 * s); float ww = max(w, 0.52 / px);
   a.xy += vec2(-d.y, d.x) * position.x * ww * 1.6; if (s < 0.01) a.xy += d * ww * 1.2;
-  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * clamp(w / ww, 0.02, 1.0) * (1.0 - s) * smoothstep(0.4, 3.0, -a.z);
+  vec3 hz = rudFog(vec3(0.0), p, cameraPosition, 1.0); float T = rudFog(vec3(1.0), p, cameraPosition, 1.0).g - hz.g, k = fade * clamp(w / ww, 0.02, 1.0) * (1.0 - s) * smoothstep(0.4, 3.0, near);
   if (solid > 0.0) { vec3 lit = (uSunColor * 0.30 + rudSky(vec3(0.0, 1.0, 0.0)) * 0.9) * 0.32; c = c * lit * T + hz; vC = vec4(c * k * solid, k * solid); } else vC = vec4(c * k * T, min(0.9, k * 3.0)); // a spark hides the sky behind it: orange light added to blue would be pink
   vUvZ = vec3(position.x, s, -a.z); gl_Position = projectionMatrix * a;
 }`;
