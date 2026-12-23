@@ -65,7 +65,7 @@ export class Crash {
     this.i = 0; if (best < 2.6) this.score = 1; return best < 2.6;
   }
   /** The camera starts in the middle of a crash (films, a scene that is already over): stand in the best place at once. */
-  enter(S: Scene, s: Subject, heading: number): void { this.begin(S, s, [-Math.sin(heading) * 10, 0, -Math.cos(heading) * 10], this.rig); this.since = 9; this.size = 9; this.radius = this.length(S.aspect, 58); this.i = 0; this.calm = 9; this.choose(S, ROUND); this.jump('enter'); this.leap = true; }
+  enter(S: Scene, s: Subject, heading: number): void { this.begin(S, s, [-Math.sin(heading) * 10, 0, -Math.cos(heading) * 10], this.rig); this.V.copy(s.v); this.since = 9; this.size = 9; this.radius = this.length(S.aspect, 58); this.i = 0; this.calm = 9; this.choose(S, ROUND); this.jump('enter'); this.leap = true; }
 
   /** Something is about to happen, or happening, there: try to have it in the picture for so many seconds. */
   notice(x: number, y: number, z: number, w: number, seconds: number, size: number, cluster = -1, body = -1): void {
