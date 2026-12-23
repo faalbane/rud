@@ -71,7 +71,7 @@ test('replay links are short and lossless', () => {
     const s = runs[i].sim;
     assert.ok(code.length <= 500, `${code.length} characters`);
     assert.match(code, /^[A-Za-z0-9_-]+$/);
-    assert.deepEqual(decodeReplay(code), { v: GAME.SIM_VERSION, name: 'Tester 1', score: s.total, steps: s.settledStep, frames: s.frames });
+    assert.deepEqual(decodeReplay(code), { v: GAME.SIM_VERSION, start: s.start, place: s.place, name: 'Tester 1', score: s.total, steps: s.settledStep, frames: s.frames });
   });
   const g = new Rng(5); // worst case: pure noise for a minute and a half
   const frames = Array.from({ length: MAX_STEPS / INPUT_EVERY }, () => ({ sx: g.int(-7, 7), sy: g.int(-7, 7), burn: g.chance(0.5), boom: g.chance(0.5) }));
