@@ -27,7 +27,7 @@ export class Eye {
     if (s.step !== this.step) { this.was = s.step === this.step + 1 ? this.is : s.scale; this.is = s.scale; this.step = s.step; }
     const S = this.scale = this.was === this.is ? this.is : this.was * Math.pow(this.is / this.was, a), dx = cam[12] - px, dy = cam[13] - py, dz = cam[14] - pz;
     if (s.globe) { // level frame: the centre of the Earth is straight below the ship
-      const g = s.globe, q = this.q0.fromArray(g.framePrev).slerp(this.q1.fromArray(g.frame), a), R = GLOBE.R, h = py + dy; this.place = 0; this.k = 0; this.scaleCam = S;
+      const g = s.globe, q = this.q0.fromArray(g.framePrev).slerp(this.q1.fromArray(g.frame), a), R = GLOBE.R, h = py + dy; this.place = 0; this.k = 0; this.scaleCam = S; this.turn.copy(q); this.at[0] = px; this.at[1] = pz;
       this.axis(this.x, q, 1, 0, 0); this.axis(this.y, q, 0, 1, 0); this.axis(this.z, q, 0, 0, 1);
       const l = Math.sqrt(dx * dx + (R + h) * (R + h) + dz * dz), U = this.up; for (let i = 0; i < 3; i++) U[i] = (this.x[i] * dx + this.y[i] * (R + h) + this.z[i] * dz) / l;
       this.e = (h * (2 * R + h) + dx * dx + dz * dz) / ((l + R) * R);
@@ -43,6 +43,12 @@ export class Eye {
     this.e = Math.max(this.e, 1e-7); this.km = this.e * EARTH / 1000; const X = this.x, Y = this.y, Z = this.z; this.toBall.set(X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]);
   }
   private axis(out: Vec3, q: THREE.Quaternion, x: number, y: number, z: number): void { const v = this.v.set(x, y, z).applyQuaternion(q); out[0] = v.x; out[1] = v.y; out[2] = v.z; }
+  /** Globe only: turns level axes into ball axes; a point of ball space (metres, radius GLOBE.R) in the level frame; is it over the horizon of the camera? */
+  readonly turn = new THREE.Quaternion(); private at = [0, 0];
+  level(b: Vec3, out: THREE.Vector3): THREE.Vector3 { return out.set(dot(this.x, b) + this.at[0], dot(this.y, b) - GLOBE.R, dot(this.z, b) + this.at[1]); }
+  above(b: Vec3): boolean {
+    const R = GLOBE.R, U = this.up, h = R * (1 + this.e), l = Math.sqrt(dot(b, b)), c = dot(U, b) / l; return l > R && Math.acos(Math.min(1, Math.max(-1, c))) < Math.acos(Math.min(1, R / h)) + Math.acos(R / l);
+  }
   /** Ball direction to world direction. */
   toWorld(b: Vec3, out: THREE.Vector3): THREE.Vector3 { return out.set(dot(this.x, b), dot(this.y, b), dot(this.z, b)); }
 }
