@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { AIR_GLSL, CLOUD_GLSL } from './glsl.ts';
-import { AIR, LIGHT, OPEN, town } from './state.ts';
+import { AIR, LIGHT, openTown, town } from './state.ts';
 import type { Shadows } from './shadow.ts';
 
 const CELLS = 160, LAYERS = 24;
@@ -78,8 +78,8 @@ export class TownLight {
   /** The shadow heights are complete: put the clouds in and show them. */
   private finish(): void {
     const c = LIGHT.uCloudB.value.w > 0.5 && LIGHT.uSunDir.value.y > 0.05; this.draw(c ? 2 : 1, c ? 0 : 2, this.sheets[2], this.sheets[this.flip].texture); LIGHT.tTown.value = this.sheets[2].texture;
-    const s = 1 / (town.half * 2), bx = 0.5 - town.x * s, bz = 0.5 - town.z * s; if (LIGHT.uVolA.value.x !== s || LIGHT.uVolB.value.x !== bx || LIGHT.uVolB.value.z !== bz) LIGHT.tVolume.value = OPEN; LIGHT.uVolA.value.set(s, 1 / town.top, s); LIGHT.uVolB.value.set(bx, 0, bz);
+    const s = 1 / (town.half * 2); LIGHT.uVolA.value.set(s, 1 / town.top, s); LIGHT.uVolB.value.set(0.5 - town.x * s, 0, 0.5 - town.z * s);
   }
   private draw(mode: number, step: number, to: THREE.WebGLRenderTarget, from: THREE.Texture | null, layer = 0): void { const { r, mat } = this, was = r.getRenderTarget(), U = mat.uniforms; U.uMode.value = mode; U.uStep.value = step; U.tIn.value = from ?? this.sheets[1 - this.flip].texture; mat.uniformsNeedUpdate = true; r.setRenderTarget(to, layer); r.render(this.quad, this.view); r.setRenderTarget(was); }
-  dispose(): void { for (const t of this.sheets) t.dispose(); this.volume.dispose(); this.depth.dispose(); this.mat.dispose(); }
+  dispose(): void { openTown(); for (const t of this.sheets) t.dispose(); this.volume.dispose(); this.depth.dispose(); this.mat.dispose(); }
 }
