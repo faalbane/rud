@@ -8,7 +8,7 @@ import { heightAt, landHalf, shoreAt } from '../../sim/places/land.ts';
 import type { PlaceLayout } from '../../types.ts';
 import { rudMaterial } from '../light/index.ts';
 import { GROUND, GROUND_GLSL } from './earth.ts';
-import { KERB, Plots, townAt, wildY } from './height.ts';
+import { KERB, Plots, wildY } from './height.ts';
 import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, NOT_YET_GLSL, WILD_GLSL, RIM_GLSL, WOUND_GLSL } from './surface.ts';
 
 const VERTEX = /* glsl */ `
@@ -101,7 +101,7 @@ export class Terrain {
     this.land.castShadow = hilly > 5; this.walls.visible = W.i > 0; this.runways.visible = R.i > 0; L.done(); yield; W.done(); yield; R.done();
   }
   private readonly sort = new Uint8Array(20000); private readonly node = new Int32Array(20000);
-  /** Walls along the line where a paved place meets the water: a coping stone, the wall down to below the water. On natural shores they sink into the beach. */
+  /** Walls along the line where a paved place meets the water: a coping stone, the wall down to below the water. Everywhere else the ground itself runs on into the water. */
   private *quays(l: PlaceLayout): Generator<void> {
     const { W } = this, f = l.land, half = landHalf(f), S = f.cell / 4, s = (x: number, z: number) => shoreAt(f, x, z), P = Plots.of(l), g = l.grid;
     const paved = (x: number, z: number) => { const c = Math.floor((x - g.x0) / g.pitch) - P.c0, r = Math.floor((z - g.z0) / g.pitch) - P.r0; if (c < 0 || r < 0 || c >= P.nc || r >= P.nr) return 0; const k = P.kind[c + P.nc * r]; return k >= 0 && k !== 9 ? 1 : 0; };
@@ -109,14 +109,14 @@ export class Terrain {
     const seg = (ax: number, az: number, bx: number, bz: number) => {
       if (W.v + 16 > WALLV) return; const len = Math.hypot(bx - ax, bz - az), u = ax + az * 0.7, e = 1.5; if (len < 0.05) return; // the water is where shore falls
       const nrm = (x: number, z: number): [number, number] => { const nx = s(x - e, z) - s(x + e, z), nz = s(x, z - e) - s(x, z + e), m = Math.hypot(nx, nz) || 1; return [nx / m, nz / m]; };
-      const A = nrm(ax, az), B = nrm(bx, bz), top = (x: number, z: number, n: [number, number]) => { const X = x - n[0] * 2, Z = z - n[1] * 2, k = Math.max(paved(X, Z), townAt(l, X, Z)); return k < 0.5 ? -9 : heightAt(f, X, Z) + KERB + 0.02; }, ta = top(ax, az, A), tb = top(bx, bz, B); if (ta < -5 && tb < -5) return; const ya = Math.max(ta, -3.4), yb = Math.max(tb, -3.4);
+      const A = nrm(ax, az), B = nrm(bx, bz), top = (x: number, z: number, n: [number, number]) => { const X = x - n[0] * 2, Z = z - n[1] * 2; return paved(X, Z) ? heightAt(f, X, Z) + KERB + 0.02 : -9; }, ta = top(ax, az, A), tb = top(bx, bz, B); if (ta < -5 && tb < -5) return; const ya = Math.max(ta, -3.4), yb = Math.max(tb, -3.4);
       const at = (x: number, z: number, n: [number, number], y: number, off: number, nx: number, ny: number, nz: number, v: number, w: number) => W.put(x + n[0] * off, y, z + n[1] * off, nx, ny, nz, v, w, 0, 1), v0 = u, v1 = u + len, quad = (a: number, b: number, c: number, d: number) => { W.tri(a, c, b); W.tri(b, c, d); };
       const rows: [number, number, number, number, number][] = [[-0.62, 0, 0, 1, -0.62], [-0.04, 0, 0, 1, -0.04], [0.02, -0.05, 1, 0.55, 0.02], [0.02, -0.38, 1, 0, 0.35], [-0.10, -0.40, 1, 0, 0.42], [-0.06, -6.2, 1, 0, 6.2]]; let pa = -1, pb = -1; // offset from the line, below the top, normal outwards and up, texture
       for (const [off, dy, no, nu, w] of rows) { const a = at(ax, az, A, ya + dy, off, A[0] * no, nu, A[1] * no, v0, w), b = at(bx, bz, B, yb + dy, off, B[0] * no, nu, B[1] * no, v1, w); if (pa >= 0) quad(pa, pb, a, b); pa = a; pb = b; }
     };
     for (let j = 0; j < f.n - 1; j++) {
       for (let i = 0; i < f.n - 1; i++) {
-        const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) continue; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += Math.max(paved(x0 + p * f.cell, z0 + q * f.cell), townAt(l, x0 + p * f.cell, z0 + q * f.cell)); if (any < 0.3) continue;
+        const k = i + f.n * j, a = f.shore[k], b = f.shore[k + 1], c = f.shore[k + f.n], d = f.shore[k + f.n + 1]; if (Math.min(a, b, c, d) > 0 || Math.max(a, b, c, d) < 0) continue; const x0 = i * f.cell - half, z0 = j * f.cell - half; let any = 0; for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) any += paved(x0 + p * f.cell, z0 + q * f.cell); if (!any) continue;
         for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { // marching squares on a grid of 6 m
           const x = x0 + p * S, z = z0 + q * S, v = [s(x, z), s(x + S, z), s(x + S, z + S), s(x, z + S)], px = [x, x + S, x + S, x], pz = [z, z, z + S, z + S]; ends.length = 0;
           for (let e = 0; e < 4; e++) { const m = (e + 1) & 3, va = v[e], vb = v[m]; if (va > 0 === vb > 0) continue; const t = va / (va - vb); ends.push(px[e] + (px[m] - px[e]) * t, pz[e] + (pz[m] - pz[e]) * t); }

@@ -64,7 +64,7 @@ export class Plots {
 }
 
 /** Share of town in the cover around a point, 0..1, without steps. */
-export function townAt(l: PlaceLayout, x: number, z: number): number {
+function townAt(l: PlaceLayout, x: number, z: number): number {
   const f = l.land, m = f.n - 1, u = Math.min(m - 1e-4, Math.max(0, x / f.cell + m / 2)), v = Math.min(m - 1e-4, Math.max(0, z / f.cell + m / 2)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + f.n * j, t = (n: number) => (f.cover[n] === TOWN ? 1 : 0);
   return (t(k) * (1 - a) + t(k + 1) * a) * (1 - b) + (t(k + f.n) * (1 - a) + t(k + f.n + 1) * a) * b;
 }
