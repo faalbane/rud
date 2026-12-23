@@ -16,7 +16,7 @@ uniform vec4 uBlastPos[${LAMPS}]; uniform vec3 uBlastCol[${LAMPS}];
 vec3 rudBlast(vec3 wp, vec3 n) {
   vec3 e = vec3(0.0); if (uBlastCol[0].r + uBlastCol[0].g + uBlastCol[0].b <= 0.0) return e;
   for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - wp; float r2 = dot(d, d), s = uBlastPos[i].w; e += uBlastCol[i] * max(dot(d, n) / sqrt(r2 + 1e-3) * 0.8 + 0.2, 0.0) / (r2 + s * s); }
-  return e;
+  return e / (1.0 + max(e.r, max(e.g, e.b)) * 0.22); // close by at most as strong as the sun: what stands next to a fire is lit, not wiped out
 }
 #endif
 `;

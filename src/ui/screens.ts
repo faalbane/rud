@@ -24,7 +24,7 @@ import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
-import { inkGrit, invoiceModel, invoicePaper } from './invoice.ts';
+import { invoiceModel, invoicePaper } from './invoice.ts';
 import { canShareFiles, copyText, download, fileStem, postToX, renderShareImage, shareFile, shareUrl } from './share.ts';
 
 type Challenge = { name: string; score: number; code: string };
@@ -202,7 +202,6 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const leave = () => { job?.abort(); job = null; go(current === 'clip' ? (summary ? 'invoice' : 'menu') : back === 'invoice' && summary ? 'invoice' : 'menu'); };
   const go = (id: ScreenId) => api.show(id);
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
-  ui.style.setProperty('--grit', `url(${inkGrit().toDataURL()})`);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
   const roam = (dx: number, dy: number) => {

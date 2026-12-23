@@ -5,15 +5,15 @@ import type { FrameCtx } from '../module.ts';
 import { KIND } from './glsl.ts';
 import { UNITS, W } from './store.ts';
 import { d0, d1, d2, dice } from './styles.ts';
-import { onFace } from './dress.ts';
-import { type Block, colour, containerTint, FACES, has, local, type Pen, planeOf } from './town.ts';
+import { houseHue, onFace, shaderSeed } from './dress.ts';
+import { type Block, colour, containerTint, FACES, has, local, type Pen, type Placed, planeOf } from './town.ts';
 import type { View } from './view.ts';
 
 /** Cells from here on are not real: 1,000 for loose bodies, then one that never breaks. */
-export const LOOSE = 17408, ALWAYS = LOOSE + 1022; const BODIES = 1000, HEAP = 6.5, LAST = UNITS - 1;
+export const LOOSE = 17408, ALWAYS = LOOSE + 1022; const BODIES = 1000, HEAP = 6.5, HEAPS = 170, LAST = UNITS - 1;
 /** How far windows break (times the radius of a blast) and how much falls in heaps. */
 const GLASS: Partial<Record<StructureDef['style'], number>> = { glass: 2.6, retail: 2.2, greenhouse: 3, concrete: 1.8, deco: 1.7, brick: 1.7, house: 1.6 };
-interface Heap { at: number[]; amount: number; shown: number; }
+interface Heap { at: Placed[]; b: Block; x: number; z: number; yaw: number; amount: number; shown: number; }
 const H = Math.SQRT1_2, N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 export class Live {
@@ -42,9 +42,9 @@ export class Live {
   private identity(k: number): void { const o = k * 16; this.xf.fill(0, o, o + 16); this.xf[o + 3] = 1; this.moved = true; }
   /** First damage: the big rectangles of this building give way to one face per cell. */
   private split(b: Block): void {
-    b.broken = true; const { s } = b; this.rows[(s.id * this.sw + 3) * 4 + 3] = 1; this.tRows.needsUpdate = true; this.view.r[s.id] = b.r + 12; if (!b.walled) return; const pen = this.pen.at(b, s.id), hue = colour(b.look.wall), e = b.look.edge;
+    b.broken = true; const { s } = b; this.rows[(s.id * this.sw + 3) * 4 + 3] = 1; this.tRows.needsUpdate = true; this.view.r[s.id] = b.r + 12; if (!b.walled) return; const pen = this.pen.at(b, s.id), all = colour(b.look.wall), e = b.look.edge, seed = shaderSeed(s);
     for (let iy = 0; iy < s.ny; iy++) for (let iz = 0; iz < s.nz; iz++) for (let ix = 0; ix < s.nx; ix++) {
-      const k = local(s, ix, iy, iz), c = s.cell0 + k; if (!has(s, ix, iy, iz) || !this.alive[c]) continue; const roof = !has(s, ix, iy + 1, iz);
+      const k = local(s, ix, iy, iz), c = s.cell0 + k; if (!has(s, ix, iy, iz) || !this.alive[c]) continue; const roof = !has(s, ix, iy + 1, iz), hue = b.look.rows ? colour(houseHue(b.look.wall, ix, seed)) : all;
       for (let f = 0; f < 6; f++) {
         const n = FACES[f].n; if (has(s, ix + n[0], iy + n[1], iz + n[2]) || (f === 3 && iy === 0)) continue; const [layer, u, v] = this.place(s, f, ix, iy, iz), plane = planeOf(s, f, layer); pen.wall(f === 2 ? KIND.roof : f === 3 ? KIND.under : KIND.facade, f, c, plane, u, v, 1, 1);
         if (f === 2 || f === 3) continue; const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, mid = (u + 0.5) * w - half; if (roof && e !== 'none') { const [x, z] = onFace(s, f, plane, mid, 0); pen.part('parapet_' + e, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); } if (roof && b.look.cornice) { const [x, z] = onFace(s, f, plane, mid, 0); pen.part(b.look.cornice, c, x, (iy + 1) * s.sy, z, w, 1, 1, { yaw: FACES[f].q, tint: hue }); }
@@ -59,10 +59,10 @@ export class Live {
     const { s } = b, k = c - s.cell0, ix = k % s.nx, r = Math.floor(k / s.nx), iz = r % s.nz, iy = Math.floor(r / s.nz), here = this.alive[c], mine = this.cluster[c];
     for (let f = 0; f < 6; f++) { const n = N6[f], x = ix + n[0], y = iy + n[1], z = iz + n[2]; if (!has(s, x, y, z)) continue; const o = s.cell0 + local(s, x, y, z); if (!this.alive[o] || (here && this.cluster[o] === mine)) continue; this.open(b, o, x, y, z, f ^ 1); if (here) this.open(b, c, ix, iy, iz, f); this.hurt(o, 150 + (dice(o, c, 3) & 95), here ? 0 : 60); }
   }
-  /** The side f of a cell stands open. */
+  /** The side f of a cell stands open. The last pages are kept for rubble. */
   private open(b: Block, c: number, ix: number, iy: number, iz: number, f: number): void {
     const { s } = b, pen = this.pen.at(b, s.id), [layer, u, v] = this.place(s, f, ix, iy, iz), plane = planeOf(s, f, layer), h = dice(c, f, 77), hue = colour(b.look.wall); pen.wall(f === 2 || f === 3 ? KIND.floor : KIND.torn, f, c, plane, u, v, 1, 1);
-    if (f === 3) return; if (f === 2) { if (d0(h) < 0.5) { const y = (iy + 1) * s.sy, x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, k = 0.55 + 0.4 * d1(h); pen.part('heap_' + heapOf(s), c, x, y - 0.1, z, s.sx / 7.6 * k * 1.3, k * 0.6, s.sz / 7.6 * k * 1.3, { yaw: d2(h) * 6.28, tint: hue }); } return; }
+    if (f === 3 || pen.st.k32.left < 50) return; if (f === 2) { if (d0(h) < 0.5) { const y = (iy + 1) * s.sy, x = (ix + 0.5 - s.nx / 2) * s.sx, z = (iz + 0.5 - s.nz / 2) * s.sz, k = 0.55 + 0.4 * d1(h); const e = { yaw: d2(h) * 6.28, tint: hue }, w = Math.min(s.sx, s.sz) / 8.4 * k * 1.15, name = 'heap_' + heapOf(s); pen.part(name, c, x, y - 0.03, z, w, w * 0.8, w, e); pen.part(name + '_b', c, x, y - 0.03, z, w, w * 0.8, w, { ...e, meshlet: h & 1 }); } return; }
     const w = f < 2 ? s.sz : s.sx, half = (f < 2 ? s.nz : s.nx) * w / 2, [x, z] = onFace(s, f, plane, (u + 0.5) * w - half, 0), kind = s.mat === 'brick' ? 'brick' : s.mat === 'wood' || s.style === 'house' ? 'wood' : 'frame', e = { yaw: FACES[f].q, tint: hue };
     pen.part('torn_' + kind, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e); if (d0(h) < 0.75) pen.part(`torn_${kind}_b`, c, x, iy * s.sy, z, w / 7.5, s.sy / 7.4, 1, e);
   }
@@ -91,11 +91,11 @@ export class Live {
     }
   }
   private shape(b: BodyState, k: number): void {
-    const own = this.blocks[b.ref]; if (!own) return; const pen = this.pen.at(own, LAST, own.s.id), { s } = own, h = dice(b.id, b.cell, 9), hue = colour(own.look.wall), cell = LOOSE + k; pen.live = true; const free = { s: { ...s, x: 0, y: 0, z: 0, yaw: 0 }, look: own.look, walled: false, cos: 1, sin: 0, cx: 0, cy: 0, cz: 0, r: 1, bays: own.bays, storeys: 1, broken: false } satisfies Block; pen.b = free;
+    const own = this.blocks[b.ref]; if (!own) return; const pen = this.pen.at(own, LAST, own.s.id), { s } = own, h = dice(b.id, b.cell, 9), hue = colour(own.look.wall), cell = LOOSE + k; pen.live = true; const free = { s: { ...s, x: 0, y: 0, z: 0, yaw: 0 }, look: own.look, walled: false, cos: 1, sin: 0, cx: 0, cy: 0, cz: 0, r: 1, bays: own.bays, storeys: 1, broken: false, tip: [] } satisfies Block; pen.b = free;
     const x = b.hx * 2, y = b.hy * 2, z = b.hz * 2, tint = containerTint(b.cell * 4 + (h & 1));
     if (b.kind === 'container' || s.style === 'container') { const n = x > 4 ? 2 : 1; for (let i = 0; i < n; i++) { const o = (i + 0.5 - n / 2) * (x / n), t = i ? containerTint(b.cell * 4 + 1 - (h & 1)) : tint; pen.part('box_corrugated', cell, o, 0, 0, Math.min(2.44, x / n), y, z, { tint: t }); pen.part('cont_detail', cell, o, -b.hy, 0, Math.min(1, x / n / 2.44), y / 2.6, z / 12.2, { tint: t }); } }
     else if (b.mat === 'glass') pen.part(`chunk_glass_${h & 1}`, cell, 0, 0, 0, x, z, 0.55, { tint: hue, q: [H, 0, 0, H] }); // a pane lies flat in its body
-    else if (b.mat === 'steel') pen.part('girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: hue });
+    else if (b.mat === 'steel') pen.part('girder', cell, 0, 0, 0, Math.max(x, 0.42), Math.max(y, 0.5), z, { tint: own.walled ? (h & 2 ? 0x353433 : 0x343a5c) : hue }); // painted steel keeps its colour, what was inside a wall is grey or primed
     else pen.part(`chunk_${b.mat === 'brick' ? 'brick' : b.mat === 'wood' ? 'wood' : 'slab'}_${h & 1}`, cell, 0, 0, 0, x, y, z, { tint: hue });
     pen.live = false;
   }
@@ -103,12 +103,14 @@ export class Live {
   // ── rubble ──
   private pile(b: Block, x: number, z: number, amount: number): void {
     const gx = Math.floor(x / HEAP), gz = Math.floor(z / HEAP), key = gx * 8192 + gz; let m = this.heaps.get(key);
-    if (!m) { const h = dice(gx, gz, 5), pen = this.pen.at(b, LAST, b.s.id), px = (gx + 0.2 + 0.6 * d0(h)) * HEAP - b.s.x, pz = (gz + 0.2 + 0.6 * d1(h)) * HEAP - b.s.z, at: number[] = []; pen.live = true; const free = { ...b, s: { ...b.s, yaw: 0 }, cos: 1, sin: 0 } satisfies Block; pen.b = free; pen.log = at; const kind = heapOf(b.s); pen.part('heap_' + kind, ALWAYS, px, -b.s.y - 0.08, pz, 0.01, 0.01, 0.01, { yaw: d2(h) * 6.28, tint: colour(b.look.wall) }); pen.part(`heap_${kind}_b`, ALWAYS, px, -b.s.y - 0.08, pz, 0.01, 0.01, 0.01, { yaw: d2(h) * 6.28, tint: colour(b.look.wall) }); pen.log = null; pen.live = false; m = { at, amount: 0, shown: 0 }; this.heaps.set(key, m); }
-    if (m.amount === m.shown) this.growing.push(m); m.amount = Math.min(11, m.amount + amount);
+    if (!m) { if (this.heaps.size >= HEAPS) return; const h = dice(gx, gz, 5); m = { at: [], b, x: (gx + 0.2 + 0.6 * d0(h)) * HEAP, z: (gz + 0.2 + 0.6 * d1(h)) * HEAP, yaw: d2(h) * 6.28, amount: 0, shown: 0 }; this.heaps.set(key, m); this.heap(m, ['', '_b']); }
+    if (m.amount === m.shown) this.growing.push(m); if (m.amount < 1.5 && m.amount + amount >= 1.5) this.heap(m, ['_c']); m.amount = Math.min(11, m.amount + amount);
   }
+  /** Mound and pages of pieces that lie on it, all in one place and with one turn. */
+  private heap(m: Heap, parts: readonly string[]): void { const { b } = m, pen = this.pen.at(b, LAST, b.s.id); pen.live = true; pen.b = { ...b, s: { ...b.s, yaw: 0 }, cos: 1, sin: 0 }; pen.log = m.at; for (const n of parts) pen.part(`heap_${heapOf(b.s)}${n}`, ALWAYS, m.x - b.s.x, -b.s.y - 0.04, m.z - b.s.z, 0.01, 0.01, 0.01, { yaw: m.yaw, tint: colour(b.look.wall) }); pen.log = null; pen.live = false; }
   private grow(dt: number): void {
-    if (!this.growing.length) return; const st = this.pen.st.k32; for (let i = this.growing.length - 1; i >= 0; i--) { const m = this.growing[i]; m.shown += (m.amount - m.shown) * Math.min(1, dt * 3.5); if (m.amount - m.shown < 0.02) { m.shown = m.amount; this.growing[i] = this.growing[this.growing.length - 1]; this.growing.pop(); } const w = 0.62 + 0.30 * Math.sqrt(m.shown), h = 0.30 + 0.26 * m.shown; for (const n of m.at) { const o = n * W; st.f[o + 7] = w; st.f[o + 8] = h; st.f[o + 9] = w * 1.06; st.touch(n); } }
-    this.view.stir(st);
+    if (!this.growing.length) return; const { st } = this.pen; for (let i = this.growing.length - 1; i >= 0; i--) { const m = this.growing[i]; m.shown += (m.amount - m.shown) * Math.min(1, dt * 3.5); if (m.amount - m.shown < 0.02) { m.shown = m.amount; this.growing[i] = this.growing[this.growing.length - 1]; this.growing.pop(); } const w = 0.52 + 0.29 * Math.sqrt(m.shown), h = w * (1 + 0.03 * m.shown); for (const { st: s, n } of m.at) { const o = n * W; s.f[o + 7] = w; s.f[o + 8] = h; s.f[o + 9] = w; s.touch(n); } }
+    this.view.stir(st.k32); this.view.stir(st.c32);
   }
 
   events(events: readonly SimEvent[], _f: FrameCtx): void {

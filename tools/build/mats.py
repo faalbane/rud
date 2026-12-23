@@ -69,14 +69,18 @@ mat('claytile', np.maximum(60 * barrel, 18 * pan) + 16 * (1 - fv) + 0.6 * fine, 
 s = np.abs((X + 0.25) % 0.5 - 0.25); cross = np.abs((Y + 0.7 * (np.floor(X / 0.5 + 0.5) % 3)) % 2.5 - 1.25)
 mat('seam', 24 * ss(0.012, 0.006, s) + 0.5 * noise(24, 2, 14, 1.2) - 2 * ss(0.006, 0.002, cross), (1 + 0.06 * broad + 0.05 * mid + 0.04 * streak) * (1 - 0.25 * (ss(0.03, 0.012, s) - ss(0.012, 0.006, s))) * (1 - 0.2 * ss(0.006, 0.002, cross)), 0.50 + 0.05 * mid)
 
-w1, w2, i = cells(74, 25); peb = np.sqrt(np.clip(1 - (w1 / 0.62) ** 2, 0, 1)); mat('gravel', 11 * peb + 3 * mid, (0.42 + 0.58 * ss(0.0, 0.7, peb)) * (1 + per(i, 26, 0.22)) * (1 + 0.05 * broad) * 1.18, 0.93)
+w1, w2, i = cells(58, 25); w3, w4, i3 = cells(120, 27); small = (np.random.default_rng(28).random(58 * 58) < 0.45)[i]; gap = np.where(small, ss(0.0, 0.24, w4 - w3), ss(0.0, 0.20, w2 - w1)); lot = np.where(small, per(i3, 29, 1.0), per(i, 26, 1.0))   # crushed stone: flat faces, sharp outlines, two sizes
+mat('gravel', gap * (np.where(small, 3.5, 8.5) + 2.2 * lot) + 2 * mid, (0.36 + 0.64 * gap) * (1 + 0.20 * np.clip(lot, -1.4, 1.6)) * (1 + 0.05 * broad) * 1.22, 0.93)
 s = np.abs((Y + 0.625) % 1.25 - 0.625); bead = ss(0.022, 0.012, s + 0.004 * noise(27, 6, 40)); s2 = np.abs((X + 0.9 * (np.floor(Y / 1.25 + 0.5) % 2)) % 2.5 - 1.25); bead2 = ss(0.022, 0.012, s2 + 0.004 * noise(28, 6, 40)); bd = np.maximum(bead, bead2)
 mat('tar', 3.5 * bd + 1.2 * noise(29, 2, 12, 1.2) + 0.5 * gran, (1 + 0.07 * gran + 0.10 * broad + 0.06 * mid) * (1 - 0.42 * bd) * (1 + 0.05 * (np.floor(Y / 1.25 + 0.5) % 2)), 0.88 - 0.38 * bd)
 
 rust = ss(1.35, 2.1, noise(30, 3, 60, 1.1)); mat('steel', -0.6 * rust * (1 + fine * 0.6) + 0.12 * mid, (1 + 0.03 * broad + 0.025 * streak) * (1 - 0.25 * rust) + 0.06 * rust * fine, 0.42 + 0.03 * mid + rust * 0.46)
 u = Y / 0.078125; f = u - np.floor(u); mat('louvre', 30 * f, (1 + 0.03 * streak) * (0.10 + 0.90 * ss(0.12, 0.42, f)), 0.5)
-w1, w2, i = cells(11, 31); w3, w4, i3 = cells(46, 32); fac = per(i, 33, 14) + (w1 - 0.4) * 34 * np.sin(i * 2.4); agg = w3 < 0.33
-mat('broken', fac + 5 * noise(34, 4, 60, 0.9) + 4 * agg, (1 + 0.10 * noise(35, 2, 40, 1.0) + 0.05 * fine) * np.where(agg, 0.80 + per(i3, 36, 0.16), 1.0) * (1 - 0.35 * ss(0.05, 0.0, w2 - w1)), 0.95)
+def stones(c, seed, lo, hi):
+    """Stones of many sizes with uneven outlines: cover (0..1) and number."""
+    w1, _, i = cells(c, seed); r = (lo + (hi - lo) * np.random.default_rng(seed + 200).random(c * c) ** 1.4)[i]; return ss(0.05, -0.05, w1 + 0.055 * noise(seed + 300, 30, 200, 0.6) + 0.05 * noise(seed + 400, 14, 60, 0.6) - r), i
+(a1, i1), (a2, i2) = stones(17, 62, 0.04, 0.44), stones(47, 63, 0.06, 0.46); paste = 1.06 + 0.13 * noise(64, 2, 16, 1.2) + 0.05 * mid + 0.045 * fine   # fractured concrete: stones of every grey in a paler paste, soft facets, no lines
+mat('broken', 13 * noise(67, 2, 40, 1.5) + 2.6 * a1 * (1 + per(i1, 68, 0.6)) + 1.3 * a2 + 0.7 * fine, (paste * (1 - a2) + a2 * (0.98 + np.clip(per(i2, 65, 0.12), -0.16, 0.22))) * (1 - a1) + a1 * (0.97 + np.clip(per(i1, 66, 0.13), -0.15, 0.22) + 0.03 * fine), 0.94)
 col = np.floor(X / 0.15625).astype(int); f = X / 0.15625 - col; g2 = noise(37, 12, 250, 0.5, 0.06); r16 = np.random.default_rng(38).standard_normal(16) * 0.12; dj = np.minimum(f, 1 - f) * 0.15625; end = np.abs((Y - np.random.default_rng(39).random(16)[col % 16] * 2.5 + 1.25) % 2.5 - 1.25)
 mat('timber', 0.7 * g2 - 7 * ss(0.006, 0.002, dj) - 5 * ss(0.005, 0.002, end), (1 + r16[col % 16] + 0.09 * g2) * (1 - 0.65 * ss(0.006, 0.002, dj)) * (1 - 0.5 * ss(0.005, 0.002, end)), 0.80 + 0.03 * g2)
 d, i, fu, fv = grid(2.5 / 24, 2.5 / 48, 0); m = ss(0.0042, 0.002, d); mat('tiles', (1 - m) * (2.5 + per(i, 40, 0.25)) , (1 - m) * (1 + per(i, 41, 0.07) + 0.02 * broad) + m * 0.72, np.where(m > 0.5, 0.92, 0.24))
@@ -84,7 +88,7 @@ stripe = (np.floor(X / 0.15625).astype(int) % 2) == 1; mat('awning', 0.3 * fine 
 sx, sy = (X / 0.5) % 1, (Y / 0.8333) % 1; i = np.floor(X / 0.5).astype(int) + 5 * np.floor(Y / 0.8333).astype(int); back = ss(0.06, 0.12, sx) * ss(0.94, 0.88, sx) * ss(0.32, 0.38, sy) * ss(0.97, 0.90, sy); pad = ss(0.06, 0.12, sx) * ss(0.94, 0.88, sx) * ss(0.12, 0.17, sy) * ss(0.36, 0.30, sy)
 mat('seats', 60 * back + 90 * pad, np.where(np.maximum(back, pad) > 0.5, (1 + per(i, 43, 0.05)) * (0.72 + 0.45 * sy), 0.62), np.where(np.maximum(back, pad) > 0.5, 0.42, 0.97))
 w1, w2, i = cells(120, 44); crack = ss(0.030, 0.008, np.abs(noise(45, 1, 14, 1.5) * 0.35)) * (noise(46, 1, 5) > 0.5); mat('asphalt', 1.8 * (0.5 - w1) + 0.4 * fine - 3 * crack, (1 + per(i, 47, 0.13) + 0.06 * broad + 0.04 * mid) * (1 - 0.5 * crack), 0.90 + 0.03 * fine)
-d, i, fu, fv = grid(1.25, 1.25, 0); riv = np.minimum(np.hypot((X % 0.078125) - 0.0390625, np.minimum(Y % 1.25, 1.25 - Y % 1.25) - 0.045), np.hypot((Y % 0.078125) - 0.0390625, np.minimum(X % 1.25, 1.25 - X % 1.25) - 0.045)); r2 = ss(1.2, 2.0, noise(48, 3, 50, 1.1) + 0.9 * ss(0.08, 0.0, d))
+d, i, fu, fv = grid(1.25, 1.25, 0); riv = np.minimum(np.hypot((X % 0.078125) - 0.0390625, np.minimum(Y % 1.25, 1.25 - Y % 1.25) - 0.045), np.hypot((Y % 0.078125) - 0.0390625, np.minimum(X % 1.25, 1.25 - X % 1.25) - 0.045)); r2 = ss(1.35, 2.2, noise(48, 3, 50, 1.1) + 0.45 * ss(0.08, 0.0, d))
 mat('plate', per(i, 49, 0.8) + 1.0 * noise(50, 1, 5, 1.3) - 4 * ss(0.006, 0.002, d) + 6 * ss(0.014, 0.004, riv), (1 + per(i, 51, 0.02) + 0.03 * broad + 0.05 * streak) * (1 - 0.3 * ss(0.006, 0.002, d)) * (1 - 0.18 * r2), 0.44 + 0.03 * mid + 0.44 * r2)
 mat('grass', 10 * noise(52, 40, 250, 0.5), 1 + 0.18 * noise(53, 30, 250, 0.3) + 0.08 * broad, 0.95)
 NAMES = list(M)

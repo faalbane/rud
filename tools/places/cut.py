@@ -133,6 +133,7 @@ def main(data, name, picture=None):
         cov = np.where(land & (np.abs(away) < width / 2), 5, cov)
     if s['salt']:
         cov = np.where(land & (nd.gaussian_filter(grey, 40 / FINE) > s['salt']), 6, cov)
+        cov = np.where(land & (cov == 1), 5, cov)          # no lawns out here: what looks built-up from space is gravel
     legend = d['legend']
     for j, r in enumerate(rows):
         for i, ch in enumerate(r):

@@ -49,7 +49,8 @@ vec4 rudCloudFlat(vec2 o, vec3 d) {
 export const CODE_GLSL = /* glsl */ `
 #ifndef RUD_CODE
 #define RUD_CODE
-vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c)) + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 1023.0; }
+float rudGrain() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }
+vec3 rudEncode(vec3 c) { c = min(max(c, 0.0), 500.0); return sqrt(c / (1.0 + c)) + rudGrain() / 1023.0; }
 #endif
 `;
 export const DECODE_GLSL = /* glsl */ `vec3 rudDecode(vec3 e) { e = min(e, 0.999); e *= e; return e / (1.0 - e); }`;
@@ -77,7 +78,7 @@ vec2 rudOpen(vec3 wp, vec3 n) { vec4 t = rudTown(wp, n); return vec2(rudShare(t,
 /** Colour of the light that comes back from walls and streets, as a share of the sun's. */
 #define RUD_BOUNCE vec3(0.38, 0.33, 0.28)
 /** What stands in the way of the sky is not black: walls in the shade send back a good third of what they get, and that again. In the evening they also send back what lamps and windows give, so a street is warm at the bottom while the roofs are blue. */
-vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit + vec3(0.75, 0.47, 0.24) * (uAir.z * (1.0 - share)); }
+vec3 rudFill(vec3 n, float share, float sunlit) { return rudSH(n) * mix(0.36, 1.0, share) + uSunColor * RUD_BOUNCE * sunlit + vec3(0.55, 0.42, 0.24) * (uAir.z * (1.0 - share)); }
 /** Light from everywhere but the sun. */
 vec3 rudAmbient(vec3 wp, vec3 n) { vec2 o = rudOpen(wp, n); return rudFill(n, o.x, o.y); }
 
@@ -139,7 +140,7 @@ Surf rudSurf(vec3 albedo, vec3 n) { return Surf(albedo, n, 0.8, 0.0, 1.0, vec3(0
 float rudSelf = 1.0;
 /** The whole surface, haze included. */
 vec3 rudShade(Surf s, vec3 wp) {
-  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = max(dot(N, V), 1e-3), nl = max(dot(N, uSunDir), 0.0), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
+  vec3 V = normalize(cameraPosition - wp), N = s.normal, H = normalize(V + uSunDir); float nv = clamp(dot(N, V), 1e-3, 1.0), nl = max(dot(N, uSunDir), 0.0), nh = clamp(dot(N, H), 0.0, 1.0), vh = clamp(dot(V, H), 0.0, 1.0);
   vec3 f0 = mix(vec3(0.04), s.albedo, s.metal), kd = s.albedo * (1.0 - s.metal), sun = nl > 0.0 ? uSunColor * (nl * rudSelf * rudShadow(wp, N)) : vec3(0.0); vec4 t = rudTown(wp, N); float open = rudShare(t, N), fr = pow(1.0 - vh, 5.0);
   // Crevices of bright things are lit by the thing itself (Jimenez 2016); reflections die out in them, rough ones first (Lagarde 2014).
   vec3 ao = max(vec3(s.ao), ((s.ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * s.ao + (2.7552 * s.albedo + 0.6903)) * s.ao);

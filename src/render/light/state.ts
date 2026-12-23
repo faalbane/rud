@@ -17,7 +17,7 @@ export const LIGHT = {
   uSky: { value: [v(), v(), v(), v()] },
   /** Irradiance of sky and lit ground on a surface with normal n, as nine numbers per colour (rudSH). */
   uSH: { value: Array.from({ length: 9 }, () => v()) },
-  /** x haze per metre at sea level, y its height scale (m), z 0..1 lamps and windows, w 0..1 wet streets. */
+  /** x haze per metre at sea level, y its height scale (m), z lamps and windows (0 off, 1 on, 2 when they rule the picture), w 0..1 wet streets. */
   uAir: { value: v4(0.0002, 500, 0, 0) },
   uVeil: { value: v4(0, 0, 0, 0) },
   /** Reflections: the open sky over sunlit ground, blurrier with every mip level. x brightness, y last level. */

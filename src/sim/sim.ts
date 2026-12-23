@@ -3,14 +3,14 @@ import { CRASH, DOOM_SHOW, FAILSAFE, LAUNCH, STACK, INPUT_EVERY, SIM_DT, ORBIT }
 import type { CityLayout, DockView, DoomCause, ExplosionKind, FailsafeId, FuelPool, GlobeView, InputFrame, LedgerItem, OrbitalPiece, Phase, PickupDef, PlaceLayout, RocketState, Role, RunStats, Sim, SimEvent, SpaceLayout, Start, StructureDef, Vec3, VehicleSpec, World } from '../types.ts';
 import { buildLayout, layoutOf, nowhereAt, PLACES, spaceLayout } from './places/index.ts';
 import { laneX } from './city.ts';
-import { clamp, datan2, dcos, dsin, TAU } from './dmath.ts';
+import { clamp, datan2, dcos, dsin, TAU, smooth } from './dmath.ts';
 import { Destruct, type Cluster } from './destruct.ts';
 import { EMPTY } from './empty.ts';
 import { Flight } from './flight.ts';
 import { Hazard } from './hazard.ts';
 import { Moon } from './moon.ts';
 import { Orbital } from './orbital.ts';
-import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body } from './physics.ts';
+import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body, type Reach } from './physics.ts';
 import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
 import { doomScore, MAX_DOLLARS } from './score.ts';
@@ -36,7 +36,6 @@ export interface RecordingSim extends Sim {
   hash(): number;
 }
 
-export const defaultCity = (): CityLayout => layoutOf(1);
 /** A new run. (Callers from version 2 hand over a layout; it says nothing about where a run begins and is ignored.) */
 export const createSim = (start: Start | PlaceLayout = LAUNCH): RecordingSim => new RudSim('drop' in start ? start : LAUNCH);
 /** Fills every cache a place needs, in slices of 2 ms or less, so that arriving there costs next to nothing. */
@@ -45,7 +44,7 @@ export function* prepare(n: number): Generator<void, void, void> {
 }
 
 /** An expanding shock front. */
-interface Blast { x: number; y: number; z: number; power: number; R: number; r: number }
+interface Blast { x: number; y: number; z: number; power: number; R: number; r: number; near?: Reach }
 /** Something about to go off. */
 interface Fuse { at: number; kind: ExplosionKind; x: number; y: number; z: number; power: number; R: number; body: Body | null; /** A structure somewhere else that goes off, -1 = this is an explosion of its own. */ s: number }
 
@@ -200,10 +199,13 @@ export class RudSim implements RecordingSim {
     if (this.finished()) this.settle();
   }
   /** How fast the world runs: slow at the hit, slow while somebody steers, slowest while a crashbreaker goes up. The clock of the crash runs in seconds of the player. */
+  /** How long somebody has been holding the stick, seconds of the player; letting go winds it back. */
+  private held = 0;
   private pace(): void {
-    const t = this.sinceImpact * SIM_DT, w = this.wreck, c = this.crashSeconds, play = this.rocket.live && c < CRASH.SECONDS; let to = 1;
+    const t = this.sinceImpact * SIM_DT, w = this.wreck, c = this.crashSeconds, play = this.rocket.live && c < CRASH.SECONDS, holds = play && w.idle < 2 * INPUT_EVERY; let to = 1;
+    this.held = clamp(this.held + (holds ? SIM_DT : -SIM_DT) / this.timeScale, 0, CRASH.STEER_EASE);
     if (t < CRASH.SLOW_TO && !w.sunk) { this.timeScale = t < CRASH.SLOW_FROM ? 1 : CRASH.SLOW; this.crashSeconds += SIM_DT / this.timeScale; return; }
-    if (play && c < this.boomSlow) to = CRASH.BOOM_SLOW; else if (play && w.idle < 2 * INPUT_EVERY) to = CRASH.STEER_SLOW;
+    if (play && c < this.boomSlow) to = CRASH.BOOM_SLOW; else if (holds) to = CRASH.STEER_SLOW + (CRASH.STEER_EASY - CRASH.STEER_SLOW) * smooth(0.6, CRASH.STEER_EASE, this.held);
     if (this.step < this.dipUntil) to = Math.min(to, this.dipTo);
     this.timeScale += (to - this.timeScale) * Math.min(1, SIM_DT / this.timeScale * (to < this.timeScale ? 18 : 5));
     this.crashSeconds += SIM_DT / this.timeScale;
@@ -279,7 +281,7 @@ export class RudSim implements RecordingSim {
         const s = S[cs[c]], base = c - s.cell0 < s.nx * s.nz ? 1.4 : 1; // foundations take it hardest: undermined towers fall over
         D.hurt(c, base * b.power * f * Math.sqrt(f) * 1.25 * (0.72 + 0.56 * this.rng.next()), dx * sp, dy * sp + 5 * f, dz * sp, 1 + b.power * f * 0.5, 'rocket');
       }
-      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R);
+      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R, (b.near ??= this.phys.within(b.x, b.z, b.R)));
       if (r1 >= b.R) this.blasts.splice(k--, 1);
     }
   }
@@ -294,7 +296,7 @@ export class RudSim implements RecordingSim {
   // ───────────── consequences ─────────────
   cellGone(S: StructureDef, c: number): void {
     this.phys.columnChanged(S, c);
-    if (S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
+    if (this.st.carries[S.id] || S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
     if (S.id === this.donutStruct && !this.phys.donut?.rb) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
     if (S.mat === 'glass') { const y = this.st.cy[c]; if (y > 9) this.hazard.shower(this.st.cx[c], y, this.st.cz[c], 0, 0); }
     if (S.hero) this.consequences(S);
@@ -415,7 +417,7 @@ export class RudSim implements RecordingSim {
     if (this.over) return; const S = this.silo; this.donutFast = speed > 14 && this.land.streets(b.pos[0], b.pos[2]) ? 1 : 0;
     if (S) {
       const dx = b.pos[0] - S.x, dz = b.pos[2] - S.z; if (dx * dx + dz * dz < 21 * 21 && b.pos[1] < 42) { this.launch('donut', S); return; } // it fits perfectly
-      const near = Math.sqrt(dx * dx + dz * dz); if (near < 100 && speed > 8 && b.pos[1] < 60) { const a = 42 * (1 - near / 100) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
+      const near = Math.sqrt(dx * dx + dz * dz); if (near < 170 && speed > 8 && b.pos[1] < 60) { const a = 60 * (1 - near / 170) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
     }
     const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
     if (n > was && n >= 3) this.bonus('b:donut', `Donut Distance: ${n * 10} m`, BONUS.donut * n * 10, b.pos[0], b.pos[1] + 10, b.pos[2], 'Current world record');
@@ -511,7 +513,7 @@ export class RudSim implements RecordingSim {
   hash(): number {
     let h = 0x811c9dc5; const f = new Float64Array(1), u = new Uint32Array(f.buffer);
     const add = (x: number) => { f[0] = x; h = Math.imul(h ^ u[0], 0x01000193); h = Math.imul(h ^ u[1], 0x01000193); h ^= h >>> 15; };
-    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); const g = this.globe, d = this.flight; if (g) { g.at.forEach(add); g.frame.forEach(add); add(g.height); } else { add(d.yaw); add(d.pitch); add(d.speed); } for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
+    const r = this.rocket; r.pos.forEach(add); r.quat.forEach(add); add(r.fuel); add(this.damage); add(this.multiplier); add(this.timeScale); add(this.held); add(this.boomMeter); add(this.flight.dock?.rollRate ?? 0); add(this.rng.state); add(this.failsafes); this.visitorHit.forEach(add); add(this.loose.length); add(this.moonMeter); add(this.hazard.pools.length); const g = this.globe, d = this.flight; if (g) { g.at.forEach(add); g.frame.forEach(add); add(g.height); } else { add(d.yaw); add(d.pitch); add(d.speed); } for (const p of this.debris.pieces) p.pos.forEach(add); add(this.stats.rams);
     for (const b of this.phys.bodies) { b.pos.forEach(add); b.quat.forEach(add); add(b.dmg); add(b.squash); }
     for (const c of this.destruct.clusters) { c.pos.forEach(add); add(c.cells.length); }
     return h >>> 0;
