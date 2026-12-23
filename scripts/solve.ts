@@ -1,14 +1,14 @@
 /**
  * Can the planet be destroyed at all, and how fast? npx tsx scripts/solve.ts [silo|donut|moon ...] [--seconds 120] [--workers 3]
  * Parameterised autopilots plus hill climbing: every worker keeps mutating its best run until time is up; the fastest one is printed as a replay code. tests/flight.test.ts does a short version of this.
- * --skilled 50 [silo|donut|moon] [--dials "[...]"] plays people who know the trick, but have a keyboard and reflexes.
+ * --skilled 50 [silo|donut|moon] [--dials "[...]"] plays people who know the trick, but have a keyboard and reflexes. (An ending nobody but a machine can reach would not be fair.)
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GLOBE, LAUNCH, LUNAR, SIM_DT, STEER } from '../src/config.ts';
 import type { DoomCause, InputFrame, Start, Vec3 } from '../src/types.ts';
 import { clamp } from '../src/sim/dmath.ts';
-import { angleOf, ballOf, bearingOf, turnBack } from '../src/sim/globe.ts';
+import { angleOf, ballOf, bearingOf, toLevel, turnBack } from '../src/sim/globe.ts';
 import { Helm } from '../src/sim/helm.ts';
 import { lunarHeight } from '../src/sim/moon.ts';
 import { satelliteAt } from '../src/sim/orbital.ts';
@@ -17,7 +17,8 @@ import { encodeReplay, makeReplay, runReplay } from '../src/sim/replay.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { doomScore } from '../src/sim/score.ts';
 import { createSim, initPhysics, type RudSim } from '../src/sim/sim.ts';
-import { aim, keyboard, lv, q7, toRing } from './playtest.ts';
+import { at, Pilot, ringShip, to, type Seen, type Wish } from './pilot.ts';
+import { aim, lv, q7, toRing } from './playtest.ts';
 
 const TOWN = 1, L = layoutOf(TOWN), space = spaceLayout(), M = space.lunar, core = M.targets[M.core], home = ballOf(placeOf(TOWN).lat, placeOf(TOWN).lon);
 const silo = L.structures[L.roles.silo![0]], plant = L.structures.find((s) => s.style === 'dome')!, spies = space.satellites.filter((s) => s.type === 'spy');
@@ -39,7 +40,7 @@ function shove(s: RudSim, x: number, z: number, o: InputFrame, lead: number): vo
   const w = s.wreck, r = s.rocket, ex = x - r.pos[0] - r.vel[0] * lead, ez = z - r.pos[2] - r.vel[2] * lead, l = Math.hypot(ex, ez) + 1, bx = ex / l, bz = ez / l;
   o.sx = q7(1.4 * (-w.hz * bx + w.hx * bz)); o.sy = q7(1.4 * (w.hx * bx + w.hz * bz));
 }
-const P: Vec3 = [0, 0, 0];
+const P: Vec3 = [0, 0, 0], wrapped = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 export const quests: Record<DoomCause, Quest> = {
   silo: {
     start: LAUNCH, steps: 2700,
@@ -56,22 +57,25 @@ export const quests: Record<DoomCause, Quest> = {
     },
     near: (s, best) => { const n = bits(s.failsafes), p = s.rocket.pos; return s.sinceImpact < 0 ? -9000 + bits(s.failsafes) * 1000 : Math.max(best, -1000 * Math.max(0, 3 - n) - Math.hypot(p[0] - silo.x, p[2] - silo.z)); },
   },
-  donut: {
+  donut: { // round the city to its far side, back along the line through donut and silo, and into the donut as fast as it goes: from there on one in twelve rolls all the way
     start: { drop: true, place: TOWN }, steps: 3600,
-    dials: [D(-560, 140, -1100, 0), D(620, 150, 300, 1100), D(420, 120, 120, 800), D(L.donut!.x, 6), D(14, 6, 1, 30), D(L.donut!.z + 5, 6), D(500, 200, 0, 900), D(60, 40, 0, 400), D(32, 12, 8, 60), D(0.2, 0.2, 0, 1.5), D(4, 6, 0, 60)],
+    dials: [D(-1000, 250, -1800, -300), D(520, 250, -300, 1500), D(520, 120, 250, 900), D(L.donut!.x - 3, 5), D(12, 5, 6, 20), D(L.donut!.z + 1, 5), D(500, 250, 0, 900), D(60, 40, 0, 400), D(32, 12, 8, 60), D(0.2, 0.2, 0, 1.5), D(4, 6, 0, 60), D(-1, 1, -1, 1)],
     bot: (d) => {
       let turned = false;
       return (s) => {
         const o = idle(), r = s.rocket;
-        if (s.phase === 'approach') { turned ||= Math.hypot(r.pos[0] - d[0], r.pos[2] - d[1]) < 130; aim(s, turned ? [d[3], d[4], d[5]] : [d[0], d[2], d[1]], o); o.burn = turned && r.pos[1] < d[6]; }
-        else if (s.phase === 'crash') {
+        if (s.phase === 'approach') { turned ||= Math.hypot(r.pos[0] - d[0], r.pos[2] - d[1]) < 150; aim(s, turned ? [d[3], d[4], d[5]] : [d[0], d[2], d[1]], o); o.burn = turned && r.pos[1] < d[6]; }
+        else if (s.phase === 'crash' && d[11] > 0) {
           const b = s.bodies.find((q) => q.kind === 'donut')!, gx = silo.x - b.pos[0], gz = silo.z - b.pos[2], l = Math.hypot(gx, gz) + 1; shove(s, b.pos[0] - gx / l * d[10], b.pos[2] - gz / l * d[10], o, d[9]);
           const ahead = ((b.pos[0] - r.pos[0]) * gx + (b.pos[2] - r.pos[2]) * gz) / l, gap = Math.hypot(b.pos[0] - r.pos[0], b.pos[2] - r.pos[2]); o.boom = ready(s) && s.sinceImpact > d[7] && gap < d[8] && ahead > gap * 0.7;
         }
         return o;
       };
     },
-    near: (s, best) => { const b = s.sinceImpact >= 0 && s.bodies.find((q) => q.kind === 'donut'); return b ? Math.max(best, -Math.hypot(b.pos[0] - silo.x, b.pos[2] - silo.z, Math.max(0, b.pos[1] - 34) * 1.5)) : best; },
+    near: (s, best) => {
+      if (s.sinceImpact < 0) return best; const b = s.bodies.find((q) => q.kind === 'donut')!, r = s.rocket; if (s.stats.donutMetres > 0) return Math.max(best, -Math.hypot(b.pos[0] - silo.x, b.pos[2] - silo.z, Math.max(0, b.pos[1] - 34) * 1.5));
+      const turn = Math.abs(wrapped(Math.atan2(-r.vel[0], -r.vel[2]) - Math.atan2(b.pos[0] - silo.x, b.pos[2] - silo.z))); return s.sinceImpact > 3 ? best : Math.max(best, -1000 - Math.hypot(b.pos[0] - r.pos[0], b.pos[2] - r.pos[2]) - turn * 400); // missed it: how far, and how crooked
+    },
   },
   moon: {
     start: LAUNCH, steps: 1800,
@@ -92,20 +96,28 @@ export const quests: Record<DoomCause, Quest> = {
   },
 };
 
-/** Knows exactly what to do, but has a keyboard and nerves: everything happens a fifth of a second late, and a key is down or it is not. Small corrections are short presses. */
-function human(bot: Hand, g: Rng): Hand {
-  const late: InputFrame[] = [], lag = g.int(9, 14), beat = g.int(6, 9), keys = keyboard(), out = idle(), left = [0, 0], dir = [0, 0]; let burn = false, boom = false;
+/** Knows exactly what to do, but is an ordinary person on the keyboard (scripts/pilot.ts): sees everything late, holds a key too long now and then, and in the wreck a key is down or it is not. */
+export function person(c: DoomCause, d: number[], seed: number): Hand {
+  let him: Pilot | null = null, round = false, z = 0; const bot = quests[c].bot(d), late: InputFrame[] = [], seen: number[][] = [], q: Vec3 = [0, 0, 0], town = placeOf(TOWN), to3 = (x: number, y: number, z: number, burn = false) => (o: Seen): Wish => ({ yaw: Math.atan2(o.x - x, o.z - z), pitch: Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)), burn });
+  const way = (s: RudSim): ((o: Seen) => Wish) => {
+    const r = s.rocket, p = r.pos;
+    if (c === 'silo') { if (!s.globe) return at(d[0], d[1], d[2]); const spy = spies.find((x) => !s.satelliteHit[x.id]); if (!spy || s.time > 7) return to(TOWN, town.lat, town.lon); satelliteAt(spy, s.time, P); /* nobody chases one round the planet */ const h = Math.hypot(...P), up: Vec3 = [P[0] / h, P[1] / h, P[2] / h]; return (o) => { const b = bearingOf(o.up!, o.ahead!, up), a = angleOf(o.up!, up) * h; return { yaw: o.yaw - b, pitch: a < 25_000 ? (toLevel(s.globe!, p, P, q), Math.atan2(q[1] - o.y, Math.hypot(q[0] - o.x, q[2] - o.z))) : Math.atan2(h - GLOBE.R - o.y, a), burn: true }; }; }
+    if (c === 'donut') { round ||= Math.hypot(p[0] - d[0], p[2] - d[1]) < 250; const w = round ? at(d[3], d[4], d[5]) : to3(d[0], d[2], d[1]); return (o) => ({ ...w(o), burn: round && o.y < d[6] }); }
+    if (s.globe) { if (!s.docked) return ringShip(s, d[13]); const m = turnBack(s.globe.frame, space.moon); return to3(p[0] + m[0] * 1e6, p[1] + m[1] * 1e6, p[2] + m[2] * 1e6, true); }
+    if (s.phase !== 'lunar' || s.phaseTime < LUNAR.TRANSFER) return () => ({ yaw: null, pitch: null, burn: true }); z = [d[2] && -3750, -4720, -5300, -5985, -6250].findIndex((g) => g < p[2] - 150); const k = z < 0 ? 5 : z, g: Vec3 = k > 4 ? [d[10], d[11], core.z] : [d[k * 2], d[k * 2 + 1], [-3750, -4720, -5300, -5985, -6250][k]]; return to3(g[0], g[1], g[2], true);
+  };
   return (s) => {
-    const i = bot(s); boom ||= i.boom; if (s.step % beat === 0) { [i.sx, i.sy].forEach((v, k) => { const a = Math.abs(v), slip = g.chance(0.06); dir[k] = Math.sign(v); left[k] = slip || !a || (s.phase === 'crash' && a < 3) ? 0 : a > 4 || s.phase === 'crash' ? beat : a > 2 ? 6 : 3; }); burn = i.burn; }
-    late.push({ sx: left[0]-- > 0 ? dir[0] : 0, sy: left[1]-- > 0 ? dir[1] : 0, burn, boom }); boom = false; const d = late.length > lag ? late.shift()! : idle(); out.burn = d.burn; out.boom = d.boom; keys(s, d.sx, d.sy, out); return out;
+    him ??= new Pilot(s, seed); const b = bot(s), key = (v: number) => (Math.abs(v) > 2 ? Math.sign(v) * 7 : 0); late.push({ ...b }); const old = late.length > 15 ? late.shift()! : idle(), dock = s.dock; if (dock) seen.push([dock.rollError, dock.closing, dock.distance]);
+    if (dock) { const [e, v, x] = seen[Math.max(0, seen.length - 20)]; return { ...idle(), sx: Math.abs(e) > 0.1 ? Math.sign(e) * (Math.abs(e) > 0.5 ? 7 : 3) : 0, sy: x < 60 && v > 8.5 ? -7 : 0 }; }
+    if (s.phase === 'crash') return { ...idle(), sx: key(old.sx), sy: key(old.sy), boom: old.boom && s.boomReady }; return { ...him.hand(way(s)) };
   };
 }
 
 interface Found { cause: DoomCause; step: number; seconds: number; code: string }
 /** A run's worth: dooms are positive and faster is better. */
-export function attempt(q: Quest, bot: Hand): { worth: number; sim: RudSim } {
+export function attempt(q: Quest, bot: Hand, steps = q.steps): { worth: number; sim: RudSim } {
   const s = createSim(q.start) as RudSim; let worth = -1e9, landed = false;
-  while (s.phase !== 'settled' && !s.doom && s.step < q.steps) { s.tick(bot(s)); s.drain(); if (s.world === 'moon' && landed) continue; if (s.step % 3 === 0 || s.sinceImpact === 0) worth = q.near(s, worth); landed = s.sinceImpact >= 0; }
+  while (s.phase !== 'settled' && !s.doom && s.step < steps) { s.tick(bot(s)); s.drain(); if (s.world === 'moon' && landed) continue; if (s.step % 3 === 0 || s.sinceImpact === 0) worth = q.near(s, worth); landed = s.sinceImpact >= 0; }
   if (s.doom) worth = 10000 - s.doom.step; return { worth, sim: s };
 }
 /** Play the ending out so that the replay is complete. */
@@ -142,9 +154,9 @@ async function main(): Promise<void> {
   const a = process.argv.slice(2), opt = (n: string, d: number) => (a.includes(n) ? +a[a.indexOf(n) + 1] : d), every = ['silo', 'donut', 'moon'] as const, asked = every.filter((c) => a.includes(c)); await initPhysics();
   if (a[0] === '--climb') climb(a[1] as DoomCause, +a[2], +a[3]);
   else if (a.includes('--skilled')) for (const c of asked.length ? asked : every) {
-    const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0];
-    for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, human(q.bot(known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.5, q.dials[i].lo, q.dials[i].hi))), g)); if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
-    console.log(`${c}: of ${n} skilled attempts`, JSON.stringify(cost), 'failsafes down', JSON.stringify(down));
+    const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0], far: number[] = [], places: Record<string, number> = {};
+    for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, person(c, known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.3, q.dials[i].lo, q.dials[i].hi)), 5000 + k), q.steps * 2); far.push(+(sim.sinceImpact < 0 ? -1 : c === 'donut' ? sim.stats.donutMetres : bits(sim.failsafes)).toFixed(0)); places[sim.stats.impactPlace] = (places[sim.stats.impactPlace] ?? 0) + 1; if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
+    console.log(`${c}: of ${n} skilled attempts`, JSON.stringify(cost), 'failsafes down', JSON.stringify(down), 'came down at', JSON.stringify(places), ...(c === 'donut' ? ['the donut rolled, m', JSON.stringify(far.sort((x, y) => y - x))] : []));
   } else for (const c of asked.length ? asked : every) {
     const f = await search(c, opt('--seconds', 120), opt('--workers', 3)); if (!f) continue; if (!replays(f)) throw new Error(`the replay of ${c} does not reproduce`); console.log(f.code);
   }

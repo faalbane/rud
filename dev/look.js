@@ -2,8 +2,11 @@
 const G = () => window.__rud, sim = () => G().game.s.sim;
 const bare = () => { if (!document.getElementById('bare')) document.head.appendChild(Object.assign(document.createElement('style'), { id: 'bare', textContent: '#hud,#ui,#poster,#boot{display:none!important}' })); };
 const short = (o) => ({ tri: o.triangles, calls: o.calls, bodies: o.bodies, total: Math.round(o.total) });
-/** The town as you arrive, nothing on the screen but the town. */
-export async function arrive(p, zone) { await G().all(p); G().dropIn(p, zone); G().until('approach'); G().skip(0.4); bare(); }
+/** The town as you arrive, `t` seconds into the dive, nothing on the screen but the town. light: other numbers for its preset (src/render/light/presets.ts), to try them; they count while the place is filled, so another place has to come in between. */
+export async function arrive(p, zone, t = 0.4, light = null) {
+  if (light) { const [{ PRESETS }, { layoutOf }] = await Promise.all([import('/src/render/light/presets.ts'), import('/src/sim/places/index.ts')]); Object.assign(PRESETS[layoutOf(p).def.light], light); }
+  await G().all(p); G().dropIn(p, zone); G().until('approach'); bare(); return short(G().skip(t));
+}
 export const at = (eye, target, fov = 60) => short(G().shot(eye, target, fov));
 /** Drops in, lets everything come down, and remembers what was hit, worst first. */
 let hits = [];

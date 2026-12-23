@@ -104,7 +104,7 @@ export interface AudioFrame {
 export interface AudioEngine {
   /** Works on a live AudioContext or an OfflineAudioContext: schedule everything relative to `now` (seconds on ctx's clock), never ctx.currentTime. */
   update(f: AudioFrame, now: number): void;
-  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print'): void;
+  ui(sound: 'hover' | 'click' | 'stamp' | 'tick' | 'cash' | 'record' | 'print', now?: number): void;
   setMuted(m: boolean): void;
   reset(now: number): void;
   readonly output: AudioNode;
@@ -132,7 +132,7 @@ export interface Leaderboard {
   /** Latest submissions, newest first. */
   recent(limit?: number): Promise<BoardEntry[]>;
   submit(r: Replay, code: string): Promise<{ ok: boolean; accepted: number; tried: number; id: string }>;
-  /** 1-based rank the score would have among known entries of its class. */
-  rank(score: number): Promise<number>;
+  /** The rank the score would have in its class, or among the runs that came down at a place (PlaceDef.n). 0 = too far down for the list to say, or nobody answered. */
+  rank(score: number, place?: number): Promise<number>;
 }
 export type { InputFrame, Quality };

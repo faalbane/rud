@@ -18,7 +18,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   // three makes a different program for a shape without positions and normals: with both, the program asked for now is the one the hull needs in a moment
   const nothing = new THREE.BufferAttribute(new Float32Array(9), 3), empty = new THREE.BufferGeometry().setAttribute('position', nothing).setAttribute('normal', nothing), make = (glow: { value: number }, shift: number): THREE.Mesh => { const m = new THREE.Mesh(empty, hullMaterial(u, glow, shift)); m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; };
   const body = make(bells, 0), pieces = MIDS.map((z) => make(torn, z)); for (const p of pieces) p.visible = false; const plume = volume(0, [7.5, 11.9, 40], low), sheath = volume(1, [4.2, -13.2, 16], low), cone = volume(2, [8.2, -7.3, 1.2], low), ship = new THREE.Group(); ship.add(body, plume.mesh, sheath.mesh, cone.mesh); object.add(ship, ...pieces);
-  (c as { early?(o: THREE.Object3D): void }).early?.(object);
+  c.early?.(object);
   const [[whole], skin, form, mask] = await Promise.all([loadShapes('ship.glb'), loadPicture('skin-s.webp', true, aniso), loadPicture('form-s.webp', false, aniso), loadPicture('mask-s.webp', false, aniso)]);
   body.geometry = whole; u.tSkin.value = skin; u.tForm.value = form; u.tMask.value = mask; pieces.forEach((p) => { p.geometry = whole; });
   void launched.then(() => loadShapes('wreck.glb', true)).then((g) => { g.forEach((s, i) => { pieces[i].geometry = s; }); split = true; }).catch((e: unknown) => console.warn('[ship] pieces', e));

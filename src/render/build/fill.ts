@@ -11,6 +11,7 @@ import { needle, special, vaulted } from './special.ts';
 import { Store } from './store.ts';
 import { PERIOD, PLAN_NAMES, writePlans } from './styles.ts';
 import { type Block, blockOf, Pen, type Stores, wallsOf } from './town.ts';
+import { Sectors } from './sectors.ts';
 import { View } from './view.ts';
 
 /** Texels per row of tStruct, its rows; tCell; rows of tXf (254 falling pieces, then loose bodies). */
@@ -18,11 +19,11 @@ const SW = 32, SH = 512, CELL_W = 256, CELL_H = 72, XF = 1280, MAX = 300;
 const data = (d: Float32Array | Uint8Array, w: number, h: number, name: string): THREE.DataTexture => { const t = new THREE.DataTexture(d as Float32Array<ArrayBuffer>, w, h, THREE.RGBAFormat, d instanceof Float32Array ? THREE.FloatType : THREE.UnsignedByteType); t.name = name; t.needsUpdate = true; return t; };
 
 export class Town {
-  readonly st: Stores; readonly reliefs: Store; readonly tCell: THREE.DataTexture; readonly tStruct: THREE.DataTexture; readonly tXf: THREE.DataTexture; readonly view: View; live!: Live; relief!: Relief; readonly blocks: Block[] = [];
+  readonly st: Stores; readonly reliefs: Store; readonly tCell: THREE.DataTexture; readonly tStruct: THREE.DataTexture; readonly tXf: THREE.DataTexture; readonly view: View; /** The outer town by the clock. */ readonly hours: Sectors; live!: Live; relief!: Relief; readonly blocks: Block[] = [];
   private readonly rows = new Float32Array(SW * SH * 4); private readonly cells = new Uint8Array(CELL_W * CELL_H * 4); private readonly xf = new Float32Array(4 * XF * 4); private pen!: Pen; private a!: Assets;
   constructor(private readonly small: boolean) {
-    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 32000, 320, 16000, 3000), k32: new Store(32, 8000, 320, small ? 4000 : 7500, 1500), c8: new Store(8, 2000, 48, 2800), c32: new Store(32, 3500, 24, 2200), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400);
-    this.tCell = data(this.cells, CELL_W, CELL_H, 'build cells'); this.tStruct = data(this.rows, SW, SH, 'build rows'); this.tXf = data(this.xf, 4, XF, 'build pieces'); this.view = new View(this.st);
+    this.st = { walls: new Store(1, 5000, 1500, 5000), k8: new Store(8, 32000, 320, 11000, 6000), k32: new Store(32, 8000, 320, small ? 4000 : 6000, 3000), c8: new Store(8, 2000, 48, 2000, 800), c32: new Store(32, 3500, 24, 1600, 800), far: new Store(1, 44000, 0, 0) }; this.reliefs = new Store(32, 0, 0, small ? 900 : 3400);
+    this.tCell = data(this.cells, CELL_W, CELL_H, 'build cells'); this.tStruct = data(this.rows, SW, SH, 'build rows'); this.tXf = data(this.xf, 4, XF, 'build pieces'); this.view = new View(this.st); this.hours = new Sectors(this.st.far);
   }
   /** The parts have arrived. */
   arm(a: Assets): void {
@@ -40,9 +41,9 @@ export class Town {
     live.off(); for (const s of Object.values(st) as Store[]) s.begin(); blocks.length = 0; view.begin();
     for (const s of l.structures.slice(0, MAX)) {
       const b = blockOf(s), i = blocks.length; blocks.push(b); this.row(b, i); view.unit(i, b.cx, b.cy, b.cz, b.r); pen.at(b, i);
-      if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all); if (late()) { yield; t = performance.now(); }
+      if (b.walled) { wallsOf(pen); if (late()) { yield; t = performance.now(); } dress(pen, s.hero && names.length < 16 ? names.push(s.name) - 1 : -1); if (b.tip.length) needle(pen); if (b.look.plan === 'hall') { all.dims(s.nx, s.ny, s.nz); vaulted(pen); } } else special(pen, all, s.look === 'hangar' && names.length < 16 || s.style === 'ship' && s.nx * s.nz > 10 && names.length < 12 ? names.push(s.name) - 1 : -1); if (late()) { yield; t = performance.now(); }
     }
-    hero(names); yield; yield* outer(l, { far: st.far, a: this.a, rows, sw: SW, row: (b, i) => this.row(b, i) }); yield; for (const s of Object.values(st) as Store[]) yield* s.settle(); live.load(l); yield; this.relief.load(blocks); this.tStruct.needsUpdate = true; view.dirty = true;
+    hero(names); yield; yield* outer(l, { far: st.far, hours: this.hours, a: this.a, rows, sw: SW, row: (b, i) => this.row(b, i) }); yield; for (const s of Object.values(st) as Store[]) yield* s.settle(); this.hours.end(); for (const s of [st.k8, st.k32, st.c8, st.c32]) yield* s.measure(this.a.patches?.box ?? (() => null), this.cells, this.xf); live.load(l); yield; this.relief.load(blocks); this.tStruct.needsUpdate = true; view.dirty = true;
     if (import.meta.env?.DEV && Object.values(st).some((s: Store) => s.lost)) console.warn('[buildings] full:', this.state());
   }
   state(): string { return Object.entries(this.st).map(([k, s]: [string, Store]) => `${k} ${s.n}/${s.fixed}${s.lost ? ` lost ${s.lost}` : ''}`).join(', '); }

@@ -4,6 +4,8 @@
  */
 import * as THREE from 'three';
 import type { PlaceLayout } from '../../types.ts';
+import { isMirror } from '../passes.ts';
+import { SIGHT } from '../sight.ts';
 import { CORNER, diceOf, HALF, hash, KINDS, lowDecks, Plots, WALK } from './height.ts';
 
 /** Most squares each way that fit on the land field. */
@@ -13,7 +15,7 @@ const E = 48 - HALF, C = E - CORNER;
 const ROAD = 0, STONE = 1, PLOT = 2;
 
 /** One quadrant is worked out, the other three are its mirror images. `along`: metres from the middle of a side towards the corner; `arc`: pieces of the corner; `road`, `walk`: distances of the rings from the kerb. */
-function square(along: number[], arc: number, road: number[], walk: number[], fine: boolean, inner: number): THREE.BufferGeometry {
+function square(along: number[], arc: number, road: number[], walk: number[], fine: boolean | null, inner: number): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], zone: number[] = [], idx: number[] = [];
   /** Points of the kerb line of a quadrant: place, direction outwards, place on the outer square, metres along. */
   const line: { x: number; z: number; nx: number; nz: number; ox: number; oz: number; s: number; corner: boolean }[] = [];
@@ -33,26 +35,28 @@ function square(along: number[], arc: number, road: number[], walk: number[], fi
       for (let k = 0; k < line.length - 1; k++) { const a = first + k * 2; quad(a, a + 1, a + 2, a + 3, sx * sz < 0); }
     }
   };
-  for (let k = 0; k < road.length - 1; k++) band({ d: road[k], y: 0, n: 0, z: ROAD }, { d: road[k + 1], y: 0, n: 0, z: ROAD });
-  if (fine) { const p: Ring[] = [{ d: 0, y: 0, n: 0.94, z: STONE }, { d: -0.010, y: 0.86, n: 0.94, z: STONE }, { d: -0.022, y: 0.955, n: 0.5, z: STONE }, { d: -0.045, y: 1, n: 0.0, z: STONE }, { d: -0.16, y: 1, n: 0, z: STONE }]; for (let k = 0; k < p.length - 1; k++) band(p[k], p[k + 1]); }
+  for (let k = 0; k < road.length - 1; k++) band({ d: road[k], y: 0, n: 0, z: ROAD }, { d: road[k + 1], y: fine === null ? 1 : 0, n: 0, z: ROAD });
+  if (fine === null) { /* so far away that a kerb is a third of a pixel: the carriageway runs into the pavement */ } else if (fine) { const p: Ring[] = [{ d: 0, y: 0, n: 0.94, z: STONE }, { d: -0.010, y: 0.86, n: 0.94, z: STONE }, { d: -0.022, y: 0.955, n: 0.5, z: STONE }, { d: -0.045, y: 1, n: 0.0, z: STONE }, { d: -0.16, y: 1, n: 0, z: STONE }]; for (let k = 0; k < p.length - 1; k++) band(p[k], p[k + 1]); }
   else { band({ d: 0, y: 0, n: 0.94, z: STONE }, { d: -0.03, y: 1, n: 0.6, z: STONE }); band({ d: -0.03, y: 1, n: 0, z: STONE }, { d: -0.16, y: 1, n: 0, z: STONE }); }
   for (let k = 0; k < walk.length - 1; k++) band({ d: walk[k], y: 1, n: 0, z: PLOT }, { d: walk[k + 1], y: 1, n: 0, z: PLOT });
-  { const h = E + walk[walk.length - 1], first = pos.length / 3, n = inner, line2 = Array.from({ length: n + 1 }, (_, i) => (n === 2 * Math.ceil(h) ? Math.max(-h, Math.min(h, i - n / 2)) : -h + (2 * h * i) / n)); // the plot; with metre squares its edge has the points of the pavement's
+  { const h = E + walk[walk.length - 1], first = pos.length / 3, n = inner, whole = Math.ceil(h), line2 = Array.from({ length: n + 1 }, (_, i) => (n >= whole ? Math.max(-h, Math.min(h, (i * 2 * whole) / n - whole)) : -h + (2 * h * i) / n)); // the plot; with squares of one or two metres its edge has the points of the pavement's
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { pos.push(line2[i], 1, line2[j]); nor.push(0, 1, 0); uv.push(0, -20); zone.push(PLOT); }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = first + i + j * (n + 1); idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
   band({ d: HALF, y: -4, n: 0, z: ROAD }, { d: HALF, y: 0, n: 0, z: ROAD }); // a skirt: hides the seam to neighbours of another fineness on a slope
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aZone', new THREE.Float32BufferAttribute(zone, 1)); g.setIndex(idx); return g;
 }
 const steps = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
-/** Metre squares only where a crater or a furrow has to be bent into the ground, or on a slope: 22,000 triangles. Flat streets look the same with 1,200, from one metre away to the horizon. */
+/** Squares of one or two metres only where a crater or a furrow has to be bent into the ground, or on a slope: 22,000 triangles or 7,000. Flat streets look the same with 1,200, from one metre away to the horizon. */
 const LODS = [
   () => square(steps(C), 8, [HALF, 9.2, 8.2, 7.2, 6.2, 5.2, 4.2, 3.2, 2.2, 1.2, 0.45, 0], [-0.16, -0.7, -1.3, -2.1, -3.2, -WALK], true, 2 * Math.ceil(E - WALK)),
+  () => square([...steps(Math.floor(C / 2)).map((i) => i * 2), C], 6, [HALF, 8.2, 6.2, 4.2, 2.2, 0.45, 0], [-0.16, -1.3, -3.2, -WALK], true, Math.ceil(E - WALK)),
   () => square([0, 4, 5, 12, 24, 31, 32, C], 8, [HALF, 0], [-0.16, -1.3, -WALK], true, 6),
   () => square([0, 12, 24, 31, 32, C], 4, [HALF, 0], [-0.16, -1.3, -WALK], true, 6),
   () => square([0, 31, 32, C], 2, [HALF, 0], [-0.16, -WALK], false, 2),
+  () => square([0, C], 2, [HALF, 0], [0, -WALK], null, 1),
 ];
-/** Distances (m, for a 55 degree lens) at which the next coarser mesh takes over. */
-const REACH = [95, 60, 300, 1e9];
+/** Distances (m, for a 55 degree lens) at which the next coarser mesh takes over. The first two: only where the ground is bent. */
+const REACH = [30, 95, 60, 300], FAR = LODS.length - 1, COARSE = FAR - 1;
 
 /** The numbers the shaders read, five texels per square:
  *  0  street west, east, north, south: 0 = none, else 1 + class
@@ -63,16 +67,16 @@ const REACH = [95, 60, 300, 1e9];
 export const TEXELS = 5;
 
 export class Tiles {
-  readonly tTile: THREE.DataTexture; readonly meshes: THREE.Mesh[] = []; readonly uTile = { value: new THREE.Vector4() };
-  private readonly many = new Int32Array(4); private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
+  readonly tTile: THREE.DataTexture; /** One for each fineness, and coarse squares around the subject for the mirrors alone. */ readonly meshes: THREE.Mesh[] = []; readonly uTile = { value: new THREE.Vector4() };
+  private readonly many = new Int32Array(LODS.length + 1); private readonly list: Float32Array[] = []; private readonly attr: THREE.InstancedBufferAttribute[] = [];
   /** Per used square: index, middle, lowest and highest point. */
-  private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0; /** Something has dug into this square, or it lies on a slope. */ private readonly bent = new Uint8Array(SPAN * SPAN);
-  constructor(material: THREE.Material) {
+  private ids = new Float32Array(SPAN * SPAN); private x = new Float32Array(SPAN * SPAN); private z = new Float32Array(SPAN * SPAN); private h = new Float32Array(SPAN * SPAN); private n = 0; /** 1 = it lies on a slope, 2 = something has dug into it, 4 = it has a shore, whose line hangs on the corners of the mesh. */ private readonly bent = new Uint8Array(SPAN * SPAN);
+  constructor(material: THREE.Material, private readonly small: boolean) {
     this.tTile = new THREE.DataTexture(new Float32Array(SPAN * TEXELS * SPAN * 4), SPAN * TEXELS, SPAN, THREE.RGBAFormat, THREE.FloatType); this.tTile.needsUpdate = true;
-    for (const make of LODS) {
-      const b = make(), g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
+    const shapes = LODS.map((make) => make()); for (const b of [...shapes, shapes[COARSE]]) {
+      const g = new THREE.InstancedBufferGeometry(); g.index = b.index; for (const k in b.attributes) g.setAttribute(k, b.attributes[k]);
       const a = new Float32Array(SPAN * SPAN), at = new THREE.InstancedBufferAttribute(a, 1); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTile', at); g.instanceCount = 0; this.list.push(a); this.attr.push(at);
-      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; this.meshes.push(m);
+      const m = new THREE.Mesh(g, material); m.frustumCulled = false; m.name = `land streets ${this.meshes.length}`; const last = this.meshes.length === LODS.length; m.userData.mirror = last; if (last) m.onBeforeRender = (_r, _s, c) => { g.instanceCount = isMirror(c) ? this.many[LODS.length] : 0; }; this.meshes.push(m);
     }
   }
   /** Writes a place into the texture. `lift`: height of the ground at a point. */
@@ -92,7 +96,7 @@ export class Tiles {
         d[o + 8] = g.x0 + (P.c0 + (a0 + a1 + 1) / 2) * g.pitch; d[o + 9] = g.z0 + (P.r0 + (b0 + b1 + 1) / 2) * g.pitch; d[o + 10] = ((a1 - a0 + 1) * g.pitch) / 2; d[o + 11] = ((b1 - b0 + 1) * g.pitch) / 2;
         d[o + 12] = hash(C0 * 2, R0 * 91 + 5) + over(x - 48, z, false); d[o + 13] = hash(C0 * 2 + 2, R0 * 91 + 5) + over(x + 48, z, false); d[o + 14] = hash(C0 * 91 + 3, R0 * 2 + 1) + over(x, z - 48, true); d[o + 15] = hash(C0 * 91 + 3, R0 * 2 + 3) + over(x, z + 48, true);
         for (let q = 0; q < 4; q++) d[o + 16 + q] = joint(c + (q & 1), r + (q >> 1)) ? 1 + Math.floor(hash(C0 + (q & 1) + 400, R0 + (q >> 1) + 77) * 6) : 0;
-        const i = this.n++; this.ids[i] = c + r * SPAN; this.x[i] = x; this.z[i] = z; this.h[i] = hi - Math.min(lo, 0) > 1 ? hi : 0; this.bent[i] = hi - lo > 0.4 ? 1 : 0;
+        const i = this.n++; this.ids[i] = c + r * SPAN; this.x[i] = x; this.z[i] = z; this.h[i] = hi - Math.min(lo, 0) > 1 ? hi : 0; this.bent[i] = (hi - lo > 0.4 ? 1 : 0) | (wet < 14 ? 4 : 0);
       }
       yield;
     }
@@ -100,15 +104,15 @@ export class Tiles {
   }
   /** Something digs into the ground here. */
   dig(x: number, z: number, r: number): void { r += 48; for (let i = 0; i < this.n; i++) if (Math.abs(this.x[i] - x) < r && Math.abs(this.z[i] - z) < r) this.bent[i] |= 2; }
-  reset(): void { for (let i = 0; i < this.n; i++) this.bent[i] &= 1; }
-  /** Picks fineness and throws out what is not in view, except around the subject: mirrors look at that from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
+  reset(): void { for (let i = 0; i < this.n; i++) this.bent[i] &= 5; }
+  /** Picks fineness and throws out what is not in view; mirrors look at the surroundings of the subject from every side. `see(x, y, z, r)`: distance corrected for the lens, or -1. */
   cull(see: (x: number, y: number, z: number, r: number) => number, subject: THREE.Vector3): void {
-    const { list, attr, meshes, many } = this; many.fill(0);
+    const { list, attr, meshes, many } = this, plain = SIGHT.rows * 0.4; many.fill(0); // from here on a kerb, 16 centimetres, is less than 0.4 of a pixel
     for (let i = 0; i < this.n; i++) {
-      const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); let k = 3; if (d < 0) { if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) >= 130) continue; }
-      else { const e = d - 48; k = this.bent[i] && e < REACH[0] ? 0 : e < REACH[1] ? 1 : e < REACH[2] ? 2 : 3; } list[k][many[k]++] = this.ids[i];
+      const d = see(this.x[i], this.h[i] * 0.5, this.z[i], 69 + this.h[i] * 0.5); if (Math.max(Math.abs(this.x[i] - subject.x), Math.abs(this.z[i] - subject.z)) < 340) list[LODS.length][many[LODS.length]++] = this.ids[i]; if (d < 0) continue;
+      const e = d - 48, b = this.bent[i], k = b & 3 && e < REACH[1] ? (this.small && e > REACH[0] ? 1 : 0) : e < REACH[2] ? 2 : e < REACH[3] ? 3 : e < plain || b & 4 ? COARSE : FAR; list[k][many[k]++] = this.ids[i];
     }
-    for (let k = 0; k < 4; k++) { const n = many[k]; (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n; meshes[k].visible = n > 0; if (n) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n); attr[k].needsUpdate = true; } }
+    for (let k = 0; k < many.length; k++) { const n = many[k]; (meshes[k].geometry as THREE.InstancedBufferGeometry).instanceCount = n; meshes[k].visible = n > 0; if (n) { attr[k].clearUpdateRanges(); attr[k].addUpdateRange(0, n); attr[k].needsUpdate = true; } }
   }
 }
 /** 0 ordinary, 1 avenue (new asphalt, bus lane), 2 old (patched; cobbles in Paris), 3 industrial (concrete), 4 residential, 5 country road. The same along a whole line unless the plots on both sides say otherwise. */

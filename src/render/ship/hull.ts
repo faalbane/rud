@@ -1,6 +1,7 @@
 /** The ship's shape and skin. Model and paint come from tools/ship (own work); one material draws the whole ship and the three pieces it breaks into. */
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { free, once } from '../../boot/once.ts';
 import { turn } from '../../boot/warm.ts';
 import { load, sheet } from '../../boot/webp/load.ts';
 import { MOVE } from '../fx3/caster.ts';
@@ -15,11 +16,12 @@ export async function loadShapes(name: string, low = false): Promise<THREE.Buffe
   const get = async (how?: RequestInit): Promise<ArrayBuffer> => { const r = await fetch(FILE(name), how); if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`); return r.arrayBuffer(); }, how: RequestInit = low ? { priority: 'low' } : {};
   const [buf] = await Promise.all([get(how).catch(() => get({ ...how, cache: 'reload' })), MeshoptDecoder.ready]), n = new DataView(buf).getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n)));
   const views: Uint8Array[] = g.bufferViews.map((v: { extensions: { EXT_meshopt_compression: { byteOffset: number; byteLength: number; byteStride: number; count: number; mode: string; filter?: string } } }) => { const e = v.extensions.EXT_meshopt_compression, t = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(t, e.count, e.byteStride, new Uint8Array(buf, 28 + n + e.byteOffset, e.byteLength), e.mode, e.filter); return t; });
-  return g.nodes.map((node: { mesh: number }) => {
+  const shapes = g.nodes.map((node: { mesh: number }) => {
     const p = g.meshes[node.mesh].primitives[0], A = p.attributes, acc = (i: number) => g.accessors[i], count: number = acc(A.POSITION).count, part = (i: number, w: number): ArrayBuffer => { const a = acc(i), v = views[a.bufferView]; return v.buffer.slice(v.byteOffset + (a.byteOffset ?? 0), v.byteOffset + (a.byteOffset ?? 0) + a.count * w) as ArrayBuffer; };
     const o = new THREE.BufferGeometry(); const at = new THREE.InterleavedBuffer(new Int16Array(part(A.POSITION, 8)), 4); o.setAttribute('position', new THREE.InterleavedBufferAttribute(at, 3, 0, true)); o.setAttribute('aPart', new THREE.InterleavedBufferAttribute(at, 1, 3, true)); o.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(part(A.NORMAL, 4)), 4, true)); o.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(part(A.TEXCOORD_0, 4)), 2, true));
-    o.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(part(A.COLOR_0, 4)), 4, true)); o.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(part(A._SURF, 4)), 4, true)); o.setIndex(new THREE.BufferAttribute(new Uint16Array(part(p.indices, 2)), 1)); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(), count ? 14 : 0); return o;
+    o.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(part(A.COLOR_0, 4)), 4, true)); o.setAttribute('aSurf', new THREE.BufferAttribute(new Uint8Array(part(A._SURF, 4)), 4, true)); o.setIndex(new THREE.BufferAttribute(new Uint16Array(part(p.indices, 2)), 1)); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(), count ? 14 : 0); return once(o);
   });
+  free(buf, ...views); return shapes;
 }
 
 /** One grey pixel until the picture is there. */
@@ -35,7 +37,7 @@ export async function sharpen(renderer: THREE.WebGLRenderer, name: string, colou
     S.bindTexture(T, id); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); S.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); S.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.texSubImage2D(T, 0, 0, y, W, h, gl.RGBA, gl.UNSIGNED_BYTE, data, y * W * 4); if (y + h >= H) gl.generateMipmap(T); S.unbindTexture();
   }
-  return t;
+  free(data); return t;
 }
 
 const VERTEX = /* glsl */ `attribute vec4 color; attribute vec4 aSurf; varying vec3 vW, vN, vO; varying vec2 vU; varying vec4 vC, vS; ${MOVE}

@@ -2,6 +2,7 @@
 from dsp import *
 from sfx import sfx, shard, bell
 from hazards import whole, flutter, crumbs, takes
+from real import pile, rec
 
 mid = lambda m: 440.0 * 2 ** ((m - 69) / 12)
 
@@ -105,7 +106,9 @@ def docked():
 def moonhit():
     """No air, so nothing to hear. This is the ground telling the ship's bones about it."""
     n = secs(2.9); x = 1.0 * sub(n, 96, 27, 0.35, 0.95, 3.6) + 0.9 * lp(boom(n, 2501, 900, 90, 0.2, 0.7, 6, 0.6), 420, 2); add(x, 0.8 * sub(secs(2.2), 70, 24, 0.3, 0.7, 3.2), 0.34); low = noise(n, 2502, curve((18, -6), (36, 0), (90, -1), (200, -9), (520, -34))) * flutter(n, 2503, 3, 9, 0.75, 0.05) * expseg(n, [(0, 0.05), (0.4, 1), (1.2, 0.45), (2.9, 0.008)])
-    f = 92 * np.array([1, 1.62, 2.4, 3.3]); hull = norm(modes(rng(2504).standard_normal(n) * (exp_env(n, 0.01) + 0.05 * exp_env(n, 0.9)), f, [0.3, 0.22, 0.15, 0.1], bend=expseg(n, [(0, 1), (2.9, 0.72)]))); return fade(lp(np.tanh((x + 0.45 * low + 0.5 * hull) * 1.4), 950, 2), 0, 0.5)
+    f = 92 * np.array([1, 1.62, 2.4, 3.3]); hull = norm(modes(rng(2504).standard_normal(n) * (exp_env(n, 0.01) + 0.05 * exp_env(n, 0.9)), f, [0.3, 0.22, 0.15, 0.1], bend=expseg(n, [(0, 1), (2.9, 0.72)])))
+    ship = pile(n, (rec('iron_door_0', 0.5, tau=0.5, hold=0.06), 0, 0), (rec('bfh1_metal_hit_02', 0.42, tau=0.4, hold=0.05), 0.004, -2), (rec('metal_slam_01', 0.55, tau=0.4), 0.012, -4), (rec('keys_03', 0.55, tau=0.5), 0.11, -15), (rec('metal_close_01', 0.6, tau=0.3), 0.36, -14))  # what a telephone hears of it: frames, lockers, a spanner somebody forgot
+    return fade(np.tanh((lp(x, 950, 2) + 0.45 * low + 0.4 * hull) * 1.1 + 3.4 * lp(ship, 2400, 2)), 0, 0.5)
 
 
 @sfx('hum', loop=True, db=0)

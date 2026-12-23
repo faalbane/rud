@@ -1,36 +1,45 @@
-# The leaderboard referee: re-simulates new submissions and commits the verified board to the `data` branch.
+# The leaderboard referee: flies new submissions again and commits the judged lists (src/net/list.ts) to the `data` branch, where every visitor gets them for nothing.
+# One short visit whenever GitHub's clock feels like it, after every release, and by hand. Nobody waits for him: what has come in since, every browser asks the database for and flies itself (src/boot/board.ts).
 name: Leaderboard
 on:
-  schedule: [{ cron: '*/10 * * * *' }]
+  schedule: [{ cron: '3,13,23,33,43,53 * * * *' }]
   workflow_dispatch:
+  workflow_run: { workflows: [Deploy], types: [completed] }
 permissions: { contents: write }
 concurrency: { group: board, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
 jobs:
   referee:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - name: Judge with the game that is live, not with the one being written
         run: |
           live="$(git log -1 --format=%s origin/gh-pages | sed -n 's/^Deploy \([0-9a-f]\{7,40\}\)$/\1/p')"
-          if [ -n "$live" ]; then git checkout -q "$live"; fi
+          if [ -n "$live" ]; then git checkout -q "$live"; git checkout -q origin/main -- moderation.json; fi
           git log -1 --format='%h %s'
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - name: Fetch the current board
-        run: git clone -q --depth 1 --branch data "https://github.com/${{ github.repository }}.git" board || mkdir board
-      - run: npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json
-      - name: Commit if anything changed
+      - run: npm ci --ignore-scripts
+      - name: Fetch the current lists
+        env: { REPO: "https://github.com/${{ github.repository }}.git" }
         run: |
-          cd board && rm -f rejected.json
-          [ -d .git ] || git init -q -b data
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -A
+          # no such branch yet: begin. No answer: do not begin all over again because of that.
+          code=0; git ls-remote --exit-code --heads "$REPO" data >/dev/null || code=$?
+          case $code in 0) git clone -q --depth 1 --branch data "$REPO" board;; 2) git init -q -b data board;; *) exit 1;; esac
+      - name: One pass, and a second one if there was more to fly than time
+        run: |
+          pass() { npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json | tee pass.txt; }
+          pass; if grep -q 'deferred [1-9]' pass.txt; then pass; fi
+      - name: Commit if anything changed
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cd board; git add -A
           git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           # keep one commit: this branch is a database, not a history
-          git commit -q --amend -m "Leaderboard" --reset-author 2>/dev/null || git commit -qm "Leaderboard"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          git commit -q --amend -m Leaderboard --reset-author 2>/dev/null || git commit -qm Leaderboard
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" data

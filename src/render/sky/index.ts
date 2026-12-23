@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { load } from '../../boot/webp/load.ts';
 import type { PlaceLayout, SimEvent } from '../../types.ts';
 import { AIR_GLSL, CLOUD_GLSL, CODE_GLSL, LIGHT, light, onLight, PRESETS, setTown, sunVector } from '../light/index.ts';
-import type { FrameCtx, PlaceModule } from '../module.ts';
+import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { DEPTH_GLSL, DEPTH_UNIFORMS, fxBlending, LAYER_FX } from '../passes.ts';
 import url from './sky.webp?url';
 
@@ -75,19 +75,19 @@ function* sunlit(shape: Uint8Array, sun: THREE.Vector3, grow: number, out: Uint1
   }
 }
 
-export async function createSky(): Promise<PlaceModule> {
+export async function createSky(c?: StageCtx): Promise<PlaceModule> {
+  const u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3()), tHigh = u<THREE.Texture | null>(null), tFine = u<THREE.Texture | null>(null), tLit = u<THREE.Texture | null>(null), tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
+    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: n ? 'sky clouds' : 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh, tFine, tLit, uGround }, defines: { PART: n }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
+    m.layers.set(layer); m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
+  };
+  // The dome comes after everything solid, only where nothing is, and before the windows of cars.
+  const dome = part(0, 0, -1000), veil = part(1, LAYER_FX, -1000), object = new THREE.Group(); dome.material.userData.encoded = true; fxBlending(veil.material); object.name = 'sky'; object.add(dome, veil); c?.early?.(object); await c?.files?.();
   const volume = (n: number, f: number, data: Uint8Array | Uint16Array): THREE.Data3DTexture => { const t = new THREE.Data3DTexture(data, n, n, f); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
   const { shape: all, small, cirrus } = await pictures(), shape = all.slice(), tile = volume(128, 32, shape), fine = volume(32, 32, small); fine.wrapR = THREE.RepeatWrapping;
   const high = new THREE.DataTexture(cirrus, 512, 512, THREE.RedFormat); high.wrapS = high.wrapT = THREE.RepeatWrapping; high.minFilter = THREE.LinearMipmapLinearFilter; high.magFilter = THREE.LinearFilter; high.generateMipmaps = true; high.needsUpdate = true;
   const shade = new Uint16Array(128 * 128 * FLOORS), lit = volume(128, FLOORS, shade); lit.type = THREE.HalfFloatType;
-  const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3());
-  const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
-    const m = new THREE.Mesh(tri, new THREE.RawShaderMaterial({ name: n ? 'sky clouds' : 'sky', glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...LIGHT, ...DEPTH_UNIFORMS, tHigh: u(high), tFine: u(fine), tLit: u(lit), uGround }, defines: { PART: n }, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false }));
-    m.layers.set(layer); m.renderOrder = order; m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
-  };
-  // The dome comes after everything solid, only where nothing is, and before the windows of cars.
-  const dome = part(0, 0, -1000), veil = part(1, LAYER_FX, -1000); dome.material.userData.encoded = true; fxBlending(veil.material);
-  const object = new THREE.Group(); object.name = 'sky'; object.add(dome, veil); LIGHT.tCloud.value = tile; const B = LIGHT.uCloudB.value, A = LIGHT.uCloudA.value;
+  tHigh.value = high; tFine.value = fine; tLit.value = lit; LIGHT.tCloud.value = tile; const B = LIGHT.uCloudB.value, A = LIGHT.uCloudA.value;
 
   /** Fewer clouds are not smaller clouds: whole ones stay, others go. Leaves this share of the sky's area as it is and takes the rest away with a slope of one in three. */
   const pick = function* (share: number): Generator<void, void, void> {

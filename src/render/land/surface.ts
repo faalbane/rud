@@ -71,6 +71,15 @@ Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
   return r;
 }
 `;
+/** The same country in the small editions of street and terrain (#ifdef PLAIN, src/boot/warm.ts): the strongest cover alone, in its mean colour. Needs WILD_GLSL. rgb = tint, a = layer. */
+export const PLAIN_WILD_GLSL = /* glsl */ `
+vec4 plainWild(vec2 P, vec4 l, vec4 nA, vec4 nB, float f) {
+  float dry = step(0.75, uLand.y); vec4 c = textureLod(tCover, P * uLand.x + 0.5, 0.0); float ice = max(1.0 - l.b - dot(c, vec4(1.0)), 0.0), scrub = c.g * dry; vec4 w = vec4(l.b, c.r, c.g - scrub, c.b); vec2 v = vec2(c.a + (scrub + ice) * dry, ice * (1.0 - dry)); vec4 way = vec4(nB.rg, nA.rg) - 0.5;
+  w += (way * WAY) * min(w * 4.0, 1.0); v += vec2(dot(way, vec4(-0.8, -1.0, 0.6, 0.5)), dot(way, vec4(0.9, 0.3, -0.8, 0.6))) * min(v * 4.0, 1.0); vec4 s = best(best(best(best(best(best(vec4(0.0, -1.0, 0.0, -1.0), 0.0, w.x), 1.0, w.y), 2.0, w.z), 3.0, w.w), 4.0, v.x), 5.0, v.y);
+  vec4 t = cover_(s.x, town_(P, nB, f), mix(vec4(vec3(0.52, 0.46, 0.33) * mix(1.0, 0.62, smoothstep(0.2, 2.5, f)), M_dirt), vec4(0.62, 0.72, 0.50, M_meadow), step(0.51, nB.g)), vec4(mix(vec3(1.06, 1.06, 0.82), vec3(2.10, 1.80, 1.60), uLand.y * 0.8), M_meadow), vec4(1.2, 1.1, 0.72, M_meadow), mix(vec4(1.15, 1.1, 1.02, M_dirt), vec4(0.93, 0.86, 0.79, M_playa), dry), vec4(1.0, 1.0, 1.0, M_snow));
+  t.rgb = mix(t.rgb, vec3(0.168, 0.153, 0.094) / mean_(M_playa), scrub * step(3.5, s.x) * (0.16 + 0.62 * smoothstep(0.25, 0.75, nB.g))); t.rgb = mix(t.rgb, vec3(0.56, 0.505, 0.42) / mean_(M_playa), dry * smoothstep(0.02, 0.98, ice + (nB.g * 0.7 + nA.g * 0.3 - 0.5) * 3.6 * ice * (1.0 - ice))); float sh = shoreOf(l), sea = uLand.w, beach = (1.0 - smoothstep(0.35, 0.65, l.b)) * smoothstep(mix(6.5, 24.0, sea), mix(2.5, 13.0, sea), sh + (nB.r - 0.5) * mix(9.0, 20.0, sea)) * (1.0 - ice); return mix(t, mix(vec4(0.62, 0.57, 0.48, M_dirt), vec4(0.90, 0.87, 0.82, M_sand), step(0.5, sea)), step(0.5, beach));
+}
+`;
 /** Vertex and fragment shaders: what the crash has done. r soot and rubber, g dust and rubble, b broken glass, a dents (0.5 = the rim, 1 = the bottom). */
 export const HURT_GLSL = /* glsl */ `
 uniform highp sampler2DArray tHurt; uniform vec4 uHurt[4]; uniform float uHurts; // middle x, z, 1 / width, metres per texel
@@ -164,11 +173,11 @@ float hollow(vec2 P, vec4 nA) { return textureLod(tNoise, (P + (nA.rg - 0.5) * 0
 /** Flames over burning fuel: upright sheets that stand still in the world, a metre apart, across the view; the line of sight is followed through them from the ground up to the eye. So the flames stand up, lick and hide what lies behind them, and yet are only a colour of the ground: nothing to sort, nothing to pay where nothing burns. rgb = light, a = how much of the ground is hidden. Only for the street, out in the fields a glow has to do. */
 uniform vec3 uFire; // all that burns: middle x, z, how far it reaches (0 = nothing)
 vec4 flames(vec2 P, float heat, float inside_, vec2 way, float up, float fine) {
-  bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r, lod = max(3.7, levelOf(fine / 3.6)); sl = dir * max(abs(sl), 0.05);
+  bool ew = abs(viewMatrix[0][2]) > abs(viewMatrix[2][2]); float c0 = ew ? P.x : P.y, la = ew ? P.y : P.x, sl = ew ? way.x : way.y, ls = ew ? way.y : way.x, dir = sl < 0.0 ? -1.0 : 1.0, t = uNow, big = smoothstep(0.30, 0.68, textureLod(tNoise, (P + vec2(0.3, -0.2) * t) / 19.0, 3.0).r), lod = max(3.7, levelOf(fine / 3.6)); sl = dir * max(abs(sl), 0.05);
   vec4 n = textureLod(tNoise, (P + vec2(0.4, -0.9) * t) / 5.2, 4.0); float low = 0.9 * smoothstep(0.52, 0.82, n.r * 0.6 + n.g * 0.4) * smoothstep(0.0, 0.9, inside_) * heat * (0.30 + 0.70 * smoothstep(0.45, 0.9, up)), first = dir * ceil((dir * c0 - 0.36)); vec4 c = vec4(mix(vec3(1.2, 0.20, 0.012), vec3(2.4, 0.80, 0.10), low) * low, low); // seen from above: burning vapour close to the ground
   for (int i = 0; i < uTimes.z; i++) {
     float k = first + dir * float(i), y = (k + 0.30 * sin(la * 0.8 + k * 2.1 + t * 0.7) + 0.05 * sin(la * 2.9 - k * 1.3 - t * 1.9) - c0) / sl; if (y < 0.0 || y > 3.4) continue;
-    vec3 q = poolAt(P + way * y); float r = fract(k * 0.618), top = (0.4 + 3.6 * big) * smoothstep(-0.2, 2.2, q.x) * q.y * (0.75 + 0.5 * r); if (top < 0.25) continue;
+    vec3 q = poolAt(P + way * y); float r = fract(k * 0.618), top = (0.25 + 3.4 * big) * smoothstep(-0.2, 2.2, q.x) * q.y * (0.75 + 0.5 * r); if (top < 0.25) continue;
     n = textureLod(tNoise, vec2(la + ls * y + 0.10 * y * sin(t * 5.0 + r * 40.0 + y * 2.2 + la * 0.9), y * 0.42 - t * 1.5) / 3.6 + r * vec2(8.6, 4.7), lod); float v = y / top, d = n.r * 0.55 + n.g * 0.45 - 0.335 - 0.40 * v, a = 0.80 * smoothstep(0.0, 0.20, d) * smoothstep(0.25, 0.75, top) * smoothstep(0.0, 0.5, y + 0.25 * (n.r - 0.5));
     c = mix(c, vec4(mix(vec3(1.30, 0.20, 0.012), vec3(3.0, 1.15, 0.17), clamp(smoothstep(0.05, 0.42, d) * (1.05 - 0.85 * v), 0.0, 1.0)), 1.0), a);
   }
@@ -183,7 +192,7 @@ float pool(inout Surf s, inout vec2 sl, vec2 P, vec4 nA, float fine) {
   s.albedo *= mix(1.0, 0.34, rim); s.albedo += oil * 0.014 * in_ * film; s.rough = mix(s.rough, 0.045, in_); sl *= 1.0 - 0.96 * in_; sl += (nA.rg - 0.5) * 0.02 * in_; k = max(k, in_); }
 #ifdef FLAMES
   if (uFire.z > 0.0) { vec3 E = cameraPosition - vec3(P.x, 0.0, P.y); float up = max(E.y / length(E), 0.05); vec2 way = E.xz / (length(E) * up); s.emit += s.albedo * vec3(0.95, 0.30, 0.05) * q.y * q.y; // it lights the street around it
-    if (length(P - uFire.xy) < uFire.z + 3.4 * length(way)) { vec4 c = flames(P, q.y, q.x, way, up, fine); float left = 1.0 - c.a; s.emit = s.emit * left + c.rgb; s.albedo *= left; k *= left; } }
+    if (length(P - uFire.xy) < uFire.z + 3.4 * length(way)) { vec4 c = flames(P, q.y, q.x, way, up, fine) * smoothstep(5.0, 17.0, length(E)); /* never a curtain right before the lens */ float left = 1.0 - c.a; s.emit = s.emit * left + c.rgb; s.albedo *= left; k *= left; } }
 #else
   s.emit += vec3(1.1, 0.25, 0.03) * q.y * smoothstep(-0.1, 0.1, q.x);
 #endif

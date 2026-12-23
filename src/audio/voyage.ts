@@ -14,7 +14,7 @@ const END: Record<DoomCause, { hit: number; brk: number; floor: number }> = { si
 
 export class Voyage {
   private loops: Record<'cabin' | 'jet' | 'hum' | 'pad' | 'tone', Loop>;
-  private roll = 0; private closing = 0; private t = -1; private spin = 0; private push = 0; private side = 0; private pull: Voice | null = null; private played = new Set<string>(); private creak = 0; private dark = 0; private readonly seen: [number, number, number] = [0, 0, 0]; private seenId = -1; private near = -1; private bend = 1; private heading = 99; private turning = 0; private puff = false; private call = 4.2; private tick = 2;
+  private roll = 0; private closing = 0; private t = -1; private spin = 0; private push = 0; private side = 0; private pull: Voice | null = null; private played = new Set<string>(); private creak = 0; private dark = 0; private readonly seen: [number, number, number] = [0, 0, 0]; private seenId = -1; private near = -1; private bend = 1; private heading = 99; private turning = 0; private puff = false; private gap = 0.3; private call = 4.2; private tick = 2;
   /** On hold, at the end of everything. */
   lift = false;
   constructor(private d: Desk, private score: Score) { this.loops = { cabin: d.loop('cabin', { wide: true, tau: 0.4 }), jet: d.loop('jet', { tau: 0.02 }), hum: d.loop('hum', { tau: 0.15 }), pad: d.loop('darkpad', { tau: 0.5, at: 0 }), tone: d.loop('tone', { to: d.mix.bus.hero, tau: 0.25 }) }; }
@@ -24,20 +24,20 @@ export class Voyage {
   dockEvent(e: Ev<'dock'>, now: number): void {
     const { d, score } = this;
     if (e.state === 'start') { d.hero('cutoff', now, 0.4, { rate: 0.8 }); d.hero('valve1', now, 0.4, { delay: 0.3, rate: 0.7 }); }
-    else if (e.state === 'contact') { score.stopChoir(now, 0.05); d.mix.duck(now, 0.8, 1.2, 0.8); d.hero('docked', now, 0.92, { prio: 9 }); d.hero('clamps', now, 0.75, { prio: 8 }); }
+    else if (e.state === 'contact') { score.stopChoir(now, 0.05); d.mix.duck(now, 0.8, 1.2, 0.8); d.hero('docked', now, 0.5, { prio: 9 }); d.hero('clamps', now, 0.75, { prio: 8 }); }
     else { score.stopChoir(now, 0.22, true); d.hero('beam1', now, 0.9, { rate: 0.55, prio: 8 }); d.hero('moan1', now, 0.6, { rate: 0.7, delay: 0.25, prio: 7 }); d.hero('dud', now, 0.35, { rate: 0.62, delay: 0.75, prio: 7 }); }
   }
   /** The closer the two spins are, the more of the organ you get. It is the instrument panel. */
   docking(sim: SimView, now: number, dt: number): void {
-    const { d } = this, { mix } = d, D = sim.dock, L = this.loops; L.cabin.set(now, 0.3, 1, 900); if (!D) return;
+    const { d } = this, { mix } = d, D = sim.dock, L = this.loops; L.cabin.set(now, 0.2, 1, 900); if (!D) return;
     if (this.t >= 0 && sim.time > this.t) { const h = sim.time - this.t; this.spin += ((D.rollRate - this.roll) / h - this.spin) * 0.6; this.push += ((D.closing - this.closing) / h - this.push) * 0.6; } this.t = sim.time; this.roll = D.rollRate; this.closing = D.closing;
     if (D.state !== 'approach') { L.jet.set(now, 0); return; }
     const near = 1 - smooth(D.distance, 0, 200), match = 1 - clamp(Math.abs(D.rollError) / 1.1), ok = Math.abs(D.rollError) < D.rollMax ? 1 : 0.72, full = match ** 1.7 * (0.3 + 0.7 * near) * ok;
-    this.score.choir(now, 0.3 + 0.18 * near, 0.62 * full, 0.22); mix.musicCut.to(mixf(420, 11000, clamp(0.25 + 0.75 * match * (0.45 + 0.55 * near))), now, 0.2);
+    this.score.choir(now, 0.17 + 0.12 * near, 0.4 * full, 0.22); mix.musicCut.to(mixf(420, 11000, clamp(0.25 + 0.75 * match * (0.45 + 0.55 * near))), now, 0.2);
     // thrusters: whatever changes the spin faster than a leaking valve does, and whatever changes the closing speed
     const turn = Math.abs(this.spin) > 0.28 ? clamp(Math.abs(this.spin) / 1.5) : 0, slow = Math.abs(this.push) > 3 ? clamp(Math.abs(this.push) / 40, 0.3, 1) : 0; if (turn) this.side += (Math.sign(this.spin) * 0.7 - this.side) * Math.min(1, dt * 12); else this.side *= 0.95;
-    L.jet.set(now, Math.max(0.34 * turn, 0.42 * slow), slow > turn ? 0.72 : 1.05, slow > turn ? 1500 : 2600, slow > turn ? 0 : this.side);
-    if ((turn || slow) && d.every('valve', 0.105, now)) d.one(d.pick('valve'), now, { gain: 0.24 + 0.2 * Math.max(turn, slow), rate: slow > turn ? d.rnd(0.72, 0.82) : d.rnd(0.94, 1.1), pan: slow > turn ? 0 : this.side, bus: 'hero', prio: 3 }, 'valve');
+    L.jet.set(now, Math.max(0.15 * turn, 0.2 * slow), slow > turn ? 0.72 : 1.05, slow > turn ? 1500 : 2600, slow > turn ? 0 : this.side);
+    const on = turn || slow; if (on && (!this.puff || d.every('valve', this.gap, now))) { d.one(d.pick('valve'), now, { gain: this.puff ? 0.2 : 0.42, rate: slow > turn ? d.rnd(0.72, 0.82) : d.rnd(0.94, 1.1), pan: slow > turn ? 0 : this.side, bus: 'hero', prio: 3 }, 'valve'); this.gap = d.rnd(0.18, 0.6); } this.puff = on > 0; // one good click when it opens, and now and then another
   }
   /** Flying with eighty metres of somebody else's space station on the nose. */
   towing(sim: SimView, now: number, dt: number, space: boolean): void {
@@ -111,6 +111,9 @@ export class Voyage {
     this.cue('worldhit', T.hit, t, now, 1.15); this.cue('worldend', T.brk, t, now, 1.85); this.cue('ding', T.floor, t, now, 0.5);
     if (t > T.floor + 0.75) { if (!this.lift) { this.lift = true; mix.musicCut.jump(2300, now); } this.score.hold(now, 0.27); } // the smallest loudspeaker in the universe
   }
-  /** Position of the organ and pads outside their own scenes: off. */
-  rest(now: number, scene: string): void { const L = this.loops; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, 0); } L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0); }
+  /** Organ and pads outside their own scenes: off. On the opening screen somebody has left the ship's door open. */
+  rest(now: number, scene: string, dt: number): void {
+    const L = this.loops, home = scene === 'menu'; if (scene !== 'orbit') { L.jet.set(now, 0); L.cabin.set(now, home ? 0.11 : 0, 1, 1200); } if (home && (this.call -= dt) <= 0) { this.call = this.d.rnd(13, 24); this.d.one(this.d.pick('radio'), now, { gain: 0.13, bus: 'hero', prio: 1, pan: 0.35 }); }
+    L.pad.set(now, 0); if (scene !== 'approach' && scene !== 'crash') L.hum.set(now, 0); if (scene !== 'doom') L.tone.set(now, 0);
+  }
 }
