@@ -92,7 +92,7 @@ export class Director {
     const r = this.rig, crashing = sim.sinceImpact >= 0 || sim.phase === 'crash';
     this.away = (f.voyage ?? -1) >= 0;
     if (this.mode === 'menu') this.atHome(dt, r);
-    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
+    else if (this.mode === 'tour' && this.round.state) { copyRig(r, this.round.update(dt, sim, this.probe)); this.cut ||= this.round.cut; if (this.round.slam) this.addTrauma(0.45); this.focus.copy(this.round.look); }
     else if (this.film && this.reel(f, r)) this.rush = damp(this.rush, 0, 8, dt);
     else if (this.away) { const t = f.voyage!; if (this.mode !== 'chase') this.mode = 'chase'; if (!this.travelling) { this.travelling = true; this.addTrauma(0.7); } if (!this.fresh || t < 0.02) this.cut = true; this.fresh = true; copyRig(r, this.chase.voyage(s, sim, t, this.tall)); this.focus.copy(s.p); this.rush = 0; }
     else if (sim.phase === 'docking') { const first = !this.docking; if (first) { this.docking = true; this.mode = 'chase'; } copyRig(r, this.chase.dock(s, sim, dt, this.tall, first)); if (first && !this.fresh) this.melt(3.2); this.fresh = false; this.focus.copy(s.p); this.rush = this.chase.rush; }
@@ -161,6 +161,7 @@ export class Director {
       this.r.setFromUnitVectors(a, b); this.q.identity().slerp(this.r, u); r.p.copy(a).applyQuaternion(this.q).multiplyScalar(lerp(la, lb, u)).add(s.p); r.q.slerp(H.q, 1 - u); r.fov = lerp(H.fov, r.fov, u); if (this.leaving >= 1) this.leaving = -1;
     }
     if (this.idle > 0.002) { this.idle = sim.step ? damp(this.idle, 0, 7, dt) : Math.max(0, this.idle - dt / this.within); const u = this.idle * this.idle * (3 - 2 * this.idle); this.q.setFromAxisAngle(UP, 0.2 * u); r.p.sub(s.p).applyQuaternion(this.q).multiplyScalar(1 + 0.45 * u).add(s.p); r.q.premultiply(this.q); }
+    if (sim.world === 'city' && this.place && s.speed > 50) { const d = this.b.copy(s.v).normalize(), L = s.speed * 0.45; let u = this.place.ray(sim, s.p.x, s.p.y, s.p.z, s.p.x + d.x * L, s.p.y + d.y * L, s.p.z + d.z * L); if (d.y < -0.02) u = Math.min(u, (s.p.y - Math.max(0, this.place.ground(s.p.x + d.x * L, s.p.z + d.z * L))) / (-d.y * L)); if (u < 1) this.crash.expect(this.scene(sim), this.a.copy(s.p).addScaledVector(d, L * u).setY(s.p.y + d.y * L * u + 1), d); } // half a second to go
     // Shadows and detail care about where we are going, not where we are.
     if (sim.world !== 'city') this.focus.copy(s.p); else { const t = s.f.y < -0.02 ? Math.min(2600, (s.p.y - 20) / -s.f.y) : 500; this.focus.copy(s.p).addScaledVector(s.f, t); const B = sim.layout.bounds; this.focus.set(clamp(this.focus.x, B.x0, B.x1), 20, clamp(this.focus.z, B.z0, B.z1)); if (heightOf(sim, s.p.y) < 120) this.focus.copy(s.p).addScaledVector(s.f, Math.min(t, 60)); }
   }

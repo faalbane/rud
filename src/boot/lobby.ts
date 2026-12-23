@@ -31,7 +31,7 @@ export function openLobby(ui: HTMLElement): Lobby {
     board, start: (place) => game?.start(place), dropIn: (place) => game?.dropIn(place), retry: () => game?.retry(), menu: () => game?.menu(), skipTour: () => game?.skipTour(), watch: (e) => game?.watch(e), rewatch: (r) => game?.rewatch?.(r), endReplay: () => game?.endReplay?.(),
     makeClip: (o) => (game ? game.makeClip(o) : Promise.reject(new Error('no game yet'))),
     setTier: (t) => { if (game) game.setTier(t); else settings.tier = t; }, tier: () => { if (!game) throw new Error('no engine yet'); return game.tier(); },
-    setMuted: (m) => { if (game) game.setMuted(m); else settings.muted = m; }, muted: () => settings.muted,
+    setMuted: (m) => { if (game) game.setMuted(m); else settings.muted = m; }, muted: () => settings.muted, report: () => game?.report() ?? '',
     name: () => settings.name, setName: (n) => { settings.name = n; },
     sign: (code, name) => game?.sign?.(code, name) ?? code,
   };
