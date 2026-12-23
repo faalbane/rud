@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { GAME, GLOBE, INPUT_EVERY, LAUNCH, SIM_DT } from './config.ts';
 import type { AudioEngine, ClipHost, GameHost, Hud, RunSummary, ScreenId } from './contracts.ts';
 import type { InputFrame, QualityTier, Replay, SimEvent, SimView, Start } from './types.ts';
-import { buildLayout, nowhereAt, placeOf } from './sim/places/index.ts';
+import { buildLayout, placeOf } from './sim/places/index.ts';
+import { landsOn } from './landing.ts';
 import { dive, rehearse } from './sim/dive.ts';
 import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
@@ -206,7 +207,7 @@ export class Game implements GameHost, ReplayHost {
   private follow(s: Session, dt: number): void {
     const { sim } = s, D = this.director, st = this.state;
     const G = sim.globe; if (G && !s.feed) { // where to? A place the nose points at, or, going down without one, whatever the Earth is made of there
-      if (G.lock) this.head(G.lock.place, dt, 0.3); else this.head(G.falling || G.height < GLOBE.START[2] * 0.5 ? nowhereAt(G.lat, G.lon) : 0, dt, 0.6);
+      if (G.lock) this.head(G.lock.place, dt, 0.3); else this.head(G.falling || G.height < GLOBE.START[2] * 0.5 ? landsOn(sim) : 0, dt, 0.6);
     }
     for (const e of this.events) if (e.t === 'arrive') { this.prepare(e.place); if (s.mine && e.place < 240) prefs.visit(e.place); performance.mark('rud:arrive'); }
     if (st === 'flight' && sim.sinceImpact >= 0) { this.enter('crash'); return; }
@@ -252,7 +253,7 @@ export class Game implements GameHost, ReplayHost {
   private reader = (): InputFrame => (this.autopilot && this.s ? this.autopilot(this.s.sim) : this.input.read());
   /** The town below is still being built: the last moment before the air grows long, a few seconds at most. An empty town would be worse. */
   private brake(sim: SimView, dt: number): number {
-    if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? nowhereAt(G.lat, G.lon));
+    if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? landsOn(sim));
     if (late) this.slack += dt; this.slow += ((late ? 0.2 : 1) - this.slow) * (1 - Math.exp(-dt * 7)); return this.slow > 0.99 ? 1 : this.slow;
   }
   private slack = 0; private slow = 1; /** Seconds left in which the world all but stands still: the blow of the hit, the breath of a crashbreaker. Only what is shown waits, a run counts its steps. */ private halt = 0;
