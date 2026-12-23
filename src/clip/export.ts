@@ -2,6 +2,7 @@
  * Turns a replay into a video file in the browser: the host draws frame after frame as fast as it can, WebCodecs compresses them,
  * the game's sound is rendered offline on the same clock, and mediabunny writes an MP4 with its index in front, as X wants it.
  */
+import { sure } from '../boot/net.ts';
 import type { ClipHost, ExportClip } from '../contracts.ts';
 import { loadAudioAssets } from '../audio/assets.ts';
 import { PAINT } from '../ui/fonts.ts';
@@ -47,7 +48,7 @@ interface Sound { data: Uint8Array; t: number; d: number }
 /** Sound for `seconds` of clip as a list of packets. AAC is our own encoder: hardly any browser outside Mac and Windows has one, and its timing is exact. */
 async function encodeSound(pcm: Float32Array[], container: 'mp4' | 'webm', signal: AbortSignal): Promise<Track<Sound> | null> {
   if (container === 'mp4') {
-    const { AacEncoder } = await import('./aac.ts'), enc = new AacEncoder(RATE), packets: Sound[] = []; let last = performance.now();
+    const { AacEncoder } = await sure('clip/aac.ts', () => import('./aac.ts')), enc = new AacEncoder(RATE), packets: Sound[] = []; let last = performance.now();
     for (const data of enc.encode(pcm[0], pcm[1])) { packets.push({ data, t: (packets.length * 1024) / RATE, d: 1024 / RATE }); if (performance.now() - last > 12) { await breathe(); signal.throwIfAborted(); last = performance.now(); } }
     return { packets, meta: { decoderConfig: { codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, description: enc.config } } };
   }
@@ -63,7 +64,7 @@ async function encodeSound(pcm: Float32Array[], container: 'mp4' | 'webm', signa
 /** The offline way, for every browser with WebCodecs. Exported for dev/clip.html, which forces combinations the browser would not choose. */
 export async function encodeClip(host: ClipHost, o: Options, p: Pick): Promise<ClipBlob> {
   const { signal, fps } = o, notes: ClipNote[] = p.container === 'webm' ? ['webm'] : [], chunks: EncodedVideoChunk[] = []; let meta: EncodedVideoChunkMetadata | undefined, bad: unknown = null, wake: (() => void) | null = null;
-  let actx: OfflineAudioContext | null = null; try { actx = new OfflineAudioContext(2, RATE * LONGEST, RATE); await loadAudioAssets(actx); } catch (e) { console.warn('[clip] no sound', e); actx = null; }
+  let actx: OfflineAudioContext | null = null; try { actx = new OfflineAudioContext(2, RATE * LONGEST, RATE); await loadAudioAssets(); } catch (e) { console.warn('[clip] no sound', e); actx = null; }
   const enc = new VideoEncoder({ output: (c, m) => { chunks.push(c); if (m?.decoderConfig) meta ??= m; }, error: (e) => { bad = e; wake?.(); } }); enc.addEventListener('dequeue', () => wake?.());
   try {
     signal.throwIfAborted(); const seconds = await begin(host, o, actx), frames = Math.max(1, Math.round(seconds * fps)); enc.configure(p.config); let last = performance.now();
@@ -82,7 +83,7 @@ export async function encodeClip(host: ClipHost, o: Options, p: Pick): Promise<C
     } catch (e) { signal.throwIfAborted(); console.warn('[clip] silent clip', e); }
     if (!sound) notes.push('silent'); o.onProgress(0.98);
 
-    const M = await import('./mux.ts'), target = new M.BufferTarget(), out = new M.Output({ target, format: p.container === 'mp4' ? new M.Mp4OutputFormat({ fastStart: 'in-memory' }) : new M.WebMOutputFormat() });
+    const M = await sure('clip/mux.ts', () => import('./mux.ts')), target = new M.BufferTarget(), out = new M.Output({ target, format: p.container === 'mp4' ? new M.Mp4OutputFormat({ fastStart: 'in-memory' }) : new M.WebMOutputFormat() });
     const v = new M.EncodedVideoPacketSource(p.codec), a = sound && new M.EncodedAudioPacketSource(p.container === 'mp4' ? 'aac' : 'opus'); out.addVideoTrack(v, { frameRate: fps }); if (a) out.addAudioTrack(a); out.setMetadataTags({ title: `R.U.D. - ${o.name}` });
     await out.start(); let j = 0; const S = sound?.packets ?? [], add = (s: Sound) => a!.add(new M.EncodedPacket(s.data, 'key', s.t, s.d), j++ ? undefined : (sound!.meta as EncodedAudioChunkMetadata));
     for (let i = 0; i < chunks.length; i++) { const c = chunks[i], t = Math.round((c.timestamp * fps) / 1e6) / fps, data = new Uint8Array(c.byteLength); c.copyTo(data); while (j < S.length && S[j].t <= t) await add(S[j]); await v.add(new M.EncodedPacket(data, c.type, t, 1 / fps), i ? undefined : meta); }
@@ -96,14 +97,14 @@ export async function recordClip(host: ClipHost, o: Options, type: string): Prom
   const { signal } = o, ctx = new AudioContext({ sampleRate: RATE }), tap = ctx.createMediaStreamDestination(), webm = type.includes('webm'); let rec: MediaRecorder | null = null; await ctx.suspend();
   Object.defineProperty(ctx, 'destination', { value: tap }); // the host connects to audio.destination: that must be the recorder, not the speakers
   try {
-    await loadAudioAssets(ctx).catch(() => {}); signal.throwIfAborted(); const seconds = await begin(host, o, ctx), canvas = host.frame(0, 1 / o.fps), parts: Blob[] = [];
+    await loadAudioAssets().catch(() => {}); signal.throwIfAborted(); const seconds = await begin(host, o, ctx), canvas = host.frame(0, 1 / o.fps), parts: Blob[] = [];
     rec = new MediaRecorder(new MediaStream([...canvas.captureStream(o.fps).getVideoTracks(), ...tap.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: candidates(o)[0].config.bitrate, audioBitsPerSecond: 160000 });
     rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); }; const done = new Promise<void>((ok, no) => { rec!.onstop = () => ok(); rec!.onerror = (e) => no((e as ErrorEvent).error ?? new Error('Recorder failed')); }); done.catch(() => {});
     const hum = ctx.createConstantSource(); hum.offset.value = 1e-5; hum.connect(tap); hum.start(); // an idle stream sends nothing and the sound would start late
     await ctx.resume(); const t0 = performance.now() - ctx.currentTime * 1000; rec.start(1000); let t = 0;
     while (t < seconds) { await new Promise((ok) => requestAnimationFrame(ok)); signal.throwIfAborted(); const now = Math.min(seconds, (performance.now() - t0) / 1000); if (now - t < 0.8 / o.fps && now < seconds) continue; host.frame(now, Math.min(0.1, now - t)); t = now; o.onProgress((0.97 * t) / seconds); }
     rec.stop(); await within(done, 15000, 'Recorder'); const raw = new Blob(parts, { type: webm ? 'video/webm' : 'video/mp4' }); if (raw.size < 1000) throw new Error('Recorder returned nothing');
-    return Object.assign(await import('./tidy.ts').then((m) => m.tidy(raw, webm)).catch(() => raw), { notes: webm ? (['realtime', 'webm'] as const) : (['realtime'] as const) });
+    return Object.assign(await sure('clip/tidy.ts', () => import('./tidy.ts')).then((m) => m.tidy(raw, webm)).catch(() => raw), { notes: webm ? (['realtime', 'webm'] as const) : (['realtime'] as const) });
   } finally { if (rec && rec.state !== 'inactive') rec.stop(); host.end(); void ctx.close(); }
 }
 async function make(host: ClipHost, o: Options): Promise<ClipBlob> {

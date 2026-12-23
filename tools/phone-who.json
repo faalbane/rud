@@ -1,0 +1,17 @@
+[
+  { "say": "tool", "run": "printf '#include <notify.h>\\nint main(int n, char** a) { return notify_post(a[1]); }\\n' > note.c && xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator note.c -o note && codesign -s - note 2>&1; ls -l note" },
+  { "say": "LAUNCH works", "wait": "window.__ready === true", "ms": 200000 },
+  { "say": "everything built", "wait": "performance.getEntriesByName('rud:ready').length > 0", "ms": 300000 },
+  { "pause": 12000, "mem": "built" },
+  { "run": "xcrun simctl spawn UDID $PWD/note com.apple.WebKit.logMemStats; sleep 4; xcrun simctl spawn UDID log show --last 1m --style compact --predicate 'subsystem == \"com.apple.WebKit\"' | grep MemoryPressure | sed 's/^.*WebContent.[0-9]*. //' | tail -90" },
+  { "say": "page collected", "run": "xcrun simctl spawn UDID $PWD/note com.apple.WebKit.fullGC", "pause": 6000, "mem": "page collected" },
+  { "say": "workers ended", "js": "(() => { const w = window.__workers.slice(); w.forEach((x) => x.terminate()); return w.map((x) => x.what); })()", "pause": 15000, "mem": "workers ended" },
+  { "say": "low memory told", "run": "xcrun simctl spawn UDID $PWD/note com.apple.WebKit.lowMemory", "pause": 10000, "mem": "low memory told" },
+  { "run": "xcrun simctl spawn UDID $PWD/note com.apple.WebKit.logMemStats; sleep 4; xcrun simctl spawn UDID log show --last 1m --style compact --predicate 'subsystem == \"com.apple.WebKit\"' | grep MemoryPressure | sed 's/^.*WebContent.[0-9]*. //' | tail -90" },
+  { "say": "flight", "js": "window.__rud.autopilot('downtown', { place: 2 }).state", "pause": 3000 },
+  { "say": "invoice 1", "wait": "window.__rud.state().state === 'invoice'", "ms": 200000 }, { "pause": 3000, "mem": "invoice 1" },
+  { "say": "flight 2", "js": "window.__rud.autopilot('downtown', { place: 1 }).state", "pause": 3000 },
+  { "say": "invoice 2", "wait": "window.__rud.state().state === 'invoice'", "ms": 200000 }, { "pause": 3000, "mem": "invoice 2" },
+  { "say": "flight 3", "js": "window.__rud.autopilot('', { place: 7 }).state", "pause": 3000 },
+  { "say": "invoice 3", "wait": "window.__rud.state().state === 'invoice'", "ms": 200000 }, { "pause": 3000, "mem": "invoice 3" }
+]

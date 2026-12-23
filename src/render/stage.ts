@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import type { PinView } from '../contracts.ts';
 import type { QualityTier, SimEvent, SimView, World } from '../types.ts';
 import { layoutOf } from '../sim/places/index.ts';
+import { sure } from '../boot/net.ts';
 import { Backlog, Warmer, type Work } from '../boot/warm.ts';
 import type { Director } from './director.ts';
 import { Engine } from './engine.ts';
@@ -52,8 +53,6 @@ const LATER = /^(ship air|hardware|glow)$/;
 const under = (f: FrameCtx): boolean => f.voyage !== undefined && f.voyage >= 0;
 /** Docking happens in orbit, whatever the simulation calls it; so does the way to the Moon. */
 const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world), worldIn = (f: FrameCtx): World => (under(f) ? 'orbit' : worldOf(f.sim));
-/** One dropped file must not cost the Moon. */
-const again = <T>(get: () => Promise<T>): Promise<T> => get().catch(() => new Promise<void>((ok) => setTimeout(ok, 1500)).then(get));
 
 export class Stage {
   readonly engine: Engine; readonly work: Backlog; readonly warm: Warmer;
@@ -88,7 +87,7 @@ export class Stage {
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; p.lost = false; if (!p.made) p.here = new Promise((ok) => { p.come = ok; }); return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
-      const m: StageModule = await (await again(FILES[file]))[name](c);
+      const m: StageModule = await (await sure(`render${file.slice(1)}`, FILES[file]))[name](c);
       p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); p.come(); performance.mark(`rud:made ${slot}`); await this.fill(p); performance.mark(`rud:full ${slot}`);
     })().catch((e: unknown) => { p.come(); if (!p.m) { p.made = null; p.lost = true; } console.warn(`[stage] ${slot}`, e); throw e; }));
   }
@@ -128,7 +127,7 @@ export class Stage {
   extras(): Promise<void> { return (this.more ??= this.work.add('moon and doom', EXTRA, this.extra()).catch((e: unknown) => { console.warn('[stage] extras', e); this.stranded = true; this.more = null; })); }
   private *extra(): Work {
     const E = this.engine, L = layoutOf(1), got: { M?: typeof import('./moon/index.ts'); D?: typeof import('./doom/index.ts') } = {};
-    yield Promise.all([again(() => import('./moon/index.ts')).then((m) => { got.M = m; }), again(() => import('./doom/index.ts')).then((m) => { got.D = m; })]);
+    yield Promise.all([sure('render/moon/index.ts', () => import('./moon/index.ts')).then((m) => { got.M = m; }), sure('render/doom/index.ts', () => import('./doom/index.ts')).then((m) => { got.D = m; })]);
     if (!this.moon) { const moon = got.M!.createMoon(L, E.quality); (moon as { showDoom?: boolean }).showDoom = false; yield moon.preload(); yield; moon.envMaps(E.renderer); yield; moon.object.visible = false; E.add(moon); yield* this.warm.ask(moon.object, 'moon'); yield* this.warm.ready(moon.object, 'moon'); moon.setQuality?.(E.quality); this.moon = moon; }
     if (!this.doom) { const doom = got.D!.createDoom(L, E.quality); yield doom.preload(); yield; doom.object.visible = false; E.add(doom); yield* this.warm.ask(doom.object, 'doom'); yield* this.warm.ready(doom.object, 'doom'); doom.setQuality?.(E.quality); this.doom = doom; const s = this.parts.space.m; if (s) s.sharp = doom.moon; }
   }

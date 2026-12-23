@@ -1,5 +1,5 @@
 """Packs modules, materials, rooms and parts into public/assets/build/: grey WebP pictures (no alpha: a canvas would premultiply it; no colour: WebP halves its resolution) and one gzipped list of quads.
-src/render/build/unpack.worker.ts puts them together again.   python pack.py <folder with the baked rooms>"""
+src/render/build/pack.ts puts them together again.   python pack.py <folder with the baked rooms>"""
 import gzip, io, json, os, struct, sys, time
 import numpy as np
 from PIL import Image

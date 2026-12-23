@@ -16,7 +16,7 @@ const WARN = 1.7;
 
 export class Tags {
   private waves: Wave[] = []; private at: Vec3 = [0, 0, 0];
-  reset(): void { this.waves.length = 0; }
+  reset(): void { this.waves.length = 0; this.hand[0] = this.hand[1] = 0; }
   on(e: SimEvent, now: number): void { if (e.t === 'wave') { this.waves.push({ lead: e.lead, n: e.n, at: now, label: e.label, pos: [...e.pos] }); if (this.waves.length > 3) this.waves.shift(); } }
 
   /** Four corners round a thing and its name beside it. No room for the name: nothing at all. What is seen through the ring on our nose has its name outside of it, on a line. */
@@ -45,6 +45,18 @@ export class Tags {
   falling(c: Ctx, st: Stage, f: HudFrame): void {
     const { sim } = f, z = Math.max(14, 2.5 * st.q); let n = 0; for (const o of sim.orbital) { if (o.landed || o.vel[1] > -1 || o.pos[1] < 8 || n >= 1) continue; const t = o.pos[1] / -o.vel[1]; if (t > 4 || !st.project(o.pos[0], o.pos[1], o.pos[2])) continue; const { x, y } = st, b = clamp((o.r * 1.6 * st.H) / st.d, 9, 40); if (x < 20 || x > st.W - 90 || y < 20 || y > st.H * 0.8) continue; c.save(); c.beginPath(); c.moveTo(x, y - b); c.lineTo(x + b, y); c.lineTo(x, y + b); c.lineTo(x - b, y); c.closePath(); cased(c, ICE, 2); if (st.free(x + b + 6, y - z, z * 3, z * 1.4)) { slam(c, st.dpr, t.toFixed(1), x + b + 7, y + z * 0.36, z * 1.2, t < 1.2 ? 'alarm' : 'cool'); st.take(x + b + 6, y - z, z * 3, z * 1.4); } c.restore(); n++; }
   }
+  /** Which of all these things is me: a small wedge over the wreck, the smaller the wreck, the clearer. And where the hand pushes it: chevrons on the ground, running that way. */
+  wreck(c: Ctx, st: Stage, f: HudFrame): void {
+    const { sim } = f, P = f.push; if (!P || !sim.rocket.live || sim.sinceImpact < 24 || sim.world === 'moon') return; const { x: X, y: Y, z: Z } = P.at, k = 0.5 * st.H * f.camera.projectionMatrix.elements[5], m = Math.min(1, Math.hypot(P.x, P.y)), dt = Math.min(1, st.dt * 9); this.hand[0] += (P.x - this.hand[0]) * dt; this.hand[1] += (P.y - this.hand[1]) * dt;
+    if (!st.project(X, Y + 2.6, Z)) return; const px = st.x, py = st.y, small = clamp((0.17 - (8 * k) / (st.d * st.W)) / 0.07), a = Math.max(small, m > 0.1 ? 0.75 : 0);
+    if (a > 0.02 && px > 0 && px < st.W && py > 0 && py < st.H) { const s = Math.max(7, 1.25 * st.q), y = py - s * 1.4 - (CALM ? 0 : Math.abs(Math.sin(st.now * 5)) * s * 0.35); c.save(); c.globalAlpha *= a; c.beginPath(); c.moveTo(px - s, y - s * 0.9); c.lineTo(px, y - s * 0.45); c.lineTo(px + s, y - s * 0.9); c.lineTo(px, y + s * 0.75); c.closePath(); c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(3,11,28,.7)'; c.stroke(); c.fillStyle = '#fff'; c.fill(); c.restore(); }
+    const l = Math.hypot(this.hand[0], this.hand[1]); if (l < 0.12) return; const h = sim.aim ?? 0, C = Math.cos(h), S = Math.sin(h), u = this.hand[0] / l, v = this.hand[1] / l, dx = C * u - S * v, dz = -S * u - C * v, y = Math.max(0.35, Y - 1.4);
+    c.save(); c.lineCap = 'butt'; c.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { // three of them, one behind the other, lit in turn: drawn upright enough to be arrows from any side, on the ground they would be flat bars
+      const r = 7.2 + i * 2.3; if (!st.project(X + dx * (r + 1), y, Z + dz * (r + 1))) continue; const x1 = st.x, y1 = st.y; if (!st.project(X + dx * r, y, Z + dz * r)) continue; const gx = x1 - st.x, gy = y1 - st.y, g = Math.hypot(gx, gy) || 1, s = Math.min(((1.5 - i * 0.16) * k) / st.d, 7 * st.q), ax = (gx / g) * s, ay = (gy / g) * s, x = st.x, Y0 = st.y, q = 0.74;
+      c.globalAlpha = Math.min(1, l * 1.3) * (CALM ? 0.8 : 0.45 + 0.55 * Math.max(0, Math.sin(st.now * 11 - i * 1.25))); c.beginPath(); c.moveTo(x - ax * 0.45 - ay, Y0 + (-ay * 0.45 + ax) * q); c.lineTo(x + ax * 0.45, Y0 + ay * 0.45 * q); c.lineTo(x - ax * 0.45 + ay, Y0 + (-ay * 0.45 - ax) * q); const t = clamp(s * 0.36, 2.5, 2.2 * st.q); c.lineWidth = t + 3; c.strokeStyle = 'rgba(3,11,28,.55)'; c.stroke(); c.lineWidth = t; c.strokeStyle = GOLD; c.stroke(); }
+    c.restore();
+  }
+  private hand = [0, 0];
   /** "40 CARS": over the one in front, until it is there. */
   traffic(c: Ctx, st: Stage, f: HudFrame, now: number): void {
     const { W, H, q, dpr } = st, z = Math.max(17, 3.3 * q); for (const w of this.waves) { // only the warning: once they are in the picture they speak for themselves

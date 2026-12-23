@@ -26,6 +26,8 @@ export function loadFonts(): Promise<void> {
   return loading ??= Promise.all(FACES.map(async ([family, url, weight, style]) => {
     const face = new FontFace(family, `url(${JSON.stringify(url)}) format("woff2")`, { weight, style, display: 'swap' });
     document.fonts.add(face);
-    await face.load().catch(() => undefined);
+    await face.load().catch(async () => { // a lost one is not asked for again by the browser, by our fetch it is (boot/net.ts)
+      document.fonts.delete(face); const again = new FontFace(family, await (await fetch(url)).arrayBuffer(), { weight, style, display: 'swap' }); document.fonts.add(again); await again.load();
+    }).catch(() => undefined);
   })).then(() => document.fonts.ready).then(() => undefined);
 }

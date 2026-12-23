@@ -25,6 +25,7 @@ export interface HudFrame {
   tour: TourState | null;
   touch: boolean;                   // draw touch controls instead of key hints
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
+  /** In a video: the place it is going to come down in, for its title. */ where?: number;
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
   /** On the start line: time stands still until somebody touches a control, and the display says so. */
@@ -36,6 +37,8 @@ export interface HudFrame {
   pins: readonly PinView[];
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
+  /** What the hands ask of the wreck right now, -1..1, y = away from the camera, and where in the world it is. Missing while a film is on. */
+  push?: { x: number; y: number; at: { x: number; y: number; z: number } };
 }
 export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; /** Time passed that nobody saw (a jump in a clip). */ skip(seconds: number): void; }
 

@@ -10,7 +10,7 @@ import type { Film } from '../clip/film.ts';
 import { Chase, homePose, heightOf } from './director/chase.ts';
 import { LunarCrash } from './director/lunar.ts';
 import { Crash, type Scene } from './director/crash.ts';
-import { Haze } from './director/haze.ts';
+import { Haze, hero } from './director/haze.ts';
 import { clamp, copyRig, damp, ease, lerp, lookTo, newRig, rad, type Rig, smooth, type Subject, wrap } from './director/math.ts';
 import { LunarProbe, OPEN, PlaceProbe, type Probe } from './director/probe.ts';
 import { Street } from './director/street.ts';
@@ -49,9 +49,13 @@ export class Director {
   private place: PlaceProbe | null = null; private lunar: LunarProbe | null = null; private probe: Probe = OPEN; private known: SimView['layout'] | null = null;
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
   private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
+  /** What the hands ask of the wreck, -1..1, y = away, and where it is drawn. The camera leans into it, the HUD points. */
+  readonly push = { x: 0, y: 0, at: this.s.p };
   private fresh = true; private idle = 0; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
   /** What is left of the pose before a change of hands; melts away. */
   private soft = { p: new THREE.Vector3(), q: new THREE.Quaternion(), t: 9, w: 6 };
+  /** The last blow to the camera itself: where it pushed, how hard, seconds ago. It lurches away from the blast, rolls and swings back twice, in the time of the audience, while the world stands still. */
+  private blow = { d: new THREE.Vector3(), k: 0, t: 9, side: 1 };
   private trauma = 0; private clock = 0; private hush = 0; private lens = { focus: 100, aperture: 0, shake: 1 };
   private centre = new THREE.Vector3(); private weight = 0; private bangs = 0; private big: { at: THREE.Vector3; size: number; id: number; wait: number; until: number } = { at: new THREE.Vector3(), size: 0, id: -1, wait: 0, until: -1 };
   private a = new THREE.Vector3(); private b = new THREE.Vector3(); private q = new THREE.Quaternion(); private r = new THREE.Quaternion(); private e = new THREE.Euler();
@@ -61,12 +65,13 @@ export class Director {
   get tour(): TourState | null { return this.round.state; }
   /** New run: behind the ship (or on the home screen) with no memory of the last crash. */
   reset(mode: CameraMode = 'chase'): void {
-    this.mode = mode; this.idle = 0; this.cut = this.fresh = true; this.known = null; this.round.reset(); this.film = null; this.haze.reset(); this.hit = this.docking = false; this.leaving = -1; this.menuT = this.trauma = this.hush = this.weight = this.bangs = this.rush = this.lens.aperture = 0; this.lens.shake = 1; this.big.until = -1; this.soft.t = 9;
+    this.mode = mode; this.idle = 0; this.cut = this.fresh = true; this.known = null; this.round.reset(); this.film = null; this.haze.reset(); this.hit = this.docking = false; this.leaving = -1; this.menuT = this.trauma = this.hush = this.weight = this.bangs = this.rush = this.lens.aperture = 0; this.lens.shake = 1; this.big.until = -1; this.soft.t = this.blow.t = 9;
   }
   /** LAUNCH: out of the home pose into the seat behind the ship. The run must begin where the home screen stood. */
   launch(): void { if (this.mode !== 'menu') { this.reset('chase'); return; } const t = this.menuT; this.reset('chase'); this.menuT = t; this.leaving = 0; }
   /** Peaks win, repeats only nudge: a chain of blasts must not turn into a permanent earthquake. */
   addTrauma(x: number): void { this.trauma = Math.min(1, Math.max(this.trauma, x) + Math.min(this.trauma, x) * 0.25); }
+  private strike(p: readonly number[], k: number): void { const B = this.blow; B.d.copy(this.rig.p).sub(this.a.fromArray(p)); const l = B.d.length(); if (l < 1) return; B.d.divideScalar(l); B.k = k * clamp(1.5 - l / 90, 0.25, 1); B.t = 0; B.side = -B.side; }
   cycleView(): void { this.view = (this.view + 1) % 3; }
   /** Portrait phones see a third of the width: stand further back. */
   private get tall(): number { return clamp(1.5 / this.camera.aspect, 1, 3.4); }
@@ -85,7 +90,13 @@ export class Director {
     else if (!crashing) this.fly(f, r);
     else if (sim.world === 'moon') this.onMoon(f, r);
     else this.follows(f, r);
-    this.hold(dt, r); copyRig(this.last, r); this.shoot(f, r);
+    this.blow.t += dt; for (const e of events) if (e.t === 'impact') this.strike(e.pos, 1); else if (e.t === 'boom') this.strike(e.pos, 0.85); else if (e.t === 'explosion' && e.radius > 26) this.strike(e.pos, clamp(e.radius / 90, 0.2, 0.7) * (this.blow.t > 0.5 ? 1 : 0));
+    this.hold(dt, r); this.heed(sim, dt, r); copyRig(this.last, r); this.shoot(f, r);
+  }
+  /** Tell the effects where the wreck is and whether one could see it from here if it were not for the fire. */
+  private heed(sim: SimView, dt: number, r: Rig): void {
+    const p = this.s.p, c = r.p, on = sim.sinceImpact >= 0 && sim.phase !== 'settled' && this.mode !== 'tour' && sim.rocket.live && sim.world === 'city', k = on && (1 - this.probe.ray(sim, c.x, c.y, c.z, p.x, p.y + 0.5, p.z)) * c.distanceTo(p) < 2.5 ? 1 : 0;
+    hero.k = this.cut ? k : damp(hero.k, k, 7, dt); hero.x = p.x; hero.y = p.y; hero.z = p.z;
   }
 
   // ── Who, where, what ──
@@ -163,7 +174,7 @@ export class Director {
   private follows(f: FrameCtx, r: Rig): void {
     const { sim, realDt: dt } = f, C = this.crash, s = this.s; if (!this.hit) { this.hit = true; this.fresh = false; C.enter(this.scene(sim), s, wrap(Math.atan2(-s.v.x, -s.v.z))); this.cut = true; }
     if (this.mode === 'impact' && C.since > 2) this.mode = 'cinematic'; const B = this.big; if (B.until > this.clock && (B.wait -= dt * s.rate) <= 0) { if (B.id >= 0) for (const c of sim.clusters) if (c.id === B.id && !c.done) B.at.fromArray(c.pos); if (C.stepBack(this.scene(sim), B.at, B.size)) B.until = -1; }
-    copyRig(r, C.update(this.scene(sim), s, dt, sim.aim)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.steadiness; this.rush = damp(this.rush, 0, 10, dt);
+    copyRig(r, C.update(this.scene(sim), s, dt, sim.aim, this.push)); if (C.cut) { this.cut = true; this.soft.t = 9; } this.steer = C.heading; this.focus.copy(C.at); this.lens.shake = C.steadiness; this.rush = damp(this.rush, 0, 10, dt);
   }
   /** One frame of an edited film. False: this stretch is shown with the live camera. */
   private reel(f: FrameCtx, r: Rig): boolean {
@@ -201,7 +212,8 @@ export class Director {
   private shoot(f: FrameCtx, r: Rig): void {
     const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), k = menu ? 0 : clamp(x * x, 0, 1) * this.lens.shake, tele = Math.min(1, r.fov / 50);
     c.position.set(r.p.x + this.noise(1, 21) * k * 0.3, r.p.y + this.noise(2, 23) * k * 0.3, r.p.z + this.noise(3, 20) * k * 0.3); if (!space && !menu) c.position.y = Math.max(c.position.y, this.probe.ground(c.position.x, c.position.z) + 1.1);
-    const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026)));
+    const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * this.lens.shake * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
+    const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026 + 0.05 * B.side * j)));
     const upright = c.aspect < 1 && !menu && !this.film; const low = this.probe !== OPEN && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45, near = space ? 1 : low ? 0.3 : 1.5, far = space || sim.phase === 'entry' ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);
     if (upright && this.mode !== 'chase') c.rotateX(-rad(fov) * 0.12 * smooth(1.05 - c.aspect, 0, 0.4)); // on a phone the lower half belongs to thumbs and the damage counter
     if (Math.abs(fov - c.fov) > 0.01 || c.near !== near || c.far !== far) { c.fov = fov; c.near = near; c.far = far; c.updateProjectionMatrix(); } c.updateMatrixWorld();

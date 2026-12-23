@@ -7,7 +7,8 @@ import { Builder, encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
-import { isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
+import { CardClock, display, isMobile, PIPELINE, type PipelineSpec, ResolutionGovernor, TIERS } from './quality.ts';
+import { SIGHT } from './sight.ts';
 import { Snap } from './snap.ts';
 
 /** Modules (by the name of their object) the town consists of: they darken its streets and stand in its mirrors. */
@@ -26,7 +27,7 @@ export class Engine {
   /** Sun and sky for three's own materials. */
   readonly sun: THREE.DirectionalLight; readonly hemi: THREE.HemisphereLight;
   readonly build: Builder; readonly chain: PostChain; readonly shadows: Shadows; /** Copies of the finished picture. */ readonly snap: Snap; town!: TownLight; mirrors!: Mirrors;
-  readonly governor = new ResolutionGovernor(17);
+  readonly governor = new ResolutionGovernor(17); private readonly clock: CardClock;
   quality: Quality; spec: PipelineSpec;
   /** Draw statistics of the last frame. */
   readonly stats = { calls: 0, triangles: 0, scale: 1, w: 0, h: 0 };
@@ -59,7 +60,7 @@ export class Engine {
     this.scene.fog = makeFog(); this.scene.matrixWorldAutoUpdate = false;
     const { sun, hemi } = makeLights(); this.sun = sun; this.hemi = hemi; for (const l of [sun, hemi]) { l.layers.enable(LAYER_FX); l.layers.enable(LAYER_MIRROR); }
     this.scene.add(sun, sun.target, hemi, this.camera);
-    this.snap = new Snap(r); this.build = new Builder(r); this.build.impatient = this.eager; this.shadows = new Shadows(r, this.build); this.chain = new PostChain(r, this.build); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
+    this.clock = new CardClock(r.getContext() as WebGL2RenderingContext); this.snap = new Snap(r); this.build = new Builder(r); this.build.impatient = this.eager; this.shadows = new Shadows(r, this.build); this.chain = new PostChain(r, this.build); this.quality = TIERS[tier]; this.spec = PIPELINE[tier];
     onLight.push(() => { this.relit = true; }); this.applyTier();
   }
 
@@ -117,11 +118,11 @@ export class Engine {
     drop(this.hdr); drop(this.fx); this.hdr = sceneTarget(iw, ih, spec.msaa); this.fx = fxTarget(fw, fh);
     DEPTH_UNIFORMS.uFxSize.value.set(fw, fh); DEPTH_UNIFORMS.uSceneDepth.value = this.hdr.depthTexture;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.chain.resize(iw, ih, w, h); { const M = this.chain.mats; this.chain.ask(M.small, M.final, M[this.chain.last], this.mirrors.material); }
-    Object.assign(this.stats, { scale, w: iw, h: ih });
+    Object.assign(this.stats, { scale, w: iw, h: ih }); SIGHT.rows = ih;
   }
 
-  /** Call with raw frame intervals while playing, and the share of them our own code took. */
-  adapt(frameMs: number, ownMs: number): void { if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs)) this.allocate(); }
+  /** Call with raw frame intervals, and the share of them our own code took. Only a run is judged (`playing`); the quiet screens before it tell how fast the display is. */
+  adapt(frameMs: number, ownMs: number, playing = true): void { display.playing = true; display.tick(frameMs); if (!playing) return; if (this.hold) { this.governor.pause(); return; } if (!this.fixed && this.governor.sample(frameMs, ownMs, this.clock.take())) this.allocate(); }
 
   /** Who throws a shadow, what the town is made of, what mirrors may see; and materials nobody has introduced get their encoding. Once per frame. */
   private collect(hidden = false): void {
@@ -170,7 +171,7 @@ export class Engine {
     camera.layers.set(0); r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear(true, true, false); r.render(scene, camera);
     camera.layers.set(LAYER_FX); r.setRenderTarget(this.fx); r.setClearColor(0, 0); r.clear(true, false, false); r.render(scene, camera); camera.layers.set(0);
     this.stats.calls = r.info.render.calls; this.stats.triangles = r.info.render.triangles;
-    this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target);
+    this.chain.render(this.hdr, this.hdr.depthTexture!, this.fx, camera, f.realDt, target); if (!target && !this.eager) this.clock.end();
   }
 
   /**
