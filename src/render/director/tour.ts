@@ -26,13 +26,14 @@ const at = (i: LedgerItem, moon: boolean, out: THREE.Vector3) => out.set(i.pos[0
 export class Tour {
   state: TourState | null = null; readonly rig = newRig(); readonly look = V(); /** A jump in this frame. */ cut = false; /** The multiplier has just landed. */ slam = false; /** The tally of a clip: it ends with the clip. */ brief = false;
   private legs: Leg[] = []; private wideFrom = 0; private reveals: { item: LedgerItem; t: number }[] = []; private slamAt = 0; private damage = 0; private restP = V(); private restLook = V(); private restT = 0; private jumped = false; private aim = V();
-  private planning: Generator<boolean, TourState> | null = null; private planned = false; private a = V(); private b = V(); private c = V(); private eye = V(); private trial: Leg | null = null;
+  private planning: Generator<boolean, TourState> | null = null; private planned = false; private a = V(); private b = V(); private c = V(); private eye = V(); private trial: Leg | null = null; /** Planning has to stop here and take what it has found (performance.now(), 0 = no hurry). */ private until = 0;
 
   reset(): void { this.state = this.planning = null; this.planned = this.brief = this.jumped = false; this.legs = []; this.reveals = []; }
 
   /** Looking for good angles takes a while: do it bit by bit while the dust settles, at most `ms` per frame. */
   prepare(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number, aspect: number, ms: number): void { const t = performance.now(); this.planning ??= this.plan(sim, centre, probe, street, haze, tall, aspect, false); while (!this.planned && performance.now() - t < ms) this.planned = this.planning.next().value === true; }
-  start(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number, aspect: number, short: boolean): TourState { const g = short ? this.plan(sim, centre, probe, street, haze, tall, aspect, true) : (this.planning ?? this.plan(sim, centre, probe, street, haze, tall, aspect, false)); this.planning = null; for (;;) { const r = g.next(); if (r.done) return r.value; } }
+  start(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number, aspect: number, short: boolean): TourState { const g = short ? this.plan(sim, centre, probe, street, haze, tall, aspect, true) : (this.planning ?? this.plan(sim, centre, probe, street, haze, tall, aspect, false)); this.planning = null; this.until = short ? 0 : performance.now() + 12; for (;;) { const r = g.next(); if (r.done) { this.until = 0; return r.value; } } }
+  private late(): boolean { return this.until > 0 && performance.now() > this.until; }
 
   /** Yields false after each slice of work, true once when all that is left is to roll the camera. */
   private *plan(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number, aspect: number, short: boolean): Generator<boolean, TourState> {
@@ -40,7 +41,7 @@ export class Tour {
     const price = (i: LedgerItem) => Math.log10(i.value + 1) + (i.hero ? 2.2 : 0) + (i.kind === 'donut' ? 4 : 0) + (i.kind === 'vehicle' ? 1.6 : i.kind === 'prop' ? 2.1 : 0) - this.a.fromArray(i.pos).distanceTo(centreOf) / 240;
     const cap: Record<string, number> = short ? { structure: 3, vehicle: 1, donut: 1 } : { structure: 6, vehicle: 5, prop: 2, donut: 1 }, seen = new Set<string>(), chosen: LedgerItem[] = [];
     for (const i of [...sim.ledger.values()].filter((q) => q.kind !== 'satellite' && q.kind !== 'airborne' && q.kind !== 'bonus' && q.value > 0).sort((x, y) => price(y) - price(x) || (x.key < y.key ? -1 : 1))) { if ((cap[i.kind] ?? 0) <= 0 || seen.has(i.label)) continue; seen.add(i.label); cap[i.kind]--; chosen.push(i); if (chosen.length >= (short ? 4 : 12)) break; } // one label per joke
-    const legs: Leg[] = [], reveals: { item: LedgerItem; t: number }[] = [], late: LedgerItem[] = []; let t = 0;
+    const legs: Leg[] = [], reveals: { item: LedgerItem; t: number }[] = [], rest: LedgerItem[] = []; let t = 0; yield* this.closing(sim, centreOf, probe, street, haze, tall); // the last view first: that one has to be there in any case
     if (!short) {
       const groups: Group[] = []; for (const i of chosen) { const p = at(i, moon, V()), g = groups.find((k) => k.c.distanceTo(p) < 62 * wide && k.items.length < 4); if (g) { g.items.push(i); g.c.lerp(p, 1 / g.items.length); g.worth += i.value; } else if (groups.length < 3) groups.push({ c: p, items: [i], worth: i.value }); }
       groups.sort((x, y) => y.worth - x.worth);
@@ -49,31 +50,31 @@ export class Tour {
       };
       for (const g of groups) {
         const run = (moon ? 120 : 54) * (0.8 + 0.2 * tall), past = moon ? 30 : -3, dust = 0.9 * Math.exp(-0.42 * t); /* the air clears by a third every second once the crash is over */ street.survey(sim.layout, sim, g.c.x, g.c.z, 80); let best = -1.2, leg: Leg | null = null, n = 0;
-        for (const h of HIGH) for (const s of [16, 24, 10, 34]) for (let k = 0; k < DIRS; k++) for (const e of [1, -1]) {
-          if (++n % 10 === 0) yield false; const th = (k * 2 * Math.PI) / DIRS, dx = Math.sin(th), dz = Math.cos(th), ox = dz * e * s * wide, oz = -dx * e * s * wide; let score = 0.5 - Math.abs(s - 16) * 0.012 - Math.abs(h - 15) * 0.02 + (dx * sun.x + dz * sun.z) * -0.18; if (score + 1.4 <= best) continue;
+        search: for (const h of HIGH) for (const s of [16, 24, 10, 34]) for (let k = 0; k < DIRS; k++) for (const e of [1, -1]) {
+          if (++n % 10 === 0) { yield false; if (this.late()) break search; } const th = (k * 2 * Math.PI) / DIRS, dx = Math.sin(th), dz = Math.cos(th), ox = dz * e * s * wide, oz = -dx * e * s * wide; let score = 0.5 - Math.abs(s - 16) * 0.012 - Math.abs(h - 15) * 0.02 + (dx * sun.x + dz * sun.z) * -0.18; if (score + 1.4 <= best) continue;
           const a = this.a, b = this.b; a.set(g.c.x + ox - dx * run, 0, g.c.z + oz - dz * run); b.set(g.c.x + ox + dx * past, 0, g.c.z + oz + dz * past); a.y = Math.max(0, probe.ground(a.x, a.z)) + h; b.y = Math.max(0, probe.ground(b.x, b.z)) + h * 0.86; let free = true;
           for (let q = 0; q <= 7 && free; q++) { const u = q / 7, x = lerp(a.x, b.x, u), y = lerp(a.y, b.y, u), z = lerp(a.z, b.z, u); if (probe.roof(sim, x, y, z, 2.2) > -Infinity || street.top(x, y, z, 1.5) > -Infinity) free = false; } if (!free) continue;
           const L = (this.trial ??= { t0: 0, t1: 0, a: V(), b: V(), c: V(), fov: FOV }); L.a.copy(a); L.b.copy(b); L.c.copy(g.c); let vis = 0; for (const i of g.items) vis += Math.max(sees(L, 0.06, i) ? 0.6 : 0, sees(L, 0.35, i) ? 1 : 0, sees(L, 0.6, i) ? 0.7 : 0);
           score += (vis / g.items.length) * 1.4; if (score <= best) continue; for (const u of [0.9, 0.05, 0.5]) { const p = this.ride(L, u, this.c); score -= Math.min(1.5, haze.along(p, g.c)) * dust + walled(sim, probe, p, this.aim, FOV, aspect, 20) * 1.4; if (score <= best) break; } yield false; if (score > best) { best = score; leg = { t0: 0, t1: 0, a: L.a.clone(), b: L.b.clone(), c: g.c.clone(), fov: FOV }; }
         }
-        if (!leg) { late.push(...g.items); continue; } const dur = 1.35 + g.items.length * 0.24; leg.t0 = t; leg.t1 = t + dur; legs.push(leg);
-        const order: { i: LedgerItem; u: number }[] = []; for (const i of g.items) { let u = 0.05; while (u < 0.8 && !sees(leg, u, i)) u += 0.05; if (u < 0.8) order.push({ i, u }); else late.push(i); } order.sort((x, y) => x.u - y.u); let last = t; for (const { i, u } of order) { last = Math.min(t + dur - 0.3, Math.max(last + (last === t ? 0.12 : 0.24), t + u * dur)); reveals.push({ item: i, t: last }); } t += dur; yield false;
+        if (!leg) { rest.push(...g.items); continue; } const dur = 1.35 + g.items.length * 0.24; leg.t0 = t; leg.t1 = t + dur; legs.push(leg);
+        const order: { i: LedgerItem; u: number }[] = []; for (const i of g.items) { let u = 0.05; while (u < 0.8 && !sees(leg, u, i)) u += 0.05; if (u < 0.8) order.push({ i, u }); else rest.push(i); } order.sort((x, y) => x.u - y.u); let last = t; for (const { i, u } of order) { last = Math.min(t + dur - 0.3, Math.max(last + (last === t ? 0.12 : 0.24), t + u * dur)); reveals.push({ item: i, t: last }); } t += dur; yield false;
       }
       const k = Math.min(1, DRIVE / Math.max(t, 1)); for (const l of legs) { l.t0 *= k; l.t1 *= k; } for (const r of reveals) r.t *= k; t *= k;
       yield true;
     }
-    this.closing(sim, centreOf, probe, street, haze, tall); (short ? chosen : late).forEach((i, n) => reveals.push({ item: i, t: t + 0.12 + n * 0.16 })); // what no drive could show is at least in the last view
+    (short ? chosen : rest).forEach((i, n) => reveals.push({ item: i, t: t + 0.12 + n * 0.16 })); // what no drive could show is at least in the last view
     this.legs = legs; this.wideFrom = t; this.reveals = reveals.sort((x, y) => x.t - y.t); this.damage = sim.damage; this.slamAt = t + (short ? 0.7 : 0.25); this.restT = 0; this.jumped = true; return (this.state = { active: true, t: 0, duration: t + (short ? CLIP_TOUR.seconds : LAST), shown: [], counted: 0, final: sim.total });
   }
 
   /** The view that says it all: 55 to 110 m off, as high as a street lamp to a fifth floor, the wreckage in front, open air behind it. */
-  private closing(sim: SimView, c: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number): void {
-    const sun = LIGHT.uSunDir.value, moon = sim.world === 'moon', g = Math.max(0, probe.ground(c.x, c.z)), P = this.a, C = this.b.set(c.x, g + 5, c.z), Q = this.c; let best = 1e9; this.restP.set(c.x + 60, g + 60, c.z + 60);
+  private *closing(sim: SimView, c: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number): Generator<boolean, void> {
+    const sun = LIGHT.uSunDir.value, moon = sim.world === 'moon', g = Math.max(0, probe.ground(c.x, c.z)), P = V(), C = V().set(c.x, g + 5, c.z), Q = V(); let best = 1e9, n = 0; this.restLook.set(C.x, g + 9, C.z); this.restP.set(c.x + 60, g + 60, c.z + 60); while (probe.roof(sim, this.restP.x, this.restP.y, this.restP.z, 6) > -Infinity && this.restP.y < 500) this.restP.y += 20;
     for (const D of [74, 96, 58, 122]) for (const h of [13, 20, 30, 44]) for (let k = 0; k < 20; k++) {
+      if (++n % 8 === 0) { yield false; if (this.late()) return; }
       const a = (k * Math.PI) / 10, d = D * (0.8 + 0.2 * tall) * (moon ? 2 : 1); P.set(c.x + Math.sin(a) * d, 0, c.z + Math.cos(a) * d); P.y = Math.max(g, probe.ground(P.x, P.z)) + h; let s = h * 0.022 + Math.abs(D - 80) * 0.006 + (Math.sin(a) * sun.x + Math.cos(a) * sun.z) * -0.25; if (s >= best || probe.roof(sim, P.x, P.y, P.z, 6) > -Infinity || probe.ray(sim, P.x, P.y, P.z, P.x, P.y - h + 1, P.z) < 0.9 || probe.ray(sim, P.x, P.y, P.z, lerp(P.x, C.x, 0.45), g + 3, lerp(P.z, C.z, 0.45)) < 0.9) continue; // open ground below and in front
       const rx = Math.cos(a), rz = -Math.sin(a); for (const u of [0, -0.22, 0.22, -0.42, 0.42]) { Q.set(C.x + rx * u * d, C.y + 1, C.z + rz * u * d); const gap = (1 - probe.ray(sim, P.x, P.y, P.z, Q.x, Q.y, Q.z)) * d; s += Math.min(1, gap / 34) * (u === 0 ? 1.6 : 0.6); if (s >= best) break; } if (s >= best) continue; s += Math.min(1.5, haze.along(P, C)) * 0.4 + walled(sim, probe, P, C, 50, 1.6, 26) * 1.5; if (s >= best) continue; street.survey(sim.layout, sim, P.x, P.z, 34); s += street.between(P, C) * 0.7 + street.corner(P, C, 0.8) * 0.5; if (s < best) { best = s; this.restP.copy(P); }
     }
-    this.restLook.copy(C); this.restLook.y = g + 9;
   }
 
   update(dt: number): Rig {
@@ -98,5 +99,5 @@ export class Tour {
   /** A key was pressed: the last view, every label counted, in this very frame. */
   skip(): void { const T = this.state; if (!T?.active) return; for (const r of this.reveals.splice(0)) T.shown.push({ item: r.item, at: T.t }); T.active = false; T.t = T.duration; T.counted = T.final; this.legs = []; this.restT = 0; this.jumped = true; }
   /** Straight to the closing view of a crash that is over. */
-  over(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number): void { this.closing(sim, centre, probe, street, haze, tall); this.legs = []; this.reveals = []; this.restT = 0; this.jumped = true; this.state = { active: false, t: 99, duration: 1, shown: [], counted: sim.total, final: sim.total }; }
+  over(sim: SimView, centre: THREE.Vector3, probe: Probe, street: Street, haze: Haze, tall: number): void { const g = this.closing(sim, centre, probe, street, haze, tall); while (!g.next().done); this.legs = []; this.reveals = []; this.restT = 0; this.jumped = true; this.state = { active: false, t: 99, duration: 1, shown: [], counted: sim.total, final: sim.total }; }
 }
