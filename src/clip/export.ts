@@ -64,7 +64,7 @@ async function encodeSound(pcm: Float32Array[], container: 'mp4' | 'webm', signa
 /** The offline way, for every browser with WebCodecs. Exported for dev/clip.html, which forces combinations the browser would not choose. */
 export async function encodeClip(host: ClipHost, o: Options, p: Pick): Promise<ClipBlob> {
   const { signal, fps } = o, notes: ClipNote[] = p.container === 'webm' ? ['webm'] : [], chunks: EncodedVideoChunk[] = []; let meta: EncodedVideoChunkMetadata | undefined, bad: unknown = null, wake: (() => void) | null = null;
-  let actx: OfflineAudioContext | null = null; try { actx = new OfflineAudioContext(2, RATE * LONGEST, RATE); await loadAudioAssets(actx); } catch (e) { console.warn('[clip] no sound', e); actx = null; }
+  let actx: OfflineAudioContext | null = null; try { actx = new OfflineAudioContext(2, RATE * LONGEST, RATE); await loadAudioAssets(); } catch (e) { console.warn('[clip] no sound', e); actx = null; }
   const enc = new VideoEncoder({ output: (c, m) => { chunks.push(c); if (m?.decoderConfig) meta ??= m; }, error: (e) => { bad = e; wake?.(); } }); enc.addEventListener('dequeue', () => wake?.());
   try {
     signal.throwIfAborted(); const seconds = await begin(host, o, actx), frames = Math.max(1, Math.round(seconds * fps)); enc.configure(p.config); let last = performance.now();
@@ -97,7 +97,7 @@ export async function recordClip(host: ClipHost, o: Options, type: string): Prom
   const { signal } = o, ctx = new AudioContext({ sampleRate: RATE }), tap = ctx.createMediaStreamDestination(), webm = type.includes('webm'); let rec: MediaRecorder | null = null; await ctx.suspend();
   Object.defineProperty(ctx, 'destination', { value: tap }); // the host connects to audio.destination: that must be the recorder, not the speakers
   try {
-    await loadAudioAssets(ctx).catch(() => {}); signal.throwIfAborted(); const seconds = await begin(host, o, ctx), canvas = host.frame(0, 1 / o.fps), parts: Blob[] = [];
+    await loadAudioAssets().catch(() => {}); signal.throwIfAborted(); const seconds = await begin(host, o, ctx), canvas = host.frame(0, 1 / o.fps), parts: Blob[] = [];
     rec = new MediaRecorder(new MediaStream([...canvas.captureStream(o.fps).getVideoTracks(), ...tap.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: candidates(o)[0].config.bitrate, audioBitsPerSecond: 160000 });
     rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); }; const done = new Promise<void>((ok, no) => { rec!.onstop = () => ok(); rec!.onerror = (e) => no((e as ErrorEvent).error ?? new Error('Recorder failed')); }); done.catch(() => {});
     const hum = ctx.createConstantSource(); hum.offset.value = 1e-5; hum.connect(tap); hum.start(); // an idle stream sends nothing and the sound would start late

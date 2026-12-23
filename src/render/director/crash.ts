@@ -195,7 +195,11 @@ export class Crash {
     { /* where the hand pushes there is more to see, and the horizon tips into it: one feels the pull */ const P = this.sway.p, k = Math.min(4.2, this.range * 0.24), c = Math.cos(this.heading), n = Math.sin(this.heading); A.x += (c * P.x - n * P.y) * k; A.z += (-n * P.x - c * P.y) * k; }
     const d = A.sub(r.p), yaw = Math.atan2(-d.x, -d.z), pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)), half = Math.atan(Math.tan(rad(r.fov / 2)) * aspect); let y = 0, p = 0; const q = this.hot;
     if (q && !this.far) { const e = this.b.copy(q.at).sub(r.p), a = wrap(Math.atan2(-e.x, -e.z) - yaw), b = Math.atan2(e.y + Math.min(q.size * 0.3, 14), Math.hypot(e.x, e.z)) - pitch, w = Math.min(1, this.hotW * 1.3) * (1 - smooth(Math.abs(a), half * 1.7, half * 2.6)); y = clamp(a * 0.5, -half * 0.5, half * 0.5) * w; p = clamp(b * 0.5, -rad(4), rad(r.fov * 0.24)) * w; }
-    this.pullY.to(y, 3.4, dt); this.pullP.to(p, 3.4, dt); headTo(r, yaw + this.pullY.x, clamp(pitch + this.pullP.x, rad(-75), rad(75)), -0.05 * this.sway.p.x);
+    this.pullY.to(y, 3.4, dt); this.pullP.to(p, 3.4, dt); let Y = yaw + this.pullY.x, X = pitch + this.pullP.x;
+    if (!this.far && this.since > 0.3) { // whatever else there is to see: the wreck stays in the middle half of the picture
+      const w = smooth(this.since, 0.3, 1.2), e = this.b.copy(this.T).sub(r.p), tall = rad(r.fov / 2), a = wrap(Math.atan2(-e.x, -e.z) - Y), b = Math.atan2(e.y - 1, Math.hypot(e.x, e.z)) - X, ma = half * 0.5, mb = tall * 0.46; Y += (a - clamp(a, -ma, ma)) * w; X += (b - clamp(b, -mb, mb * 1.3)) * w;
+    }
+    headTo(r, Y, clamp(X, rad(-75), rad(75)), -0.05 * this.sway.p.x);
   }
 
   // ── From far away, two seconds at most ──
@@ -206,7 +210,7 @@ export class Crash {
       if (this.far || size < 300 || this.since < 1.3) return false; const a = this.heading + this.az.x, x = at.x + Math.sin(a) * 330, z = at.z + Math.cos(a) * 330; this.far = { p: new THREE.Vector3(x, Math.max(probe.ground(x, z) + 45, at.y + 90), z), look: new THREE.Vector3(at.x, at.y + 45, at.z), fov: 54, t: 0, dur: 1e3, v: -200 }; this.leap = true; this.why = 'core'; this.calm = 0; return true;
     }
     if (this.far || this.since < 2.6 || this.rested < 4.5 || this.calm < CALM || this.fars >= 3 || sim.world !== 'city') return false; const T = this.T, p = this.a, top = this.b.copy(at), c = this.c; let best = 1.6; const out = { p: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, t: 0, dur: 1.75, v: 7 }, ideal = clamp(size * 1.9, 85, 160);
-    top.y = Math.max(at.y, size * 0.6); if (top.distanceTo(T) > 280) return false; /* too far away to have anything to do with the wreck: the round after the crash shows it */ const share = clamp(1 - top.distanceTo(T) / 70, 0.12, 0.42), mid = this.d.copy(top).lerp(T, share), slack = size * 0.25 + 4, sees = (x: number, y: number, z: number, m: number) => (1 - probe.ray(sim, p.x, p.y, p.z, x, y, z)) * Math.hypot(x - p.x, y - p.y, z - p.z) < m; // the wreck shares the picture if it is near
+    top.y = Math.max(at.y, size * 0.6); if (top.distanceTo(T) > (sim.rocket.live ? 105 : 280)) return false; /* too far away to have anything to do with the wreck: nobody gives up the wheel for that, the round after the crash shows it */ const share = clamp(1 - top.distanceTo(T) / 70, 0.12, 0.42), mid = this.d.copy(top).lerp(T, share), slack = size * 0.25 + 4, sees = (x: number, y: number, z: number, m: number) => (1 - probe.ray(sim, p.x, p.y, p.z, x, y, z)) * Math.hypot(x - p.x, y - p.y, z - p.z) < m; // the wreck shares the picture if it is near
     for (const D of [ideal, ideal * 1.15, ideal * 0.86]) for (let k = 0; k < AZ.length; k++) for (const h of [7, 15, 28, 48]) {
       const az = AZ[k], base = Math.abs(wrap(az - this.az.x)) * 0.5 + h * 0.012 + Math.abs(D - ideal) * 0.006; if (base > best) continue; const a = this.heading + az, g = probe.ground(mid.x + Math.sin(a) * D, mid.z + Math.cos(a) * D); p.set(mid.x + Math.sin(a) * D, g + h, mid.z + Math.cos(a) * D);
       if (Math.abs(wrap(Math.atan2(p.x - T.x, p.z - T.z) - this.heading)) > rad(76) || probe.roof(sim, p.x, p.y, p.z, 3) > -Infinity || !sees(p.x, g + 1, p.z, 1) || !sees(top.x, top.y, top.z, slack) || !sees(top.x, Math.max(at.y - size * 0.4, probe.ground(at.x, at.z) + 5), top.z, slack)) continue; // not over a roof, and nothing in front of the show
