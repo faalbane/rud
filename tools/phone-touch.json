@@ -39,7 +39,7 @@
   {"pause": 2500, "shot": "invoice", "mem": "invoice"},
   {"say": "a finger pushes the bill up", "fingers": [[[0, 200, 600], [0.25, 204, 300]]], "pause": 1500, "shot": "invoice2"},
   {"say": "post", "tap": "([...document.querySelectorAll('button.post')].find((b) => b.offsetWidth))", "pause": 3500, "shot": "post"},
-  {"say": "make a clip", "tap": "([...document.querySelectorAll('button')].find((b) => b.offsetWidth && /Make a clip/.test(b.textContent)))", "pause": 1500, "shot": "clip"},
+  {"say": "make a clip", "tap": "([...document.querySelectorAll('button')].filter((b) => b.offsetWidth && /Make a clip/.test(b.textContent)).at(-1))", "pause": 1500, "shot": "clip"},
   {"say": "film it", "tap": "([...document.querySelectorAll('button')].find((b) => b.offsetWidth && /Film it/.test(b.textContent)))", "pause": 4000, "shot": "filming"},
   {"say": "filmed", "wait": "!!document.querySelector('video[aria-label=\"Your clip\"]') || /Camera destroyed|No cameras/.test(document.body.innerText)", "ms": 300000},
   {"pause": 1500, "shot": "filmed", "mem": "clip"},

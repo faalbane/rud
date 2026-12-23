@@ -11,7 +11,7 @@ export type Ask = { [K in keyof Trades]: { id: number; trade: K; order: Trades[K
 /** A piece, or the end of the job. */
 export type Answer = { id: number; out: unknown } | { id: number; ms: number; error?: string };
 
-const port = self as unknown as Worker; let heavy: Promise<unknown> = Promise.resolve();
+const port = self as unknown as Worker;
 async function go(a: Ask): Promise<void> {
   const send = (out: Trades[keyof Trades][1], ...give: ArrayBufferLike[]): void => port.postMessage({ id: a.id, out }, give as ArrayBuffer[]);
   switch (a.trade) {
@@ -24,5 +24,5 @@ async function go(a: Ask): Promise<void> {
 }
 self.onmessage = (e: MessageEvent<Ask>) => {
   const a = e.data, run = (): Promise<void> => { const t = performance.now(), end = (error?: string): void => port.postMessage({ id: a.id, ms: performance.now() - t, error }); return go(a).then(() => end(), (x) => end(String((x as Error)?.message ?? x))); }; know(a.code);
-  if (a.trade === 'picture' || a.trade === 'png') void run(); else heavy = heavy.then(run); // large jobs one after the other, a single picture in between
+  void run(); // crew.ts sees to it that there is only one large job at a time
 };
