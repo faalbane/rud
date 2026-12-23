@@ -8,6 +8,7 @@
  * An object is four texels: T0 position, scale. T1 rotation (or a direction, see modes). T2 tint, seed. T3 cut height (+ keeps what is above, - what is below), damage, switch, ground.
  */
 import * as THREE from 'three';
+import { GROW_GLSL } from '../land/grow.ts';
 import { rudDepth, rudMaterial } from '../light/index.ts';
 
 /** Objects above this number live in the small texture that is sent to the graphics card every frame. */
@@ -29,9 +30,10 @@ vec3 octa(vec2 e) { e = e * 2.0 - 1.0; vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y
 float r1(float n) { return fract(sin(n * 91.345 + 1.7) * 47453.5453); }
 /** Pressure waves of the last explosions: a push that arrives with the sound and swings out. */
 vec3 blast(vec3 p) { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) { float pw = uPush[i].x; if (pw <= 0.0) continue; vec3 d = p - uBlast[i].xyz; float l = length(d) + 1.0, t = uBlast[i].w - l / 340.0; if (t > 0.0 && t < 4.0) s += d / l * pw / (1.0 + l * 0.05) * exp(-t * 1.7) * sin(min(t * 9.0, 1.57) + max(t - 0.17, 0.0) * 6.0); } return s; }
+${GROW_GLSL}
 void away() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 void main() {
-  int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz; vec3 g = blast(T0.xyz);
+  int id = int(aPart.x >> 16), bits = int(aPart.y & 255u), mode = bits & 15, lod = bits >> 4; vec4 T0 = obj(id, 0), T1 = obj(id, 1), T2 = obj(id, 2), T3 = obj(id, 3); vT = T2; vS = vec4(T3.xyz, float(lod)); vV = vec4(0.0); vO = vec3(0.0, 1.0, 0.0); vL = vec3(0.0); vN = vO; vU = vec4(0.0); vC = vM = vec4(0.0); vW = T0.xyz; if (!rudThere(T0.xz)) { away(); return; } vec3 g = blast(T0.xyz);
 #ifdef DEPTH
   vec3 V = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
 #endif
@@ -44,7 +46,7 @@ void main() {
 #endif
     vec3 X = normalize(vec3(V.z, 0.0, -V.x) + vec3(1e-5, 0.0, 0.0)), U = cross(V, X); float a = fract((atan(V.x, V.z) - 2.0 * atan(T1.y, T1.w)) / 6.2831853) * 8.0, el = degrees(asin(clamp(V.y, -1.0, 1.0))); int row = el < 12.0 ? 0 : el < 37.0 ? 1 : el < 65.0 ? 2 : 3; float er = radians(row == 0 ? 0.0 : row == 1 ? 24.0 : row == 2 ? 50.0 : 80.0);
     int q = int(position.y + 0.5) + (position.x > 0.5 && position.y > 0.5 ? 1 : 0); vec2 o = vec2(q == 1 || q == 2 ? 1.0 : -1.0, q > 1 ? 1.0 : -1.0), h = vec2(im.x, im.y * cos(er) + im.x * sin(er)) * (32.0 / 30.0) * T0.w;
-    vW = c + X * o.x * h.x + U * o.y * h.y; vec2 at = vec2(1024 + (sp & 1) * 512, (sp >> 1) * 256 + row * 64) + vec2(o.x * 0.5 + 0.5, 0.5 - o.y * 0.5) * 64.0; vU = vec4(at.x + 64.0 * float(int(a) & 7), at.y, 0.9, k); vV = vec4(at.x + 64.0 * float((int(a) + 1) & 7), at.y, smoothstep(0.25, 0.75, fract(a)), 1.0);
+    vW = c + X * o.x * h.x + U * o.y * h.y; vec2 at = vec2(1024 + (sp & 1) * 512, (sp >> 1) * 256 + row * 64) + vec2(o.x * 0.5 + 0.5, 0.5 - o.y * 0.5) * 64.0; vU = vec4(at.x + 64.0 * float(int(a) & 7), at.y, 0.60 + 0.38 * o.y, k); vV = vec4(at.x + 64.0 * float((int(a) + 1) & 7), at.y, smoothstep(0.25, 0.75, fract(a)), 1.0);
     vN = normalize(X * o.x * 0.95 + U * o.y * 0.55 + V * 0.55 + vec3(0.0, 0.35, 0.0)); vC = vec4(1.0, 1.0, 1.0, 0.62); vM = vec4(0.0, 99.0, sp == 7 ? ${K.bloom}.0 : ${K.leaf}.0, 5.0); vW.xz += g.xz * smoothstep(-1.0, 1.0, o.y) * T0.w; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); return;
   }
 #endif
