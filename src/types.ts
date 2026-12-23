@@ -57,7 +57,8 @@ export interface StructureDef {
   /** Energy needed to break a cell (arbitrary "toughness" units, 1 = normal office cell). */
   hp: number;
   /** Detonates when any cell breaks. */
-  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number };
+  /** lights: fuses, gas mains, ring tunnels: when this one goes off, structure `id` goes off `after` seconds later, however far away it is (nothing happens if that one is gone already). */
+  explosive?: { kind: ExplosionKind; power: number; radius: number; delay: number; lights?: readonly { readonly id: number; readonly after: number }[] };
   tint: Vec3;           // linear-ish 0..1 base colour of the facade
   seed: number;         // integer
   hero: boolean;        // named landmark: gets a label in the world and priority in the tally tour
@@ -408,6 +409,7 @@ export interface SimView {
   /** null from 'entry' on. */ readonly globe: GlobeView | null;
   /** Degrees: the point of the Earth that is (0, 0) of the city space, and how its axes are turned (PlaceDef.turn). For a real place the same as in layout.def, for "nowhere in particular" wherever the ship came down. */
   readonly origin?: { readonly lat: number; readonly lon: number; readonly turn: number };
+  /** During the crash: the yaw of the aftertouch, after the wreck has been turned along its street. "Stick up" pushes towards (-sin aim, -cos aim). The camera stands behind it, otherwise up is not away. */ readonly aim?: number;
   /** Real metres per game metre, for the Earth in the background: 637.1 on the globe, falling to def.squeeze during 'entry'. */ readonly scale: number;
   readonly start: Start;
   /** Seconds on the crash clock (15 at first contact, then 0), -1 before and after. Counts in seconds of the player, not of the slowed-down world. */ readonly crashLeft: number;
