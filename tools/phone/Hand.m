@@ -1,6 +1,7 @@
 // A pair of hands for the simulator: a UI test that never tests anything, but does what it is told until it is told to stop. Orders lie as files in /tmp/hand (the simulator sees the Mac's disk):
 //   order-<n>.json  { "fingers": [[[seconds, x, y], ...], ...] }  every finger goes down at its first point and up at its last; points of the screen, several fingers at once
 //                   { "turn": 1 upright, 3 on its left side, 4 on its right side }, { "home": seconds, "back": "bundle id" }, { "lock": seconds }, { "end": true }
+//                   { "close": "bundle id" }  a hint of the app's own that lies over the page (Safari shows one on a new phone, right above BURN): its cross; "none" if there is no such thing
 //   done-<n>.json   what became of it
 #import <XCTest/XCTest.h>
 
@@ -36,6 +37,7 @@
         }
         if (![r synthesizeWithError:&e]) said = e.localizedDescription ?: @"refused";
       }
+      if (o[@"close"]) { XCUIElement *b = [[[XCUIApplication alloc] initWithBundleIdentifier:o[@"close"]].buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label IN[c] {'close', 'dismiss', 'close tip', 'dismiss tip', 'dismiss popup'}"]].firstMatch; if ([b waitForExistenceWithTimeout:6]) [b tap]; else said = @"none"; }
       if (o[@"turn"]) { XCUIDevice.sharedDevice.orientation = [o[@"turn"] integerValue]; }
       if (o[@"home"]) { [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome]; [NSThread sleepForTimeInterval:[o[@"home"] doubleValue]]; [[[XCUIApplication alloc] initWithBundleIdentifier:o[@"back"]] activate]; }
       if (o[@"lock"]) { [XCUIDevice.sharedDevice pressLockButton]; [NSThread sleepForTimeInterval:[o[@"lock"] doubleValue]]; [XCUIDevice.sharedDevice pressLockButton]; }
