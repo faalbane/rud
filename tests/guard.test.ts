@@ -38,3 +38,8 @@ test('no comment swallows the code behind it', () => { // long lines: a // in th
   }
   assert.deepEqual(bad, []);
 });
+test('half-size files are only asked for where there are any', () => { // tools/webp/half.py makes them, next to pictures in public/assets. A picture that is imported gets another name in the build and has none: on phones the Earth over the Moon and the last globe would have stayed black
+  const all = new Set(files.length ? execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'public/assets'], { cwd: root, encoding: 'utf8' }).split('\n') : []), twins = [...all].filter((f) => /-s\.webp$/.test(f)); assert.ok(twins.length > 50);
+  for (const f of twins) assert.ok(all.has(f.replace('-s.webp', '.webp')) || /\/ship\//.test(f), `${f} has lost its elder`);
+  const asks = files.filter((f) => /^src\/.*\.ts$/.test(f) && /\btwin\b\s*[:}]/.test(read(f)) && !/boot\/webp\/load\.ts$/.test(f)); assert.ok(asks.length >= 2); for (const f of asks) { const text = read(f); assert.ok(!/\.webp\?url/.test(text), `${f} imports pictures: those have no half-size file`); for (const [, name] of text.matchAll(/([a-z]\w*)\.webp['"`](?:(?!\.webp)[^;\n]){0,60}(?:twin|tier === 'low')/g)) assert.ok(twins.some((t) => t.endsWith(`/${name}-s.webp`)), `${f}: no ${name}-s.webp`); }
+});
