@@ -2,11 +2,13 @@
 // module by module, how many triangles and draw calls everybody sends, and what our own code does meanwhile. Meant for GitHub's Mac runners, works anywhere (slowly without a graphics card).
 //
 //   node tools/bench.mjs [--tiers low,medium,high] [--place 2] [--zone downtown] [--moments dive,hit,crash1,crash4,crash8,tour] [--dist dist] [--out bench] [--browser chrome|chromium|webkit]
-//     --parts     how much every module costs in the scene and in the shadow maps (the frame without it)          --draws   draw calls and triangles by pass and program
+//     --parts     what the frame would cost without each module, the shadow maps, the lens, the pixels             --draws   draw calls and triangles by pass and program
+//     --clock     the card's own clock, pass by pass                                                               --quick   without the passes one by one (they are unreliable on virtual machines)
 //     --profile   our own JavaScript in the first seconds after the hit: functions by time, and who makes garbage  --look    a picture of every moment (compare two versions with them)
+//     --try file.js  an experiment of yours: runs in the page at every moment (R, E, kit are there as window.__rud, .game.engine, __kit), its result is printed
 // Everything is deterministic, so two versions stand at the same moment. The machine is not: run it twice before believing a small difference.
 import { execSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { platform } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -14,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { serve } from './serve.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), { values: o } = parseArgs({ options: Object.fromEntries([...['tiers', 'place', 'zone', 'moments', 'dist', 'out', 'browser', 'w', 'h', 'dpr', 'limit', 'query', 'frames', 'args'].map((k) => [k, { type: 'string' }]), ...['parts', 'draws', 'profile', 'look', 'log-pictures', 'quick'].map((k) => [k, { type: 'boolean' }])]) });
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), { values: o } = parseArgs({ options: Object.fromEntries([...['tiers', 'place', 'zone', 'moments', 'dist', 'out', 'browser', 'w', 'h', 'dpr', 'limit', 'query', 'frames', 'args', 'try'].map((k) => [k, { type: 'string' }]), ...['parts', 'clock', 'draws', 'profile', 'look', 'log-pictures', 'quick'].map((k) => [k, { type: 'boolean' }])]) });
 const T0 = Date.now(), say = (...a) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1).padStart(6)}s]`, ...a), out = resolve(o.out ?? 'bench'), LIMIT = +(o.limit ?? 1200) * 1000, mac = platform() === 'darwin', kind = o.browser ?? (mac ? 'chrome' : 'chromium'); mkdirSync(out, { recursive: true });
 const need = createRequire(join(root, 'package.json')), pw = (() => { for (const f of [() => need('playwright'), () => createRequire(join(process.cwd(), 'x.js'))('playwright'), () => createRequire(join(process.cwd(), 'pw/x.js'))('playwright'), () => createRequire('/opt/node22/lib/node_modules/')('playwright'), () => createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')]) try { return f(); } catch { /* next */ } throw new Error('no playwright here'); })();
 const site = o.dist ? await serve(resolve(o.dist)) : await (async () => { const { createServer } = await import(need.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js')), s = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false, watch: null }, cacheDir: `node_modules/.vite-${process.pid}` }); await s.listen(); return { url: `http://127.0.0.1:${s.httpServer.address().port}`, close: () => s.close() }; })();
@@ -49,15 +51,29 @@ function kit() {
   const post = () => E.chain.render(E.hdr, E.hdr.depthTexture, E.fx, E.camera, 1 / 60, null);
   const mods = () => E.scene.children.filter((x) => x.name && x.visible && !x.isLight);
   window.__kit = {
-    timer: () => !!gl.getExtension('EXT_disjoint_timer_query_webgl2'), wait,
+    timer: () => !!gl.getExtension('EXT_disjoint_timer_query_webgl2'), wait, still, median, nap,
     /** n frames as they are played: ms per frame until the card is done, and what of it was our own thread. */
     async run(n, dt) { const all = [], own = []; let left = n; wait(); while (left > 0) { const k = Math.min(4, left); left -= k; const t = performance.now(); let c = 0; for (let i = 0; i < k; i++) { const a = performance.now(); g.frame(dt); c += performance.now() - a; } wait(); all.push((performance.now() - t) / k); own.push(c / k); await nap(); } return { ms: round(median(all)), worst: round(Math.max(...all)), js: round(median(own)), jsWorst: round(Math.max(...own)) }; },
     async passes() {
       const res = { size: `${E.stats.w}x${E.stats.h}` }; still(); res.picture = round(best(still)); await nap(); const S = E.shadows; if (S.size) { if (S.half[0]) res['shadow near'] = round(best(shadow(0), 60)); if (S.half[1]) res['shadow far'] = round(best(shadow(1), 60)); } await nap();
       res.scene = round(best(scene(E.hdr))); await nap(); const T = E.hdr, small = new T.constructor(Math.max(1, E.stats.w >> 4), Math.max(1, E.stats.h >> 4), { ...{ format: T.texture.format, type: T.texture.type, internalFormat: T.texture.internalFormat, samples: T.samples } }); res['scene without pixels'] = round(best(scene(small), 60)); small.dispose(); await nap(); res.fx = round(best(fx, 50)); res.post = round(best(post, 50)); await nap(); return res;
     },
-    async parts() {
-      const res = {}, S = E.shadows, all = best(scene(E.hdr)), near = S.half[0] ? best(shadow(0), 60) : 0, far = S.half[1] ? best(shadow(1), 60) : 0; for (const m of mods()) { m.visible = false; E.collect(); res[m.name] = `scene ${round(all - best(scene(E.hdr)))}, near ${round(near - (near ? best(shadow(0), 60) : 0))}, far ${round(far - (far ? best(shadow(1), 60) : 0))}`; m.visible = true; await nap(); } E.collect(); return res;
+    /** What the frame costs without this and that: the same still picture again and again, all variants taking turns, so that a machine that speeds up or slows down does so for all of them. Milliseconds saved per frame. */
+    async parts(rounds = 9, k = 4) {
+      const S = E.shadows, noop = () => {}, list = [['all', noop, noop]], size = E.hdr.viewport.clone(), pair = (o, n, v) => { let was; return [() => { was = o[n]; o[n] = v; }, () => { o[n] = was; }]; };
+      for (const m of mods()) list.push([m.name, ...pair(m, 'visible', false)]); list.push(['shadows', ...pair(S, 'draw', noop)], ['lens', ...pair(E.chain, 'render', noop)]);
+      const small = (q) => [() => { E.hdr.viewport.set(0, 0, size.z / q, size.w / q); E.hdr.scissor.copy(E.hdr.viewport); }, () => { E.hdr.viewport.copy(size); E.hdr.scissor.copy(size); }]; list.push(['pixels 3/4', ...small(2)], ['pixels all', ...small(16)]);
+      const got = list.map(() => []); for (let i = -1; i < rounds; i++) for (let v = 0; v < list.length; v++) { const w = i & 1 ? list.length - 1 - v : v; list[w][1](); still(); wait(); const t = performance.now(); for (let j = 0; j < k; j++) still(); wait(); if (i >= 0) got[w].push((performance.now() - t) / k); list[w][2](); if (v % 4 === 3) await nap(); }
+      const mid = got.map(median), res = { all: round(mid[0]) }; list.forEach(([n], i) => { if (i) res[n] = round(median(got[i].map((x, r) => got[0][r] - x))); }); return res;
+    },
+    /** The card's own clock, pass by pass (it overlaps passes, so the sum may be more than a frame). null where there is no such clock. */
+    async clock(n = 12) {
+      const x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); if (!x) return null; const open = [], sum = new Map(); let at = null;
+      const begin = (k) => { if (at) return () => {}; const q = gl.createQuery(); gl.beginQuery(x.TIME_ELAPSED_EXT, q); at = q; return () => { gl.endQuery(x.TIME_ELAPSED_EXT); at = null; open.push([k, q]); }; };
+      const S = E.shadows, d = S.draw, ch = E.chain.render, rr = r.render; S.draw = function (cam, into, ...a) { const e = begin(into === S.maps[0] ? 'near' : into === S.maps[1] ? 'far' : 'town map'); try { return d.call(S, cam, into, ...a); } finally { e(); } }; E.chain.render = function (...a) { const e = begin('post'); try { return ch.apply(E.chain, a); } finally { e(); } }; r.render = (sc, cam) => { const e = sc === E.scene ? begin(cam === E.camera ? (cam.layers.mask === 1 ? 'scene' : 'fx') : 'mirror') : () => {}; try { return rr(sc, cam); } finally { e(); } };
+      for (let i = 0; i < n; i++) { still(); wait(); await nap(4); } S.draw = d; E.chain.render = ch; r.render = rr;
+      for (const [k, q] of open) { for (let i = 0; i < 200 && !gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE); i++) await nap(5); const v = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; if (!sum.has(k)) sum.set(k, []); sum.get(k).push(v); gl.deleteQuery(q); }
+      const res = {}; for (const [k, v] of sum) res[k] = `${round(median(v))}${v.length < n ? ` (${v.length} of ${n})` : ''}`; return res;
     },
     /** Draw calls, triangles and uploads per frame, over n frames as they are played. */
     draws(n, dt) { C.by.clear(); C.up.clear(); C.pass = '?'; C.on = true; for (let i = 0; i < n; i++) g.frame(dt); C.on = false; const rows = [...C.by].map(([k, [c, t]]) => [...k.split('\t'), +(c / n).toFixed(1), Math.round(t / n)]), sum = {}; for (const [p, , c, t] of rows) { const s = (sum[p] ??= [0, 0]); s[0] += c; s[1] += t; } return { sum, rows: rows.sort((a, b) => b[3] - a[3]), up: [...C.up].map(([k, b]) => [k, Math.round(b / n / 1024)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]) }; },
@@ -80,8 +96,9 @@ for (const tier of (o.tiers ?? 'medium').split(',')) {
       if (Date.now() - T0 > LIMIT) { say('out of time'); break; }
       const st = await page.evaluate(([p, z, m]) => window.__kit.go(p, z, m), [place, zone, m]), name = `${tier}-${m}`; await page.waitForTimeout(50);
       if (o.look) { const png = await page.screenshot({ type: 'png', timeout: 60000 }), url = await page.evaluate(async (b) => { const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + b)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; c.getContext('2d').drawImage(i, 0, 0); return c.toDataURL('image/webp', 0.9); }, png.toString('base64')).catch(() => ''), buf = url.startsWith('data:image/webp') ? Buffer.from(url.split(',')[1], 'base64') : png, file = `${name}.${url ? 'webp' : 'png'}`; writeFileSync(join(out, file), buf); if (o['log-pictures']) { const b = buf.toString('base64'), lines = [`PIC-BEGIN ${file}`]; for (let i = 0; i < b.length; i += 4000) lines.push('PIC-DATA ' + b.slice(i, i + 4000)); lines.push(`PIC-END ${file}`); await new Promise((ok) => process.stdout.write(lines.join('\n') + '\n', ok)); } }
-      const passes = o.quick ? {} : await page.evaluate(() => window.__kit.passes()); if (!o.quick) say(`${name.padEnd(16)} passes: ${bar(passes)}`);
-      if (o.parts) say(`${name.padEnd(16)} parts:  ${bar(await page.evaluate(() => window.__kit.parts()))}`);
+      const passes = o.quick ? {} : await page.evaluate(() => window.__kit.passes()); if (!o.quick) say(`${name.padEnd(16)} passes: ${bar(passes)}`); if (o.clock) say(`${name.padEnd(16)} clock:  ${bar((await page.evaluate(() => window.__kit.clock())) ?? { none: 0 })}`);
+      if (o.try) say(`${name.padEnd(16)} tried:  ${bar(await page.evaluate(`(async () => { ${readFileSync(resolve(o.try), 'utf8')} })()`))}`);
+      if (o.parts) say(`${name.padEnd(16)} saves:  ${bar(await page.evaluate(() => window.__kit.parts()))}`);
       const n = +(o.frames ?? 24), d = o.draws ? await page.evaluate((n) => window.__kit.draws(n, 1 / 60), 12) : null, f = await page.evaluate(([n]) => window.__kit.run(n, 1 / 60), [n]); say(`${name.padEnd(16)} played: ${bar(f)} | t ${st.sinceImpact} calls ${st.calls} triangles ${st.triangles}`); report.push({ tier, moment: m, ...f, passes });
       if (d) { say(`${name.padEnd(16)} sends:  ${Object.entries(d.sum).map(([p, [c, t]]) => `${p} ${c.toFixed(1)} calls ${Math.round(t / 1000)}k`).join(' | ')} | all ${Object.values(d.sum).reduce((a, x) => a + x[0], 0).toFixed(0)} calls ${Math.round(Object.values(d.sum).reduce((a, x) => a + x[1], 0) / 1000)}k`); console.log(d.rows.filter((r) => r[3] > 2500 || r[2] > 1.5).slice(0, 34).map(([p, k, c, t]) => `            ${p.padEnd(12)} ${k.padEnd(18)} ${String(c).padStart(6)} calls ${String(Math.round(t / 1000)).padStart(6)}k`).join('\n')); console.log('            uploads kB: ' + d.up.slice(0, 16).map(([k, b]) => `${b} ${k}`).join(' | ')); }
     }
