@@ -1,0 +1,74 @@
+/** One message at a time, large, in the upper part of the picture: a few words and at most one dry line. Whatever matters less waits its turn or stays unsaid. */
+import type { HudFrame } from '../contracts.ts';
+import type { SimEvent } from '../types.ts';
+import { isNowhere } from './atlas.ts';
+import { MEDALS, money, moneyWords, multiplierText, nextGoal } from './format.ts';
+import { CALM, clamp, easeOut, lerp, smooth, text, wrap, type Ctx, type Stage } from './ink.ts';
+import { SANS } from './fonts.ts';
+import { slam, slamWidth, type SlamStyle } from './slam.ts';
+
+interface Msg { big: string; line: string; style: SlamStyle; rank: number; hold: number; at: number; key: string; n: number; value: number; /** Of the usual size. */ k: number; }
+type Say = Partial<Omit<Msg, 'big' | 'at'>>;
+/** What the insurance has to say about things that were up there. By satellite type. */
+const ORBIT: Record<string, string> = { comsat: 'Four hundred channels. All of them static.', spy: 'Officially a weather satellite.', telescope: 'It saw you coming.', cubesat: 'That was somebody’s thesis.', station: 'Breakfast is no longer included.', dish: 'Your video call has dropped. So has the satellite.', roadster: 'It had one careful owner.', ringship: 'That was not docking.', toolbag: 'We have been looking for that.' };
+const SKY: Record<string, string> = { blimp: 'The blimp has been discontinued.', weatherballoon: 'It was, in fact, a weather balloon.', drone: 'Your parcel has been delayed.', banner: 'The banner said WILL YOU MARRY ME.' };
+const plain = (s: string) => s.replace(/ \(.*/, '').toUpperCase();
+/** Bangs that go off because something else did. */
+const LINKED = new Set(['tank', 'gas', 'vehicle', 'transformer', 'fireworks', 'propane', 'tnt', 'reactor']);
+
+export class Messages {
+  private cur: Msg | null = null; private next: Msg | null = null; private now = 0; private chain = 0; private chainAt = -9; private pile = 0; private pileAt = -9; private shook = -9; private nudged = -9; private denied = false; private late = false;
+  reset(): void { this.cur = this.next = null; this.chain = this.pile = 0; this.chainAt = this.pileAt = this.shook = this.nudged = -9; this.denied = this.late = false; }
+  hush(): void { this.next = null; if (this.cur) this.cur.hold = Math.min(this.cur.hold, this.now - this.cur.at); }
+  clear(): void { this.cur = this.next = null; }
+  say(big: string, line = '', o: Say = {}): void {
+    const m: Msg = { big, line, style: 'gold', rank: 1, hold: 1.5 + line.length * 0.022, key: big, n: 1, value: 0, k: 1, ...o, at: this.now }, c = this.cur; if (c && this.now - c.at < c.hold) {
+      if (c.key === m.key && m.value) { c.n++; c.value += m.value; c.big = '+' + money(c.value); c.at = this.now - 0.1; return; } if (m.rank < c.rank || (m.rank === c.rank && this.now - c.at < 0.7)) { if (m.rank >= 2 && (!this.next || m.rank >= this.next.rank)) this.next = m; return; } } this.cur = m;
+  }
+
+  on(f: HudFrame, e: SimEvent, now: number): void {
+    this.now = now; const { sim } = f, S = sim.space, city = sim.world === 'city'; if (f.tour) return;
+    switch (e.t) {
+      case 'dry': this.say('TANK EMPTY', 'Gravity has the controls. You have the steering.', { style: 'red', rank: 5, hold: 3 }); break;
+      case 'arrive': if (isNowhere(e.place)) this.say('NOWHERE IN PARTICULAR', 'There is very little here to insure.', { style: 'white', rank: 3, hold: 2.6, k: 0.8 }); break;
+      case 'pickup': {
+        const n = e.type; if (n === 'fuel') this.say('+ FUEL', city ? 'It burns now, or it blows up later.' : 'Further, then.', { style: 'white', rank: 2 }); else if (n === 'cash') this.say(e.label.toUpperCase().startsWith('+') ? e.label.toUpperCase() : `+${e.label.toUpperCase()}`, city ? '' : 'Somebody in claims is getting fired.', { rank: 2 });
+        else if (n === 'half') this.say('×½', 'Safety briefing attended.', { style: 'red', rank: 3, k: 1.3 }); else if (n === 'heartbreaker') this.say('HEARTBREAKER', 'Everything halved. Multipliers gone.', { style: 'red', rank: 4 }); else if (n === 'crashbreaker') this.say('CRASHBREAKER', '', { rank: 4 }); else this.say(multiplierText(sim.multiplier), 'Everything costs more now.', { rank: 4, k: 1.5 }); break;
+      }
+      case 'satellite': { const s = S?.satellites.find((q) => q.id === e.id) ?? sim.layout.satellites?.find((q) => q.id === e.id); this.say('+' + money(e.value), ORBIT[s?.type ?? ''] ?? s?.note ?? '', { rank: 2, value: e.value, key: 's' + (s?.type ?? e.id) }); break; }
+      case 'airborne': { const a = sim.layout.airborne.find((q) => q.id === e.id); this.say('+' + money(e.value), SKY[a?.type ?? ''] ?? a?.note ?? '', { rank: 2, value: e.value }); break; }
+      case 'visitor': this.say('+' + money(e.value), e.type === 'ufo' ? 'Nothing happened up there. Please drive on.' : 'It had no wings. It has an excellent lawyer.', { rank: 4, hold: 2.2 }); break;
+      case 'orbitalHit': this.say('DELIVERED', 'That one is from earlier.', { style: 'white', rank: 2, k: 0.8 }); break;
+      case 'biped': this.say('BLURRY PHOTOGRAPH', 'It has asked not to be named.', { rank: 3, k: 0.8, hold: 2.2 }); break;
+      case 'quake': this.tremor(4.6 + e.strength * 3.6, sim.sinceImpact < 0 ? 'Unrelated, officially.' : 'Self-inflicted.'); break;
+      case 'tli': this.say('LEAVING EARTH', 'This is not on the flight plan.', { style: 'white', rank: 5, k: 0.9 }); break;
+      case 'tliDenied': if (!this.denied) { this.denied = true; this.say('TEN TANKS NEEDED', 'The Endurable has ten.', { style: 'red', rank: 4, hold: 2.6, k: 0.9 }); } break;
+      case 'dock': if (e.state === 'contact') this.say('TEN TANKS', 'The paperwork calls this borrowing.', { rank: 5, hold: 2.4 }); else if (e.state === 'failed') this.say('PORT DENTED', 'They will want that back in one piece.', { style: 'red', rank: 4 }); break;
+      case 'lunarHit': this.say('+' + money(e.value), 'That was protected.', { rank: e.value > 5e8 ? 3 : 2, value: e.value, key: 'm' }); break;
+      case 'moonNudge': if (now - this.nudged > 1.4) { this.nudged = now; this.say(e.value >= 0.985 ? 'IT GAVE WAY' : 'THE MOON MOVED', e.value >= 0.985 ? 'That was holding the Moon up.' : e.value > 0.65 ? 'One firm push short of a very bad day.' : 'Tides unaffected. For now.', { style: 'white', rank: 4, k: 0.8 }); } break;
+      case 'silo': if (e.state === 'dented') this.say('DENTED', e.failsafes ? 'It beeped. Grain should not beep.' : 'Unusually robust grain.', { style: 'white', rank: 4, k: 0.9 }); break;
+      case 'explosion': {
+        if (LINKED.has(e.kind)) { this.chain = now - this.chainAt < 3.5 ? this.chain + 1 : 1; this.chainAt = now; if (this.chain === 5 || this.chain === 12 || this.chain === 25) this.say(`CHAIN REACTION ×${this.chain}`, '', { rank: 2, k: 0.85, hold: 1.2 }); }
+        if (e.kind === 'reactor' || (e.kind === 'tnt' && e.power > 4)) this.tremor(3.4 + Math.log10(e.power) * 2.9, e.kind === 'reactor' ? 'Clean energy. Briefly.' : 'Everything in there worked as advertised.'); break; }
+      case 'vehicle': if (e.first) { this.pile = now - this.pileAt < 1.7 ? this.pile + 1 : 1; this.pileAt = now; if (this.pile === 12 || this.pile === 30 || this.pile === 60) this.say(`PILE-UP ×${this.pile}`, 'One claim form.', { rank: 2, k: 0.85, hold: 1.3 }); } break;
+      case 'medal': { const next = nextGoal(sim.total, sim.layout.def?.medals ?? []); this.say(MEDALS[e.tier].toUpperCase(), next ? `${moneyWords(next.missing)} to ${MEDALS[next.tier]}` : 'There is nothing above gold. Keep going anyway.', { style: e.tier === 3 ? 'gold' : 'white', rank: 4, k: 1.15, hold: 1.8 }); break; }
+      case 'boomReady': this.say('CRASHBREAKER', '', { rank: 4, hold: 1.3 }); break;
+      case 'boom': this.next = null; if (this.cur?.key === 'CRASHBREAKER') this.cur.hold = 0; break;
+      case 'impact': this.clear(); break;
+      case 'phase': if (e.phase === 'settled' || e.phase === 'entry') this.clear(); break;
+    }
+  }
+  /** Fuel is running out by itself: somebody has been sightseeing for too long. */
+  delay(now: number): void { if (this.late) return; this.late = true; this.now = now; this.say('TANK LEAKING', 'Insurance has noticed the delay.', { style: 'red', rank: 4, hold: 2.8, k: 0.9 }); }
+  /** The ground moved. Once per movement, whoever reports it first. */
+  private tremor(size: number, line: string): void { if (this.now - this.shook < 3) return; this.shook = this.now; this.say(`MAGNITUDE ${size.toFixed(1)}`, line, { style: 'red', rank: 3, hold: 2 }); }
+
+  /** Draws it and speaks for its area. low: somebody needs the top of the picture. */
+  draw(c: Ctx, st: Stage, now: number, y0: number, a: number): void {
+    this.now = now; let m = this.cur; if (m && now - m.at > m.hold + 0.25) { m = this.cur = this.next; this.next = null; if (m) m.at = now; } if (!m || a <= 0.01) return; const { W, q, dpr } = st, age = now - m.at, inn = easeOut(age / 0.14), out = smooth((age - m.hold) / 0.22), max = W - st.ml - st.mr, z = Math.min((st.tall ? 9 : 9.4) * q * m.k, max / slamWidth(m.big)), shake = age < 0.2 && !CALM ? (0.2 - age) * q * 3 : 0;
+    c.save(); c.globalAlpha *= a * Math.min(1, age * 14) * (1 - out); c.save(); c.translate(W / 2 + Math.sin(now * 90) * shake, y0 + z * 0.74 + Math.cos(now * 77) * shake); const s = lerp(1.9, 1, inn); c.scale(s, s); slam(c, dpr, m.big, 0, 0, z, m.style, { align: 'center' }); if (age < 0.08) slam(c, dpr, m.big, 0, 0, z, 'white', { align: 'center' }); c.restore(); let h = z;
+    if (m.line) { const t = Math.max(15, 2.7 * q); c.font = `500 ${t}px ${SANS}`; const la = clamp((age - 0.12) * 7); wrap(c, m.line, max).forEach((l, i) => { text(c, l, W / 2, y0 + z * 0.82 + t * (1.25 + i * 1.25), t, { align: 'center', a: la }); h = z * 0.82 + t * (1.5 + i * 1.25); }); }
+    c.restore(); const w = Math.max(slamWidth(m.big) * z, 40 * q); st.take(W / 2 - w / 2, y0 - 4, w, h + 10);
+  }
+  get busy(): boolean { return !!this.cur && this.now - this.cur.at < this.cur.hold; }
+}

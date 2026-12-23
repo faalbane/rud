@@ -59,18 +59,22 @@ export class PlaceProbe implements Probe {
     let B = this.falling.get(c.id); if (B) return B; const d = this.layout.structures[c.struct], h = Math.max(d.sx, d.sz) / 2; B = { lo: new THREE.Vector3(1e9, 1e9, 1e9), hi: new THREE.Vector3(-1e9, -1e9, -1e9), r: 0 };
     for (const g of c.cells) { this.p0.fromArray(cellCenter(d, g - d.cell0, this.cell)); B.lo.min(this.p0); B.hi.max(this.p0); } B.lo.subScalar(h); B.hi.addScalar(h); B.r = B.lo.distanceTo(B.hi) / 2; this.falling.set(c.id, B); return B;
   }
-  /** A toppling tower is a wall too: segment (a, b) in the frame of the cluster, against its bounds grown by m. */
-  private hitsFalling(c: SimView['clusters'][number], ax: number, ay: number, az: number, bx: number, by: number, bz: number, m: number): number {
+  /** A toppling tower is a wall too, but only where it still has cells: segment (a, b) in the frame of the cluster, first against its bounds, then cell by cell. Returns the share of the segment that is clear. */
+  private hitsFalling(sim: SimView, c: SimView['clusters'][number], ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
     const B = this.bounds(c); this.q.fromArray(c.quat).conjugate(); const a = this.p0.set(ax - c.pos[0], ay - c.pos[1], az - c.pos[2]).applyQuaternion(this.q), b = this.p1.set(bx - c.pos[0], by - c.pos[1], bz - c.pos[2]).applyQuaternion(this.q); let t0 = 0, t1 = 1;
-    for (let k = 0; k < 3; k++) { const p = a.getComponent(k) + c.origin[k], v = b.getComponent(k) - a.getComponent(k), lo = B.lo.getComponent(k) - m, hi = B.hi.getComponent(k) + m; if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) return 1; continue; } const u = (lo - p) / v, w = (hi - p) / v; t0 = Math.max(t0, Math.min(u, w)); t1 = Math.min(t1, Math.max(u, w)); if (t1 < t0) return 1; }
-    return t0;
+    for (let k = 0; k < 3; k++) { const p = a.getComponent(k) + c.origin[k], v = b.getComponent(k) - a.getComponent(k), lo = B.lo.getComponent(k), hi = B.hi.getComponent(k); if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) return 1; continue; } const u = (lo - p) / v, w = (hi - p) / v; t0 = Math.max(t0, Math.min(u, w)); t1 = Math.min(t1, Math.max(u, w)); if (t1 < t0) return 1; }
+    const d = this.layout.structures[c.struct], C = this.c[c.struct], S = this.s[c.struct], len = Math.max(a.distanceTo(b), 1e-3), dt = (Math.min(d.sx, d.sy, d.sz) * 0.45) / len;
+    for (let t = t0; t <= t1; t += dt) { const x = a.x + (b.x - a.x) * t + c.origin[0] - d.x, y = a.y + (b.y - a.y) * t + c.origin[1] - d.y, z = a.z + (b.z - a.z) * t + c.origin[2] - d.z; if (this.holds(sim, d, x * C - z * S, y, x * S + z * C, c.id)) return t; }
+    return 1;
   }
-  private alive(sim: SimView, d: StructureDef, lx: number, ly: number, lz: number): boolean {
-    const ix = Math.floor(lx / d.sx + d.nx / 2), iy = Math.floor(ly / d.sy), iz = Math.floor(lz / d.sz + d.nz / 2); if (ix < 0 || iy < 0 || iz < 0 || ix >= d.nx || iy >= d.ny || iz >= d.nz) return false;
-    const g = d.cell0 + ix + d.nx * (iz + d.nz * iy); return sim.cellAlive[g] === 1 && sim.cellCluster[g] === 0;
+  /** Does this point of a structure (its own frame) still stand (id 0) or fall with that piece (its id)? */
+  private holds(sim: SimView, d: StructureDef, lx: number, ly: number, lz: number, id: number): boolean {
+    const ix = Math.floor(lx / d.sx + d.nx / 2), iy = Math.floor(ly / d.sy), iz = Math.floor(lz / d.sz + d.nz / 2); if (ix < 0 || iy < 0 || iz < 0 || ix >= d.nx || iy >= d.ny || iz >= d.nz) return false; const g = d.cell0 + ix + d.nx * (iz + d.nz * iy); return sim.cellAlive[g] === 1 && sim.cellCluster[g] === id;
   }
+  /** Is a falling piece within m metres of the point? Seven feelers do. */
+  private under(sim: SimView, c: SimView['clusters'][number], x: number, y: number, z: number, m: number): boolean { const r = this.bounds(c).r + m, u = x - c.pos[0], v = y - c.pos[1], w = z - c.pos[2]; return u * u + v * v + w * w < r * r * 1.2 && (this.hitsFalling(sim, c, x - m, y, z, x + m, y, z) < 1 || this.hitsFalling(sim, c, x, y, z - m, x, y, z + m) < 1 || this.hitsFalling(sim, c, x, y - m, z, x, y + m, z) < 1); }
   roof(sim: SimView, x: number, y: number, z: number, m: number): number {
-    let top = -Infinity; for (const c of sim.clusters) if (!c.done && c.cells.length > 3 && this.hitsFalling(c, x, y, z, x, y + 0.01, z, m) < 1) top = Math.max(top, y + m);
+    let top = -Infinity; for (const c of sim.clusters) if (!c.done && c.cells.length > 3 && this.under(sim, c, x, y, z, Math.max(m, 0.3))) top = Math.max(top, y + m);
     const S = this.layout.structures, B = this.hull;
     for (let i = 0, k = 0; i < S.length; i++, k += 5) {
       const H = B[k + 4], q = B[k + 2] + m * 1.42, ex = x - B[k], ez = z - B[k + 1]; if (y > H + m || y < B[k + 3] - m || H <= top || ex * ex + ez * ez > q * q) continue;
@@ -79,7 +83,7 @@ export class PlaceProbe implements Probe {
       const i0 = clamp(Math.floor((lx - m) / d.sx + d.nx / 2), 0, d.nx - 1), i1 = clamp(Math.floor((lx + m) / d.sx + d.nx / 2), 0, d.nx - 1), k0 = clamp(Math.floor((lz - m) / d.sz + d.nz / 2), 0, d.nz - 1), k1 = clamp(Math.floor((lz + m) / d.sz + d.nz / 2), 0, d.nz - 1);
       const j0 = clamp(Math.floor((y - m - d.y) / d.sy), 0, d.ny - 1), j1 = clamp(Math.floor((y + m - d.y) / d.sy), 0, d.ny - 1); let hit = false;
       for (let j = j0; j <= j1 && !hit; j++) for (let w = k0; w <= k1 && !hit; w++) for (let u = i0; u <= i1; u++) { const g = d.cell0 + u + d.nx * (w + d.nz * j); if (sim.cellAlive[g] === 1 && sim.cellCluster[g] === 0) { hit = true; break; } }
-      if (!hit) continue; const cx = clamp(lx, -hx + 0.1, hx - 0.1), cz = clamp(lz, -hz + 0.1, hz - 0.1); let t = d.y + (j1 + 1) * d.sy; for (let iy = d.ny - 1; iy > j1; iy--) if (this.alive(sim, d, cx, (iy + 0.5) * d.sy, cz)) { t = d.y + (iy + 1) * d.sy; break; } top = Math.max(top, t);
+      if (!hit) continue; const cx = clamp(lx, -hx + 0.1, hx - 0.1), cz = clamp(lz, -hz + 0.1, hz - 0.1); let t = d.y + (j1 + 1) * d.sy; for (let iy = d.ny - 1; iy > j1; iy--) if (this.holds(sim, d, cx, (iy + 0.5) * d.sy, cz, 0)) { t = d.y + (iy + 1) * d.sy; break; } top = Math.max(top, t);
     }
     if (!this.inside(x, z)) { const g = heightAt(this.layout.land, x, z); if (g > 0.5 && y < g + m) top = Math.max(top, g); const h = this.sprawl(x, z); if (h > 0 && y < h + m) top = Math.max(top, h); }
     return top;
@@ -92,9 +96,9 @@ export class PlaceProbe implements Probe {
       if (Math.abs(vx) < 1e-9) { if (px < -hx || px > hx) continue; } else { const a = (-hx - px) / vx, b = (hx - px) / vx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
       if (Math.abs(vz) < 1e-9) { if (pz < -hz || pz > hz) continue; } else { const a = (-hz - pz) / vz, b = (hz - pz) / vz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
       if (Math.abs(vy) < 1e-9) { if (py < 0 || py > H) continue; } else { const a = -py / vy, b = (H - py) / vy; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t1 < t0) continue; }
-      const dt = (Math.min(d.sx, d.sy, d.sz) * 0.45) / len; for (let t = t0 + dt * 0.1; t < t1; t += dt) if (this.alive(sim, d, px + vx * t, py + vy * t, pz + vz * t)) { best = t; break; }
+      const dt = (Math.min(d.sx, d.sy, d.sz) * 0.45) / len; for (let t = t0 + dt * 0.1; t < t1; t += dt) if (this.holds(sim, d, px + vx * t, py + vy * t, pz + vz * t, 0)) { best = t; break; }
     }
-    for (const c of sim.clusters) if (!c.done && c.cells.length > 3) best = Math.min(best, this.hitsFalling(c, ax, ay, az, bx, by, bz, 0.5));
+    for (const c of sim.clusters) if (!c.done && c.cells.length > 3) best = Math.min(best, this.hitsFalling(sim, c, ax, ay, az, bx, by, bz));
     if (!this.inside(ax, az) || !this.inside(bx, bz)) for (let t = 0, dt = 6 / len; t < best; t += dt) { const x = ax + wx * t, z = az + wz * t, y = ay + (by - ay) * t; if (y < 60 && (y < this.ground(x, z) - 0.5 || y < this.sprawl(x, z)) && t * len > 3 && (1 - t) * len > 16) { best = t; break; } }
     return best;
   }

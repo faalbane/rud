@@ -6,18 +6,17 @@
 import type * as THREE from 'three';
 import { rudMaterial } from '../light/index.ts';
 import { KERB } from './height.ts';
-import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, WOUND_GLSL } from './surface.ts';
+import { FILTER_GLSL, HURT_GLSL, LAND_FIELD_GLSL, layerDefines, MATERIAL_GLSL, WILD_GLSL, WOUND_GLSL } from './surface.ts';
 import { SPAN, TEXELS } from './tiles.ts';
 
 const VERTEX = /* glsl */ `
 attribute float aTile, aZone; uniform highp sampler2D tTile; uniform vec4 uTile;
-varying vec3 vW, vN; varying vec2 vB, vK; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
+varying vec3 vW, vN; varying vec2 vB, vK; centroid varying float vFace; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
 ${LAND_FIELD_GLSL}${HURT_GLSL}
 void main() {
   int id = int(aTile + 0.5), col = id % ${SPAN}, row = id / ${SPAN}; ivec2 t = ivec2(col * ${TEXELS}, row);
   vRoad = texelFetch(tTile, t, 0); vInfo = texelFetch(tTile, t + ivec2(1, 0), 0); vGroup = texelFetch(tTile, t + ivec2(2, 0), 0); vSeed = texelFetch(tTile, t + ivec2(3, 0), 0); vCross = texelFetch(tTile, t + ivec2(4, 0), 0);
   vec2 p = position.xz, a = abs(p), s = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0); bvec2 has = bvec2((p.x < 0.0 ? vRoad.x : vRoad.y) > 0.5, (p.y < 0.0 ? vRoad.z : vRoad.w) > 0.5);
-  vec3 n = normal;
   if (!(has.x && has.y)) { // a side without a street: the plot goes on to the edge of the square, the corner is square
     vec2 v = a - 35.0; if (min(v.x, v.y) > 0.0) { float l = length(v), m = max(v.x, v.y); if (l < 3.01) a = 35.0 + v * l / m; }
     if (!has.x) a.x = a.x < 30.0 ? a.x * 1.3333333 : min(a.x + 10.0, 48.0); if (!has.y) a.y = a.y < 30.0 ? a.y * 1.3333333 : min(a.y + 10.0, 48.0);
@@ -30,14 +29,15 @@ void main() {
     if (kind == 3 || kind == 4 || kind == 5 || kind == 8) low = max(low, 1.0 - smoothstep(4.0, 5.0, al));
     y *= ${KERB.toFixed(3)} * (kind == 9 ? 0.0 : 1.0 - 0.88 * low * smoothstep(-1.5, -0.16, uv.y) * step(-15.0, uv.y));
   }
-  y += heightOf(landAt(w)) * vInfo.w; if (uHurts > 0.5 && hurtEdge(w, 2) < 0.99) y += dent(hurtLevel(w, 2).a);
-  vB = b; vK = vec2(uv.x * s.x * s.y, uv.y); vZone = aZone; vN = n; vW = vec3(w.x, y, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+  vec4 l = landAt(w); vN = vec3(0.0, 1.0, 0.0); if (vInfo.w > 0.5) { y += heightOf(l); vN = normalize(vec3(heightOf(landAt(w - vec2(9.0, 0.0))) - heightOf(landAt(w + vec2(9.0, 0.0))), 18.0, heightOf(landAt(w - vec2(0.0, 9.0))) - heightOf(landAt(w + vec2(0.0, 9.0))))); }
+  if (kind == 9 && vInfo.z > 0.5) y -= wildDrop(l); if (uHurts > 0.5 && hurtEdge(w, 2) < 0.99) y += dent(hurtLevel(w, 2).a);
+  vB = b; vK = vec2(uv.x * s.x * s.y, uv.y); vZone = aZone; vFace = 1.0 - normal.y; vW = vec3(w.x, y, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`;
 
 const FRAGMENT = /* glsl */ `
-varying vec3 vW, vN; varying vec2 vB, vK; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
+varying vec3 vW, vN; varying vec2 vB, vK; centroid varying float vFace; flat varying float vZone; flat varying vec4 vRoad, vInfo, vGroup, vSeed, vCross;
 uniform sampler2D tGlyph, tWall; uniform highp sampler2D tFeat; uniform vec4 uSite; uniform int uStyle; uniform float uHand; // 0 American, 1 European, 2 Japanese; 1 = drive on the right, -1 = left
-${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${HURT_GLSL}${WOUND_GLSL}
+${FILTER_GLSL}${MATERIAL_GLSL}${LAND_FIELD_GLSL}${WILD_GLSL}${HURT_GLSL}${WOUND_GLSL}
 /** Sign n of the lettering atlas at uv 0..1 (x to the right, y down), w = width of a pixel in uv. */
 float sign_(int n, vec2 uv, vec2 w) { if (n < 0 || min(uv.x, uv.y) < 0.0 || max(uv.x, uv.y) > 1.0) return 0.0; float d = textureGrad(tGlyph, (uv * 0.96 + 0.02 + vec2(float(n % 8), float(n / 8))) * 0.125, vec2(w.x, 0.0) * 0.125, vec2(0.0, w.y) * 0.125).r; return clamp((d - 0.5) * 0.22 / max(max(w.x, w.y), 0.004) + 0.5, 0.0, 1.0); }
 #define LET(a) (a - 65)
@@ -48,18 +48,19 @@ int letter(int w, int i) {
 }
 void main() {
   vec2 P = vW.xz, dx = dFdx(P), dy = dFdy(P), kx = dFdx(vK), ky = dFdy(vK), b = vB, a = abs(b), fw = max(abs(dx) + abs(dy), vec2(4e-4)); float f = max(fw.x, fw.y);
-  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18) discard; }
+  int kind = int(vInfo.x + 0.5); float coast = 400.0; vec4 field = vec4(0.0); if (vInfo.z > 0.5) { field = landAt(P); coast = shoreOf(field); if (coast < 0.18 && !(kind == 9 && field.b < 0.5)) discard; }
   bvec2 has = bvec2((b.x < 0.0 ? vRoad.x : vRoad.y) > 0.5, (b.y < 0.0 ? vRoad.z : vRoad.w) > 0.5); vec2 ex = vec2(has.x ? 38.0 : 64.0, has.y ? 38.0 : 64.0); float R = has.x && has.y ? 3.0 : 0.0;
   vec2 q = a - ex + R; float kd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - R; // metres outside the kerb line
   int zone = int(vZone + 0.5); if (zone == 1 && kd < -0.25) zone = 2; if (kind == 9 && zone == 1) zone = kd > -0.02 ? 0 : 2;
   vec4 nA = texture2D(tNoise, P / 16.0), nB = texture2D(tNoise, mat2(0.8, 0.6, -0.6, 0.8) * P / 71.0);
 
   // what lies here: main material (la at pa), another one over it (lb, share kb), their tints, joints, slopes of its own, paint
-  int la = M_concrete, lb = -1; mat2 ra = mat2(1.0); vec2 pa = P, dax = dx, day = dy; vec3 ta = vec3(1.0), tb = vec3(1.0); float kb = 0.0, two = 1.0, dark = 1.0, ro = 0.0, metal = 0.0, ao = 1.0, damp = 0.0, worn = 1.0, flat_ = 1.0, por = 1.0; vec2 tilt = vec2(0.0); vec3 pc = vec3(0.74, 0.735, 0.71); float pk = 0.0;
+  int la = M_concrete, lb = -1; mat2 ra = mat2(1.0); vec2 pa = P, dax = dx, day = dy; vec3 ta = vec3(1.0), tb = vec3(1.0); float kb = 0.0, two = 1.0, dark = 1.0, ro = 0.0, metal = 0.0, ao = 1.0, damp = 0.0, worn = 1.0, flat_ = 1.0, por = 1.0, bed = 0.0; vec2 tilt = vec2(0.0); vec3 pc = vec3(0.74, 0.735, 0.71); float pk = 0.0;
   vec3 yellow = vec3(0.62, 0.335, 0.03);
   bool green = false;
 
   if (zone == 0) { // ───────── the carriageway
+    kd = max(kd, 0.0); // the skirt under the edge of a square without a street
     bool inX = has.x && a.x > 38.0, inZ = has.y && a.y > 38.0, cross_ = inX == inZ, ns = inX; vec2 sg = vec2(b.x < 0.0 ? -1.0 : 1.0, b.y < 0.0 ? -1.0 : 1.0);
     int corner = (b.x > 0.0 ? 1 : 0) + (b.y > 0.0 ? 2 : 0); float jc = vCross[corner], code = ns ? (b.x < 0.0 ? vRoad.x : vRoad.y) : (b.y < 0.0 ? vRoad.z : vRoad.w), seed = ns ? (b.x < 0.0 ? vSeed.x : vSeed.y) : (b.y < 0.0 ? vSeed.z : vSeed.w); int cls = int(code - 0.5);
     float lat = ns ? b.x - 48.0 * sg.x : b.y - 48.0 * sg.y, t = ns ? -b.y : b.x, al = 48.0 - abs(t), ax = abs(lat); vec2 fa = ns ? fw : fw.yx; float way = ns ? sg.x : sg.y, end = t > 0.0 ? 1.0 : 0.0; // lat: across, from the centre line; t: along, forwards for whoever keeps on the positive side
@@ -120,12 +121,12 @@ void main() {
     if (seal > 0.01) { dark *= 1.0 - 0.72 * seal; ro -= 0.32 * seal; flat_ = 1.0 - 0.8 * seal; pk *= 1.0 - 0.8 * seal; }
   } else if (zone == 1) { // ───────── the kerb
     la = uStyle == 1 ? M_granite : M_concrete; pa = vK; dax = kx; day = ky; two = 0.0; float z = uStyle == 1 ? 1.02 : uStyle == 2 ? 0.6 : 3.02, id = floor(vK.x / z); ta = (uStyle == 1 ? vec3(0.90, 0.88, 0.86) : uStyle == 2 ? vec3(0.82) : vec3(0.76, 0.745, 0.71)) * (0.90 + 0.18 * h21(vec2(id, vInfo.y * 77.0))); pa.x += id * 0.37;
-    dark *= 1.0 - 0.72 * dash(vK.x + 200.0 * z, z, 0.012, max(abs(kx.x) + abs(ky.x), 4e-4)); float low = clamp((vW.y - 0.01) / 0.11, 0.0, 1.0); dark *= mix(0.58, 1.0, low) * (1.0 - 0.35 * smoothstep(0.5, 0.85, nA.r) * (1.0 - vN.y)); ao = mix(0.62, 1.0, low);
+    dark *= 1.0 - 0.72 * dash(vK.x + 200.0 * z, z, 0.012, max(abs(kx.x) + abs(ky.x), 4e-4)); float low = clamp((vW.y - 0.01) / 0.11, 0.0, 1.0); dark *= mix(0.58, 1.0, low) * (1.0 - 0.35 * smoothstep(0.5, 0.85, nA.r) * vFace); ao = mix(0.62, 1.0, low);
     float al = min(abs(vK.x), 74.712 - abs(vK.x)); if (uStyle == 0 && vInfo.y > 0.45 && kind < 1 && al > 27.0) { pc = vec3(0.42, 0.035, 0.025); pk = 0.9; worn = 0.62; } else if (uStyle == 0 && kind == 5 && al < 22.0 && al > 5.0) { pc = yellow; pk = 0.85; worn = 0.6; }
   } else { // ───────── inside the kerb
     vec2 u = (P - uSite.xy) * uSite.z; float wall = 6.0; vec4 F = vec4(0.0); vec2 fd = vec2(9.0); float fy = 0.0; bool site = vInfo.w < 0.5 && min(u.x, u.y) > 0.0 && max(u.x, u.y) < 1.0;
     if (site) { wall = textureLod(tWall, u, 0.0).r * 6.0; vec2 c = floor((P - uSite.xy) / uSite.w); F = texelFetch(tFeat, ivec2(c), 0) * 255.0; vec2 mid = (c + 0.5) * uSite.w + uSite.xy + (floor(F.rg + 0.5) - 128.0) / 16.0; float g = F.a * 0.01227185; fd = P - mid; fd = vec2(fd.x * cos(g) - fd.y * sin(g), fd.x * sin(g) + fd.y * cos(g)); }
-    int feat = int(F.b + 0.5); float deep = -kd; bool walk = deep < 4.5 && kind != 9; vec2 z = vec2(1.4554), o = vec2(0.0); float joint = 0.012, vary = 0.16, slab = 0.0, bed = 0.0; vec2 g2 = b;
+    int feat = int(F.b + 0.5); float deep = -kd; bool walk = deep < 4.5 && kind != 9; vec2 z = vec2(1.4554), o = vec2(0.0); float joint = 0.012, vary = 0.16, slab = 0.0; vec2 g2 = b;
     if (walk) {
       if (uStyle == 0) { la = M_concrete; ta = vec3(0.80, 0.79, 0.765); slab = 1.0; vary = 0.20; }
       else if (uStyle == 1) { la = M_asphaltNew; ta = vec3(1.75, 1.72, 1.72); ro -= 0.04; slab = 0.0; dark *= 1.0 - 0.35 * bar(deep - 0.17, 0.012, f); }
@@ -159,7 +160,7 @@ void main() {
     else if (kind == 6) { green = true; la = M_grass; ta = mix(vec3(0.84, 0.90, 0.80), vec3(1.35, 1.12, 0.80), smoothstep(0.35, 0.8, nB.r)) * (0.9 + 0.2 * dash(b.x + b.y * 0.2 + 100.0, 1.7, 0.85, f)); lb = M_concrete; tb = vec3(0.76, 0.75, 0.72); kb = inside(wall - 1.0, f); if (feat == 0) { vec2 h = vec2(mod(b.x + 37.5, 25.0) - 12.5, a.y); kb = max(kb, inside(box(h - vec2(0.5, 30.5), vec2(0.6, 4.0)), f) * step(a.x, 37.5)); }
       float hd = bar(abs(mod(b.x + 37.5, 25.0) - 12.5) - 12.5, 0.16, fw.x) * step(a.y, 33.0) * step(1.0, wall); dark *= 1.0 - 0.6 * hd; }
     else if (kind == 8) { la = M_gravel; ta = vec3(1.05, 1.04, 1.02); lb = M_concrete; tb = vec3(0.78); kb = inside(wall - 0.7, f); }
-    else { green = true; la = M_meadow; vec4 l = vInfo.z > 0.5 ? field : landAt(P); ta = vec3(1.0); lb = M_dirt; tb = vec3(1.05, 1.0, 0.92); kb = smoothstep(0.42, 0.60, nB.r * 0.6 + nA.g * 0.4 + 0.35 * exp(-deep * 0.7)); }
+    else { green = true; Wild w = wild(P, landAt(P), 0.0, nA, nB, f); la = w.la; lb = w.lb; ta = w.ta; tb = w.tb; kb = w.kb; if (deep < 2.2) { float k = smoothstep(2.2, 0.4, deep + (nA.g - 0.5) * 1.6); if (k > kb) { lb = M_dirt; tb = vec3(1.0, 0.95, 0.88); kb = k; } } }
     if (feat == 1) { float d = box(fd, vec2(0.74)); if (uStyle == 1) d = length(fd) - 0.86; float k = inside(d, f); dark *= 1.0 - 0.6 * bar(d, 0.02, f); lb = M_dirt; tb = vec3(0.62, 0.58, 0.54); kb = max(kb, k); slab *= 1.0 - k; pk *= 1.0 - k; if (uStyle == 1) { float r = length(fd), gr = max(bar(r - 0.80, 0.05, f), dash(r, 0.075, 0.04, f) * step(0.26, r)) * k; metal = 0.6 * gr; ta = mix(ta, vec3(0.5), k); kb = max(kb - gr, 0.0); dark *= mix(1.0, 0.35, gr); } }
     else if (feat == 2) { vec2 e = abs(fd) - vec2(1.40, 2.75); float ln = bar(abs(fd.x) - 1.40, 0.05, f) * step(e.y, 0.05) + (uStyle == 0 ? 0.0 : bar(abs(fd.y) - 2.75, 0.05, f) * step(e.x, 0.05)); pk = max(pk * step(0.2, max(e.x, e.y)), clamp(ln, 0.0, 1.0)); pc = vec3(0.74, 0.735, 0.71); if (green) pk = 0.0; dark *= 1.0 - 0.55 * smoothstep(0.75, 0.0, length(fd * vec2(1.4, 0.7) - vec2(0.0, 0.9))) * nA.r * step(max(e.x, e.y), 0.0) * (green ? 0.0 : 1.0); }
     else if (feat == 3) { float d = box(fd, vec2(1.6, 7.0)), k = inside(d, f); kb = max(kb, k); lb = M_concrete; tb = vec3(0.80, 0.78, 0.74); dark *= 1.0 - 0.6 * max(bar(fd.x, 0.008, f), dash(fd.y + 30.0, 2.4, 0.016, f)) * k; }
@@ -184,8 +185,8 @@ void main() {
   // rain
   float mirror = 0.0; if (uAir.w > 0.01) { float wet = uAir.w, pud = smoothstep(0.56, 0.66, nB.g * 0.55 + nA.r * 0.35 + damp + 0.10 * (1.0 - h) - (1.0 - wet) * 0.25) * step(zone == 1 ? 1.0 : 0.0, 0.5); s.albedo *= mix(1.0, 0.52, wet * por); s.rough = mix(s.rough, s.rough * 0.30 + 0.05, wet * por); s.rough = mix(s.rough, 0.025, pud); sl *= mix(1.0, 0.55, wet) * (1.0 - 0.97 * pud); s.albedo *= 1.0 - 0.35 * pud; s.metal *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); mirror = max(pud, wet * por * 0.40); }
   float left = 1.0; if (uHurts > 0.5) left = wound(s, sl, P, dx, dy, f, nA, nB); mirror *= left; if (zone != 1) mirror = max(mirror, pool(s, sl, P, nA));
-  vec3 N = normalize(vN); s.normal = zone == 1 && N.y < 0.9 ? normalize(N + vec3(0.0, sl.y, 0.0) * 0.4) : normalize(N + vec3(-sl.x, 0.0, -sl.y));
-  s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f) * (1.0 - mirror), 0.02, 1.0);
+  vec3 N = normalize(vN); s.normal = N + vec3(-sl.x, 0.0, -sl.y); if (zone == 1) { vec2 o = max(q, 0.0) + (q.x > q.y ? vec2(1e-3, 0.0) : vec2(0.0, 1e-3)); float k = clamp(vFace, 0.0, 1.0) * smoothstep(0.07, 0.015, f); s.normal = N * (1.0 - k) + vec3(o.x * (b.x < 0.0 ? -1.0 : 1.0), 0.0, o.y * (b.y < 0.0 ? -1.0 : 1.0)) / length(o) * k + vec3(-sl.x, sl.y, -sl.y) * 0.4 * (1.0 - k * 0.6); } s.normal = normalize(s.normal);
+  s.rough = clamp(s.rough + 0.10 * smoothstep(0.02, 0.3, f) * (1.0 - mirror), 0.02, 1.0); s.ao = clamp(s.ao, 0.0, 1.0); s.albedo = max(s.albedo, 0.0);
   gl_FragColor = vec4(rudShade(s, vW), 1.0 - mirror);
 }`;
 
