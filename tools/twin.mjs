@@ -31,7 +31,7 @@ function watcher(card) {
 
 for (const name of o.browsers.split(',')) {
   const blink = name === 'chromium' || name === 'chrome', args = blink ? ['--use-gl=angle', `--use-angle=${mac ? 'metal' : win ? 'd3d11-warp' : 'swiftshader'}`, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...(mac || win ? [] : ['--enable-unsafe-swiftshader'])] : [];
-  const server = await serve(resolve(o.dist)), browser = await pw[blink ? 'chromium' : name].launch({ ...(name === 'chrome' && { channel: 'chrome' }), headless: o.headless || !mac || name !== 'chrome', args }), oops = [];
+  const server = await serve(resolve(o.dist)), browser = await pw[blink ? 'chromium' : name].launch({ ...(name === 'chrome' && { channel: 'chrome' }), headless: o.headless || !mac || name !== 'chrome', args, ...(name === 'firefox' && { firefoxUserPrefs: { 'webgl.force-enabled': true, 'media.autoplay.default': 0 } }) }), oops = [];
   try {
     const ctx = await browser.newContext(o.phone ? { viewport: { width: 430, height: 745 }, deviceScaleFactor: 2 } : { viewport: { width: 960, height: 540 } }), page = await ctx.newPage(); page.setDefaultTimeout(120_000); await ctx.route((u) => !u.href.startsWith(server.url) && u.protocol.startsWith('http'), (r) => r.abort()); await ctx.addInitScript(watcher, o.card); page.on('pageerror', (e) => oops.push(String(e.message)));
     const is = (js, a) => page.evaluate(js, a), until = async (what, js, a, ms = 90_000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await is(js, a).catch(() => false)) return true; await sleep(60); } throw new Error(`waited ${ms / 1000} s for ${what}: ${JSON.stringify(await is(() => window.__rud.state()).catch(() => 'no answer')).slice(0, 700)}`); };
