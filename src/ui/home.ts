@@ -35,8 +35,8 @@ const SOON = 4000, AGAIN = 21_000;
 
 export function createHome(d: Deps): Home {
   const root = document.getElementById('home') as HTMLFormElement, q = <E extends HTMLElement>(s: string) => root.querySelector<E>(s)!, flags = window as unknown as { __home?: boolean; __go?: number }; flags.__home = true;
-  const launch = q<HTMLButtonElement>('.launch'), drop = q<HTMLButtonElement>('.drop'), to = q('.to'), line = q('.line'), premise = [...line.childNodes], set = q('.set'), list = q('.board ol'), radios = [...root.querySelectorAll<HTMLInputElement>('.places input')];
-  let rows: Pick<BoardEntry, 'name' | 'score' | 'code' | 'mine'>[] = prefs.seen('top').slice(0, ROWS), asked = 0, rank = 0, ranked = 0;
+  const launch = q<HTMLButtonElement>('.launch'), drop = q<HTMLButtonElement>('.drop'), to = q('.to'), line = q('.line'), premise = [...line.childNodes], set = q('.set'), board = q('.board'), title = q('.board h2').firstChild!, list = q('.board ol'), radios = [...root.querySelectorAll<HTMLInputElement>('.places input')];
+  let rows: Pick<BoardEntry, 'name' | 'score' | 'code' | 'mine'>[] = prefs.seen('top').slice(0, ROWS), asked = 0, /** The board has said something. */ known = false, rank = 0, ranked = 0;
   const place = () => +(radios.find((r) => r.checked)?.value ?? FIRST), press = (b: HTMLElement, on: () => void) => { b.addEventListener('click', () => { d.click(); on(); }); b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') d.hover(); }); };
   press(launch, () => d.launch(place())); press(drop, () => d.drop(place())); press(q('.all'), () => d.full());
   for (const r of radios) { r.addEventListener('change', () => { d.hover(); choose(); }); r.addEventListener('dblclick', () => d.launch(place())); }
@@ -54,7 +54,7 @@ export function createHome(d: Deps): Home {
   const choose = () => {
     const n = place(), p = placeInfo(n), been = prefs.visited().includes(n), best = prefs.best(n), goal = p?.medals.findIndex((m) => m > (best?.score ?? 0)) ?? -1; drop.hidden = !been;
     to.replaceChildren(el('b', {}, `To ${p?.name ?? 'anywhere'}.`), ` ${best && p ? (goal < 0 ? 'Gold already. More is allowed.' : `${moneyWords(p.medals[goal] - best.score)} to ${['bronze', 'silver', 'gold'][goal]}.`) : p?.hint ?? ''}`);
-    radios.find((r) => r.checked)?.closest('label')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    radios.find((r) => r.checked)?.closest('label')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (rows.length < 3) draw();
   };
   const medals = () => { for (const r of radios) { const n = +r.value, m = prefs.medal(n), best = prefs.best(n), box = r.closest('label')!; box.querySelectorAll('.m i').forEach((i, k) => { i.className = k < m ? 'bsg'[k] : ''; }); const w = box.querySelector('.w'), p = placeInfo(n); if (w && p) w.textContent = best ? `Your best ${insured(best.score)}` : `Insured for ${insured(p.worth)}`; } };
 
@@ -62,12 +62,13 @@ export function createHome(d: Deps): Home {
   const draw = () => {
     const own = prefs.own('top'), shown = rows.slice(0, ROWS), listed = own && shown.some((e) => e.mine && e.score === own.score);
     const line = (n: string, e: Watchable & { mine?: boolean }, cls = '') => { const b = el('button', { type: 'button', 'aria-label': `${n}. ${safeName(e.name)}, ${tally(e.score)}. Watch the replay` }, el('span', { class: 'r' }, n), el('span', { class: 'n' }, safeName(e.name)), el('b', {}, tally(e.score))); press(b, () => d.watch({ code: e.code, name: safeName(e.name), score: e.score })); return el('li', { class: cls || (e.mine ? 'mine' : undefined) }, b); };
-    const out = shown.map((e, i) => line(String(i + 1), e)); while (out.length < ROWS) out.push(el('li', {}, el('button', { type: 'button', disabled: true }, el('span', { class: 'r' }, String(out.length + 1)), el('span', { class: 'n' }, asked && !rows.length && !out.length ? 'Nobody yet. Unlikely to last.' : ''), el('b'))));
+    const out = shown.map((e, i) => line(String(i + 1), e)), p = placeInfo(place()), best = prefs.best(place())?.score ?? 0; title.textContent = shown.length || own ? 'Most expensive so far' : known ? 'No claims yet' : 'What there is to win';
     if (own && !listed) { out.length = Math.min(out.length, ROWS - 1); out.push(line(ranked === own.score && rank ? (rank > 100 ? '+' : commas(rank)) : '-', { ...own, name: d.host.name() || 'You', mine: true }, 'mine you')); }
-    list.replaceChildren(...out);
-    if (own && ranked !== own.score && asked) { const s = own.score; d.host.board.rank(s).then((n) => { rank = n; ranked = s; draw(); }, () => undefined); }
+    if (p && out.length < 3) p.medals.forEach((m, i) => out.push(el('li', { class: 'goal' }, el('p', { class: best >= m ? 'won' : undefined }, el('i', { class: 'bsg'[i] }), el('span', { class: 'n' }, `${['Bronze', 'Silver', 'Gold'][i]}${i ? '' : ` in ${p.name}`}`), el('b', {}, insured(m)))))); // a young season: what there is to win, instead of empty rows
+    list.replaceChildren(...out); if (out.length && (known || shown.length || asked)) board.classList.remove('blank');
+    if (own && ranked !== own.score && known) { const s = own.score; d.host.board.rank(s).then((n) => { rank = n; ranked = s; draw(); }, () => undefined); }
   };
-  const refresh = (force = false) => { if (!force && Date.now() - asked < 15_000) return; void d.host.board.top(ROWS).then((r) => { rows = r.slice(0, ROWS); asked = Date.now(); prefs.see('top', r); draw(); }, () => { asked ||= 1; draw(); }); };
+  const refresh = (force = false) => { if (!force && Date.now() - asked < 15_000) return; void d.host.board.top(ROWS).then((r) => { rows = r.slice(0, ROWS); asked = Date.now(); known = true; prefs.see('top', r); draw(); }, () => { asked ||= 1; draw(); }); };
   const again = () => { if (!root.classList.contains('away') && !document.hidden) refresh(true); setTimeout(again, AGAIN); }; setTimeout(again, SOON);
 
   const home: Home = {
