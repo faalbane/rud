@@ -125,7 +125,7 @@ export function createHud(): Hud {
     if (hands) retry(c, f, clamp((now - crashAt - 0.35) * 4), !!tour?.active);
     if (tour) { const t = now - tourAt, sum = tour.final, mult = sim.damage > 0 ? sum / sim.damage : 1; if (!isDoom(sum)) { tally.final(c, st, f, tour.active || tour.t < tour.duration ? Math.min(sum, tour.counted * mult) : sum, sum, t, floor); for (const s of tour.shown) flags.tour(now, s.item); } }
     else if (sim.phase === 'settled') tally.final(c, st, f, sim.total, sim.total, sim.phaseTime, floor);
-    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
+    else { gauges.source(c, st); if (!f.touch || f.clip || watching) tally.strip(c, st, f, inn, floor - (f.clip && tall ? 8.5 * q : 0), stuck, pad.burn && hands); tally.seconds(c, st, sim, floor - (tall ? (f.touch && !watching ? 20 : 8) * q : 0)); tags.wreck(c, st, f); tags.traffic(c, st, f, now); tags.falling(c, st, f); }
     if (f.clip) st.take(tall ? 0 : W - 30 * q, H - st.mb - 7 * q, tall ? W : 30 * q, 9 * q); const B = tally.box, at = tall ? y + 1.5 * q : B.x1 > W / 2 - 26 * q && B.x0 < W / 2 + 26 * q ? Math.max(H * 0.125, B.y1 + 1.4 * q) : H * 0.125; /* a long amount reaches into the middle: below it, then */ if (!tour && said.busy) st.take(W / 2 - 26 * q, at, 52 * q, 11 * q); flags.draw(c, st, st.taken.slice(), tour ? (tall || st.small ? 3 : 4) : 3); return at;
   }
   /** Everything has been counted. */
