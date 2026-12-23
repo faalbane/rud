@@ -14,7 +14,8 @@ import { LIGHT, rudDepth, rudMaterial, standIns } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { CLEAR, SOLID, VERTEX } from './glsl.ts';
 import { floorAt, Loose } from './loose.ts';
-import { loadPack, LODS, PART, SHUT, type CarType, type Pack, type Range } from './pack.ts';
+import { loadPack } from './load.ts';
+import { LODS, PART, SHUT, type CarType, type Range } from './pack.ts';
 import { CAR_W, DrawList, ManyMesh, PER_LINE, Tables, line, whole } from './tables.ts';
 import { pixels } from '../sight.ts';
 import { Wrecks } from './wrecks.ts';
@@ -44,8 +45,8 @@ export function paintOf(v: { type: string; color: number; mode?: number }, i: nu
   if (hash2(i, 31) < (sweet > 90 && r < 1.6 * b + 90 || sweet > 135 ? 0.75 : 0.32)) return GREYS[Math.floor(hash2(i, 37) * GREYS.length)]; const m = 0.18 * (r * 0.3 + g * 0.59 + b * 0.11), k = (x: number): number => Math.round(x * 0.82 + m); return (k(r) << 16) | (k(g) << 8) | k(b);
 }
 const CIVIL = new Set(['sedan', 'hatch', 'suv', 'pickup', 'van', 'sports', 'rv']);
-async function picture(url: string, colour: boolean, half = false): Promise<THREE.Texture> {
-  const t = sheet(await load(url, { half }), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
+async function picture(url: string, colour: boolean, twin = false): Promise<THREE.Texture> {
+  const t = sheet(await load(url, { twin }), colour, 8); t.wrapS = t.wrapT = colour ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; return t;
 }
 
 class Cars implements PlaceModule {
@@ -55,7 +56,7 @@ class Cars implements PlaceModule {
   /** Where every vehicle is this frame: x, y, z, and what the lists need to know: 0 = not there, 1 = in the traffic, 2 = hit. */
   private readonly at = new Float32Array(N * 3); private readonly state = new Uint8Array(N); private readonly alarm = new Float32Array(N).fill(-99); private lod = 1; private most = 0; /** Share of the full distances, so that a street full of cars stays affordable. */ private reach = 1; private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly F = new Float64Array(20); /** Pixels per metre at one metre. */ private px = 900; private readonly m = new THREE.Matrix4(); private readonly eye = new THREE.Vector3();
 
-  constructor(c: StageCtx, { geometry: geo, types, span, card, beam, far }: Pack, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
+  constructor(c: StageCtx, { geometry: geo, types, span, card, beam, far }: Awaited<ReturnType<typeof loadPack>>, private readonly t: Tables, grit: THREE.Texture, skin: THREE.Texture) {
     this.types = types; this.parts = types.length * LODS; const bodies = [...types.flatMap((x) => x.solid), ...types.flatMap((x) => x.parts), far]; this.dot = bodies.length - 1; this.seen = new DrawList(bodies); this.sun = new DrawList(bodies); this.cards = [card, beam]; this.glass = new DrawList([(this.card = [...card]), ...types.flatMap((x) => x.clear)]);
     this.object.name = 'cars'; this.wrecks = new Wrecks(t, types); this.u = { ...GROW, tCar: { value: t.car }, tBody: { value: t.body }, tType: { value: t.type }, uMatA: { value: t.matA }, uMatB: { value: t.matB }, uLane: { value: 0 }, uSpan: { value: span }, uNight: { value: 0 }, tGrit: { value: grit }, tSkin: { value: skin } };
     const { solid, clear, depth } = skins((pass) => ({ ...this.u, tWho: { value: (pass === 'solid' ? this.seen : pass === 'clear' ? this.glass : this.sun).who }, uFirst: { value: 0 } }));

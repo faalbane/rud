@@ -26,6 +26,9 @@ export type { Probe } from './director/probe.ts';
 const LAUNCH = 0.9;
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Whoever asked the device for less motion gets a fifth of the shaking. */
+const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
+
 export class Director {
   mode: CameraMode = 'menu';
   /** What the camera is about: shadows, detail, smoke and sound centre here. */
@@ -50,7 +53,7 @@ export class Director {
   /** The pose of the last frame before the hand shook it, and the one of this frame. */
   private last = newRig(); private rig = newRig(); private home = newRig(); private s: Subject = { p: new THREE.Vector3(), v: new THREE.Vector3(), f: new THREE.Vector3(0, 0, -1), yaw: 0, pitch: 0, roll: 0, speed: 0, rate: 1 }; private wasAt = new THREE.Vector3();
   /** What the hands ask of the wreck, -1..1, y = away, and where it is drawn. The camera leans into it, the HUD points. */
-  readonly push = { x: 0, y: 0, at: this.s.p };
+  readonly push = { x: 0, y: 0, at: this.s.p, sees: (x: number, y: number, z: number): boolean => { const c = this.last.p, w = this.stagehands?.sim; return !w || (1 - this.probe.ray(w, c.x, c.y, c.z, x, y, z)) * Math.hypot(x - c.x, y - c.y, z - c.z) < 4; } };
   private fresh = true; private idle = 0; private menuT = 0; private leaving = -1; private hit = false; private docking = false;
   /** What is left of the pose before a change of hands; melts away. */
   private soft = { p: new THREE.Vector3(), q: new THREE.Quaternion(), t: 9, w: 6 };
@@ -210,9 +213,9 @@ export class Director {
   private noise(seed: number, hz: number): number { const t = this.clock * hz; return (Math.sin(t + seed * 12.9) + Math.sin(t * 1.71 + seed * 4.1) * 0.7 + Math.sin(t * 2.93 + seed * 7.7) * 0.45) / 2.15; }
   /** From the pose to the camera: the hand that holds it, the format, the lens. */
   private shoot(f: FrameCtx, r: Rig): void {
-    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), k = menu ? 0 : clamp(x * x, 0, 1) * this.lens.shake, tele = Math.min(1, r.fov / 50);
+    const c = this.camera, { sim } = f, space = sim.world === 'orbit' || sim.phase === 'docking' || this.away, menu = this.mode === 'menu', x = Math.max(this.trauma, this.tremor, sim.quake * 0.6), hand = this.lens.shake * CALM, k = menu ? 0 : clamp(x * x, 0, 1) * hand, tele = Math.min(1, r.fov / 50);
     c.position.set(r.p.x + this.noise(1, 21) * k * 0.3, r.p.y + this.noise(2, 23) * k * 0.3, r.p.z + this.noise(3, 20) * k * 0.3); if (!space && !menu) c.position.y = Math.max(c.position.y, this.probe.ground(c.position.x, c.position.z) + 1.1);
-    const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * this.lens.shake * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
+    const B = this.blow, j = B.t < 1 && !space && !menu ? B.k * hand * Math.exp(-6.5 * B.t) * Math.cos(30 * B.t) : 0; if (j) c.position.addScaledVector(B.d, 0.8 * j);
     const drift = sim.sinceImpact >= 0 ? 0.0022 * tele : 0; c.quaternion.copy(r.q).multiply(this.q.setFromEuler(this.e.set(this.noise(4, 19) * k * 0.02 * tele + this.noise(7, 0.9) * drift, this.noise(5, 17) * k * 0.02 * tele + this.noise(8, 0.7) * drift, this.noise(6, 15) * k * 0.026 + 0.05 * B.side * j)));
     const upright = c.aspect < 1 && !menu && !this.film; const low = this.probe !== OPEN && c.position.y - this.probe.ground(c.position.x, c.position.z) < 45, near = space ? 1 : low ? 0.3 : 1.5, far = space || sim.phase === 'entry' ? 60_000 : 30_000, fov = clamp(upright ? (2 * Math.atan(Math.tan(rad(r.fov / 2)) * 1.18) * 180) / Math.PI : r.fov, 5, 100);
     if (upright && this.mode !== 'chase') c.rotateX(-rad(fov) * 0.12 * smooth(1.05 - c.aspect, 0, 0.4)); // on a phone the lower half belongs to thumbs and the damage counter

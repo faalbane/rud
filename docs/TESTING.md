@@ -7,8 +7,10 @@ Three questions, in this order: does a run give the same result everywhere, does
 | Rules of the crash, the flight, the places, the board, links, codecs, fingers | `npm test` (Node, no browser) | 4 min |
 | The same run, the same result, in every browser, at 30 to 144 pictures a second | `npx tsx scripts/same.ts`, `node tools/same.mjs --browser firefox` | 2 min each |
 | Everything a browser can do to a visitor | `node tools/trouble.mjs --browser chrome,firefox,webkit` | 10 min each |
-| Does anything pile up after twenty runs in one page | `node tools/leaks.mjs` | 5 min |
+| A whole run with two thumbs, upright and on its side | `node tools/thumbs.mjs` | 3 min |
+| Does anything pile up after twenty runs in one page | `node tools/leaks.mjs` | 5 min on a Mac |
 | A line that loses files | `node tools/badline.mjs` | 1 min |
+| What it holds on the graphics card, and who asked for it | `node tools/memory.mjs` | 1 min |
 | How it runs on a real card, second by second | `node tools/mac-probe.mjs`, one frame taken apart: `node tools/bench.mjs` | 5 min |
 | An iPhone | `node tools/phone.mjs` (Apple's simulator, needs a Mac with Xcode) | 10 min |
 | How it looks | `node tools/studio.mjs`, the pages in `dev/` | 1 min a picture |
@@ -22,7 +24,7 @@ The tools for browsers want a finished build (`npx vite build`) and Playwright. 
 
 **The leaderboard.** The database takes a run from anybody and gives nothing back; what a run is worth is found out by flying it. A referee does that (`scripts/referee.ts`, `board.yml`) and writes short lists to the branch `data`, which is all most visitors ever read. Whatever is newer, every browser flies itself. The tests use a stand-in for the database (`tests/database.ts`) with the same rules as the real one: fakes, copies, junk, ten thousand rows in a night, two people at once, no answer at all. **No test and no script writes to the real board**, and `src/net/feed.ts` refuses if one tries. Any host other than the real site uses the board `v0`.
 
-**What a browser can do** (`tools/trouble.mjs`, one line per thing checked): the first ten seconds with sound, a clip, a lost graphics driver, another tab in front, windows of every shape, no network, no storage, two tabs, a gamepad pulled out, the back button, paper, reload, links that are old, cut off, edited or sixty thousand letters long, no WebGL 2, and a hostile board. Names and codes come from strangers, so they only ever reach the page as text; a content security policy (`vite.config.ts`) forbids the rest.
+**What a browser can do** (`tools/trouble.mjs`, one line per thing checked): the first ten seconds with sound, a clip and a clip cancelled half-way, a graphics driver that dies at the first touch or later, another tab in front, windows of every shape, no network, no storage, two tabs, a gamepad pulled out, the back button, paper, reload, all endings, links that are old, cut off, edited or sixty thousand letters long, no WebGL 2, and a hostile board. Names and codes come from strangers, so they only ever reach the page as text; a content security policy (`vite.config.ts`) forbids the rest.
 
 **Goals.** `npx tsx scripts/solve.ts` looks for the ways to end the planet and prints one as a link for each. `--skilled 24` lets people try who know the trick but have a keyboard and nerves. `scripts/medals.ts` says what the places are worth to four kinds of player, `scripts/playtest.ts --random 50` what beginners get, `scripts/camera.ts` what a viewer would complain about.
 

@@ -32,7 +32,7 @@ jobs:
       - name: One pass, and a second one if there was more to fly than time
         run: |
           pass() { npx tsx scripts/sync-board.ts board/board.json board/board.json board/referee.json | tee pass.txt; }
-          pass; if grep -q 'deferred [1-9]' pass.txt; then pass; fi
+          pass; if grep -q 'deferred [1-9]' pass.txt; then BUDGET_MS=150000 pass; fi
       - name: Commit if anything changed
         env: { TOKEN: "${{ github.token }}" }
         run: |

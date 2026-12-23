@@ -3,7 +3,7 @@ import sys, time
 import numpy as np
 from PIL import Image
 import surf; L = surf.layers()
-import props, odd, trees
+import props, odd, trees, yard
 from geo import *
 from leaves import atlas
 from raster import draw, srgb
@@ -21,7 +21,7 @@ def shot(m, A, view=(-.55, .35, -1.), px=300, lit=True, fit=None):
     if m.cards is not None: q, u = corners(m.cards); c = (m.cards['ao'][:, None] * Lf(m.cards['N']))[:, None]; im2 = draw(np.concatenate([pr(q[:, t]) for t in ([0, 1, 2], [0, 2, 3])]), np.concatenate([np.broadcast_to(c, (len(q), 3, 3))] * 2) * 1., (px, px), 3, np.concatenate([u[:, t] for t in ([0, 1, 2], [0, 2, 3])]), np.ones(2 * len(q)), A); im = im * (1 - im2[..., 3:]) + im2 * im2[..., 3:]
     return im
 if __name__ == '__main__':
-    A = atlas(); names = sys.argv[2:]; fs = [f for f in props.PROPS + props.EXTRAS + odd.ALL if not names or any(f.__name__.startswith(n) or n in getattr(f, 'tag', '') for n in names)]; tiles = []; total = 0
+    A = atlas(); names = sys.argv[2:]; fs = [f for f in props.PROPS + props.EXTRAS + odd.ALL + yard.ALL if not names or any(f.__name__.startswith(n) or n in getattr(f, 'tag', '') for n in names)]; tiles = []; total = 0
     for f in fs:
         for m in props.both(f):
             n = (len(m.soup()['P']) if m.parts else 0) + (2 * len(m.cards['C']) if m.cards is not None else 0); total += n; print(m.name, n, end='  ')

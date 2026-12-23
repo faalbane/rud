@@ -39,7 +39,7 @@ export interface HudFrame {
   /** Safe-area insets in CSS px. */
   inset: { t: number; r: number; b: number; l: number };
   /** What the hands ask of the wreck right now, -1..1, y = away from the camera, and where in the world it is. Missing while a film is on. */
-  push?: { x: number; y: number; at: { x: number; y: number; z: number } };
+  push?: { x: number; y: number; at: { x: number; y: number; z: number }; /** No building between the lens and this point. */ sees(x: number, y: number, z: number): boolean };
 }
 export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; reset(): void; /** Time passed that nobody saw (a jump in a clip). */ skip(seconds: number): void; }
 
@@ -114,7 +114,7 @@ export interface AudioEngine {
 /** Implemented by game.ts: deterministic frame-by-frame playback of a replay. */
 export interface ClipHost {
   /** Load a replay at a fixed output size and seek to a few seconds before impact. Returns clip length in seconds. */
-  begin(code: string, name: string, w: number, h: number, audio: BaseAudioContext | null): Promise<number>;
+  begin(code: string, name: string, w: number, h: number, audio: BaseAudioContext | null, /** Cancelled: rejects at once, end() then puts everything back. */ signal?: AbortSignal): Promise<number>;
   /** Render the next frame (advance 1/fps) and return the composited canvas (3D + HUD). `t` = clip time, also the audio clock. */
   frame(t: number, dt: number): HTMLCanvasElement;
   end(): void;

@@ -4,9 +4,9 @@ import { work } from '../crew.ts';
 import { oncePicture } from '../once.ts';
 import { bytes, pixels, type Pixels, type Way } from './read.ts';
 
-export interface How extends Way { /** From the bottom up. */ flip?: boolean; how?: RequestInit; /** Half as wide and high: its twin for small devices (tools/webp/half.py). */ half?: boolean }
-export async function load(url: string, { how, half, ...way }: How = {}): Promise<Pixels> {
-  if (half) url = url.replace('.webp', '-s.webp'); const file = await bytes(url, how); let p: Pixels | null = null;
+export interface How extends Way { /** From the bottom up. */ flip?: boolean; how?: RequestInit; /** Its file of half the size, for small devices: only what tools/webp/half.py has made one of. For everything else there is half, which halves while decoding. */ twin?: boolean }
+export async function load(url: string, { how, twin, ...way }: How = {}): Promise<Pixels> {
+  if (twin) url = url.replace('.webp', '-s.webp'); const file = await bytes(url, how); let p: Pixels | null = null;
   try { await work('picture', { file, way }, (x) => { p = x; }, [file]); return p!; } catch { return pixels(bytes(url, how), way); } // by the page itself: no worker, or it failed. Fetches the file again, the worker has the first copy
 }
 /** Bytes as a texture with smaller levels. The page's copy goes as soon as the card has one. Without data: only the room for it. */

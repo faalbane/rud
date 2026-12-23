@@ -15,6 +15,7 @@ import { GAME } from '../config.ts';
 import look from './styles.css?inline';
 import type { GameHost, RunSummary, ScreenId, Screens } from '../contracts.ts';
 import { createTrail, slides } from '../boot/back.ts';
+import { drawer } from '../boot/bill.ts';
 import type { FullBoard } from '../net/leaderboard.ts';
 import type { BoardEntry } from '../types.ts';
 import { isDoom } from '../sim/score.ts';
@@ -25,7 +26,7 @@ import { loadFonts } from './fonts.ts';
 import { createHome, type Watchable } from './home.ts';
 import { keyOf, pad } from './input.ts';
 import { classOf, prefs } from './prefs.ts';
-import { invoiceModel, invoicePaper } from './invoice.ts';
+import { invoiceModel, invoicePaper, rebill } from './invoice.ts';
 import { asPng, boxed, canShareFiles, copyPicture, copyText, download, fileStem, paintShare, postToX, sendable, shareFile, shareText, shareUrl } from './share.ts';
 
 /** Part of the script, not a file of its own: a module does not run before every stylesheet of the page has arrived, and the opening screen has its styles in index.html. */
@@ -76,6 +77,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   // ── Home ──
   let phase: 'fresh' | 'loading' | 'ready' = 'fresh'; let pending: (() => void) | null = null;
   const whenReady = (go: () => void, leaving = true) => { if (leaving) home.going(true); if (phase !== 'loading') { go(); return; } pending = go; if (leaving) poster.go(); };
+  /** The game has arrived. An invoice from before the page was thrown away is there earlier than that: what its buttons ask for waits here. */
+  let arrived = () => {}; const here = new Promise<void>((ok) => { arrived = ok; }), soon = (go: () => void) => { if (phase === 'loading') { pending = go; toast('One moment. The rocket is still on its way here.'); } else go(); }, homeward = () => { if (phase === 'loading') api.show('menu'); else host.menu(); };
   const launch = (place = home.place) => { if (phase === 'loading' && current !== 'menu') api.show('menu'); whenReady(() => host.start(place)); };
   const dropIn = (place: number) => whenReady(() => host.dropIn(place));
   /** From the board: when that was opened on an invoice, the film leads back there. An unfiled claim must not be lost for a look at the competition. */
@@ -84,9 +87,9 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
 
   // ── Invoice ──
   const invoice = screen('invoice', '');
-  const again = () => { if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
+  const again = () => { if (summary && phase === 'loading') { const n = summary.place; api.show('menu'); if (placeInfo(n)) dropIn(n); else launch(); } else if (summary && !summary.mine) host.start(summary.place || FIRST); else host.retry(); };
   /** The film of the run on this invoice. It comes back here when it is over. */
-  const rewatch = () => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); };
+  const rewatch = () => soon(() => { if (!summary) return; const s = summary; rewatching = s; if (host.rewatch) host.rewatch(s); else host.watch({ code: s.code, name: s.name, score: s.total }); });
   /** The picture for a post, made once per run and name, and which of the words go with it. */
   let card: { of: string; drawn: Promise<HTMLCanvasElement>; made: Promise<Blob>; url?: string } | null = null, wording = 0;
   const picture = (s: RunSummary) => { if (card?.of !== s.code) { if (card?.url) URL.revokeObjectURL(card.url); const drawn = paintShare(s); card = { of: s.code, drawn, made: drawn.then(asPng) }; card.made.catch(() => { card = null; }); } return card; };
@@ -96,8 +99,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const copyLink = async () => { if (!summary) return; const u = shareUrl(signed(summary).code); toast(await copyText(u) ? 'Link copied. Send it to someone competitive.' : u); };
   /** Whatever leaves the house carries the name the player goes by now, not the one from before the launch. */
   const signed = (s: RunSummary, name = tidyName(nameBox?.value ?? '').trim()): RunSummary => {
-    if (!ours(s) || !name || isRude(name) || name === s.name) return s;
-    const code = host.sign?.(s.code, name) ?? s.code; if (code !== s.code) { prefs.renamed(s.code, code); flown.add(code); s.code = code; } s.name = name; s.replay = { ...s.replay, name }; const dd = invoice.querySelector('.paper dl dd'); if (dd && s === summary) dd.textContent = name; return s;
+    if (!ours(s) || !name || isRude(name) || name === s.name || phase === 'loading') return s;
+    const code = host.sign?.(s.code, name) ?? s.code; if (code !== s.code) { prefs.renamed(s.code, code); flown.add(code); s.code = code; } s.name = name; s.replay = { ...s.replay, name }; const dd = invoice.querySelector('.paper dl dd'); if (dd && s === summary) dd.textContent = name; if (s === summary) drawer.keep(s); return s;
   };
   const ours = (s: RunSummary) => s.mine || flown.has(s.code) || prefs.own(classOf(s.total))?.code === s.code; let nameBox: HTMLInputElement | null = null;
   /** The distance to the next goal, which is what makes anybody press Retry. */
@@ -110,33 +113,43 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const moneyShortWord = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1).replace(/\.0$/, '')} B` : `$${Math.round(n / 1e6)} M`);
   const buildInvoice = (s: RunSummary) => {
     nameBox = null; const place = placeInfo(s.place), lost = isNowhere(s.place), doom = isDoom(s.total);
-    const phone = innerWidth < innerHeight, m = invoiceModel(s, phone ? (innerHeight < 620 ? 3 : innerHeight < 760 ? 4 : innerHeight < 900 ? 6 : 8) : innerHeight <= 480 ? 4 : innerHeight < 700 ? 6 : innerHeight < 760 ? 7 : innerHeight < 860 ? 8 : 9), r = m.rank, who = safeName(s.name);
+    const phone = innerWidth < innerHeight; let rows = phone ? (innerHeight < 760 ? 5 : 8) : innerHeight <= 480 ? 4 : innerHeight < 700 ? 6 : innerHeight < 760 ? 7 : innerHeight < 860 ? 8 : 9; const m = invoiceModel(s, rows), r = m.rank, who = safeName(s.name);
     const rival = s.mine && challenge && challenge.code !== s.code && !outdated(challenge.code) ? challenge : null, gap = rival ? s.total - rival.score : 0, here = s.bestHere ?? 0, record = s.mine && !doom && !!place && s.total > here, gold = s.mine && (rival ? gap > 0 : record || s.isBest);
     const flag = el('p', { class: gold ? 'flag gold' : 'flag' }, ...(place && !doom ? [el('b', {}, place.name), ' '] : []), !s.mine ? (ours(s) ? 'Your crash, once more' : `Filed by ${who}`) : rival ? (gap > 0 ? `You beat ${safeName(rival.name)} by ${gapText(s.total, rival.score)}` : `${safeName(rival.name)} still leads by ${gapText(s.total, rival.score)}`)
       : lost ? 'You missed. All of it.' : record ? (here ? `Your best here, up from ${moneyShort(here)}` : 'Your first claim here') : here > s.total ? `Your best here is ${moneyShort(here)}` : s.isBest ? 'Your best so far' : 'Claim assessed');
     const form = ours(s) && s.total > 0 && (s.mine || !prefs.filed(s.code)) ? submitForm(s) : null, /** On phones the form is below the fold: this says that there is something to sign, and goes there. */ stand = btn('txt stand', () => { if (form && nameBox && !nameBox.disabled) { nameBox.focus({ preventScroll: true }); form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else go('board'); }); stand.hidden = true;
     const side = el('div', { class: 'inv-side' }, el('div', { class: 'head' }, el('div', { class: 'top' }, flag, stand), ...goals(s)), el('p', { class: 'rank' }, el('b', {}, r.title), el('span', {}, lost ? 'There are no medals for open country.' : r.quip)),
       el('div', { class: 'acts' }, btn('slab big', again, s.mine ? 'Retry' : 'Beat it', el('kbd', {}, s.mine ? 'R' : 'Space')),
-        btn('slab line away2', () => host.start(), 'Fly somewhere else'), el('div', { class: 'two' }, btn('slab line film', rewatch, 'Watch the replay'), btn('slab line clip', () => { posting = false; go('clip'); }, 'Make a clip')),
+        btn('slab line away2', () => { if (phase === 'loading') launch(); else host.start(); }, 'Fly somewhere else'), el('div', { class: 'two' }, btn('slab line film', rewatch, 'Watch the replay'), btn('slab line clip', () => { posting = false; go('clip'); }, 'Make a clip')),
         btn('slab white post', () => { posting = true; go('clip'); }, el('span', {}, 'Post on'), xMark())),
-      el('div', { class: 'links' }, btn('txt', () => void copyLink(), 'Copy the link'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', () => host.menu(), 'Home')),
+      el('div', { class: 'links' }, btn('txt', () => void copyLink(), 'Copy the link'), btn('txt', () => go('board'), 'Leaderboard'), btn('txt', homeward, 'Home')),
       form);
     if (s.total > 0) host.board.rank(s.total).then((n) => { if (!(n > 0 && n <= LISTED)) return; stand.hidden = false; stand.replaceChildren(el('b', {}, `#${commas(n)}`), doom ? ' of all time' : ' worldwide'); if (form && !form.querySelector('button:disabled')) form.querySelector('label')!.textContent = doom ? `This would be the #${commas(n)} fastest end of the world. Put a name on it.` : `This would be #${commas(n)} worldwide. Put a name on it.`; }).catch(() => undefined);
-    invoice.replaceChildren(el('div', { class: 'inv-wrap' }, el('div', { class: 'inv-slot' }, invoicePaper(m, s.mine ? { tier: s.medal, place: place?.name ?? '' } : null)), side), el('div', { class: 'inv-shade' })); invoice.scrollTop = 0;
-    invoice.classList.remove('printing'); void invoice.offsetWidth; invoice.classList.add('printing'); sfx('print'); clearTimeout(stampTimer); stampTimer = window.setTimeout(() => { if (current === 'invoice') sfx(record || s.isBest ? 'record' : 'stamp'); }, 720);
+    for (const c of invoice.querySelectorAll('canvas')) c.width = c.height = 0; // the last bill: browsers take their time to give a canvas back
+    const paper = invoicePaper(m, s.mine ? { tier: s.medal, place: place?.name ?? '' } : null), slot = el('div', { class: 'inv-slot' }, paper); invoice.replaceChildren(el('div', { class: 'inv-wrap' }, slot, side), el('div', { class: 'inv-shade' })); invoice.scrollTop = 0; invoice.classList.remove('printing');
+    const end = phone ? side.querySelector('.big')!.getBoundingClientRect().top - 8 : innerHeight - 5, over = () => slot.getBoundingClientRect().bottom > end; if (over()) paper.classList.add('brief'); while (rows > 3 && over()) rebill(paper, invoiceModel(s, --rows)); // the whole bill in one look: the small print goes first, then row by row
+    void invoice.offsetWidth; invoice.classList.add('printing'); tuck(); sfx('print'); clearTimeout(stampTimer); stampTimer = window.setTimeout(() => { if (current === 'invoice') sfx(record || s.isBest ? 'record' : 'stamp'); }, 720);
   };
+  /** On phones the buttons lie over the end of the page: what stands below the paper is seen whole, or only after scrolling. */
+  const tuck = () => {
+    const r = invoice.querySelector<HTMLElement>('.rank'), b = invoice.querySelector('.acts .big'); if (!r || !b) return; r.style.removeProperty('margin-top'); if (innerWidth >= innerHeight) return;
+    const a = r.getBoundingClientRect(), y = a.top + invoice.scrollTop, end = b.getBoundingClientRect().top - 10; if (y < end && y + a.height > end) r.style.setProperty('margin-top', `${Math.ceil(parseFloat(getComputedStyle(r).marginTop) + end + 26 - y)}px`, 'important');
+  };
+  addEventListener('resize', tuck);
   const submitForm = (s: RunSummary) => {
     const input = el('input', { id: 'rud-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'nickname', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'YOUR NAME', enterkeyhint: 'send' }), label = el('label', { for: 'rud-name' }, 'Put it on the public leaderboard'), msg = el('p', { class: 'msg', role: 'status' }), send = el('button', { type: 'submit', class: 'slab' }, 'File it');
     nameBox = input; input.value = tidyName(host.name()); const say = (t: string, c = '') => { msg.textContent = t; msg.className = `msg ${c}`; };
     const tidy = () => { const was = input.value, t = tidyName(was); if (t !== was) input.value = t; say(t.replace(/ /g, '').length < was.replace(/\s/g, '').length && was.length <= NAME_MAX ? 'Latin letters only. The adjuster has one typewriter.' : ''); };
     input.addEventListener('input', (e) => { if (!(e as InputEvent).isComposing) tidy(); }); input.addEventListener('compositionend', tidy);
+    const filed = () => { send.disabled = input.disabled = true; send.textContent = 'Filed'; label.replaceChildren('On the public leaderboard. ', btn('txt', () => go('board'), 'See it there')); }; if (prefs.filed(s.code)) { input.value = s.name; filed(); }
     return el('form', { class: 'submit', onsubmit: async (e: Event) => {
       e.preventDefault(); const name = tidyName(input.value).trim(); sfx('click');
       if (!name) { say('A name, please. It does not have to be yours.', 'bad'); input.focus(); return; } if (isRude(name)) { say('Compliance has rejected that name.', 'bad'); input.focus(); return; }
-      host.setName(name); input.value = name; signed(s, name); input.blur(); send.disabled = input.disabled = true; say('Filing with the authorities');
+      host.setName(name); input.value = name; input.blur(); send.disabled = input.disabled = true; say('Filing with the authorities');
       try {
+        if (phase === 'loading') await here; signed(s, name);
         const r = await host.board.submit(s.replay, s.code); home.refresh(true); /* this browser's own list has it either way */ if (!r.ok) throw new Error('rejected');
-        const n = await host.board.rank(s.total).catch(() => 0); sfx('cash'); say(`Filed${n > LISTED ? `. The top ${LISTED} remain calm` : n ? `. You are #${commas(n)} worldwide` : ''}. The referee flies it again before it is official.`, 'good'); send.textContent = 'Filed'; label.replaceChildren('On the public leaderboard. ', btn('txt', () => go('board'), 'See it there'));
+        const n = await host.board.rank(s.total).catch(() => 0); sfx('cash'); say(`Filed${n > LISTED ? `. The top ${LISTED} remain calm` : n ? `. You are #${commas(n)} worldwide` : ''}. The referee flies it again before it is official.`, 'good'); filed();
       } catch { send.disabled = input.disabled = false; say('Nobody picked up. Kept on this device. Try again.', 'bad'); }
     } }, label, el('div', {}, input, send), msg);
   };
@@ -147,7 +160,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   let stale = false; addEventListener('rud:board', () => { if (current !== 'board') return; if (list.hasAttribute('aria-busy')) stale = true; else void loadBoard(shownKind, true); });
   const KINDS: [Board, string][] = [['top', 'Everywhere'], ...ATLAS.map((p): [Board, string] => [p.n, p.name]), ['doom', 'Total Loss'], ['recent', 'Just in']], tabs = new Map(KINDS.map(([k, name]) => [k, btn('', () => void loadBoard(k), name)]));
   const subs = (k: Board): string => (typeof k === 'number' ? ((p) => (p ? `${p.hint} Gold from ${moneyWords(p.medals[2])}.` : ''))(placeInfo(k)) : { top: 'The most expensive landings on record.', doom: 'For ending the entire world. Fastest first. A handful of ways exist.', recent: 'Fresh wreckage, newest first.' }[k]);
-  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves, apart from some of the bangs (CC0).'))));
+  screen('board', '', el('div', { class: 'board-in' }, el('div', { class: 'board-top' }, el('h2', {}, 'Leaderboard'), btn('txt close', () => leave(), 'Close', key('Esc'))), el('div', { class: 'tabs', role: 'tablist' }, ...tabs.values()), sub, list, el('p', { class: 'credits' }, 'Earth: NASA, NOAA, USGS, Natural Earth, © ESA WorldCover / modified Copernicus Sentinel data 2021 (CC BY 4.0, colours adjusted). ', el('a', { href: `https://github.com/${GAME.GITHUB_USER}/${GAME.GITHUB_REPO}#readme`, target: '_blank', rel: 'noopener' }, 'Everything else we made ourselves, apart from the bangs, the splashes and two creaking planks (CC0).'))));
   for (const t of tabs.values()) t.setAttribute('role', 'tab');
   const note = (title: string, body: string, ...kids: Node[]) => list.replaceChildren(el('li', { class: 'board-note' }, el('b', {}, title), body, el('br'), ...kids));
   /** Far down the list of a place the board only knows the amounts: the run itself is fetched when somebody asks for it. */
@@ -196,8 +209,8 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     if (!summary) return; const s = signed(summary), c = picture(s), sheet = sendable('image/png'), box = boxed(), words = el('p', { class: 'words' }, shareText(s, wording)), pic = el('div', { class: 'shot' }), tip = el('p', { class: 'fine', role: 'status' }, 'Developing the evidence'), say = (t: string) => { if (tip.isConnected) tip.textContent = t; };
     const send = async () => { keepWords(s); try { if (!await shareFile(new File([await c.made], `${fileStem(s)}.png`, { type: 'image/png' }), s, shareText(s, wording))) toast('No luck. The buttons below still work.'); } catch { toast('The picture did not develop. Try a screenshot.'); } }, post = () => postToX(s, shareText(s, wording));
     clipIn.replaceChildren(el('div', { class: 'post' }, el('div', { class: 'card' }, words, pic), el('div', { class: 'ways' }, sheet ? btn('slab big', () => void send(), 'Share') : null, btn(sheet ? 'slab white' : 'slab big', post, 'Post on', xMark()), btn('slab line', () => { sfx('hover'); filming(); }, 'Make a clip'), el('div', { class: 'links' }, btn('txt', () => { words.textContent = shareText(s, ++wording); }, 'Other words'), btn('txt', () => void copyLink(), 'Copy link'), box ? null : btn('txt', () => void saveImage(), 'Save picture'), btn('txt', () => leave(), 'Back')), tip)));
-    void c.drawn.then((cv) => { if (!pic.firstChild) pic.append(cv); }, () => undefined); // to be seen at once; as soon as there is a file, a picture takes its place that can be held and saved
-    c.made.then(async (b) => { const i = el('img', { alt: 'Your crash and the bill for it', src: c.url ??= URL.createObjectURL(b) }); await i.decode(); pic.replaceChildren(i); }).catch(() => say('The picture did not develop. A screenshot of the bill works too.'));
+    void c.drawn.then((cv) => { if (!pic.firstChild && cv.width) pic.append(cv); }, () => undefined); // to be seen at once; as soon as there is a file, a picture takes its place that can be held and saved
+    c.made.then(async (b) => { const i = el('img', { alt: 'Your crash and the bill for it', src: c.url ??= URL.createObjectURL(b) }); await i.decode(); pic.replaceChildren(i); const cv = await c.drawn; cv.width = cv.height = 0; }).catch(() => say('The picture did not develop. A screenshot of the bill works too.'));
     if (sheet) void c.made.then(() => say('Share hands picture, words and link to the app you pick. If it loses the words, paste them: they are on your clipboard.'), () => undefined); else void copyPicture(c.made).then((ok) => { if (card === c) say(ok ? 'The picture is on your clipboard. Paste it into the post.' : box ? 'Hold the picture to save it, then add it to the post.' : 'Save the picture and add it to the post. It does better that way.'); });
     clipIn.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true });
   };
@@ -211,7 +224,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     const num = el('span', {}, '0'), bar = el('i'), eta = el('p', { role: 'status' }, 'Setting up the cameras. Keep this tab in front.'), t0 = performance.now(), ctl = (job = new AbortController());
     clipIn.replaceChildren(el('h2', {}, 'Filming'), el('div', { class: 'clip-go' }, el('div', { class: 'num' }, num, el('small', {}, ' %')), el('div', { class: 'hair' }, bar), eta, btn('slab line', () => { ctl.abort(); clipPick(); }, 'Cancel')));
     try {
-      const b = await host.makeClip({ code: s.code, name: s.name, format, signal: ctl.signal, onProgress(p) { num.textContent = String(Math.round(p * 100)); bar.style.transform = `scaleX(${p})`; const left = (performance.now() - t0) / 1000 * (1 - p) / Math.max(p, 0.001); if (p > 0.06) eta.textContent = left > 90 ? `About ${Math.round(left / 60)} minutes left. Keep this tab in front.` : `${left < 1.5 ? 'One second' : `About ${Math.round(left)} seconds`} left. Keep this tab in front.`; } });
+      if (phase === 'loading') await here; if (ctl.signal.aborted) return; const b = await host.makeClip({ code: s.code, name: s.name, format, signal: ctl.signal, onProgress(p) { num.textContent = String(Math.round(p * 100)); bar.style.transform = `scaleX(${p})`; const left = (performance.now() - t0) / 1000 * (1 - p) / Math.max(p, 0.001); if (p > 0.06) eta.textContent = left > 90 ? `About ${Math.round(left / 60)} minutes left. Keep this tab in front.` : `${left < 1.5 ? 'One second' : `About ${Math.round(left)} seconds`} left. Keep this tab in front.`; } });
       if (ctl.signal.aborted) return; done.set(k, b); sfx('cash'); clipDone(s, b);
     } catch (e) { if (ctl.signal.aborted) return; console.warn('[clip]', e); clipIn.replaceChildren(el('h2', {}, 'Camera destroyed'), el('p', {}, 'This browser could not encode the video. The picture still works, and so does a screen recording.'), el('div', { class: 'clip-acts' }, btn('slab', () => void saveImage(), 'Save the picture'), btn('slab line', () => clipPick(), 'Try again'), btn('slab line', () => leave(), 'Back'))); } finally { if (job === ctl) job = null; }
   };
@@ -246,7 +259,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
   const go = (id: ScreenId) => api.show(id);
   /** How deep a screen lies below the opening one, for the browser's way back. */
   const level = (): number => (current === 'clip' || (current === 'board' && back === 'invoice') || rewatching ? 2 : current === 'run' ? +!slides() : +(current === 'board' || current === 'replay' || current === 'invoice'));
-  const trail = createTrail({ flying: () => current === 'run', warn: () => toast('Once more to abandon the flight.'), up: () => { if (current === 'board' || current === 'clip') leave(); else if (current === 'replay') quitFilm(); else host.menu(); } });
+  const trail = createTrail({ flying: () => current === 'run', warn: () => toast('Once more to abandon the flight.'), up: () => { if (current === 'board' || current === 'clip') leave(); else if (current === 'replay') quitFilm(); else homeward(); } });
   const setTouch = (t: boolean) => { if (ui.classList.contains('touch') !== t) { ui.classList.toggle('touch', t); measure(); } }; setTouch(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); addEventListener('pointerdown', (e) => setTouch(e.pointerType === 'touch'), true);
 
   /** Arrow keys and D-pad: on to the nearest control in that direction. */
@@ -277,7 +290,7 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
     // Someone hammering SPACE through the last seconds of the crash must still get to see the invoice.
     if (current === 'invoice' && go2 && performance.now() - shownAt < 450) { e.preventDefault(); return; }
     if (go2 && onControl && !e.isTrusted) { (t as HTMLElement).click(); return; }
-    if (k === 'Escape') { if (current === 'invoice') host.menu(); else if (current !== 'menu') leave(); return; }
+    if (k === 'Escape') { if (current === 'invoice') homeward(); else if (current !== 'menu') leave(); return; }
     if (k === 'KeyM') { host.setMuted(!host.muted()); home.sync(); toast(host.muted() ? 'Sound off' : 'Sound on'); return; }
     if (current === 'menu') { if (go2 && !onControl) { sfx('click'); launch(); } else if (k === 'KeyL') go('board'); }
     else if (current === 'invoice') { if (k === 'KeyR' || (go2 && !onControl)) { sfx('click'); again(); } else if (k === 'KeyV') { sfx('click'); rewatch(); } }
@@ -300,10 +313,10 @@ export function createScreens(root: HTMLElement, host: GameHost & ReplayHost): G
       for (const [k, s] of S) { const on = k === id; if (k === 'menu') s.classList.toggle('away', !on); else s.classList.toggle('on', on); s.inert = !on; s.setAttribute('aria-hidden', String(!on)); }
       if (id !== current) shownAt = performance.now(); current = id; pad.watching = id === 'replay'; if (id === 'replay' && film) label(film); else measure();
       if (id === 'invoice') invoice.querySelector<HTMLElement>('.big')?.focus({ preventScroll: true }); // Retry is what Enter does
-      if (id === 'clip' && posting) postPanel(); trail.at(level());
+      if (id === 'clip' && posting) postPanel(); if (id === 'menu' || id === 'run') drawer.empty(); else if (id === 'invoice') drawer.keep(summary!); if (id !== 'boot') trail.at(level()); /* a page about to start over stays where it is in the history: the count of falls lies there */
     },
     setLoading() { if (phase === 'fresh') { phase = 'loading'; home.sync(); } },
-    setReady() { const p = pending; phase = 'ready'; pending = null; home.sync(); p?.(); },
+    setReady() { const p = pending; phase = 'ready'; pending = null; home.sync(); arrived(); p?.(); },
     progress() { api.setLoading(0, ''); },
     fatal(message) {
       api.show('boot'); boot.replaceChildren(el('div', { class: 'boot-in' }, el('h2', {}, 'No go for launch'), el('p', { role: 'alert' }, message), btn('slab', () => location.reload(), 'Try again')));

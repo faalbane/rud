@@ -195,6 +195,7 @@ void main() {
     if (m == 12) s.albedo *= (0.45 + 0.55 * smoothstep(0.15, 0.7, vAo)) * (0.75 + 0.5 * texture(tMat, vec3(vUv * 0.61, 16.0)).z); // dark between the slabs
 #endif
   } else if (m == 24) { vec4 g = texture(tSign, vec3(vec2(float(vI.z & 1), float((vI.z >> 1) & 7)) * vec2(0.5, 0.125) + vUv * vec2(0.5, 0.125), float(vI.z >> 4))); 
+    if (vI.z >= 64) { float k = clamp(fwidth(vUv.y) * float(textureSize(tSign, 0).y) * 0.125, 0.12, 1.0); g = vec4(mix(vec3(0.03), vec3(1.0), clamp((g.r - 0.45) / k + 0.5, 0.0, 1.0)), clamp((g.a - 0.55) / k + 0.5, 0.0, 1.0)); } // names of buildings: white with a dark rim, as sharp as the picture however near
 #ifdef CUT
     if (g.a < 0.4) discard;
 #endif

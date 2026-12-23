@@ -14,6 +14,8 @@ export type Family = 'slab' | 'glass' | 'crunch' | 'clang' | 'knock' | 'brick' |
 const TAKES: Record<Family, number> = { slab: 3, glass: 3, crunch: 5, clang: 3, knock: 3, brick: 2, wood: 3, beam: 3, block: 4, slosh: 2, pour: 2, thud: 3, fold: 4, truck: 3, rain: 2, splish: 2, rend: 2, tick: 3, coin: 3, whoosh: 3, radio: 3, whoomph: 2, tnt: 4, valve: 3, alien: 2, far: 3, zap: 2, bang: 2, whistle: 2, screech: 2, smash: 2, boomS: 3, boomM: 3, boomL: 3 };
 
 export class Desk {
+  /** All around is water: whatever comes down goes in. */
+  sea = false;
   readonly v: Voices; readonly cam = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
   private place: Place = { gain: 1, pan: 0, bus: 'near', delay: 0, d: 0 }; private seed = 9; private last: Record<string, number> = {}; private turn: Record<string, number> = {}; private loops: Loop[] = [];
   constructor(readonly mix: Mixer, readonly a: Assets) { this.v = new Voices(mix); }
