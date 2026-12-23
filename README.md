@@ -65,6 +65,7 @@ processed by ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/
 Made with Natural Earth. None of them endorses this, understandably.
 
 Fonts: Barlow and IBM Plex Mono (OFL). The AAC encoder is our own; its Huffman tables are the standard's, taken in numeric form from FFmpeg. The edge-following upscaler follows
-[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence).
+[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence). Pictures are read by the decoder of
+[libwebp](https://chromium.googlesource.com/webm/libwebp) 1.5.0, compiled to WebAssembly (Copyright (c) 2010, Google Inc., [BSD licence](src/boot/webp/LICENSE.txt); recipe in `tools/webp`).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed; all 8 million were at a mandatory company picnic.
