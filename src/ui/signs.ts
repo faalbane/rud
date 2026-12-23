@@ -17,6 +17,8 @@ import { slam, slamWidth, type SlamStyle } from './slam.ts';
 const METAL = ['#d08a4e', '#cfd8e3', GOLD] as const;
 /** Places that talk besides the big one, in the picture and at its edge. */
 const MOST = 4, ARROWS = 2;
+/** Where an arrow looks for room, in steps of its own height along the edge. The ring ship and the Moon find some wherever it is. */
+const NEAR = [0, 1, -1, 2, -2, 3], FAR = [0, 1, -1, 2, -2, 3, -3, -4, -5, -6, -7];
 /** How near the ring ship has to be before it says how to dock, m, and how slow, m/s (DOCK.SPEED in the simulation, with some room). */
 const DOCKING = 5_000, SLOW = 1_250;
 const DARK = 'rgba(3,11,28,.5)';
@@ -110,7 +112,7 @@ export class Signs {
   /** Beside you, behind you, or above: which way to turn, what is there, and how far. Moves up or down along the edge until it finds room. */
   private arrow(c: Ctx, st: Stage, p: PinView, o: Words, corner: Corner | null, loud = false): boolean {
     const { W, H, q } = st, r = (loud ? 1.9 : 1.25) * q + 2, z = Math.max(14, (p.kind === 'place' ? 2.4 : 2.8) * q), edge = Math.abs(Math.cos(p.dir)) < 0.3, left = p.x < W / 2, s = Math.max(12.5, z * 0.72), w = Math.max(slamWidth(o.name, { weight: 700 }) * z, slamWidth(o.sub, { weight: 700 }) * s), h = z + s * 1.1, box = edge ? w : r * 2.6 + w, tall = edge ? r * 2.4 + h : Math.max(h, r * 2); if (p.kind === 'place') o.style = 'sign';
-    for (const n of [0, 1, -1, 2, -2, 3]) {
+    for (const n of p.kind === 'place' ? NEAR : FAR) {
       const x = edge ? clamp(p.x + n * w * 1.1, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2) : left ? st.ml * 0.55 + r : W - st.mr * 0.55 - r, y = edge ? (p.y < H / 2 ? (corner ? corner.left + r : st.mt * 0.7 + r) : H - st.mb * 0.7 - r) : p.y + n * tall * 1.12, x0 = edge ? x - w / 2 : left ? x - r : x + r - box, y0 = edge ? (p.y < H / 2 ? y - r : y + r - tall) : y - tall / 2; if (y0 < st.mt * 0.5 || y0 + tall > H - st.mb * 0.5 || !st.free(x0 - 4, y0 - 3, box + 8, tall + 6)) continue;
       st.take(x0 - 4, y0 - 3, box + 8, tall + 6); c.save(); c.translate(x, y); c.rotate(p.dir); c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.7, r * 0.92); c.lineTo(-r * 0.25, 0); c.lineTo(-r * 0.7, -r * 0.92); c.closePath(); c.lineWidth = 3; c.strokeStyle = 'rgba(3,11,28,.6)'; c.stroke(); c.fillStyle = loud ? GOLD : p.kind === 'place' ? '#fff' : ICE; c.fill(); c.restore();
       const align = edge ? 'center' as const : left ? 'left' as const : 'right' as const, tx = edge ? x : left ? x + r * 1.6 : x - r * 1.6, ty = edge ? (p.y < H / 2 ? y + r * 1.4 : y - r * 1.4 - h) : y - h / 2; slam(c, st.dpr, o.name, tx, ty + z * 0.8, z, 'sign', { weight: 700, align }); slam(c, st.dpr, o.sub, tx, ty + z + s * 0.82, s, o.style, { weight: 700, align }); return true;

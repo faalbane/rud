@@ -66,9 +66,9 @@ export class Glow {
     if (sim.globe) {
       const lock = sim.globe.lock?.place ?? 0, p = this.p;
       for (const s of SPOTS) { const b = s.basis.u, on = s.n === lock, high = on ? 640 : 430; p[0] = b[0] * R; p[1] = b[1] * R; p[2] = b[2] * R; eye.level(p, v, eye.seen); eye.toWorld(b, this.up, eye.seen); const U = this.up, k = on ? 1.7 : 0.85; this.add(v.x, v.y, v.z, RING, U.x, U.y, U.z, on ? 190 : 130, 1.0, 0.70, 0.30, k); this.add(v.x, v.y, v.z, BEAM, U.x, U.y, U.z, high, 1.0, 0.72, 0.34, k); }
-      for (let i = 0; i < this.space.pickups.length; i++) {
+      const calm = 1 - Math.min(1, sim.phase === 'docking' ? sim.phaseTime / 0.5 : 0); for (let i = 0; calm > 0 && i < this.space.pickups.length; i++) { // at the port there is one thing to look at
         const d = this.space.pickups[i], gone = !!sim.spaceTaken[i]; if (gone && this.taken[i] < 0) this.taken[i] = f.time; if (gone) continue; p[0] = d.x; p[1] = d.y; p[2] = d.z; eye.level(p, v); const far = v.distanceTo(c.position); if (far > 5200 || !eye.above(p)) continue;
-        const t = COIN_COLOR[d.type], fade = Math.min(1, (5200 - far) / 900) * Math.min(1, far / 40); this.add(v.x, v.y, v.z, COIN + GLYPH[d.type] / 16, 0, 0, 0, d.r * 0.8, t[0], t[1], t[2], fade);
+        const t = COIN_COLOR[d.type], size = d.r * 0.8, fade = Math.min(1, (5200 - far) / 900) * Math.min(1, Math.max(0, (far / size - 1.3) / 2.6)) * calm; /* nobody needs a coin that fills the picture */ this.add(v.x, v.y, v.z, COIN + GLYPH[d.type] / 16, 0, 0, 0, size, t[0], t[1], t[2], fade);
       }
       for (const t of hardware.things) { if (sim.satelliteHit[t.def.id] || (t.def.ring && sim.docked)) continue; const far = eye.level(t.ball, v).distanceTo(c.position); if (far < 500 || far > 9000 || !eye.above(t.ball)) continue; const k = Math.min(1, (far - 500) / 900) * Math.min(1, (9000 - far) / 2500) * (0.65 + 0.35 * Math.sin(f.time * 1.7 + t.def.id * 2.1)); this.add(v.x, v.y, v.z, GLINT, 0, 0, 0, 10, 1.0, 0.95, 0.85, k * 0.9); }
     }
