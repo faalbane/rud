@@ -13,6 +13,7 @@ import { Voyage } from './voyage.ts';
 import { Wreckage } from './wreckage.ts';
 
 export { audioAssets, grave, loadAudioAssets, prepareAudio, type Assets } from './assets.ts';
+export { countAhead } from './count.ts';
 
 type Ev<T extends SimEvent['t']> = Extract<SimEvent, { t: T }>;
 /** Level of the music under the crash: felt, never in front of what breaks. */
@@ -87,8 +88,8 @@ class Engine {
   private off(now: number, sim: SimView, attack: number): void { const G = sim.globe; this.launch(now, attack); if (G && !G.falling && G.height > GLOBE.ENTRY * 1.4) { this.d.one('launch', now, { gain: 0.5, bus: 'hero', prio: 9 }); this.d.every('ignite', 0, now); this.mix.duck(now, 0.7, 0.9, 0.9); } }
   /** The run is counted in: quiet, one stroke to every figure, and at GO everything at once. (left = figures until then) */
   private count(left: number, now: number, sim: SimView): void {
-    const n = left > 0 ? Math.ceil(left) : 0; if (n === this.figure) return; const { beat, go } = countIn(this.mix.ctx); this.figure = n;
-    if (n) this.d.v.play(beat, now, { gain: 0.42, bus: 'hero', prio: 9 }, 'count'); else { this.d.v.play(go, now, { gain: 0.5, bus: 'hero', prio: 9 }, 'count'); if (this.scene === 'orbit') this.off(now, sim, 0.012); }
+    const n = left > 0 ? Math.ceil(left) : 0; if (n === this.figure) return; const stroke = countIn(n); this.figure = n;
+    this.d.v.play(stroke, now, { gain: n ? 0.42 : 0.5, bus: 'hero', prio: 9 }, 'count'); if (!n) { if (this.scene === 'orbit') this.off(now, sim, 0.012); }
   }
   private enter(scene: string, now: number, moon: boolean, sim: SimView, counted: boolean): void {
     const was = this.scene, S = this.score; this.scene = scene; if (was === 'crash') S.next(); // another run, another piece

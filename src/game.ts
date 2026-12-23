@@ -17,7 +17,7 @@ import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
 import { measured, spend, warmSome } from './ui/slam.ts';
-import { audioAssets, createAudio, grave, loadAudioAssets, prepareAudio } from './audio/engine.ts';
+import { audioAssets, countAhead, createAudio, grave, loadAudioAssets, prepareAudio } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
 import type { Lobby } from './boot/lobby.ts';
@@ -328,7 +328,7 @@ export class Game implements GameHost, ReplayHost {
   /** Browsers want a key or a tap before they make a sound. */
   private unlockAudio(): void { if (!touched() || settings.muted) return; const ctx = sound.unlock(); if (ctx) this.tune(ctx); }
   /** To open the sound card can take a third of a second and more, and nobody wants to wait for it between the key and the rocket: done as soon as LAUNCH works. It sleeps until somebody touches something. */
-  private *overture(): Work { if (sound.ctx || settings.muted) return; yield; sound.open(); }
+  private *overture(): Work { if (settings.muted) return; if (!sound.ctx) { yield; sound.open(); } yield* countAhead(); }
   private tune(ctx: AudioContext): void { if (this.audio?.ctx === ctx) return; const engine = createAudio(ctx); engine.output.connect(ctx.destination); engine.setMuted(settings.muted); engine.reset(ctx.currentTime); this.audio = { ctx, engine }; }
 
   // ── Clips ────────────────────────────────────────────────────────────────────────────────────
