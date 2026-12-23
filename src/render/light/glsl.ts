@@ -122,6 +122,8 @@ float rudGgx(float rough, float nh, float nl, float nv) { float a = max(rough * 
 export const LIGHT_GLSL = /* glsl */ `${PARTS_GLSL}${BLAST_GLSL}
 #ifndef RUD_LIGHT
 #define RUD_LIGHT
+/** Even noise per pixel (Jimenez 2014), for whatever is dithered instead of blended. */
+float rudIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 /** A point of a surface. Start from rudSurf() and change what you know. */
 struct Surf {
   vec3 albedo;   // base colour, linear. Asphalt 0.05-0.10, concrete 0.30-0.45, white paint 0.75

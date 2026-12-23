@@ -42,6 +42,8 @@ export class Destruct {
   private bucketAlive: Uint16Array;
   private byRocket: Uint16Array; private byCluster: Uint16Array;
   private queue: number[] = []; private queued: Uint8Array;
+  /** Towers that have had enough: they creak for a moment, storeys bursting at the weak level, and then they go. */
+  private failing: { s: number; at: number; level: number; dx: number; dz: number }[] = [];
   private mark: Uint8Array; private stack: Int32Array;
   private m = new Float64Array(9); private t: Vec3 = [0, 0, 0];
   private lv: Float64Array; private dead: number[] = [];
@@ -104,7 +106,7 @@ export class Destruct {
   private shatter(c: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, energy: number, fate: CellFate, chunky: number, whole: boolean): void {
     const sim = this.sim, s = this.st.layout.structures[this.st.cs[c]];
     sim.billCell(s, x, y, z, whole);
-    if (sim.rng.next() < chunky && sim.phys.chunk(s, c, x, y, z, vx, vy, vz, energy)) fate = 'chunk';
+    if (sim.rng.next() < chunky && sim.phys.chunk(s, c, x, y, z, vx, vy, vz, energy)) fate = 'chunk'; else if (y > 6) sim.hazard.rubble(s, x, y, z, vx, vz);
     sim.emit({ t: 'cell', s: s.id, c, pos: [x, y, z], vel: [vx, vy, vz], energy, fate });
   }
   /** Take a cell out of the standing city (broken or carried away) and tell everyone who stood on it. */
@@ -139,10 +141,19 @@ export class Destruct {
       if (S.ny > 1 && this.count[s] > 0) this.reviewOne(S);
     }
   }
-  get reviewing(): boolean { return this.queue.length > 0; }
+  get reviewing(): boolean { return this.queue.length > 0 || this.failing.length > 0; }
+  private creak(): void {
+    const { cx, cz, layout } = this.st, step = this.sim.step, r = this.sim.rng;
+    for (let i = 0; i < this.failing.length; i++) {
+      const f = this.failing[i], S = layout.structures[f.s], n = S.nx * S.nz; if (f.at <= step) { this.failing.splice(i--, 1); if (this.count[f.s]) this.topple(S, f.level, f.dx, f.dz); continue; }
+      if ((step + f.s) % 4) continue; let best = -1, far = -1e9; // where it is going to give way: on the side it will fall to
+      for (let k = 0; k < 4; k++) { const c = S.cell0 + (f.level + r.int(0, 1)) * n + r.int(0, n - 1); if (!this.alive[c]) continue; const d = (cx[c] - S.x) * f.dx + (cz[c] - S.z) * f.dz + r.range(0, 6); if (d > far) { far = d; best = c; } }
+      if (best >= 0 && this.level[this.st.info[f.s].level0 + f.level] > Math.max(1, n * 0.12)) this.break(best, f.dx * 13 + r.range(-4, 4), 2, f.dz * 13 + r.range(-4, 4), 1.3, 'self');
+    }
+  }
 
   private reviewOne(S: StructureDef): void {
-    const { cx, cz, levelInit, info } = this.st, f = info[S.id], n = S.nx * S.nz, c0 = S.cell0, mark = this.mark;
+    const { cx, cz, levelInit, info } = this.st, f = info[S.id], n = S.nx * S.nz, c0 = S.cell0, mark = this.mark, creaking = this.failing.find((q) => q.s === S.id);
     // 1. flood from the ground; whatever is not reached is hanging in the air
     let top = 0, reached = 0; const stack = this.stack;
     for (let i = 0; i < n; i++) if (this.alive[c0 + i]) { mark[c0 + i] = 1; stack[top++] = i; }
@@ -166,17 +177,20 @@ export class Destruct {
       const o = l * 7, sup = lv[o], above = lv[o + 3]; if (!sup || !above) break;
       const dx = lv[o + 4] / above - lv[o + 1] / sup, dz = lv[o + 5] / above - lv[o + 2] / sup, off = Math.sqrt(dx * dx + dz * dz);
       const stress = (above / lv[o + 6]) * (levelInit[f.level0 + l] / sup) * (1 + 3 * off / W);
-      if (stress < limit) continue;
-      const part: number[] = []; for (let i = (l + 1) * n; i < S.cells; i++) if (this.alive[c0 + i]) part.push(c0 + i);
+      if (stress < limit) continue; if (creaking) { creaking.level = Math.min(creaking.level, l); return; }
       // fall towards the missing side, nudged by whatever hit it
       const push = Math.sqrt(this.pushX[S.id] * this.pushX[S.id] + this.pushZ[S.id] * this.pushZ[S.id]) + 1e-6;
       let fx = dx / W * 6 + this.pushX[S.id] / push * 0.7, fz = dz / W * 6 + this.pushZ[S.id] / push * 0.7;
       const fl = Math.sqrt(fx * fx + fz * fz); if (fl < 0.05) { fx = 0; fz = 1; } else { fx /= fl; fz /= fl; }
-      const tall = (S.ny - 1 - l) * S.sy > W * 0.95;
       const a = this.sim.rng.range(-0.25, 0.25), qx = fx - fz * a, qz = fz + fx * a, ql = Math.sqrt(qx * qx + qz * qz);
-      this.detach(S, part, tall ? { dx: qx / ql, dz: qz / ql, level: l } : null);
+      if (above >= 40 && S.ny - l > 3) this.failing.push({ s: S.id, at: this.sim.step + this.sim.rng.int(16, 30), level: l, dx: qx / ql, dz: qz / ql }); else this.topple(S, l, qx / ql, qz / ql);
       return;
     }
+  }
+  /** Everything above level l comes off and goes that way: over the edge if it is tall, straight down if not. */
+  private topple(S: StructureDef, l: number, dx: number, dz: number): void {
+    const n = S.nx * S.nz, part: number[] = []; let held = 0; for (let i = l * n; i < S.cells; i++) if (this.alive[S.cell0 + i]) { if (i < (l + 1) * n) held++; else part.push(S.cell0 + i); }
+    if (part.length) this.detach(S, part, held && (S.ny - 1 - l) * S.sy > (S.nx * S.sx + S.nz * S.sz) / 2 * 0.95 ? { dx, dz, level: l } : null);
   }
   /** Push unmarked neighbours of local cell i on the stack. standing: walk alive cells, else members of the mark set (mark==2). */
   private spread(S: StructureDef, i: number, top: number, standing: boolean): number {
@@ -199,7 +213,7 @@ export class Destruct {
       sx /= sup; sz /= sup;
       for (let i = level * n; i < (level + 1) * n; i++) { const c = S.cell0 + i; if (this.alive[c]) ext = Math.max(ext, (cx[c] - sx) * dx + (cz[c] - sz) * dz + f.hx * 0.8); }
       const com = (cl.origin[0] - sx) * dx + (cl.origin[2] - sz) * dz, e = Math.min(ext, com - 1.2);
-      cl.hinge = { x: sx + dx * e, y: S.y + (level + 1) * S.sy, z: sz + dz * e, ax: dz, az: -dx, th: 0, om: 0.13, limit: sim.rng.range(0.42, 0.8), level };
+      cl.hinge = { x: sx + dx * e, y: S.y + (level + 1) * S.sy, z: sz + dz * e, ax: dz, az: -dx, th: 0, om: 0.07, limit: sim.rng.range(0.42, 0.8), level };
     } else cl.w = [sim.rng.range(-0.12, 0.12), sim.rng.range(-0.05, 0.05), sim.rng.range(-0.12, 0.12)];
     sim.clusterBorn(cl, S);
     this.judge(S.id);
@@ -227,6 +241,7 @@ export class Destruct {
   }
 
   step(): void {
+    if (this.failing.length) this.creak();
     for (let i = 0, n = this.clusters.length; i < n; i++) if (!this.clusters[i].done) this.stepCluster(this.clusters[i]);
   }
   private stepCluster(cl: Cluster): void {

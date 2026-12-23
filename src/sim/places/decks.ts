@@ -42,8 +42,8 @@ export function decks(b: Builder): void {
     b.luck(600 + r.axis, Math.round(r.line + r.lo));
     if (r.kind === 'elevated') {
       const g = b.grid, o = r.axis === 0 ? g.x0 : g.z0, inside = r.lo > o && r.hi < o + (r.axis === 0 ? g.cols : g.rows) * 96, q = inside ? 38 : 0, n = Math.max(1, Math.round((r.hi - r.lo - 2 * q) / 140)), L = (r.hi - r.lo - 2 * q) / n; if (inside) anchor(b, r, r.name ?? 'Elevated Road');
-      for (let i = 0; i < n; i++) piece(b, r, r.lo + q + i * L, r.lo + q + (i + 1) * L, r.y - 3, { name: r.name ?? 'Elevated Freeway', note: inside ? 'Toll: everything' : 'Under construction since 1987', hero: i === n >> 1, worth: inside ? 1.6 : 1 });
-      jam(b, r, r.lo + (inside ? 16 : 8), r.hi - (inside ? 16 : 8), inside ? HEAVY(b) : b.traffic);
+      for (let i = 0; i < n; i++) piece(b, r, r.lo + q + i * L, r.lo + q + (i + 1) * L, r.y - 3, { name: r.name ?? 'Elevated Freeway', note: b.place.decks?.[r.name ?? '']?.note ?? (inside ? 'Toll: everything' : 'Under construction since 1987'), hero: i === n >> 1, worth: inside ? 1.6 : 1 });
+      jam(b, r, r.lo + (inside ? 16 : 8), r.hi - (inside ? 16 : 8), b.place.decks?.[r.name ?? '']?.traffic ?? (inside ? HEAVY(b) : b.traffic));
     } else if (r.kind === 'bridge') { if (r.y >= 8) hanging(b, r); else for (const [a, z] of gaps(b, r)) piece(b, r, a, z, -3, { name: r.name ?? 'Bridge', note: 'Bridge out' }); }
   }
 }
