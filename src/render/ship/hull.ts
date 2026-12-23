@@ -28,8 +28,13 @@ const dress = (image: unknown, colour: boolean, aniso: number): THREE.Texture =>
 export async function loadPicture(name: string, colour: boolean, aniso: number): Promise<THREE.Texture> { return dress(await bitmap(name), colour, aniso); }
 /** The large version, fetched when nothing else is waiting and sent to the card in strips, so that no frame has to stop for it. */
 export async function sharpen(renderer: THREE.WebGLRenderer, name: string, colour: boolean, aniso: number): Promise<THREE.Texture> {
-  const b = await bitmap(name, { priority: 'low' }), { width: W, height: H } = b, t = dress({ width: W, height: H }, colour, aniso), at = new THREE.Vector2(); t.source.dataReady = false; await turn(); renderer.initTexture(t);
-  for (let y = 0; y < H; y += 128) { const h = Math.min(128, H - y), part = await createImageBitmap(b, 0, y, W, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); await turn(); t.generateMipmaps = y + h >= H; renderer.copyTextureToTexture(new THREE.Texture(part), t, null, at.set(0, y)); part.close(); }
+  const b = await bitmap(name, { priority: 'low' }), { width: W, height: H } = b, t = dress({ width: W, height: H }, colour, aniso), gl = renderer.getContext() as WebGL2RenderingContext, S = renderer.state, T = gl.TEXTURE_2D; t.source.dataReady = false; await turn(); renderer.initTexture(t);
+  const id = (renderer.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture; // three's own copy asks the card a question for every strip, and the answer waits in line behind everything else
+  for (let y = 0; y < H; y += 128) {
+    const h = Math.min(128, H - y), part = await createImageBitmap(b, 0, y, W, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); await new Promise((ok) => setTimeout(ok, 16));
+    S.bindTexture(T, id); S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4); S.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); S.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); S.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.texSubImage2D(T, 0, 0, y, W, h, gl.RGBA, gl.UNSIGNED_BYTE, part); if (y + h >= H) gl.generateMipmap(T); S.unbindTexture(); part.close();
+  }
   b.close(); return t;
 }
 

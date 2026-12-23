@@ -45,6 +45,10 @@ const channel = new MessageChannel(), turns: (() => void)[] = []; channel.port1.
 /** Let the browser breathe. Unlike a timer this is not slowed down in a background tab. */
 export const turn = () => new Promise<void>((ok) => { turns.push(ok); channel.port2.postMessage(0); });
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+let go: () => void;
+/** LAUNCH works (game.ts says so): what the first picture can do without, like the sharp version of something it shows already, is fetched and sent to the card from now on. On pages without a LAUNCH it comes by itself. */
+export const launched = new Promise<void>((ok) => { go = ok; setTimeout(ok, 12_000); });
+export const launch = (): void => go();
 
 interface Job { name: string; rank: number; seq: number; work: Work; asleep: boolean; next: Step; oops: unknown; ok(): void; bad(e: unknown): void }
 
