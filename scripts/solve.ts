@@ -2,6 +2,7 @@
  * Can the planet be destroyed at all, and how fast? npx tsx scripts/solve.ts [silo|donut|moon ...] [--seconds 120] [--workers 3]
  * Parameterised autopilots plus hill climbing: every worker keeps mutating its best run until time is up; the fastest one is printed as a replay code. tests/flight.test.ts does a short version of this.
  * --skilled 50 [silo|donut|moon] [--dials "[...]"] plays people who know the trick, but have a keyboard and reflexes. (An ending nobody but a machine can reach would not be fair.)
+ * --practise 600 [silo|donut|moon] lets such a person practise for so many seconds, until his own late fingers get there most often, and then counts how often he does in flights he has not practised.
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -133,6 +134,16 @@ function climb(cause: DoomCause, seed: number, seconds: number): void {
   }
   process.stdout.write(`${JSON.stringify({ runs: n, dooms })}\n`);
 }
+/** The same person, over and over: what he keeps in his head is judged by how many of his flights end the world, and how close the others came. */
+function practise(c: DoomCause, seed: number, seconds: number, flights = 6): void {
+  const q = quests[c], g = new Rng(seed * 104729 + 7), end = Date.now() + seconds * 1000; let best = q.dials.map((d) => d.at), top = -1e9, stale = 0, n = 0;
+  const judge = (dials: number[], from: number, many: number): { worth: number; hits: number } => { let worth = 0, hits = 0; for (let k = 0; k < many; k++) { const { worth: w, sim } = attempt(q, person(c, dials, from + k), q.steps * 2); if (sim.doom) hits++; worth += sim.doom ? 20000 : Math.max(-9000, w); sim.free(); } return { worth: worth / many, hits }; };
+  while (Date.now() < end) {
+    const dials = n++ ? mutate(q, g, best, stale > 40 ? 2 : stale > 12 ? 1.1 : 0.6) : best, first = judge(dials, 1000 + seed * 100, 2); if (n > 1 && first.worth < top - 6000) { stale++; continue; } // hopeless: he does not try that four more times
+    const all = judge(dials, 1000 + seed * 100, flights); if (all.worth > top) { top = all.worth; best = dials; stale = 0; process.stdout.write(`${JSON.stringify({ n, hits: all.hits, of: flights, worth: Math.round(top), dials: dials.map((v) => +v.toFixed(2)) })}\n`); } else stale++;
+  }
+  const proof = judge(best, 50_000 + seed * 1000, 24); process.stdout.write(`${JSON.stringify({ practised: n, hits: proof.hits, of: 24, dials: best.map((v) => +v.toFixed(2)) })}\n`);
+}
 async function search(cause: DoomCause, seconds: number, workers: number): Promise<Found | null> {
   const got: Found[] = []; let near = -1e9, runs = 0, dooms = 0; const me = fileURLToPath(import.meta.url);
   await Promise.all(Array.from({ length: workers }, (_, k) => new Promise<void>((done) => {
@@ -152,7 +163,8 @@ function replays(f: Found): boolean { try { const r = runReplay(f.code); return 
 
 async function main(): Promise<void> {
   const a = process.argv.slice(2), opt = (n: string, d: number) => (a.includes(n) ? +a[a.indexOf(n) + 1] : d), every = ['silo', 'donut', 'moon'] as const, asked = every.filter((c) => a.includes(c)); await initPhysics();
-  if (a[0] === '--climb') climb(a[1] as DoomCause, +a[2], +a[3]);
+  if (a[0] === '--climb') climb(a[1] as DoomCause, +a[2], +a[3]); else if (a[0] === '--alone') practise(a[1] as DoomCause, +a[2], +a[3]);
+  else if (a.includes('--practise')) for (const c of asked.length ? asked : every) await Promise.all(Array.from({ length: opt('--workers', 3) }, (_, k) => new Promise<void>((done) => { const p = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), '--alone', c, String(k), String(opt('--practise', 600))], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d: Buffer) => { for (const l of String(d).trim().split('\n')) console.log(`  ${c}, person ${k}: ${l}`); }); p.on('exit', () => done()); })));
   else if (a.includes('--skilled')) for (const c of asked.length ? asked : every) {
     const n = opt('--skilled', 50), q = quests[c], known = a.includes('--dials') ? (JSON.parse(a[a.indexOf('--dials') + 1]) as number[]) : q.dials.map((d) => d.at), cost: Record<string, number> = {}, down = [0, 0, 0, 0, 0, 0], far: number[] = [], places: Record<string, number> = {};
     for (let k = 0; k < n; k++) { const g = new Rng(5000 + k), { sim } = attempt(q, person(c, known.map((v, i) => clamp(v + (g.next() + g.next() - 1) * q.dials[i].by * 0.3, q.dials[i].lo, q.dials[i].hi)), 5000 + k), q.steps * 2); far.push(+(sim.sinceImpact < 0 ? -1 : c === 'donut' ? sim.stats.donutMetres : bits(sim.failsafes)).toFixed(0)); places[sim.stats.impactPlace] = (places[sim.stats.impactPlace] ?? 0) + 1; if (sim.doom) cost[sim.doom.cause] = (cost[sim.doom.cause] ?? 0) + 1; down[bits(sim.failsafes)]++; sim.free(); }
