@@ -40,7 +40,7 @@ export class Crash {
   heading = 0; since = 0; /** Metres to the wreck, metres of wreck. */ range = 30; size: number = SHIP.LENGTH; /** Seconds since the last cut. */ calm = 9;
   private clock = 0; private side = 1; private az = new Spring(); private el = new Spring(0.3); private r = new Spring(30); private wantAz = 0; private wantEl = 0.2; private wantR = 24; private radius = 24; private score = 9;
   private lag = new THREE.Vector3(); private hub = new Spring3(); private aim = new Spring3(); private dodge = new Spring3(); /** The stick, softly: x = right, y = away. */ private sway = new Spring3(); private pullY = new Spring(); private pullP = new Spring(); private fov = new Spring(58); private kick = 0; private hush = 0; private dead = 0;
-  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number; /** Metres per second towards what it looks at. */ v: number } | null = null; private rested = 9; private fars = 0; /** Seconds since the player last pushed. */ private hands = 9; /** Which way the piece that is steered points, without its tumbling: short while it spins, a whole metre when it lies still. */ private axis = new THREE.Vector3(); private move = false; private idle = 0; /** Where it hit, while the lens still stands where the picture of the hit was taken. */ private spot = new THREE.Vector3(); private posed = false; /** Its velocity without the jolts. */ private lead = new THREE.Vector3(); /** Metres of wall between the lens and the wreck. */ private gap = 0; private wheel: BodyState | null = null;
+  private i = 0; private best = 9; private bAz = 0; private bEl = 0; private bR = 0; private got = 20; private blind = 0; private stuck = 0; private far: { p: THREE.Vector3; look: THREE.Vector3; fov: number; t: number; dur: number; /** Metres per second towards what it looks at. */ v: number } | null = null; private rested = 9; private fars = 0; /** Seconds since the player last pushed. */ private hands = 9; /** Which way the piece that is steered points, without its tumbling: short while it spins, a whole metre when it lies still. */ private axis = new THREE.Vector3(); private move = false; private idle = 0; /** Where it hit, while the lens still stands where the picture of the hit was taken. */ private spot = new THREE.Vector3(); private posed = false; /** Its velocity without the jolts. */ private lead = new THREE.Vector3(); /** Metres of wall between the lens and the wreck. */ private gap = 0; private wheel: BodyState | null = null; /** The player fired in this frame. */ private fire = false;
   private readonly interests: Interest[] = Array.from({ length: 6 }, () => ({ at: new THREE.Vector3(), w: 0, until: -1, size: 0, cluster: -1, body: -1 })); private hot: Interest | null = null; private hotW = 0; private stage = new THREE.Vector3();
   private trail = new Float64Array(TRAIL * 3); private trailN = 0;
   private T = new THREE.Vector3(); private V = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private d = new THREE.Vector3(); private eye = new THREE.Vector3(); private was = new THREE.Vector3();
@@ -76,7 +76,7 @@ export class Crash {
     if (k.until > this.clock && k.w > w && k.cluster !== cluster) return; k.at.set(x, y, z); k.w = w; k.until = this.clock + seconds; k.size = size; k.cluster = cluster; k.body = body;
   }
   /** The player fired: whatever we were looking at, look at that. */
-  boom(): void { this.kick = 1; if (this.far && this.far.t > CALM) this.far.t = 99; this.rested = 0; }
+  boom(): void { this.kick = 1; this.fire = true; if (this.far && this.far.t > CALM) this.far.t = 99; this.rested = 0; }
 
   update(S: Scene, s: Subject, dt: number, steer: number | undefined, push?: { x: number; y: number }): Rig {
     const { sim, probe, aspect } = S, r = this.rig, R = sim.rocket, T = this.T, V = this.V, E = this.eye; this.cut = this.leap; this.leap = false; this.clock += dt; this.since += dt; this.calm += dt; this.rested += dt; this.hands = push && Math.hypot(push.x, push.y) > 0.2 ? 0 : this.hands + dt; if (steer !== undefined && Math.abs(wrap(steer - this.heading)) > 1e-4) { const d = wrap(this.heading - steer); this.heading = steer; this.az.x = wrap(this.az.x + d); this.wantAz = clamp(wrap(this.wantAz + d), -CONE, CONE); }
@@ -127,9 +127,14 @@ export class Crash {
   private think(S: Scene, dt: number): void {
     const { sim, probe, street } = S, T = this.T, W = this.was; if (this.i === 0) street.survey(sim.layout, sim, this.hub.p.x, this.hub.p.z, 48); const holds = this.since < HOLD && this.score < 2.6 && this.blind < 0.15; if (holds) { this.wantAz = clamp(this.wantAz + this.side * rad(5) * dt, -CONE, CONE); if (this.gap < 3 && this.since > 0.16) this.wantR = damp(this.wantR, Math.max(NEAR + 3, this.radius), 3.4, dt); } else { this.idle = this.V.lengthSq() < 4 ? this.idle + dt : 0; if (this.idle > 0.8) { if (Math.abs(this.wantAz) > rad(48)) this.side = -Math.sign(this.wantAz); this.wantAz += this.side * rad(6) * dt; } // it lies still: walk around it
       this.choose(S, Math.max(4, Math.min(ROUND, Math.ceil((ROUND * dt) / 0.12)))); }
-    const l = W.distanceTo(T), gap = (this.gap = (1 - probe.ray(sim, W.x, W.y, W.z, T.x, T.y, T.z)) * l); this.blind = gap > 5 ? this.blind + dt : Math.max(0, this.blind - 4 * dt);
+    const l = W.distanceTo(T), gap = (this.gap = (1 - probe.ray(sim, W.x, W.y, W.z, T.x, T.y, T.z)) * l); this.blind = gap > 3 ? this.blind + dt : Math.max(0, this.blind - 4 * dt);
     if (this.far) { this.move = false; if ((this.far.t += dt) > this.far.dur || (this.hands === 0 && this.far.t > 0.45 && this.far.dur < 9)) { /* whoever takes the wheel gets the wreck back at once */ this.far = null; this.rested = this.calm = 0; this.cut = true; this.why = 'back'; } return; }
     if (this.move) { this.move = false; this.hub.jump(T); street.survey(sim.layout, sim, T.x, T.z, 48); this.i = 0; this.wantAz = this.az.x; this.choose(S, ROUND); if (this.score < 8) this.jump('next'); return; }
+    // Fired: the loudest moment there is, in slow motion. Whatever hides the wreck now is not going to: the picture changes in the very frame of the flash.
+    if (this.fire) { this.fire = false; if (this.calm > 0.35) {
+      street.survey(sim.layout, sim, T.x, T.z, 48); this.best = 9; const hid = gap > 2.5 || street.between(W, T, false) > 0.4 || walled(sim, probe, W, T, this.fov.x, S.aspect, 13) > 0.42, now = this.rate(S, this.az.x, this.el.x, 0); this.i = 0; this.choose(S, ROUND);
+      if (this.score < 8 && (hid || this.score < now - 1.1)) { const P = this.place(this.wantAz, this.wantEl, this.wantR, this.a); if ((1 - probe.ray(sim, P.x, P.y, P.z, T.x, T.y, T.z)) * P.distanceTo(T) < 2.5 && street.between(P, T, false) < 0.3) { this.jump('boom'); return; } }
+    } }
     // Lost sight of it: if there is a better place, go there, on foot when the way is free, else by a cut.
     if (this.blind > (this.since < HOLD ? 0.7 : 0.22) && this.calm > CALM) { this.i = 0; this.choose(S, ROUND); if (this.score > 8) return; const P = this.place(this.wantAz, this.wantEl, this.wantR, this.a), clear = (1 - probe.ray(sim, P.x, P.y, P.z, T.x, T.y, T.z)) * P.distanceTo(T); if (clear < gap - 3 && (P.distanceTo(W) > 12 || probe.ray(sim, W.x, W.y, W.z, P.x, P.y, P.z) < 1)) this.jump('blind'); }
   }
@@ -144,7 +149,9 @@ export class Crash {
         const T = this.T, M = this.trail, want = this.radius * (1 - this.i * 0.26); let k = this.trailN - 1; const end = Math.max(0, this.trailN - TRAIL + 1); while (k > end && Math.hypot(M[(k % TRAIL) * 3] - T.x, M[(k % TRAIL) * 3 + 1] - T.y, M[(k % TRAIL) * 3 + 2] - T.z) < want) k--; k = (k % TRAIL) * 3; const x = M[k] - T.x, y = M[k + 1] + 1.6 - T.y, z = M[k + 2] - T.z; az = wrap(Math.atan2(x, z) - this.heading); el = Math.atan2(y, Math.hypot(x, z)); like = -0.2; if (Math.abs(az) > CONE || el < -0.5 || el > 1.1 || Math.hypot(x, z) < 5) az = 9;
       }
       if (az < 9) { const c = this.rate(S, az, el, like); if (c < this.best) { this.best = c; this.bAz = az; this.bEl = el; this.bR = this.got; } }
-      if (++this.i >= ROUND) { this.i = 0; this.score = this.best; if (this.best < 8) { this.wantAz = this.bAz; this.wantEl = this.bEl; this.wantR = this.bR; if (Math.abs(this.wantAz) > 0.1) this.side = Math.sign(this.wantAz); } break; }
+      if (++this.i >= ROUND) {
+        if (this.best >= 8) { const r = this.radius; this.radius = Math.max(25, r); for (const el of [0.8, 1.1]) for (const az of AZ) if (Math.abs(az) < 1) { const c = this.rate(S, az, el, 1.5); if (c < this.best) { this.best = c; this.bAz = az; this.bEl = el; this.bR = this.got; } } this.radius = r; } // nowhere (it has slid in among the houses at the edge of the map): then from above their roofs
+        this.i = 0; this.score = this.best; if (this.best < 8) { this.wantAz = this.bAz; this.wantEl = this.bEl; this.wantR = this.bR; if (Math.abs(this.wantAz) > 0.1) this.side = Math.sign(this.wantAz); } break; }
     }
   }
   /** What is wrong with standing there: 0 = ideal, 9 = impossible. Leaves the usable distance in `got`. */
@@ -181,6 +188,12 @@ export class Crash {
     const { sim, probe } = S, D = this.b.set(0, 0, 0), ev = this.hub.v; for (const b of sim.bodies) {
       if (b.hidden || b.asleep || b.kind === 'rocket') continue; const x = b.pos[0] - E.x, y = b.pos[1] - E.y, z = b.pos[2] - E.z, d2 = x * x + y * y + z * z; if (d2 > 1600) continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, s2 = u * u + v * v + w * w, need = Math.max(b.hx, b.hy) + b.hz * 0.45 + 1.2; if (s2 < 9 && d2 > need * need) continue;
       const t = clamp(-(x * u + y * v + z * w) / Math.max(s2, 1e-3), 0, 0.5), mx = x + u * t, my = y + v * t, mz = z + w * t, m = Math.hypot(mx, my, mz); if (m > need) continue; const k = ((need - m) * (1 - t)) / Math.max(m, 0.3); D.x -= mx * k; D.z -= mz * k; D.y += b.pos[1] < E.y + 0.5 ? (need - m) * (1 - t) : -my * k * 0.3;
+    }
+    if (sim.rocket.live && this.since > 0.9 && !this.far) { // and what hangs between the lens and the wreck for longer than a blink: look past it
+      const T = this.T, X = T.x - E.x, Y = T.y - E.y, Z = T.z - E.z, L2 = X * X + Y * Y + Z * Z; for (const b of sim.bodies) {
+        if (b.hidden || b.kind === 'rocket') continue; const r = (Math.max(b.hx, b.hy) + b.hz) * 0.5; if (r < 0.7) continue; const u = b.vel[0] * rate - ev.x, v = b.vel[1] * rate - ev.y, w = b.vel[2] * rate - ev.z, x = b.pos[0] - E.x + u * 0.15, y = b.pos[1] - E.y + v * 0.15, z = b.pos[2] - E.z + w * 0.15, t = (x * X + y * Y + z * Z) / L2; if (t < 0.08 || t > 0.8) continue;
+        const px = x - X * t, py = y - Y * t, pz = z - Z * t, m = Math.hypot(px, py, pz), need = r + 0.8 + 2.4 * t; if (m >= need) continue; const k = (Math.min(5, (need - m) / (1 - t)) / Math.max(m, 0.4)) * (1 - smooth(Math.hypot(u, v, w), 14, 34)); D.x -= px * k; D.z -= pz * k; D.y -= py * k * (py < 0 ? 0.8 : 0.25);
+      }
     }
     S.street.push(E, 0.75, D); const m = 1.9; if (probe.roof(sim, E.x, E.y, E.z, m) > -Infinity) for (let k = 0; k < 4; k++) { const x = k === 0 ? 1 : k === 1 ? -1 : 0, z = k === 2 ? 1 : k === 3 ? -1 : 0; if (probe.roof(sim, E.x + x * m, E.y, E.z + z * m, 0.3) > -Infinity) { D.x -= x * 1.6; D.z -= z * 1.6; } }
     if (D.length() > 6) D.setLength(6); this.dodge.to(D, 11, dt);

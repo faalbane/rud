@@ -4,11 +4,12 @@
  * from: seconds before (negative) or after the first contact, in seconds of the player. hands: off | up | hunt | new | collect (scripts/measure.ts). The same dive every time: a dry run finds the moment of the hit first.
  */
 import type { InputFrame, SimEvent, SimView, Vec3 } from '../src/types.ts';
+import { encodeReplay, makeReplay } from '../src/sim/replay.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const W = window as any; W.process ??= { argv: [], cpuUsage: () => ({ user: 0, system: 0 }) };
 type Hand = (s: any) => InputFrame;
-export interface Reel { hands?: string; from?: number; n?: number; every?: number; cols?: number; dt?: number; /** Speed of the world on top of its own, 1 = as played. */ rate?: number; /** No display. */ bare?: boolean; /** Replaces the camera. */ eye?: (s: SimView, i: number) => { p: Vec3; at: Vec3; fov: number } | null; seed?: number; burn?: boolean; /** Start at a phase instead ('settled' for the tour). */ phase?: string }
+export interface Reel { hands?: string; from?: number; n?: number; every?: number; cols?: number; dt?: number; /** Speed of the world on top of its own, 1 = as played. */ rate?: number; /** No display. */ bare?: boolean; /** Pixels of the longer side that are really drawn: 960, or as many as a phone has. */ px?: number; /** Replaces the camera. */ eye?: (s: SimView, i: number) => { p: Vec3; at: Vec3; fov: number } | null; seed?: number; burn?: boolean; /** Start at a phase instead ('settled' for the tour). */ phase?: string }
 
 const step = (s: any): number => s.step as number;
 export async function hand(name: string, seed = 5): Promise<Hand> {
@@ -29,7 +30,7 @@ export async function reel(place: number, zone: string | [number, number], o: Re
 export function strip(o: Reel & { hit?: number }): string {
   const R = W.__rud, g = R.game, E = g.engine, n = o.n ?? 24, every = o.every ?? 0.15, cols = o.cols ?? 6, dt = o.dt ?? 1 / 60, K = innerWidth < innerHeight ? 4 : 2, view = E.canvas as HTMLCanvasElement, hud = document.getElementById('hud') as HTMLCanvasElement;
   R.unsheet(); const paper = document.body.appendChild(Object.assign(document.createElement('canvas'), { id: 'sheet' })), w = Math.floor((innerWidth * K) / cols), h = Math.round((w * innerHeight) / innerWidth); paper.width = innerWidth * K; paper.height = h * Math.ceil(n / cols); paper.style.cssText = `position:fixed;left:0;top:0;width:100%;z-index:999`; document.body.style.background = '#000';
-  const x = paper.getContext('2d')!, D = g.director, up = D.update, draw = E.render, log: string[] = [], heard: string[] = []; x.fillStyle = '#000'; x.fillRect(0, 0, paper.width, paper.height); { const k = Math.max(1.3, 960 / Math.max(w, h)); E.setFixed({ w: Math.round(w * k), h: Math.round(h * k) }); } // the shape of the screen: the camera of a phone held upright is another one
+  const x = paper.getContext('2d')!, D = g.director, up = D.update, draw = E.render, log: string[] = [], heard: string[] = []; x.fillStyle = '#000'; x.fillRect(0, 0, paper.width, paper.height); { const k = Math.max(1.3, (o.px ?? 960) / Math.max(w, h)); E.setFixed({ w: Math.round(w * k), h: Math.round(h * k) }); } // the shape of the screen: the camera of a phone held upright is another one
   let i = 0; if (o.eye) D.update = (f: any, ev: readonly SimEvent[]) => { up.call(D, f, ev); const e = o.eye!(f.sim, i), c = E.camera; if (e) { c.position.set(...e.p); c.up.set(0, 1, 0); c.lookAt(...e.at); c.fov = e.fov; c.updateProjectionMatrix(); c.updateMatrixWorld(); D.focus.set(...e.at); } };
   const frame = (d: number) => { const k = o.rate && g.s ? o.rate / g.s.sim.timeScale : 1; g.frame(d * k); for (const e of g.events as SimEvent[]) if (['boom', 'boomReady', 'explosion', 'wave', 'cluster', 'clusterEnd', 'pickup', 'slam', 'impact', 'medal', 'settled'].includes(e.t)) heard.push(e.t === 'explosion' ? e.kind + Math.round(e.radius) : e.t); if (D.cut) heard.push('CUT ' + (D.crash?.why ?? '')); };
   for (; i < n; i++) {
@@ -41,7 +42,7 @@ export function strip(o: Reel & { hit?: number }): string {
     x.getImageData(0, 0, 1, 1); // wait for the card: without one of its own the machine would still be drawing when the picture is taken
     if (heard.length) log.push(`${T.toFixed(2)} ${[...new Set(heard)].join(',')}`); heard.length = 0;
   }
-  E.setFixed(null); D.update = up; return `${g.s?.sim.total} ${log.join(' | ')}`;
+  E.setFixed(null); D.update = up; return `${g.s?.sim.total} ${log.join(' | ')}${g.s ? ` code ${encodeReplay(makeReplay(g.s.sim, 'Reel'))}` : ''}`; // npx tsx scripts/camera.ts --codes <code> flies the very same run
 }
 /** Single hits: a dry run lists the vehicles that get it and how hard; the n-th hardest within `within` seconds is then filmed from 8 m at one sixth of the speed. */
 export async function hits(place: number, zone: string | [number, number], o: Reel & { nth?: number; far?: number; within?: number; type?: string; /** A thing of the street instead of a vehicle: hydrant, lamp, tree. */ prop?: string; lead?: number; side?: number } = {}): Promise<string> {
