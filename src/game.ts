@@ -17,7 +17,7 @@ import { createHud } from './ui/hud.ts';
 import { createInput } from './ui/input.ts';
 import type { GameScreens, ReplayHost } from './ui/screens.ts';
 import { measured, spend, warmSome } from './ui/slam.ts';
-import { audioAssets, createAudio, loadAudioAssets, prepareAudio } from './audio/engine.ts';
+import { audioAssets, createAudio, grave, loadAudioAssets, prepareAudio } from './audio/engine.ts';
 import { outdated, peek, readLink } from './boot/link.ts';
 import { GIVEN_UP, startOver } from './boot/driver.ts';
 import type { Lobby } from './boot/lobby.ts';
@@ -341,7 +341,7 @@ export class Game implements GameHost, ReplayHost {
         const r = this.playable(code); if (!r) throw new Error('This crash is from another timeline (bad replay code).'); if (this.clip) throw new Error('Already rendering a clip.');
         if (this.audio) this.audio.engine.reset(this.audio.ctx.currentTime); await this.audio?.ctx.suspend().catch(() => {});
         const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), sheet = Object.assign(document.createElement('canvas'), { width: w, height: h }), k = Math.min(w, h) / 540, film = await this.edit(r), how = isWebKit() ? PAINT : undefined /* a film is read back frame by frame: Safari paints it better without its graphics process */, ink = sheet.getContext('2d', how)!; ink.setTransform(k, 0, 0, k, 0, 0);
-        if (audio) await loadAudioAssets().catch(() => {}); if (signal?.aborted) { film.dispose(); sound.run(); throw signal.reason as Error; } /* cancelled, and perhaps already on another flight: hands off */ const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
+        if (audio) { const S = film.scout; await loadAudioAssets(S.lunar >= 0 || S.doom >= 0 || grave(S.layout) || S.moments.some((m) => m.kind === 'dock')).catch(() => {}); } if (signal?.aborted) { film.dispose(); sound.run(); throw signal.reason as Error; } /* cancelled, and perhaps already on another flight: hands off */ const engine = audio ? createAudio(audio) : null; engine?.output.connect(audio!.destination); engine?.reset(0);
         this.clip = { s: session(createSim(r.start), name, r.frames, code, false), film, canvas, ctx: canvas.getContext('2d', how)!, sheet, ink, hud: createHud(), audio: engine, dir: new Director(this.engine.camera), k, keep: { s: this.s, state: this.state } };
         this.state = 'clip'; this.stage.work.pace = 'blank'; /* no frames now, and what is still to be built must not wait for them */ this.engine.eager = this.engine.build.impatient = true; this.engine.setFixed({ w, h }); await Promise.race([this.stage.finish(this.placeOf(r)), ...(signal ? [new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason as Error), { once: true }))] : [])]); this.stage.reset(); this.clip.dir.reset('chase'); this.clip.dir.film = film; this.time = 0; return film.seconds;
       },
