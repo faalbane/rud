@@ -11,7 +11,7 @@ export function fingerprint(L: PlaceLayout): string {
   eat(L.structures); eat(L.vehicles); eat(L.props); eat(L.pickups); eat(L.airborne); eat(L.visitors); eat(L.tunnels); eat(L.land); eat(L.blocks); eat([L.donut, L.base, L.biped]); return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
 }
 if (process.argv[1]?.endsWith('fingerprint.ts')) {
-  const { layoutOf, PLACES } = await import('../src/sim/places/index.ts'), file = new URL('../tests/places.json', import.meta.url), old = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>, want = process.argv.slice(2).filter((s) => !s.startsWith('-'));
-  for (const p of PLACES) { const f = fingerprint(layoutOf(p.n)); console.log(p.id, f, old[p.id] === f ? 'as released' : old[p.id] ? 'CHANGED' : 'new'); if (process.argv.includes('--write') && (!want.length || want.includes(p.id))) old[p.id] = f; }
+  const { layoutOf, NOWHERES, PLACES } = await import('../src/sim/places/index.ts'), file = new URL('../tests/places.json', import.meta.url), old = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>, want = process.argv.slice(2).filter((s) => !s.startsWith('-'));
+  for (const p of [...PLACES, ...NOWHERES]) { const f = fingerprint(layoutOf(p.n)); console.log(p.id, f, old[p.id] === f ? 'as released' : old[p.id] ? 'CHANGED' : 'new'); if (process.argv.includes('--write') && (!want.length || want.includes(p.id))) old[p.id] = f; }
   if (process.argv.includes('--write')) writeFileSync(file, JSON.stringify(old, null, 1) + '\n');
 }

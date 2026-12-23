@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { SIM_DT } from '../../config.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { GROW } from '../land/grow.ts';
 import { groundY } from '../land/height.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
@@ -19,7 +20,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
   const store = await loadStore(renderer), texture = (d: Float32Array<ArrayBuffer>, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(d, 1024, h, THREE.RGBAFormat, THREE.FloatType); t.internalFormat = 'RGBA32F'; t.needsUpdate = true; return t; };
   const still = new Float32Array(ROWS * 4096), moving = new Float32Array(1024 * 2 * 4), tObj = texture(still, ROWS), tDyn = texture(moving, 2), v4 = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
   if (FALLEN + ODD > 512 || DYN + 512 > 65536) throw new Error('street: too many moving things');
-  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
+  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, ...GROW, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
   const draw = new Draw(store, renderer, materials(U), { lod, eye, pixel }), walls = new Walls(); let place: PlaceLayout | null = null, P: Plan | null = null, field: Field | null = null;
   const loose = new Loose(store, moving, draw.movers, 0, walls, (x, z) => (place ? groundY(place, x, z) : 0)), odd = new Odd(store, moving, draw.movers, FALLEN);
   // ── what is standing near a point: extras by squares of 8 m

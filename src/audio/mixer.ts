@@ -6,8 +6,9 @@ export type Bus = 'near' | 'mid' | 'far' | 'hero' | 'ui';
 export class Knob {
   private last = NaN;
   constructor(readonly p: AudioParam, private tau = 0.04) {}
-  to(v: number, now: number, tau = this.tau): void { if (Math.abs(v - this.last) <= Math.abs(this.last) * 0.015 && (v !== 0 || this.last === 0)) return; this.last = v; this.p.setTargetAtTime(v, now, tau); }
-  jump(v: number, now: number): void { this.last = v; this.p.cancelScheduledValues(now); this.p.setValueAtTime(v, now); }
+  /** A number that is none is not passed on: a browser would stop the frame for it, and a sound is never worth a frame. */
+  to(v: number, now: number, tau = this.tau): void { if (!Number.isFinite(v)) return; if (Math.abs(v - this.last) <= Math.abs(this.last) * 0.015 && (v !== 0 || this.last === 0)) return; this.last = v; this.p.setTargetAtTime(v, now, tau); }
+  jump(v: number, now: number): void { if (!Number.isFinite(v)) return; this.last = v; this.p.cancelScheduledValues(now); this.p.setValueAtTime(v, now); }
 }
 
 const CEILING = 0.88;

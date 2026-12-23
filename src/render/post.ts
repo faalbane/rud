@@ -95,13 +95,14 @@ const SSR_FRAG = HEAD + DEPTH + `uniform vec3 cameraPosition;\n` + LIGHT_GLSL + 
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 uniform float uTime;
-void main() {
-  oColor = vec4(0.0); vec4 s4 = vec4(textureOffset(tScene, vUv, ivec2(0)).a, textureOffset(tScene, vUv, ivec2(1, 0)).a, textureOffset(tScene, vUv, ivec2(0, 1)).a, textureOffset(tScene, vUv, ivec2(1, 1)).a);
-  float wet = (1.0 - dot(s4, vec4(0.25))) * uWet; if (wet < 0.02) return; float z = sceneZ(vUv); if (z > 700.0) return;
-  vec3 p = viewPos(vUv, z), w = (uCamWorld * vec4(p, 1.0)).xyz; bool water = w.y < -1.5; float rough = water ? 0.03 : mix(0.06, 0.004, wet);
+void main() { // rgb: what the mirror shows there. a: how bright the picture already has it, from the cube maps; that much is taken away before
+  oColor = vec4(0.0); vec4 s4 = vec4(textureOffset(tScene, vUv, ivec2(-6)).a, textureOffset(tScene, vUv, ivec2(6, -6)).a, textureOffset(tScene, vUv, ivec2(-6, 6)).a, textureOffset(tScene, vUv, ivec2(6)).a);
+  float wet = 1.0 - textureLod(tScene, vUv, 0.0).a; if (wet < 0.1) wet = 1.0 - min(min(s4.x, s4.y), min(s4.z, s4.w)); if (wet < 0.1) return; // a little further than the puddle goes: its edge is cut out at full size, in the last pass
+  float z = sceneZ(vUv); if (z > 700.0) return;
+  vec3 p = viewPos(vUv, z), w = (uCamWorld * vec4(p, 1.0)).xyz; bool water = w.y < -1.5; float rough = water ? 0.2 : mix(0.30, 0.025, smoothstep(0.4, 0.9, wet)), spread = water ? 0.03 : mix(0.06, 0.004, wet);
   vec2 j = vec2(ign(gl_FragCoord.xy), ign(gl_FragCoord.yx + 17.0)) - 0.5; if (water) j += vec2(vn(w.xz * 0.35 + uTime * 0.6), vn(w.zx * 0.35 - uTime * 0.5)) - 0.5;
-  vec3 n = normalize(vec3(j.x * rough, 1.0, j.y * rough)), v = normalize(w - uCamWorld[3].xyz), r = reflect(v, n); r.y = abs(r.y);
-  float F = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+  vec3 n = normalize(vec3(j.x * spread, 1.0, j.y * spread)), v = normalize(w - uCamWorld[3].xyz), r = reflect(v, n); r.y = abs(r.y);
+  float nv = max(dot(-v, n), 1e-3); vec2 ab = rudBrdf(rough, nv); float F = water ? 0.02 + 0.57 * pow(1.0 - nv, 3.8) : 0.04 * ab.x + ab.y; // the same as in the shaders of street and water
   vec3 rv = mat3(uView) * r, o = p + rv * (0.15 + z * 0.004); float st = 0.35 + z * 0.012, t = st * ign(gl_FragCoord.xy + 5.0), pt = 0.0; vec2 uv = vUv; bool hit = false;
   for (int i = 0; i < 24; i++) {
     vec3 q = o + rv * t; if (q.z > -0.5) break;
@@ -109,9 +110,9 @@ void main() {
     float dz = -q.z - sceneZ(uv); if (dz > 0.0 && dz < st * 2.5 + 1.0) { hit = true; break; } pt = t; st *= 1.2; t += st;
   }
   if (hit) { float a = pt, b = t; for (int i = 0; i < 4; i++) { float m = (a + b) * 0.5; vec3 q = o + rv * m; vec2 u = q.xy / (-q.z * uProj.xy) * 0.5 + 0.5; if (-q.z > sceneZ(u)) { b = m; uv = u; } else a = m; } }
-  vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv); vec4 fx = textureLod(tFx, clamp(uv, 0.0, 1.0), 0.0); float k = wet * F * e.x * e.y * (1.0 - smoothstep(450.0, 700.0, z));
-  vec3 old = rudReflect(w, r, 0.08), c = fx.rgb + (hit ? rudDecode(textureLod(tScene, uv, 0.0).rgb) : old) * (1.0 - fx.a); c /= 1.0 + luma(c) * 0.12; // a flash in a puddle is a glint, not a second sun
-  oColor = vec4((c - old) * k, 0.0);
+  vec2 e = smoothstep(vec2(0.0), vec2(0.09), uv) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - uv); vec4 fx = textureLod(tFx, clamp(uv, 0.0, 1.0), 0.0); float k = uWet * F * e.x * e.y * (1.0 - smoothstep(450.0, 700.0, z)) * exp(-uAir.x * z);
+  vec3 old = rudReflect(w, r, rough), c = fx.rgb + (hit ? rudDecode(textureLod(tScene, uv, 0.0).rgb) : old) * (1.0 - fx.a); c /= 1.0 + max(luma(c) - 2.0, 0.0) * 0.12; // a flash in a puddle is a glint, not a second sun
+  oColor = vec4(c, luma(old)) * k;
 }`;
 
 /** One program for everything that is only a handful of reads and an average. */
@@ -161,12 +162,16 @@ void main() {
   zs = vec4(sceneZ(b), sceneZ(b + vec2(t.x, 0.0)), sceneZ(b + vec2(0.0, t.y)), sceneZ(b + t));
 #endif
   vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y) / (0.02 + abs(zs - z) / (z * 0.04 + 0.25)); w /= dot(w, vec4(1.0));
-#ifdef AO
-  c *= mix(dot(w, vec4(a0.r, a1.r, a2.r, a3.r)), 1.0, smoothstep(2.4, 5.0, luma(c))); // lamps and flames light themselves
-#endif
 #define UP(s) (textureLod(s, b, 0.0) * w.x + textureLod(s, b + vec2(t.x, 0.0), 0.0) * w.y + textureLod(s, b + vec2(0.0, t.y), 0.0) * w.z + textureLod(s, b + t, 0.0) * w.w)
+  float l0 = luma(c);
 #ifdef SSR
-  c = max(c + UP(tSsr).rgb, 0.0);
+  vec4 glass = UP(tSsr) * (1.0 - textureLod(tScene, uv + 0.5 / uSize, 0.0).a); c *= 1.0 - min(glass.a / max(l0, 1e-3), 0.8); // darker as a whole, so that no colour can be left over
+#endif
+#ifdef AO
+  c *= mix(dot(w, vec4(a0.r, a1.r, a2.r, a3.r)), 1.0, smoothstep(2.4, 5.0, l0)); // lamps and flames light themselves
+#endif
+#ifdef SSR
+  c += glass.rgb;
 #endif
 #ifdef FX_FULL
   vec4 fx = textureLod(tFx, uv, 0.0);

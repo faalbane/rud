@@ -75,9 +75,8 @@ function* sunlit(shape: Uint8Array, sun: THREE.Vector3, grow: number, out: Uint1
 
 export async function createSky(): Promise<PlaceModule> {
   const volume = (n: number, f: number, data: Uint8Array | Uint16Array): THREE.Data3DTexture => { const t = new THREE.Data3DTexture(data, n, n, f); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-  const px = await pixels(), cut = (n: number, f: number, x0: number, y0: number): Uint8Array => { const o = new Uint8Array(n * n * f); for (let k = 0; k < f; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o[(k * n + j) * n + i] = px[((y0 + Math.floor(k / 8) * n + j) * 1024 + x0 + (k % 8) * n + i) * 4]; return o; };
-  const shape = cut(128, 32, 0, 0), tile = volume(128, 32, shape), fine = volume(32, 32, cut(32, 32, 512, 512)); fine.wrapR = THREE.RepeatWrapping;
-  const high = (() => { const o = new Uint8Array(512 * 512); for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) o[j * 512 + i] = px[((512 + j) * 1024 + i) * 4]; const t = new THREE.DataTexture(o, 512, 512, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; })();
+  const { shape, small, cirrus } = await pictures(), tile = volume(128, 32, shape), fine = volume(32, 32, small); fine.wrapR = THREE.RepeatWrapping;
+  const high = new THREE.DataTexture(cirrus, 512, 512, THREE.RedFormat); high.wrapS = high.wrapT = THREE.RepeatWrapping; high.minFilter = THREE.LinearMipmapLinearFilter; high.magFilter = THREE.LinearFilter; high.generateMipmaps = true; high.needsUpdate = true;
   const shade = new Uint16Array(128 * 128 * FLOORS), lit = volume(128, FLOORS, shade); lit.type = THREE.HalfFloatType;
   const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), u = <T>(value: T) => ({ value }), uGround = u(new THREE.Vector3());
   const part = (n: number, layer: number, order: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> => {
@@ -113,4 +112,15 @@ export async function createSky(): Promise<PlaceModule> {
   };
 }
 
-async function pixels(): Promise<Uint8ClampedArray> { const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), c = new OffscreenCanvas(1024, 1024), g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); b.close(); return g.getImageData(0, 0, 1024, 1024).data; }
+/** All three from one picture: 32 floors of cumulus in four rows of eight, below them the cirrus and 32 small floors of fine noise. Taken apart strip by strip with a breath in between, because somebody may be flying meanwhile. */
+async function pictures(): Promise<{ shape: Uint8Array<ArrayBuffer>; small: Uint8Array<ArrayBuffer>; cirrus: Uint8Array<ArrayBuffer> }> {
+  const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' }), g = new OffscreenCanvas(1024, 128).getContext('2d', { willReadFrequently: true })!, shape = new Uint8Array(128 * 128 * 32), small = new Uint8Array(32 ** 3), cirrus = new Uint8Array(512 * 512);
+  for (let s = 0; s < 8; s++) {
+    await new Promise((go) => { setTimeout(go); }); g.drawImage(b, 0, -128 * s); const p = g.getImageData(0, 0, 1024, 128).data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 1024; x++) {
+      const v = p[(y * 1024 + x) * 4];
+      if (s < 4) shape[((s * 8 + (x >> 7)) * 128 + y) * 128 + (x & 127)] = v; else if (x < 512) cirrus[((s - 4) * 128 + y) * 512 + x] = v; else if (s === 4 && x < 768) small[(((y >> 5) * 8 + ((x - 512) >> 5)) * 32 + (y & 31)) * 32 + (x & 31)] = v;
+    }
+  }
+  b.close(); return { shape, small, cirrus };
+}
