@@ -81,7 +81,7 @@ export class Maps {
     for (let i = 0; i < 3; i++) if (c[i].of !== n) { c[i].goal = 0; c[i].next = n; void this.window(c[i], n, rows.find((q) => q.km === c[i].km)); } else { c[i].goal = 1; c[i].next = n; }
   }
   private async window(c: Close, n: number, row: Row | undefined): Promise<void> {
-    if (!row) return; const still = () => c.next === n, made = make({ w: c.sheet.w, h: c.sheet.h, channels: 4, parts: [{ url: `${row.file}-day.webp`, to: 'rgb' }, { url: `${row.file}-coast.webp`, to: 'a' }] });
+    if (!row) return; const still = () => c.next === n, twin = row !== HOME && c.sheet.w < 2048 ? '-s' : '', made = make({ w: c.sheet.w, h: c.sheet.h, channels: 4, parts: [{ url: `${row.file}-day${twin}.webp`, to: 'rgb' }, { url: `${row.file}-coast${twin}.webp`, to: 'a' }] }); // tools/webp/half.py
     while (c.on > 0 && still()) await new Promise((ok) => setTimeout(ok, 60)); const m = await made; if (!still()) return; if (m.error) { console.warn(`[space3] ${m.error}`); return; } // gone from the picture before the new one is written over it
     const [w, s, e, nn] = row.box, D = 180 / Math.PI; c.of = 0; // opened by update() itself: a page that is being hurried along by a test does not come back here in time
     this.put(c.sheet, m, () => { if (!still()) return; c.map.set(D / (e - w), -w / (e - w), -D / (nn - s), nn / (nn - s)); c.of = n; c.goal = 1; });
