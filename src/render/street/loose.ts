@@ -53,17 +53,18 @@ export class Loose {
     B.vy -= G * h; const dr = Math.exp(-B.drag * h), q = B.q; B.vx *= dr; B.vz *= dr; B.vy *= dr; const wd = Math.exp(-(0.15 + B.drag) * h); B.wx *= wd; B.wy *= wd; B.wz *= wd;
     const ox = B.x, oz = B.z; B.x += B.vx * h; B.y += B.vy * h; B.z += B.vz * h; if (this.walls.high(B.x, B.z) > B.y - B.hy * 0.5) { if (this.walls.high(B.x, oz) > B.y) { B.vx *= -0.35; B.x = ox; } if (this.walls.high(ox, B.z) > B.y) { B.vz *= -0.35; B.z = oz; } B.wy += (B.vx - B.vz) * 0.05; }
     const nx = q[0] + 0.5 * h * (B.wx * q[3] + B.wy * q[2] - B.wz * q[1]), ny = q[1] + 0.5 * h * (B.wy * q[3] + B.wz * q[0] - B.wx * q[2]), nz = q[2] + 0.5 * h * (B.wz * q[3] + B.wx * q[1] - B.wy * q[0]), nw = q[3] - 0.5 * h * (B.wx * q[0] + B.wy * q[1] + B.wz * q[2]), l = 1 / Math.hypot(nx, ny, nz, nw); q[0] = nx * l; q[1] = ny * l; q[2] = nz * l; q[3] = nw * l;
-    const floor = this.floorAt(B.x, B.z); let deep = 0, touch = 0;
+    const floor = this.floorAt(B.x, B.z); let deep = 0, touch = 0, upright = false;
     if (B.y - floor < B.r) { // eight corners against the ground: the box's three half axes, turned, plus or minus each
       const { hx, hy, hz } = B, ix = 3 / (hy * hy + hz * hz + 0.01), iy = 3 / (hx * hx + hz * hz + 0.01), iz = 3 / (hx * hx + hy * hy + 0.01); turn(q, hx, 0, 0, X); turn(q, 0, hy, 0, Y); turn(q, 0, 0, hz, Z);
-      for (let c = 0; c < 8; c++) {
-        const s0 = c & 1 ? 1 : -1, s1 = c & 2 ? 1 : -1, s2 = c & 4 ? 1 : -1, ry = s0 * X[1] + s1 * Y[1] + s2 * Z[1], y = B.y + ry - floor; if (y > 0) continue; const rx = s0 * X[0] + s1 * Y[0] + s2 * Z[0], rz = s0 * X[2] + s1 * Y[2] + s2 * Z[2]; touch++; deep = Math.max(deep, -y); const ux = B.vx + B.wy * rz - B.wz * ry, uy = B.vy + B.wz * rx - B.wx * rz, uz = B.vz + B.wx * ry - B.wy * rx; if (uy > 0) continue;
+      const tree = B.soft > 0, up = Y[1] / hy, tall = tree && Math.abs(up) > 0.5; for (let c = 0; c < (tree ? 10 : 8); c++) { // a tree is a stick with two rings of branches: it can neither stand on its head nor stay upright
+        const ring = c & 2 ? 0.55 : 0.8, k0 = !tree ? 1 : c > 7 ? 0 : ring, s0 = c & 1 ? k0 : -k0, s1 = !tree ? (c & 2 ? 1 : -1) : c > 7 ? (c & 1 ? 1 : -1) : c & 2 ? 0.6 : 0.1, s2 = c & 4 ? k0 : -k0, ry = s0 * X[1] + s1 * Y[1] + s2 * Z[1], y = B.y + ry - floor; if (y > 0) continue; const rx = s0 * X[0] + s1 * Y[0] + s2 * Z[0], rz = s0 * X[2] + s1 * Y[2] + s2 * Z[2]; touch++; deep = Math.max(deep, -y); const ux = B.vx + B.wy * rz - B.wz * ry, uy = B.vy + B.wz * rx - B.wx * rz, uz = B.vz + B.wx * ry - B.wy * rx; if (uy > 0) continue;
         // push along +Y: r x n = (-rz, 0, rx), through the inertia of the box
         inv(q, ix, iy, iz, -rz, 0, rx, V); const k = 1 + (V[2] * rx - V[0] * rz), e = B.soft ? 0.05 : uy < -1.2 ? 0.34 : 0, j = (-(1 + e) * uy) / k; B.vy += j; B.wx += V[0] * j; B.wy += V[1] * j; B.wz += V[2] * j;
         const ut = Math.hypot(ux, uz); if (ut > 1e-3) { const tx = ux / ut, tz = uz / ut, ax = ry * tz, ay = rz * tx - rx * tz, az = -ry * tx; inv(q, ix, iy, iz, ax, ay, az, V); const kt = 1 + (V[0] * ax + V[1] * ay + V[2] * az), f = Math.min(0.55 * j, ut / kt); B.vx -= tx * f; B.vz -= tz * f; B.wx -= V[0] * f; B.wy -= V[1] * f; B.wz -= V[2] * f; }
       }
+      if (tall) { const l = Math.hypot(Y[0], Y[2]), a = l > 0.02 ? Y[0] / l : 1, b = l > 0.02 ? Y[2] / l : 0, k = 3 * h * Math.sign(up); B.wx += b * k; B.wz -= a * k; B.still = 0; upright = true; }
     }
-    if (deep > 0) B.y += deep * 0.5; const e = B.vx * B.vx + B.vy * B.vy + B.vz * B.vz + (B.wx * B.wx + B.wy * B.wy + B.wz * B.wz) * 0.2; if (touch && e < 0.12) B.still += h; else B.still = 0; if (touch > 1) { const s = Math.exp(-1.6 * h); B.wx *= s; B.wy *= s; B.wz *= s; }
+    if (deep > 0) B.y += deep * 0.5; const e = B.vx * B.vx + B.vy * B.vy + B.vz * B.vz + (B.wx * B.wx + B.wy * B.wy + B.wz * B.wz) * 0.2; if (touch && e < 0.12 && !upright) B.still += h; else B.still = 0; if (touch > 1) { const s = Math.exp(-1.6 * h); B.wx *= s; B.wy *= s; B.wz *= s; }
   }
   reset(): void { for (const b of this.bodies) b.on = false; for (let i = 0; i < BODIES + STUMPS + SWARMS + JETS; i++) this.movers[this.first + i].on = false; this.nextStump = this.nextSwarm = this.nextJet = 0; this.acc = 0; }
 }
