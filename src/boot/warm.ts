@@ -93,15 +93,11 @@ export class Backlog {
 export type Drawable = THREE.Mesh & { count?: number };
 /** One program: whose it is, when it was asked for, when the driver had compiled it, when it was drawn first and how long that took (ms, page clock). */
 export interface Built { name: string; of: string; asked: number; linked: number; drawn: number; cost: number }
-interface Program { name: string; type: string; isReady(): boolean }
-/** Parts of the engine that are nobody else's business. */
-interface Inside { shadows: { depthOf(m: Drawable, of: THREE.Material): THREE.Material }; chain: { rt10(w: number, h: number): THREE.WebGLRenderTarget } }
-const NOWHERE = new THREE.Scene(), SCREEN = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+interface Program { name: string; type: string; program: WebGLProgram; isReady(): boolean }
 
 export class Warmer {
   readonly built: Built[] = [];
   private sent = new WeakMap<THREE.Texture, number>(); private seen = new Set<string>(); private asked = new Map<Program, Built>(); private open: Built[] = [];
-  private ten: THREE.WebGLRenderTarget | null = null; private pit: WebGLFramebuffer | null = null; private readonly sun = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   /** off: everything is compiled and drawn when it is first seen. For screenshots, which see little and do not mind a hitch. */
   constructor(private E: Engine, private work: Backlog, private off = false) { work.onDry = (now) => { for (const b of this.open) b.cost = Math.round((now - b.drawn) * 10) / 10; this.open.length = 0; }; }
@@ -116,25 +112,19 @@ export class Warmer {
     if (this.off) return; shareLight(o); const list = drawables(o);
     for (const x of new Set(list.flatMap((m) => this.pictures(m)))) if (this.sent.get(x) !== x.version && x.version) { yield 'card'; this.sent.set(x, x.version); this.E.renderer.initTexture(x); }
     for (const m of list) { this.compile(m, of); yield; }
-    yield* this.linked(list.flatMap((m) => [...materials(m), ...this.depths(m)]));
-    for (const m of list) {
-      const k = this.key(m, materials(m)), d = this.depths(m), kd = d.length ? `sun ${this.key(m, d)}` : '';
-      if (!this.seen.has(k)) { this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
-      if (kd && !this.seen.has(kd)) { this.seen.add(kd); yield 'program'; this.first(() => this.shade(m), of, d); }
-    }
+    yield* this.linked(list.flatMap(materials));
+    for (const m of list) { const k = this.key(m); if (this.seen.has(k)) continue; this.seen.add(k); yield 'program'; this.first(() => this.dab(m), of, materials(m)); }
     // Lots of numbers in few deliveries. What has not changed since is not sent again.
     for (let i = 0; i < list.length; ) { const some: Drawable[] = []; for (let bytes = 0; i < list.length && (bytes < 3e6 || !some.length); i++) { some.push(list[i]); bytes += weight(list[i]); } yield 'card'; this.unload(some); }
   }
 
-  /** The lens, the mirrors, the light of the streets: programs that hang on no mesh. What draws straight onto the page is only compiled, its first draw is the first picture. */
-  *lenses(mats: readonly THREE.Material[]): Work {
-    if (this.off) return; const quads = mats.map((x) => new THREE.Mesh(SCREEN, x) as Drawable); for (const q of quads) { this.compile(q, 'light'); yield; }
-    yield* this.linked(mats);
-    for (const q of quads) { const x = q.material as THREE.Material, k = `lens ${x.uuid}`; if (this.seen.has(k) || PAGE.test(x.name)) continue; this.seen.add(k); yield 'program'; this.first(() => this.pass(q, TEN.test(x.name) ? this.rt10 : this.E.twins.fx), 'light', [x]); }
+  /** Work of the same kind that somebody else does himself (light and lens, shadows), written down like our own. */
+  *watch(work: Work, of: string): Work {
+    if (this.off) return; for (let heavy = false; ;) { const had = new Set(this.programs), t = performance.now(); let r!: IteratorResult<Step, void>; if (heavy) this.first(() => { r = work.next(); }, of); else r = work.next(); for (const p of this.programs) if (!had.has(p)) this.write(p, of, t); if (r.done) return; heavy = r.value === 'program'; yield r.value; }
   }
 
   /** What was true of the old targets is not true of the new ones. */
-  forget(): void { this.seen.clear(); this.ten?.dispose(); this.ten = null; }
+  forget(): void { this.seen.clear(); }
 
   /** The driver has finished all of these. Asking about one is free; using one that is not finished stops the page. */
   private *linked(mats: readonly THREE.Material[]): Work {
@@ -146,28 +136,22 @@ export class Warmer {
   }
   private program(m: THREE.Material): Program | undefined { return (this.E.renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: Program } }).get(m).currentProgram; }
   private write(p: Program, of: string, t: number): Built { let b = this.asked.get(p); if (!b) this.asked.set(p, (b = { name: p.name || p.type, of, asked: t, linked: 0, drawn: 0, cost: 0 })); return b; }
+  private get programs(): Program[] { return this.E.renderer.info.programs as unknown as Program[]; }
   /** Draws with programs that may never have been used, and writes down when that was. */
-  private first(draw: () => void, of: string, mats: readonly THREE.Material[]): void {
-    const t = performance.now(); draw(); for (const m of mats) { const p = this.program(m); if (!p) continue; const b = this.write(p, of, t); if (b.drawn) continue; b.drawn = t; b.linked ||= t; this.built.push(b); this.open.push(b); }
+  private first(draw: () => void, of: string, mats: readonly THREE.Material[] = []): void {
+    const t = performance.now(), gl = this.E.renderer.getContext(); draw(); const now = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null, last = this.programs.find((p) => p.program === now);
+    for (const p of new Set([...mats.map((m) => this.program(m)), last])) { if (!p) continue; const b = this.write(p, of, t); if (b.drawn) continue; b.drawn = t; b.linked ||= t; this.built.push(b); this.open.push(b); }
   }
   /** Same pipeline, same key: program, what it draws into, and the shape of the numbers it is fed. */
-  private key(m: Drawable, mats: readonly THREE.Material[]): string {
+  private key(m: Drawable): string {
     const G = m.geometry.attributes, a = Object.keys(G).sort().map((k) => { const x = G[k] as THREE.BufferAttribute; return `${k}${x.itemSize}${x.normalized ? 'n' : ''}${(x.array ?? (x as unknown as THREE.InterleavedBufferAttribute).data?.array)?.constructor.name}`; }).join();
-    return `${mats.map((x) => x.uuid).join()}|${m.layers.mask & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
+    return `${materials(m).map((x) => x.uuid).join()}|${m.layers.mask & 3}|${m.type}|${!!(m as unknown as THREE.InstancedMesh).instanceColor}|${a}`;
   }
 
   private compile(m: Drawable, of: string): void {
-    const { renderer: r, scene, camera } = this.E, T = this.E.twins, before = new Set(r.info.programs as unknown as Program[]), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask, lone = m.geometry === SCREEN;
-    const root = top(m), guest = root !== scene && !lone; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
-    if (m.layers.mask & 1 && !lone) materials(m).forEach(encodeOutput); r.setRenderTarget(T.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
-    try { r.compile(alias(m), camera, lone ? NOWHERE : scene); for (const d of this.depths(m)) r.compile(alias(m, d), camera, NOWHERE); } // the sun's own pass knows no lights and no fog
-    finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
-    for (const p of r.info.programs as unknown as Program[]) if (!before.has(p)) this.write(p, of, t);
-  }
-  /** What this mesh looks like to the sun; empty = it throws no shadow. */
-  private depths(m: Drawable): THREE.Material[] {
-    if (!m.castShadow || !(m.layers.mask & 1) || !this.E.renderer.shadowMap.enabled || !this.E.quality.shadow) return [];
-    return m.customDepthMaterial ? [m.customDepthMaterial] : materials(m).map((x) => (this.E as unknown as Inside).shadows.depthOf(m, x));
+    const { renderer: r, scene, camera } = this.E, had = new Set(this.programs), t = performance.now(), was = r.getRenderTarget(), layers = camera.layers.mask, root = top(m), guest = root !== scene; if (guest) { scene.add(root); root.updateMatrixWorld(); } // lit like the rest
+    if (m.layers.mask & 1) materials(m).forEach(encodeOutput); r.setRenderTarget(this.E.twins.hdr); camera.layers.set(0); camera.layers.enable(LAYER_FX);
+    try { r.compile(alias(m), camera, scene); } finally { if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; } for (const p of this.programs) if (!had.has(p)) this.write(p, of, t);
   }
 
   /** Textures of a mesh, except those that are rendered here. Our surfaces hang theirs into a stock shader at compile time: three keeps the finished list. */
@@ -186,14 +170,6 @@ export class Warmer {
     some(m, put); for (const x of materials(m)) put(x, 'visible', true); const was = r.getRenderTarget(), layers = camera.layers.mask;
     try { r.setRenderTarget(fx ? T.fx : T.hdr); camera.layers.set(fx ? LAYER_FX : 0); r.render(scene, camera); } finally { for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
-  /** The same for the sun, into a shadow map of 4 x 4. */
-  private shade(m: Drawable): void {
-    const S = this.E.shadows, undo: (() => void)[] = []; if (!this.pit) { const d = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.pit = S.frameFor(d); } some(m, putter(undo)); m.updateWorldMatrix(true, false);
-    try { S.run(() => S.draw(this.sun, this.pit!, 4, 0, [m]), [m]); } finally { for (const u of undo) u(); }
-  }
-  private pass(q: Drawable, to: THREE.WebGLRenderTarget): void { const r = this.E.renderer, was = r.getRenderTarget(); q.frustumCulled = false; r.setRenderTarget(to); r.render(q, this.sun); r.setRenderTarget(was); }
-  private get rt10(): THREE.WebGLRenderTarget { return (this.ten ??= (this.E as unknown as Inside).chain.rt10(4, 4)); }
-
   /** three sends the buffers of whatever is in sight before it looks at the material, and draws nothing if that is invisible. */
   private unload(list: readonly Drawable[]): void {
     const { renderer: r, scene, camera } = this.E, root = top(list[0]), guest = root !== scene; if (guest) scene.add(root);
@@ -205,9 +181,6 @@ export class Warmer {
     try { r.setRenderTarget(this.E.twins.hdr); r.render(scene, camera); } finally { for (let i = undo.length - 1; i >= 0; i--) undo[i](); if (guest) scene.remove(root); r.setRenderTarget(was); camera.layers.mask = layers; }
   }
 }
-/** Passes of the lens that end on the page itself, and those that end in ten bits per channel (post.ts). */
-const PAGE = /^post:(exact|enlarge)$/, TEN = /^post:(final|lens)$/;
-
 type Put = <K extends string, V>(x: Record<K, V>, k: K, v: V) => void;
 const putter = (undo: (() => void)[]): Put => (x, k, v) => { const was = x[k]; if (was !== v) { x[k] = v; undo.push(() => { x[k] = was; }); } };
 /** At least one of it, wherever it is. */
@@ -217,5 +190,5 @@ const top = (o: THREE.Object3D): THREE.Object3D => { while (o.parent) o = o.pare
 const drawables = (o: THREE.Object3D): Drawable[] => { const out: Drawable[] = []; o.traverse((x) => { if (isDrawable(x) && x.material) out.push(x); }); return out; };
 const materials = (m: Drawable): THREE.Material[] => [m.material].flat();
 const weight = (m: Drawable): number => { let n = m.geometry.index?.array.byteLength ?? 0; for (const a of Object.values(m.geometry.attributes)) n += (a as THREE.BufferAttribute).array?.byteLength ?? 0; return n + ((m as unknown as THREE.InstancedMesh).instanceMatrix?.array.byteLength ?? 0); };
-/** The same mesh without its children, optionally in another material. */
-const alias = (m: Drawable, material: THREE.Material | THREE.Material[] = m.material): Drawable => Object.create(m, { children: { value: [] }, material: { value: material } }) as Drawable;
+/** The same mesh without its children. */
+const alias = (m: Drawable): Drawable => Object.create(m, { children: { value: [] } }) as Drawable;

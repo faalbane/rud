@@ -6,7 +6,7 @@
  *   prepare(n)  fill the city with this place while nobody sees it; the newest call wins
  *   ready       number of the place that is complete, -1 while there is none; finish(n) waits for it (films are cut after the fact, they can)
  *
- * A module is found by itself as soon as its file exists (SLOTS). Its life: made (its own files, its materials on meshes) -> programs handed to the
+ * The life of a module (SLOTS): made (its own files, its materials on meshes) -> programs handed to the
  * driver -> filled with a place -> pictures up, every program drawn once out of sight -> shown. So whatever is shown has nothing left that could hold up a frame.
  */
 import * as THREE from 'three';
@@ -44,8 +44,6 @@ const SLOTS: Record<Slot, readonly [file: string, factory: string, rank: number,
   land: ['./land/index.ts', 'createLand', 3, true, true], sky: ['./sky/index.ts', 'createSky', 4, true, true], buildings: ['./build/index.ts', 'createBuildings', 5, true, true], cars: ['./cars/index.ts', 'createCars', 6, true, true], streetside: ['./street/index.ts', 'createStreetside', 7, true, true],
 };
 const LENS = 1, DUSK = 9, EXTRA = 20;
-/** What the lens needs for a picture without a town in it. */
-const FIRST = /^(post:(small|final|exact|enlarge|ao)|mirrors)$/;
 /** Docking happens in orbit, whatever the simulation calls it. */
 const worldOf = (s: SimView): World => (s.phase === 'docking' ? 'orbit' : s.world);
 /** One dropped file must not cost the Moon. */
@@ -60,26 +58,23 @@ export class Stage {
 
   /** off = compile and draw everything when it is first seen (still pictures for tests). only = leave out all other modules (tests). */
   constructor(canvas: HTMLCanvasElement, tier: QualityTier, off = false, private only: readonly string[] | null = null) {
-    const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off); this.work.left = () => this.warm.pending; E.eager = off;
+    const E = (this.engine = new Engine(canvas, tier)); this.work = new Backlog(E.renderer.getContext() as WebGL2RenderingContext); this.warm = new Warmer(E, this.work, off); this.work.left = () => this.warm.pending; E.eager = E.build.impatient = off;
     this.parts = Object.fromEntries((Object.keys(SLOTS) as Slot[]).map((slot) => [slot, { slot, rank: SLOTS[slot][2], local: SLOTS[slot][3], city: SLOTS[slot][4], m: null, made: null, built: false, place: -1, lame: 0, filling: null }])) as Record<Slot, Part>;
   }
 
   // ── Building ─────────────────────────────────────────────────────────────────────────────────
-  async home(): Promise<void> { await Promise.all([this.lenses(true, 0), this.make('space'), this.make('ship')]); }
-  /** Light and lens; first = those of a picture without a town. They need no files, so the driver has them before anything else. */
-  private lenses(first: boolean, rank: number): Promise<void> { return this.work.add('lenses', rank, this.warm.lenses(this.engine.lenses.filter((m) => m.name !== 'depth' && FIRST.test(m.name) === first))).catch((e: unknown) => console.warn('[stage] lenses', e)); }
+  async home(): Promise<void> { void this.lenses(); await Promise.all([this.make('space'), this.make('ship')]); }
+  /** Light and lens. They need no files, so the driver has them before anything else. */
+  private lenses(): Promise<void> { return this.work.add('lenses', LENS, this.warm.watch(this.engine.warm() as Work, 'light')).catch((e: unknown) => console.warn('[stage] lenses', e)); }
   /** Everything else. Resolves when the last lamp stands. */
   async rest(): Promise<void> {
-    void this.lenses(false, LENS); const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
+    const all = (Object.keys(SLOTS) as Slot[]).filter((s) => !this.parts[s].made && (!this.only || this.only.includes(s))); // files side by side, the rest in turn
     for (const r of await Promise.allSettled(all.map((s) => this.make(s)))) if (r.status === 'rejected') console.warn('[stage]', r.reason);
   }
-  /** Which modules are version 3's own. */
-  get own(): Slot[] { return (Object.keys(SLOTS) as Slot[]).filter((s) => !!FILES[SLOTS[s][0]]); }
-
   private make(slot: Slot): Promise<void> {
     const p = this.parts[slot], [file, name] = SLOTS[slot]; return (p.made ??= (async () => {
       const c: EarlyCtx = { renderer: this.engine.renderer, quality: this.engine.quality, early: (o) => void this.work.add(`${slot}: ask`, p.rank, this.warm.ask(o, slot)) };
-      const m: StageModule = FILES[file] ? await (await again(FILES[file]))[name](c) : await (await again(() => import('./standins.ts'))).standin(slot, c);
+      const m: StageModule = await (await again(FILES[file]))[name](c);
       p.m = m; m.object.name ||= slot; m.object.visible = false; this.engine.add(m); await this.fill(p);
     })());
   }
@@ -101,7 +96,7 @@ export class Stage {
     const m = p.m!; if (!p.built) yield* this.warm.ask(m.object, p.slot);
     for (let n = p.local ? this.want : 0; !p.built || p.place !== n; n = p.local ? this.want : 0) {
       p.place = -1; if (n > 0) { const load = m.load(layoutOf(n)); let cut = false; for (;;) { if (this.want !== n) { load.return(); cut = true; break; } if (load.next().done) break; yield; } if (cut) continue; }
-      yield* this.warm.ready(m.object, p.slot); p.built = true; p.place = n;
+      yield* this.warm.ready(m.object, p.slot); yield* this.warm.watch(this.engine.prime(m.object) as Work, p.slot); p.built = true; p.place = n;
     }
   }
 
@@ -175,7 +170,7 @@ export class Stage {
   reset(): void { for (const p of Object.values(this.parts)) p.m?.reset?.(); this.moon?.reset?.(); this.doom?.reset?.(); this.engine.chain.reset(); this.engine.shadowDirty = true; }
   /** Another number of samples: for the driver every program is new again. */
   setTier(t: QualityTier): void {
-    const E = this.engine, was = E.quality.tier; E.setTier(t); if (E.quality.tier === was) return; this.warm.forget(); void this.lenses(true, 0); void this.lenses(false, LENS);
+    const E = this.engine, was = E.quality.tier; E.setTier(t); if (E.quality.tier === was) return; this.warm.forget(); void this.lenses();
     for (const p of Object.values(this.parts)) if (p.m && p.built) void this.work.add(`${p.slot}: again`, p.rank, this.warm.ready(p.m.object, p.slot));
   }
 }
