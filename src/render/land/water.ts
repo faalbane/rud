@@ -44,7 +44,7 @@ void main() {
   float ashore = 0.0; if (out_ > 0.0) { // at the rim the very sum the sea beyond it is made of (space3/earth.ts), or the path of the sun would break there
     vec3 r = reflect(-V, vec3(0.0, 1.0, 0.0)), h = normalize(uSunDir + V); float c = max(V.y, 0.0), n = max(h.y, 1e-3), w = min(exp((1.0 - 1.0 / (n * n)) / 0.031) / (0.0974 * 4.0 * max(c, 0.10) * n * n * n * n), 40.0);
     col = mix(col, vec3(0.010, 0.030, 0.040) * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183 + rudSky(normalize(r + vec3(0.0, 0.06, 0.0))) * (0.02 + 0.98 * pow(1.0 - c, 5.0) * 0.6) + uSunColor * w * (0.02 + 0.98 * pow(1.0 - max(dot(h, V), 0.0), 5.0)), out_);
-    vec4 g = rudGroundAt(p); ashore = smoothstep(-f, f, min(g.a, beyond(p, 255.0))); col = mix(col, g.rgb * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183, ashore); }
+    rudGroundPx = f; vec4 g = rudGroundAt(p); ashore = smoothstep(-f, f, min(g.a, beyond(p, 255.0))); col = mix(col, g.rgb * (uSunColor * max(uSunDir.y, 0.0) + rudSH(vec3(0.0, 1.0, 0.0))) * 0.3183, ashore); }
 
   // foam: it laps at walls, runs up beaches in lines, breaks off crests in a wind
   float lace = B.a * 0.45 + C.a * 0.55, surf = 0.0; { float w = off + (big - 0.6) * 9.0, x = w * 0.42 + t * 0.55; surf = uLand.w * (1.0 - town) * smoothstep(13.0, 1.0, w) * smoothstep(0.35, 0.95, sin(x) * 0.6 + 0.55 * lace + 0.15) * (0.35 + 0.65 * vOpen + 0.3 * smoothstep(3.0, 0.0, w)); surf = max(surf, (1.0 - town) * smoothstep(1.6, 0.2, off + 0.7 * sin(t * 0.7 + big * 20.0)) * mix(0.22, 0.8, uLand.w)); surf = max(surf, town * smoothstep(0.9 + 0.5 * lace, 0.15, off) * 0.55); }
