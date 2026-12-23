@@ -3,7 +3,7 @@ import type { AudioEngine, AudioFrame } from '../contracts.ts';
 import { isMobile } from '../render/quality.ts';
 import { CRASH, GLOBE } from '../config.ts';
 import type { SimEvent, SimView, VehicleDef, Vec3 } from '../types.ts';
-import { audioAssets, stems, type Assets, type Sound } from './assets.ts';
+import { audioAssets, grave, stems, type Assets, type Sound } from './assets.ts';
 import { countIn } from './count.ts';
 import { clamp, Desk, mixf, smooth } from './desk.ts';
 import { Loop, Mixer, type Bus, type PlayOpts, type Voice } from './mixer.ts';
@@ -12,7 +12,7 @@ import { Street } from './street.ts';
 import { Voyage } from './voyage.ts';
 import { Wreckage } from './wreckage.ts';
 
-export { audioAssets, loadAudioAssets, prepareAudio, type Assets } from './assets.ts';
+export { audioAssets, grave, loadAudioAssets, prepareAudio, type Assets } from './assets.ts';
 
 type Ev<T extends SimEvent['t']> = Extract<SimEvent, { t: T }>;
 /** Level of the music under the crash: felt, never in front of what breaks. */
@@ -47,6 +47,7 @@ class Engine {
 
   reset(now: number): void {
     this.d.reset(now); this.wreck.reset(); this.trip.reset(); this.street.reset(); for (const a of this.alarms) a.loop.stop(now); this.score.stop(now, 0.03); this.mix.open(now);
+    if (now > 0) void this.a.fetch(...this.a.drop('pads', 'hold')).catch(() => {}); // thirteen megabytes the next flight may never ask for: only the files stay at hand (a film starts at 0 and has just had them unpacked)
     this.alarms = []; this.riser = null; this.crashT = this.slamT = this.music = -1; this.lastFuel = 1; this.sec = this.leak = this.slow = this.burn = this.burnFor = this.beat = this.wasSlow = this.ticks = this.shown = this.shut = this.award = this.awardAt = 0; this.roused = this.honked = this.hushed = this.landed = this.holdOn = false; this.figure = 0; this.scene = ''; this.dive = 0;
   }
 
@@ -59,7 +60,7 @@ class Engine {
   update(f: AudioFrame, now: number): void {
     const { sim, realDt: dt } = f, { d, mix } = this; d.look(f.cam); const moon = sim.world === 'moon';
     const billed = f.screen === 'invoice' || f.screen === 'clip' || (f.screen === 'board' && f.mode === 'tour'), scene = f.mode === 'menu' ? 'menu' : sim.doom ? 'doom' : billed ? 'bill' : f.tour ? 'tour' : sim.phase === 'settled' ? 'crash' : sim.phase;
-    if (scene !== this.scene) { this.special = sim.layout.structures.some((s) => s.style === 'dome' || s.style === 'silo'); this.enter(scene, now, moon, sim, (f.count ?? 0) > 0); if (scene === 'approach') { this.street.arrive(sim.place); d.sea = sim.place === 240; } }
+    if (scene !== this.scene) { this.special = grave(sim.layout); this.enter(scene, now, moon, sim, (f.count ?? 0) > 0); if (scene === 'approach') { this.street.arrive(sim.place); d.sea = sim.place === 240; } }
     if (f.count !== undefined) this.count(f.count, now, sim); if (sim.sinceImpact >= 0 && scene !== 'menu') this.crashT = Math.max(0, this.crashT + dt);
 
     // Slow motion: the world drops a fourth and goes under water, the deeper the slower; the parts that matter (hero bus) do not. No air does the second half of that for good.
@@ -108,7 +109,7 @@ class Engine {
     switch (e.t) {
       case 'phase': if (e.phase === 'approach') { d.hero('punch', now, 0.6); mix.duck(now, 0.5, 0.25, 0.25); } break;
       case 'pickup': this.pickup(e, now); break;
-      case 'lock': if (d.every('lock', 0.35, now)) d.hero('lock', now, 0.5, { rate: sim.globe?.lock?.reach === false ? 0.75 : 1 }); break;
+      case 'lock': if (!this.figure && d.every('lock', 0.35, now)) /* not into the 3 */ d.hero('lock', now, 0.5, { rate: sim.globe?.lock?.reach === false ? 0.75 : 1 }); break;
       case 'arrive': d.hero('arrive', now, 0.85, { prio: 8 }); break;
       case 'dry': d.hero('dry', now, 0.7, { prio: 8 }); mix.duck(now, 0.55, 0.9, 0.8); break;
       case 'wave': d.spot(`horn${(e.n - 1) % 3 + 1}` as Sound, e.pos, now, 0.66, { ref: 330, prio: 6, rate: d.rnd(0.94, 1.06) }); break;
