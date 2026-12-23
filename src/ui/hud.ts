@@ -10,7 +10,7 @@ import { DOOM_SHOW, ENTRY, GLOBE, LUNAR, STACK } from '../config.ts';
 import type { Hud, HudFrame } from '../contracts.ts';
 import { isDoom } from '../sim/score.ts';
 import type { DoomCause, Vec3 } from '../types.ts';
-import { Coach, hands as controls, keepThumbs, thumbs } from './coach.ts';
+import { Coach, SAID, hands as controls, keepThumbs, thumbs } from './coach.ts';
 import { count } from './count.ts';
 import { Cockpit } from './cockpit.ts';
 import { Dive } from './dive.ts';
@@ -85,7 +85,7 @@ export function createHud(): Hud {
       if (over) { if (overAt < 0) { overAt = now; said.clear(); const S = sim.layout.structures.find((s) => s.style === 'silo'), D = sim.bodies.find((b) => b.kind === 'donut'); last = S && D && Math.hypot(D.pos[0] - S.x, D.pos[2] - S.z) < 26 ? 'donut' : 'silo'; } } else events(f);
       quiet = over ? Math.min(1, quiet + dt * 4) : 0; if ((doomed || (!!sim.doom && (sim.phase === 'settled' || (sim.phase === 'doom' && sim.phaseTime > DOOM_SHOW - 1.9)))) && silentAt < 0) silentAt = now;
       const crashed = crashAt >= 0, orbit = sim.phase === 'orbit', settled = sim.phase === 'settled' || !!tour; top = st.mt; brow = watching ? pad.cover.reduce((m, r) => (r.y < H / 2 ? Math.max(m, r.y + r.h + 14) : m), top) : top; floor = watching && tall ? pad.cover.reduce((m, r) => (r.y > H / 2 ? Math.min(m, r.y - 14) : m), H - st.mb) : H - st.mb; if (!crashed) st.mt = brow; /* until the hit the upper left belongs to place and speed: under the pilot's name, then */ if (!pad.burn) stuck = false; if (hands) { pad.crashed = crashed; pad.docking = sim.phase === 'docking'; } else pad.retry = null;
-      cockpit.watch(f, dt); tally.watch(sim, dt, now); const left = f.count ?? -9; coach.watch(f, dt, hands && !over && left <= 0); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
+      cockpit.watch(f, dt); tally.watch(sim, dt, now); const left = f.count ?? -9; coach.watch(f, dt, hands && !over && left <= -SAID); if (sim.globe) map.follow(sim.globe, dt); if (cockpit.leaking && orbit && !over) said.delay(now); if (tour && tourAt < 0) { tourAt = now; flags.clear(); } tourA = clamp(tourA + (settled ? dt * 5 : -1)); globeA = f.clip ? 0 : clamp(globeA + (orbit ? dt * 4 : -dt * 5));
 
       const ended = endAt >= 0 ? clamp((now - endAt) / 0.35) : 0, far = (f.voyage ?? -1) >= 0, cut = far ? 0 : sim.phase === 'lunar' && !crashed ? clamp((sim.phaseTime - (f.voyage === undefined ? LUNAR.TRANSFER * 0.8 : 0.3)) / 0.5) : 1, live = (1 - ended) * (1 - quiet) * cut, docking = dock.presence(now), up = f.touch || tall || small, quit = hands && !(tall && f.touch && crashed && !settled) ? pad.quit : null;
       if (live > 0.01) {

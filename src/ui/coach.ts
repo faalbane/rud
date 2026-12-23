@@ -53,8 +53,8 @@ export class Coach {
 function above(c: Ctx, st: Stage, f: HudFrame, l: Lesson, down = 0): void {
   const burn = l === 'burn', p = burn ? burnButton(st.W, st.H, f.inset) : stickHome(st.W, st.H, f.inset), word = thumbOf(l).word, w = slamWidth(word), s = Math.min(Math.max(20, 3.2 * st.q), (st.W * 0.6) / w), x = burn ? Math.min(p.x, st.W - 14 - (w * s) / 2) : Math.max(p.x, 14 + (w * s) / 2); slam(c, st.dpr, word, x, p.y - p.r - 16 + down, s, 'sign', { align: 'center' });
 }
-/** Figures since GO until what the hands have is no longer said. */
-const SAID = 1.9;
+/** Figures since GO until what the hands have is no longer said; the coach has a word from then on. */
+export const SAID = 1.9;
 /** While the run is counted in, and a moment longer: what the hands have. By touch above either thumb, otherwise as keys at the lower edge, where the coach speaks later on. (left = figures until GO, below zero: since) */
 export function hands(c: Ctx, st: Stage, f: HudFrame, left: number): void {
   const a = easeOut((3 - left) / 0.5) * clamp((SAID + left) / 0.5); if (a <= 0) return; c.save(); c.globalAlpha *= a; if (f.touch) { above(c, st, f, 'turn'); above(c, st, f, 'burn'); c.restore(); return; }
