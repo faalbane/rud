@@ -1,5 +1,7 @@
 /** Shaders of the vehicles. One vertex shader for all three programs: where a vehicle is, how it has been bent, which parts hang or are gone. */
 
+import { GROW_GLSL } from '../land/grow.ts';
+
 /** Numbers of a material's kind, see tools/cars/mats.py. */
 const KINDS = ['PLAIN', 'PAINTED', 'GLASSY', 'LENSY', 'HEADL', 'TAILL', 'TURN', 'BEACON', 'SKIN', 'TYRE', 'MESH', 'INSIDE', 'STRIPE', 'REVERSE', 'SCREENY', 'BAG', 'SEAM'].map((k, i) => `#define K_${k} ${i}`).join('\n');
 
@@ -7,8 +9,9 @@ export const VERTEX = /* glsl */ `
 #include <batching_pars_vertex>
 ${KINDS}
 attribute vec4 aPos; attribute vec2 aNor, aUv; attribute vec4 aInfo;
-uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;
-#ifndef DEPTH
+uniform highp sampler2D tCar, tBody, tType; uniform vec4 uMatA[64], uMatB[64]; uniform float uLane, uSpan, uNight;${GROW_GLSL}#ifdef DEPTH
+uniform vec3 uSunDir;
+#else
 varying vec3 vW, vN, vO; varying vec4 vS; varying vec2 vUv; flat varying vec4 vA, vB, vC, vL;
 #endif
 // ── the vehicle in hand ──
@@ -82,22 +85,26 @@ void main() {
   if (bX.x != 0.0 && part != 24 && hb.z < 6.8 - tA.x * 0.5) { // the tractor of a lorry turns on its fifth wheel, 5.2 m behind the front bumper
     float c = cos(bX.x), s = sin(bX.x), z = 5.2 - tA.x * 0.5; p = vec3(c * p.x + s * (p.z - z), p.y, z - s * p.x + c * (p.z - z)); n = vec3(c * n.x + s * n.z, n.y, c * n.z - s * n.x); }
   // ── where it stands ──
-  vec3 w; float speed = 0.0;
+  vec3 w; vec2 foot = b0.xz; float speed = 0.0;
   if (slot >= 0) { w = b0.xyz + turn(b1, p); n = turn(b1, n); }
   else {
     float yaw = c0.w, k = 1.0; vec3 at = c0.xyz; int m = int(c1.w), mode = m / 2, axis = m - mode * 2;
     if (mode == 1) { float base = axis == 0 ? at.x : at.z, q = c1.x + mod(base - c1.x + c1.z * uLane, c1.y - c1.x); k = clamp(min(q - c1.x, c1.y - q) / 5.0, 0.0, 1.0); if (axis == 0) at.x = q; else at.z = q; speed = abs(c1.z); if (!wheel && !shade) p.y += sin(uLane * (5.0 + seed * 3.0) + seed * 50.0) * 0.006 + sin(uLane * 1.7 + seed * 20.0) * 0.006; }
-    float cy = cos(yaw), sy = sin(yaw); w = at + vec3(p.x * cy + p.z * sy, p.y, p.z * cy - p.x * sy) * k; n = vec3(n.x * cy + n.z * sy, n.y, n.z * cy - n.x * sy);
+    foot = at.xz; float cy = cos(yaw), sy = sin(yaw); w = at + vec3(p.x * cy + p.z * sy, p.y, p.z * cy - p.x * sy) * k; n = vec3(n.x * cy + n.z * sy, n.y, n.z * cy - n.x * sy);
   }
   if (shade && slot >= 0) { float up = turn(b1, vec3(0.0, 1.0, 0.0)).y; w = vec3(b0.x, 0.0, b0.z) + turn(b1, vec3(p.x * (1.0 - 0.1 * bS.x), 0.0, p.z * (1.0 - 0.3 * smoothstep(0.62, 1.3, bS.x)))); w.y = bX.z + 0.02; along = clamp(up, 0.0, 1.0) * bX.y; } else along = 1.0;
-  if (shade) w.y += 0.0004 * distance(cameraPosition, w); if (gone) w = vec3(0.0, -1e4, 0.0); // the shadow on the road rises a little with the distance, or the two fight for the pixel
+  if (shade) w.y += 0.0004 * distance(cameraPosition, w); if (gone || !rudThere(foot)) w = vec3(0.0, -1e4, 0.0); // the shadow on the road rises a little with the distance, or the two fight for the pixel
+  #ifdef DEPTH
+  w -= uSunDir * ((who >> 28) > 1u ? 0.22 : 0.05); // the sun sees a coarser car than we do: a little further from the light, or its roof would shade ours
+  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
   #ifndef DEPTH
   // ── what it is made of ──
   uint rgb = uint(c2.z); vec3 paint = vec3(float((rgb >> 16) & 255u), float((rgb >> 8) & 255u), float(rgb & 255u)) / 255.0; paint *= paint * (paint * 0.305306011 + 0.682171111) + 0.012522878; paint = min(paint, vec3(0.74));
   vUv = aUv; if (kind == K_SKIN && A.b < 0.95 && A.r > 0.99) { float k = floor(seed * 3.999); vUv = k > 2.5 ? vec2(0.002, 0.127) : aUv + vec2(0.0, k * 0.125); } // three firms, or none
   if (kind == K_STRIPE) { float k = floor(seed * 31.99); vUv = (aUv + vec2(mod(k, 8.0), floor(k / 8.0))) * vec2(0.125, 0.03125); } // one of 32 number plates
-  vA = vec4(kind == K_PAINTED || kind == K_SEAM || (kind == K_SKIN && A.r > 0.99) ? paint : A.rgb, A.w); vB = vec4(beam ? 1.0 : B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, near ? 0.0 : 1.0);
+  bool own = kind == K_SEAM || (A.r > 0.99 && (kind == K_PAINTED || kind == K_SKIN)); // the colour this one was ordered in, or a fixed one: white, school bus, cream
+  vA = vec4(own ? paint : A.rgb, A.w); vB = vec4(beam ? 1.0 : own && kind == K_PAINTED && fract(seed * 11.7) > 0.35 ? 0.45 : B.x, B.y, B.z, seed); vC = vec4(bS.x, burnt, bS.w, float((who >> 28) > 1u)); // two of three are metallic
   if (mat == 63) { vUv = o.xz; vA = vec4(tA.yx * 0.5, 0.0, 0.0); }
   // lamps: brake, indicator, alarm, headlamps
   float brake = 0.0, blink = 0.0, on = uNight; int mode = int(c1.w) / 2; float t = uLane; bool right = o.x > 0.0;
@@ -115,12 +122,14 @@ void main() {
   Surf s = rudSurf(vA.rgb, N); s.rough = vA.w; s.metal = vB.x; s.coat = vB.y; s.ao = vS.y; float near = 1.0 - smoothstep(14.0, 40.0, dist), seed = vB.w;
   vec3 a = abs(vN); vec2 uv = a.x > max(a.y, a.z) ? vO.zy : a.y > a.z ? vO.xz : vO.xy; vec3 grit = texture2D(tGrit, uv * 0.55 + seed).rgb, more = texture2D(tGrit, vC.y > 0.02 ? uv * 0.17 + seed * 3.1 : vC.x > 0.01 ? uv * vec2(0.11, 1.7) + 0.2 : uv * 9.0).rgb; // a second look for what this one has: clouds of rust, streaks, or flakes
   if (inner && kind == K_PAINTED) { s.albedo = vec3(0.035); s.rough = 0.8; s.coat = 0.0; s.ao *= 0.6; } // the back of the sheet metal: lining, sound proofing
-  else if (kind == K_PAINTED && fract(seed * 11.7) > 0.35) { float light = dot(vA.rgb, vec3(0.33)); s.metal = 0.45; s.rough = 0.40; s.albedo *= 1.1 + (more.g - 0.5) * 0.7 * (1.0 - smoothstep(3.0, 9.0, dist)) * step(vC.x, 0.01) * smoothstep(0.01, 0.1, light); } // two of three are metallic: the flakes show from close by
+  else if (kind == K_PAINTED && vB.x > 0.4) { float light = dot(vA.rgb, vec3(0.33)); s.rough = 0.40; s.albedo *= 1.1 + (more.g - 0.5) * 0.7 * (1.0 - smoothstep(3.0, 9.0, dist)) * step(vC.x, 0.01) * smoothstep(0.01, 0.1, light); } // metallic: the flakes show from close by
   else if (kind == K_SEAM) { s.albedo = mix(vec3(0.004), vA.rgb * 0.7, smoothstep(2.0, 11.0, dist) * 0.72); s.coat = 0.5; s.rough = 0.6; }
   else if (kind == K_TYRE) { float r = vUv.y, tread = step(0.40, r) * step(r, 0.66); s.albedo *= 0.8 + 0.5 * grit.r; s.albedo *= 1.0 - tread * 0.7 * step(0.5, fract(vUv.x * 64.0 + abs(r - 0.53) * 9.0)) * near; }
   else if (kind == K_MESH) { vec2 q = vO.xy * vec2(46.0, 80.0); q.x += step(1.0, mod(q.y, 2.0)) * 0.5; vec2 f = abs(fract(q) - 0.5); float hole = smoothstep(0.42, 0.34, max(f.x, f.y)); s.albedo = mix(vec3(0.03), vec3(0.002), hole * near); s.rough = 0.4; s.ao *= mix(1.0, 0.3, hole * near); }
   else if (kind == K_STRIPE || kind == K_SKIN) { vec4 q = texture2D(tSkin, vUv); s.albedo = mix(vA.rgb, q.rgb, kind == K_SKIN ? q.a : 1.0); }
   else if (kind == K_SCREENY) s.emit += (vA.r > 0.5 ? vA.rgb : vec3(0.02, 0.05, 0.08)) * uAir.z * (1.0 - vC.x);
+  if (kind == K_INSIDE) s.ao = mix(s.ao, 1.0, 0.25 + 0.2 * vC.z); // light falls in through the windows, and more of it where one is gone
+  if (vC.w > 0.5 && (kind == K_HEADL || kind == K_TAILL)) s.albedo *= 0.35; // from afar a lamp by day is a dark hole with a pane on it, not a white label
   float lamp = 1.0 - vL.w; // a broken lamp stays dark
   if (kind == K_HEADL) s.emit += vec3(9.0, 8.6, 7.6) * vL.z * lamp; else if (kind == K_TAILL) { vec2 f = fract(vO.xy * 60.0); s.albedo *= 0.75 + 0.5 * f.x * near; s.emit += vec3(1.6, 0.05, 0.02) * (vL.x * 1.2 + vL.z * 0.35) * lamp; } else if (kind == K_TURN) s.emit += vec3(2.4, 0.85, 0.05) * vL.y * lamp;
   else if (kind == K_BEACON) { float f = fract(uTime * 1.9 + seed), on = vO.x < 0.0 ? step(f, 0.5) : step(0.5, f); s.emit += vA.rgb * 22.0 * on * step(0.25, fract(f * 6.0)) * step(0.5, vL.y + step(0.02, vC.x)) * (1.0 - smoothstep(0.5, 0.7, vC.x)) * (1.0 - vC.y); }
@@ -142,9 +151,9 @@ varying vec3 vW, vN, vO; varying vec4 vS; varying vec2 vUv; flat varying vec4 vA
 void main() {
   int kind = int(vB.z + 0.5);
   if (vB.x > 0.5) { vec2 q = vUv * vec2(8.0, 28.0); float d = q.y + 0.6; vec2 b = vec2(q.x - 0.62, q.x + 0.62) / (0.42 + d * 0.20); float light = dot(exp(-b * b), vec2(1.0)) / (1.0 + d * d * 0.035) * smoothstep(0.0, 0.8, q.y) * (1.0 - smoothstep(8.0, 14.0, q.y)); gl_FragColor = vec4(vec3(1.0, 0.93, 0.80) * 0.26, min(light * 0.5, 0.6) * vL.z * vS.w); return; } // headlamps on the road, by night
-  if (vB.z < 0.5) { vec2 q = abs(vUv) - vA.xy + 0.35; float e = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.35, k = clamp(1.0 - e / 0.5, 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (e < 0.0 ? mix(0.40, 0.80, min(1.0, -e / 0.4)) : 0.40 * k * k) * vS.w); return; } // how much sky the ground under a car and beside it has lost; e = metres from its outline
+  if (vB.z < 0.5) { vec2 q = abs(vUv) - vA.xy + 0.35; float e = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.35, k = clamp(1.0 - e / 0.5, 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (e < 0.0 ? mix(0.40, 0.80, min(1.0, -e / 0.4)) : 0.40 * k * k) * vS.w * vS.y); return; } // how much sky the ground under a car and beside it has lost; e = metres from its outline
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); if (dot(N, V) < 0.0) N = -N; float nv = max(dot(N, V), 0.0), F = 0.04 + 0.96 * pow(1.0 - nv, 5.0), broken = vC.z; vec3 grit = texture2D(tGrit, (abs(vN.x) > 0.6 ? vO.zy : vO.xy) * 1.4 + vB.w).rgb;
-  float tint = kind == K_LENSY ? 0.06 : vA.x < 0.01 ? 0.88 : 0.30; vec3 body = kind == K_LENSY ? vec3(0.3) : vec3(0.012, 0.016, 0.015); float milk = 0.0;
+  float tint = kind == K_LENSY ? 0.06 : vA.x < 0.01 || vC.w > 0.5 ? 0.88 : 0.30; /* nothing is behind the panes of the far level */ vec3 body = kind == K_LENSY ? vec3(0.3) : vec3(0.012, 0.016, 0.015); float milk = 0.0;
   if (broken > 0.01) { float gone = smoothstep(0.45, 0.8, broken) * 1.4 - grit.g * 0.4, rim = vS.x; if (gone > 0.3 && rim > 0.018 + 0.05 * grit.g * grit.r) discard; float web = smoothstep(0.35, 0.75, grit.g + broken * 0.5); milk = web * smoothstep(0.0, 0.3, broken) * 0.75; }
   Surf s = rudSurf(mix(body, vec3(0.62, 0.68, 0.68), milk), N); s.rough = mix(0.03, 0.5, milk); s.ao = 1.0; float a = clamp(mix(tint, 0.9, milk) + F * (1.0 - milk), 0.0, 1.0); vec3 R = reflect(-V, N), sun = uSunColor * rudShadow(vW, N); float nl = max(dot(N, uSunDir), 0.0);
   vec3 c = s.albedo * 0.3183 * (sun * nl + rudAmbient(vW, N)) * mix(tint, 0.9, milk) + rudReflect(vW, R, s.rough) * F + sun * nl * min(rudGgx(0.07, max(dot(N, normalize(V + uSunDir)), 0.0), max(nl, 0.05), max(nv, 0.05)), 200.0) * 0.05 * (1.0 - milk);

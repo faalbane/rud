@@ -1,6 +1,6 @@
 /** New York: a long island between two rivers, tower canyons around one needle, bridges that hang from cables, a green lady in the harbour. The southern tip is a park and old stone, on purpose. */
 import { PI } from '../dmath.ts';
-import { type Builder, COMMUTER, type Place, type Recipe, setback } from './builder.ts';
+import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
 import { sphere, statue, tank } from './kits.ts';
 
 const STONE: [number, number, number][] = [[0.62, 0.56, 0.46], [0.55, 0.5, 0.43], [0.47, 0.36, 0.27], [0.66, 0.62, 0.55]], BRICK: [number, number, number][] = [[0.42, 0.18, 0.12], [0.36, 0.2, 0.15], [0.5, 0.31, 0.2], [0.3, 0.17, 0.13], [0.57, 0.45, 0.34]];
@@ -71,7 +71,7 @@ export const NEW_YORK: Place = {
       'L,~~S#~~#LLL',
       'p,~~p#~~LLLL',
     ],
-    legend, prices: 1.35, traffic: { density: 0.62, left: false, mix: { taxi: 46, limo: 2.5, pickup: 4, bus: 6, schoolbus: 2, rv: 0.2, garbage: 3.5, foodtruck: 2.6 } }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.35, traffic: { density: 0.62, left: false, mix: { taxi: 46, limo: 2.5, pickup: 4, bus: 6, schoolbus: 2, rv: 0.2, garbage: 3.5, foodtruck: 2.6 } }, medals: [800e6, 2500e6, 5000e6],
     kits: [{ kit: 'substation', col: 7, row: 7 }, { kit: 'stadium', col: 9, row: 2, name: 'Baseball Stadium', note: 'Rained out' }, { kit: 'port', col: 8, row: 11, turn: 3 }],
     roads: [{ kind: 'bridge', axis: 0, line: 336, lo: 292, hi: 572, y: 26, width: 24, lanes: 6, name: 'The Hanging Bridge' }, { kind: 'bridge', axis: 0, line: 528, lo: 100, hi: 384, y: 24, width: 22, lanes: 6, name: 'The Other Bridge' }],
   },

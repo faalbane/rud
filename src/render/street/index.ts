@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { SIM_DT } from '../../config.ts';
 import type { PlaceLayout, Quality, SimEvent } from '../../types.ts';
+import { GROW } from '../land/grow.ts';
 import { groundY } from '../land/height.ts';
 import { LIGHT } from '../light/index.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
+import { planted } from '../director/trees.ts';
 import { loadStore } from './data.ts';
 import { Draw } from './draw.ts';
 import { BODIES, JETS, Loose, STUMPS, SWARMS, Walls } from './loose.ts';
@@ -18,7 +20,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
   const store = await loadStore(renderer), texture = (d: Float32Array<ArrayBuffer>, h: number): THREE.DataTexture => { const t = new THREE.DataTexture(d, 1024, h, THREE.RGBAFormat, THREE.FloatType); t.internalFormat = 'RGBA32F'; t.needsUpdate = true; return t; };
   const still = new Float32Array(ROWS * 4096), moving = new Float32Array(1024 * 2 * 4), tObj = texture(still, ROWS), tDyn = texture(moving, 2), v4 = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
   if (FALLEN + ODD > 512 || DYN + 512 > 65536) throw new Error('street: too many moving things');
-  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
+  const lod = new THREE.Vector4(), eye = new THREE.Vector3(), pixel = { value: 0.001 }, U = { ...LIGHT, ...GROW, tVert: { value: store.tVert }, tTri: { value: store.tTri }, tPal: { value: store.tPal }, tSurf: { value: store.tSurf }, tLeaf: { value: store.tLeaf }, tObj: { value: tObj }, tDyn: { value: tDyn }, uEye: { value: eye }, uLod: { value: lod }, uWind: { value: new THREE.Vector4(0.8, 0.6, 0.5, 0) }, uImp: { value: store.imp }, uBlast: { value: v4(4) }, uPush: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, uQuake: { value: 0 }, uPixel: pixel, uSig: { value: new Float32Array(6) }, uHard: { value: 0 } };
   const draw = new Draw(store, renderer, materials(U), { lod, eye, pixel }), walls = new Walls(); let place: PlaceLayout | null = null, P: Plan | null = null, field: Field | null = null;
   const loose = new Loose(store, moving, draw.movers, 0, walls, (x, z) => (place ? groundY(place, x, z) : 0)), odd = new Odd(store, moving, draw.movers, FALLEN);
   // ── what is standing near a point: extras by squares of 8 m
@@ -46,7 +48,7 @@ export async function createStreetside({ renderer, quality }: StageCtx): Promise
     *load(l) {
       place = null; draw.clear(); reset(); for (const m of draw.movers) if (m) m.on = false; const p = yield* plan(l, store); yield; still.set(p.field.data); whole = true; tObj.clearUpdateRanges(); tObj.needsUpdate = true; yield; yield* draw.take(p.field); yield* walls.load(l); grid = new Map(); for (const i of p.loose) { const k = key(p.field.data[i * 16], p.field.data[i * 16 + 2]), g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); }
       yield; tall = new Map(); for (let i = 0; i < p.field.n; i++) { const k = i * 16, x = p.field.data[k], z = p.field.data[k + 2]; if (Math.abs(x) > 560 || Math.abs(z) > 560 || !(p.field.flag[i] & 1 || p.field.data[k + 14] > 0)) continue; const q = key(x, z), g = tall.get(q); if (g) g.push(i); else tall.set(q, [i]); if (i % 4096 === 4095) yield; }
-      yield; place = l; P = p; field = p.field; odd.load(l); dirty = true;
+      yield; place = l; P = p; field = p.field; planted.of = l; planted.field = field; odd.load(l); dirty = true;
     },
     onEvents(events) {
       if (!P) return; for (const e of events as readonly SimEvent[]) switch (e.t) {

@@ -48,7 +48,7 @@ void main() {
   vCol = a2; vAnim = vec4(a3.z, a6.x, a6.y, fract(a4.z)); vLook = vec4(look, a6.z, a6.w, a4.y);
   vSun = vec4(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam), X.y);
   float s = a0.w * 0.4; vec3 col = a4.x * mix(vec3(1.0, 0.40, 0.10), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
-  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.45 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
+  for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.32 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
   dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col, toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
@@ -83,7 +83,7 @@ void main() {
     vec3 lit = uSunColor * (vMisc.y * max(sun, 0.0) * 1.25);
     lit += (vTop.rgb * six(up, pos, neg) * (1.0 + dot(lean, up) * 0.8) * 0.72 + vSide * side * 0.55 + vLow * six(-up, pos, neg) * 0.42) * 1.15;
     float fl = dot(vFire.xyz, vFire.xyz); lit += vFireCol.rgb * (six(vFire.xyz, pos, neg) + side * max(0.0, 1.0 - fl));
-    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(min(e, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
+    col = vCol.rgb * lit * (0.3183 * cav * a) + ramp(clamp(e, 0.0, 1.6), vLook.w) * mix(vec3(0.72, 1.55, 0.7), vec3(1.0), smoothstep(0.25, 0.95, a)) * a; a *= vCol.a; col *= vCol.a; // a thin flame is yellower: red over a blue sky would come out pink
   } else {
     float r = length(P), edge = 1.0 - r; if (r >= 1.0) discard; a = 0.0;
     if (vLook.x < 5.5) col = vCol.rgb * edge * edge * (exp(-r * 6.0) + 0.10 * edge);
@@ -160,7 +160,7 @@ export class Cloud {
         p.vx = vx; p.vy = vy; p.vz = vz;
       }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt;
-      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } }
+      if (air && p.look < 5) { const rest = gr.land(p.x, p.z) + (p.look === 0 ? size * 0.3 : -size * 0.03); if (p.y < rest) { p.y = rest; if (p.vy < 0) p.vy *= -0.1; } else if (p.hug && p.y > rest + size * 0.05) p.y = Math.max(rest + size * 0.05, p.y - (5 + size * 0.6) * dt); } // rolling dust is heavier than air: past an edge it pours down, its flat foot never hangs in the sky
       const a = (u < p.fadeIn ? u / p.fadeIn : 1) * (u > p.fadeOut ? 1 - (u - p.fadeOut) / (1 - p.fadeOut) : 1); p.opac = p.alpha * (p.look > 4 ? a * a * a : a); // light is far brighter than white: a linear fade would sit at white and then blink out
       const B = SHELF[p.look]; if (!B) continue;
       let w = p.f0 + (p.f1 - p.f0) * (p.pace === 1 ? u : Math.pow(u, p.pace)); const base = B.at;
@@ -188,7 +188,7 @@ export class Cloud {
     this.nc = this.nb = 0; let cw = 0, bw = 0;
     for (let i = 0; i < this.n; i++) { const p = this.all[i]; if (p.look > 4 || p.opac < 0.15) continue; const w = p.opac * p.size, lift = p.look ? p.size * 0.5 : 0;
       if (w > 4 && (this.nc < CAST || w > cw)) { const k = (this.nc < CAST ? this.nc++ : (this.tick + i) % CAST) * 5; C[k] = p.x; C[k + 1] = p.y + lift; C[k + 2] = p.z; C[k + 3] = p.size * 0.8; C[k + 4] = Math.min(0.85, p.opac * (1 - p.soft * 0.5) * (1 - Math.max(0, p.age / p.life - 0.5) * p.erode)); cw = Math.max(cw * 0.98, w * 0.5); }
-      const h = p.glow * p.size * p.size * p.opac; if (h > 0.4 && (this.nb < BURN || h > bw)) { const k = (this.nb < BURN ? this.nb++ : (this.tick + i) % BURN) * 5; F[k] = p.x; F[k + 1] = p.y + lift * 0.6; F[k + 2] = p.z; F[k + 3] = h * 16; F[k + 4] = p.size * p.size * 0.35; bw = Math.max(bw * 0.98, h * 0.5); } }
+      const h = p.glow * p.size * p.size * p.opac; if (h > 0.4 && (this.nb < BURN || h > bw)) { const k = (this.nb < BURN ? this.nb++ : (this.tick + i) % BURN) * 5; F[k] = p.x; F[k + 1] = p.y + lift * 0.6; F[k + 2] = p.z; F[k + 3] = h * 8.5; F[k + 4] = p.size * p.size * 0.35; bw = Math.max(bw * 0.98, h * 0.5); } }
     this.tick++;
     for (let i = 0; i < n; i++) {
       const p = i < this.n ? this.all[i] : this.temps[i - this.n], s = p.size, x = p.x - cx, y = p.y - cy, z = p.z - cz, dep = x * fx + y * fy + z * fz; p.depth = dep;

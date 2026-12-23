@@ -7,7 +7,7 @@ export interface Part {
   /** Horizontal band of a stacked picture: which, out of how many. */ band?: readonly [number, number];
 }
 export interface Job { id: number; w: number; h: number; channels: 1 | 4; parts: readonly Part[]; /** The red channel is a height: fill green and blue with its slopes (it repeats in both directions). */ slopes?: number; }
-export interface Made { id: number; levels: Uint8Array[]; bytes: number; error?: string; }
+export interface Made { id: number; levels: Uint8Array[]; error?: string; }
 
 type Any2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const pictures = new Map<string, Promise<ImageBitmap>>();
@@ -17,10 +17,10 @@ function picture(url: string, last: boolean): Promise<ImageBitmap> {
   if (!p) { p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.blob(); }).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })); pictures.set(url, p); }
   if (last) pictures.delete(url); return p;
 }
-export async function compose(j: Job, canvas: (w: number, h: number) => Any2D, bytesOf: (url: string) => void = () => {}): Promise<Made> {
-  const { w, h, channels: n } = j, base = new Uint8Array(w * h * n); let bytes = 0; if (n === 4) base.fill(255);
+export async function compose(j: Job, canvas: (w: number, h: number) => Any2D): Promise<Made> {
+  const { w, h, channels: n } = j, base = new Uint8Array(w * h * n); if (n === 4) base.fill(255);
   for (let i = 0; i < j.parts.length; i++) {
-    const p = j.parts[i], pic = await picture(p.url, !j.parts.slice(i + 1).some((q) => q.url === p.url)); bytesOf(p.url); bytes++;
+    const p = j.parts[i], pic = await picture(p.url, !j.parts.slice(i + 1).some((q) => q.url === p.url));
     const c = canvas(w, h), [k, of] = p.band ?? [0, 1], bh = pic.height / of; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(pic, 0, k * bh, pic.width, bh, 0, 0, w, h);
     const d = c.getImageData(0, 0, w, h).data;
     if (p.to === 'rgb') for (let q = 0; q < d.length; q += 4) { base[q] = d[q]; base[q + 1] = d[q + 1]; base[q + 2] = d[q + 2]; }
@@ -36,5 +36,5 @@ export async function compose(j: Job, canvas: (w: number, h: number) => Any2D, b
     for (let y = 0, o = 0; y < nh; y++) for (let x = 0, q = y * 2 * lw * n; x < nw; x++, q += 2 * n) for (let c = 0; c < n; c++, o++) t[o] = (s[q + c] + s[q + dx + c] + s[q + dy + c] + s[q + dx + dy + c] + 2) >> 2;
     levels.push(t); s = t; lw = nw; lh = nh;
   }
-  return { id: j.id, levels, bytes };
+  return { id: j.id, levels };
 }

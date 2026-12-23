@@ -4,9 +4,9 @@ import type { Shape, Store } from './data.ts';
 import type { Mover } from './draw.ts';
 import { MODE } from './shader.ts';
 
-export const BODIES = 88, STUMPS = 88, SWARMS = 40, JETS = 8;
+export const BODIES = 132, STUMPS = 132, SWARMS = 40, JETS = 8;
 const G = 9.8, CELL = 4, SPAN = 420;
-interface Body { on: boolean; still: number; x: number; y: number; z: number; q: Float64Array; vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; hx: number; hy: number; hz: number; cx: number; cy: number; cz: number; s: number; r: number; drag: number; soft: number }
+interface Body { on: boolean; born: number; still: number; x: number; y: number; z: number; q: Float64Array; vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; hx: number; hy: number; hz: number; cx: number; cy: number; cz: number; s: number; r: number; drag: number; soft: number }
 /** Heights of the building blocks on a 4 m grid: nothing flies through a wall. */
 export class Walls {
   readonly h = new Float32Array(SPAN * SPAN);
@@ -16,18 +16,18 @@ export class Walls {
 }
 
 export class Loose {
-  readonly bodies: Body[] = []; private next = 0; private nextStump = 0; private nextSwarm = 0; private nextJet = 0; private jetAt = new Float32Array(JETS).fill(-99); private swarmAt = new Float32Array(SWARMS).fill(-99); private acc = 0; awake = 0;
+  readonly bodies: Body[] = []; private nextStump = 0; private nextSwarm = 0; private nextJet = 0; private jetAt = new Float32Array(JETS).fill(-99); private swarmAt = new Float32Array(SWARMS).fill(-99); private acc = 0; awake = 0;
   /** `first`: the first of our slots in the small texture and among the movers. */
   constructor(private store: Store, private data: Float32Array, private movers: Mover[], private first: number, readonly walls: Walls, private floorAt: (x: number, z: number) => number) {
-    for (let i = 0; i < BODIES; i++) this.bodies.push({ on: false, still: 0, x: 0, y: 0, z: 0, q: new Float64Array([0, 0, 0, 1]), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, hx: 1, hy: 1, hz: 1, cx: 0, cy: 0, cz: 0, s: 1, r: 1, drag: 0.1, soft: 0 });
+    for (let i = 0; i < BODIES; i++) this.bodies.push({ on: false, born: 0, still: 0, x: 0, y: 0, z: 0, q: new Float64Array([0, 0, 0, 1]), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, hx: 1, hy: 1, hz: 1, cx: 0, cy: 0, cz: 0, s: 1, r: 1, drag: 0.1, soft: 0 });
     const leaves = store.shapes.get('leaves')!, jet = store.shapes.get('jet')!; for (let i = 0; i < BODIES + STUMPS + SWARMS + JETS; i++) movers[first + i] = { shape: i < BODIES + STUMPS + SWARMS ? leaves : jet, x: 0, y: 0, z: 0, r: 1, on: false, mode: -1, far: 500, shadow: i < BODIES + STUMPS };
   }
   private write(slot: number, from: Float32Array, k: number): number { const o = (this.first + slot) * 16; for (let i = 0; i < 16; i++) this.data[o + i] = from[k + i]; return o; }
   /** Object k (offset in `from`) leaves its place with velocity v. Things with a cut height leave a stump. */
   knock(shape: readonly Shape[], from: Float32Array, k: number, vx: number, vy: number, vz: number, now: number, scorch: number): void {
-    const s0 = shape[0], s = from[k + 3], tree = s0.name.length > 4 && TREE.test(s0.name), cut = tree ? 0.5 / s : s0.cut, b = s0.box, i = this.next++ % BODIES, B = this.bodies[i], M = this.movers[this.first + i], y0 = from[k + 1], sp = Math.hypot(vx, vy, vz), cap = Math.min(1, 42 / Math.max(1, sp)); let o = this.write(i, from, k);
+    const s0 = shape[0], s = from[k + 3], tree = s0.name.length > 4 && TREE.test(s0.name), cut = tree ? 0.5 / s : s0.cut, b = s0.box, i = this.room(), B = this.bodies[i], M = this.movers[this.first + i], y0 = from[k + 1], sp = Math.hypot(vx, vy, vz), cap = Math.min(1, 42 / Math.max(1, sp)); let o = this.write(i, from, k);
     const seed = from[k + 11], lo = cut > 0 ? cut : b[1], h = (b[4] - lo) * s, r1 = (n: number) => { const v = Math.sin(seed * 91.7 + n * 13.7) * 4375.5; return v - Math.floor(v); }; const crown = tree ? 0.42 : 1;
-    B.on = true; B.still = 0; B.s = s; B.cx = ((b[0] + b[3]) / 2) * (tree ? 0 : 1); B.cy = (lo + b[4]) / 2; B.cz = ((b[2] + b[5]) / 2) * (tree ? 0 : 1); B.hx = ((b[3] - b[0]) / 2) * s * crown; B.hy = h / 2; B.hz = ((b[5] - b[2]) / 2) * s * crown; if (h > 5 && !tree) { B.hx = Math.min(B.hx, 0.6); B.hz = Math.min(B.hz, 0.3); B.cx *= 0.5; }
+    B.on = true; B.born = now; B.still = 0; B.s = s; B.cx = ((b[0] + b[3]) / 2) * (tree ? 0 : 1); B.cy = (lo + b[4]) / 2; B.cz = ((b[2] + b[5]) / 2) * (tree ? 0 : 1); B.hx = ((b[3] - b[0]) / 2) * s * crown; B.hy = h / 2; B.hz = ((b[5] - b[2]) / 2) * s * crown; if (h > 5 && !tree) { B.hx = Math.min(B.hx, 0.6); B.hz = Math.min(B.hz, 0.3); B.cx *= 0.5; }
     for (let j = 0; j < 4; j++) B.q[j] = from[k + 4 + j]; turn(B.q, B.cx * s, B.cy * s, B.cz * s, T); B.x = from[k] + T[0]; B.y = y0 + T[1]; B.z = from[k + 2] + T[2]; B.r = Math.hypot(B.hx, B.hy, B.hz); const floor = from[k + 15]; B.drag = tree ? 0.5 : h > 5 ? 0.12 : 0.18; B.soft = tree ? 1 : 0;
     const big = Math.max(B.hx, B.hy, B.hz), slow = tree ? 0.28 : h > 5 ? 0.55 : 0.8; B.vx = vx * cap * slow; B.vz = vz * cap * slow; B.vy = Math.max(1.5, vy * cap * 0.4) + Math.min(7, sp * 0.16) * (0.6 + 0.8 * r1(1)) * (tree ? 0.4 : 1); const push = Math.hypot(B.vx, B.vz), w = Math.min(9, (push * (tree ? 0.8 : 1)) / Math.max(0.6, big)), ax = vz / Math.max(1, Math.hypot(vx, vz)), az = -vx / Math.max(1, Math.hypot(vx, vz)), sg = h > 5 && !tree ? -1 : 1; B.wx = ax * w * sg + (r1(2) - 0.5) * 2; B.wy = (r1(3) - 0.5) * 5; B.wz = az * w * sg + (r1(4) - 0.5) * 2;
     M.shape = shape; M.on = true; M.r = B.r + 1.5 * (tree ? 2 : 1); M.mode = s0.mode === MODE.tube ? MODE.tube : -1; if (tree) M.mode = MODE.tree; M.far = 700; const d = this.data; d[o + 12] = cut; d[o + 13] = tree ? 1 : 0.35 + 0.6 * r1(5); d[o + 14] = tree ? from[k + 14] : 0; d[o + 15] = floor; if (!tree) for (let j = 0; j < 3; j++) d[o + 8 + j] *= 1 - 0.7 * scorch; this.place(i);
@@ -36,6 +36,8 @@ export class Loose {
     else if (s0.name === 'mailbox' || s0.name === 'newsrow' || s0.name === 'trash') this.swarm(from[k], y0 + 0.8, from[k + 2], vx * 0.5, Math.max(3, vy) + 3, vz * 0.5, 0.4, 1, floor, now, s0.name === 'trash' ? 0.4 : 1);
     else if (s0.name === 'hydrant') { const j = this.nextJet++ % JETS, J = this.movers[this.first + BODIES + STUMPS + SWARMS + j], e = (this.first + BODIES + STUMPS + SWARMS + j) * 16; d.set([from[k], y0 + 0.06, from[k + 2], 1, 0, 0, 0, 1, 1, 1, 1, seed, 0, 0, 0, y0], e); this.jetAt[j] = now; J.on = true; J.x = from[k]; J.y = y0 + 4; J.z = from[k + 2]; J.r = 7; J.far = 600; }
   }
+  /** Whose place the next one takes: a free one, else the oldest of the small things, last of all a tree or a lamp. */
+  private room(): number { let i = 0, low = Infinity; for (let j = 0; j < BODIES; j++) { const b = this.bodies[j], w = b.on ? b.born + (b.r > 1.5 ? 1e6 : 0) : -1; if (w < low) { low = w; i = j; } } return i; }
   /** A puff of small flat things. sort: 0 leaves, 1 papers, 2 petals. */
   swarm(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, sort: number, floor: number, now: number, share: number): void {
     const j = this.nextSwarm++ % SWARMS, S = this.movers[this.first + BODIES + STUMPS + j], o = (this.first + BODIES + STUMPS + j) * 16, sp = Math.hypot(vx, vy, vz), c = Math.min(1, 26 / Math.max(1, sp)); this.data.set([x, y, z, 1, vx * c, vy * c, vz * c, share, 1, 1, 1, (j * 0.618) % 1, now, r, sort, floor], o); this.swarmAt[j] = now; S.shape = this.store.shapes.get(sort === 1 ? 'papers' : 'leaves')!; S.on = true; S.x = x; S.y = y - 2; S.z = z; S.r = 24; S.far = 260;
@@ -63,7 +65,7 @@ export class Loose {
     }
     if (deep > 0) B.y += deep * 0.5; const e = B.vx * B.vx + B.vy * B.vy + B.vz * B.vz + (B.wx * B.wx + B.wy * B.wy + B.wz * B.wz) * 0.2; if (touch && e < 0.12) B.still += h; else B.still = 0; if (touch > 1) { const s = Math.exp(-1.6 * h); B.wx *= s; B.wy *= s; B.wz *= s; }
   }
-  reset(): void { for (const b of this.bodies) b.on = false; for (let i = 0; i < BODIES + STUMPS + SWARMS + JETS; i++) this.movers[this.first + i].on = false; this.next = this.nextStump = this.nextSwarm = this.nextJet = 0; this.acc = 0; }
+  reset(): void { for (const b of this.bodies) b.on = false; for (let i = 0; i < BODIES + STUMPS + SWARMS + JETS; i++) this.movers[this.first + i].on = false; this.nextStump = this.nextSwarm = this.nextJet = 0; this.acc = 0; }
 }
 export const TREE = /^(plane|maple|lime|young|conifer|fanpalm|datepalm|cherry)/;
 const T = new Float64Array(3), V = new Float64Array(3), U = new Float64Array(3), X = new Float64Array(3), Y = new Float64Array(3), Z = new Float64Array(3);

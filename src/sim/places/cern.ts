@@ -55,6 +55,7 @@ function dress(b: Builder): void {
   // the airport with a border down the middle
   b.at(656, 0); b.bldg('concrete', -44, 60, 80, 20, 12, { name: 'Airport, French Sector', note: 'On strike anyway', look: 'terminal', yaw: 0, hero: true, tint: [0.7, 0.7, 0.68], worth: 3 }, 10); b.bldg('concrete', 44, 60, 80, 20, 12, { name: 'Airport, Swiss Sector', note: 'Demolished on schedule', look: 'terminal', yaw: 0, hero: true, tint: [0.7, 0.7, 0.68], worth: 5 }, 10);
   for (let i = 0; i < 8; i++) jet(b, -84 + i * 24, 34, PI / 2, 0, { name: i < 3 ? 'Budget Airliner' : 'Private Jet', note: i === 5 ? 'Here for the climate summit' : undefined, tint: [0.8, 0.8, 0.8], cell: i < 3 ? 9_000_000 : 16_000_000 }); b.lot([['taxi', 4], ['sports', 1], ['sedan', 4]], 0, 78, 27, 2, 6, 5, 0.95, PI / 2); b.zone('airport', 'AIRPORT', 'Nothing to declare', 0, 50, 90, 0.65, 'star');
+  b.at(0, 0); b.biped = { x: -440, y: b.ground(-440, 160), z: 160, yaw: -1.2, r: 60, value: 1_250, label: 'Blurry Photograph, Peer-Reviewed', note: 'Unconfirmed large biped. Not the particle they were looking for.' }; // in the woods below the mountains
   b.air('weatherballoon', -520, 520, -420, 0); b.air('blimp', -240, 260, -160, 1.4); b.air('banner', -420, 330, 60, 1.4, { note: 'OPEN DAY! PLEASE DO NOT TOUCH' }); for (let k = 0; k < 7; k++) b.air('drone', -60 - (k % 2) * 30, 80 + (k % 3) * 16, -40 + k * 16);
 }
 
@@ -79,7 +80,7 @@ export const CERN: Place = {
       '....hM##TTTTM.',
       '......MMTTTTT.',
     ],
-    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [100e6, 400e6, 1200e6], kits: [],
+    legend, prices: 0.75, traffic: { density: 0.7, left: false, mix: { hatch: 30, sedan: 22, suv: 14, pickup: 1, semi: 3, tanker: 3.5, taxi: 3, rv: 0.6, schoolbus: 0, garbage: 1, icecream: 0.2, foodtruck: 0.5, limo: 1 } }, medals: [800e6, 3000e6, 5000e6], kits: [],
     roads: [
       { kind: 'bridge', axis: 2, line: -240, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route du Boson' }, { kind: 'bridge', axis: 0, line: -912, lo: -240, hi: 240, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' }, { kind: 'bridge', axis: 0, line: -816, lo: 144, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de la Fromagerie' },
       { kind: 'bridge', axis: 2, line: 528, lo: -816, hi: 144, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' }, { kind: 'bridge', axis: 0, line: -48, lo: -240, hi: 528, y: 0, width: 14, lanes: 4, name: 'Route de Meyrin' }, { kind: 'bridge', axis: 0, line: -336, lo: -240, hi: -144, y: 0, width: 14, lanes: 4, name: 'Chemin Vert' }, { kind: 'bridge', axis: 0, line: -240, lo: 528, hi: 624, y: 0, width: 14, lanes: 4, name: 'Chemin du Lac' }, { kind: 'bridge', axis: 0, line: 144, lo: 528, hi: 816, y: 0, width: 14, lanes: 4, name: 'Route de l’Aéroport' },

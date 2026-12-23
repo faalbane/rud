@@ -10,7 +10,7 @@ import { Flight } from './flight.ts';
 import { Hazard } from './hazard.ts';
 import { Moon } from './moon.ts';
 import { Orbital } from './orbital.ts';
-import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body } from './physics.ts';
+import { initPhysics, Physics, physicsReady, rehearsePhysics, type Body, type Reach } from './physics.ts';
 import { Ring } from './ring.ts';
 import { Rng } from './rng.ts';
 import { doomScore, MAX_DOLLARS } from './score.ts';
@@ -36,7 +36,6 @@ export interface RecordingSim extends Sim {
   hash(): number;
 }
 
-export const defaultCity = (): CityLayout => layoutOf(1);
 /** A new run. (Callers from version 2 hand over a layout; it says nothing about where a run begins and is ignored.) */
 export const createSim = (start: Start | PlaceLayout = LAUNCH): RecordingSim => new RudSim('drop' in start ? start : LAUNCH);
 /** Fills every cache a place needs, in slices of 2 ms or less, so that arriving there costs next to nothing. */
@@ -45,7 +44,7 @@ export function* prepare(n: number): Generator<void, void, void> {
 }
 
 /** An expanding shock front. */
-interface Blast { x: number; y: number; z: number; power: number; R: number; r: number }
+interface Blast { x: number; y: number; z: number; power: number; R: number; r: number; near?: Reach }
 /** Something about to go off. */
 interface Fuse { at: number; kind: ExplosionKind; x: number; y: number; z: number; power: number; R: number; body: Body | null; /** A structure somewhere else that goes off, -1 = this is an explosion of its own. */ s: number }
 
@@ -279,7 +278,7 @@ export class RudSim implements RecordingSim {
         const s = S[cs[c]], base = c - s.cell0 < s.nx * s.nz ? 1.4 : 1; // foundations take it hardest: undermined towers fall over
         D.hurt(c, base * b.power * f * Math.sqrt(f) * 1.25 * (0.72 + 0.56 * this.rng.next()), dx * sp, dy * sp + 5 * f, dz * sp, 1 + b.power * f * 0.5, 'rocket');
       }
-      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R);
+      D.blastClusters(b.x, b.y, b.z, r0, r1, b.power, b.R); this.phys.blast(b.x, b.y, b.z, r0, r1, b.power, b.R, (b.near ??= this.phys.within(b.x, b.z, b.R)));
       if (r1 >= b.R) this.blasts.splice(k--, 1);
     }
   }
@@ -294,7 +293,7 @@ export class RudSim implements RecordingSim {
   // ───────────── consequences ─────────────
   cellGone(S: StructureDef, c: number): void {
     this.phys.columnChanged(S, c);
-    if (S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
+    if (this.st.carries[S.id] || S.style === 'deck' || S.style === 'parking') this.phys.dropFrom(S, c);
     if (S.id === this.donutStruct && !this.phys.donut?.rb) this.phys.wakeDonut(this.rng.range(-4, 4), 3, this.rng.range(6, 12));
     if (S.mat === 'glass') { const y = this.st.cy[c]; if (y > 9) this.hazard.shower(this.st.cx[c], y, this.st.cz[c], 0, 0); }
     if (S.hero) this.consequences(S);
@@ -415,7 +414,7 @@ export class RudSim implements RecordingSim {
     if (this.over) return; const S = this.silo; this.donutFast = speed > 14 && this.land.streets(b.pos[0], b.pos[2]) ? 1 : 0;
     if (S) {
       const dx = b.pos[0] - S.x, dz = b.pos[2] - S.z; if (dx * dx + dz * dz < 21 * 21 && b.pos[1] < 42) { this.launch('donut', S); return; } // it fits perfectly
-      const near = Math.sqrt(dx * dx + dz * dz); if (near < 100 && speed > 8 && b.pos[1] < 60) { const a = 42 * (1 - near / 100) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
+      const near = Math.sqrt(dx * dx + dz * dz); if (near < 170 && speed > 8 && b.pos[1] < 60) { const a = 60 * (1 - near / 170) * SIM_DT / near; this.phys.push(b, -dx * a, 0, -dz * a); } // like a putt that wants to go in
     }
     const was = Math.floor(this.stats.donutMetres / 10); this.stats.donutMetres += m; const n = Math.floor(this.stats.donutMetres / 10);
     if (n > was && n >= 3) this.bonus('b:donut', `Donut Distance: ${n * 10} m`, BONUS.donut * n * 10, b.pos[0], b.pos[1] + 10, b.pos[2], 'Current world record');

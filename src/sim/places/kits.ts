@@ -1,7 +1,7 @@
 /** Set pieces with a chain reaction of their own. Each takes its block (some take two by two, named by the north-west one) and works in coordinates relative to the middle of it, turned as the map says. */
 import type { KitId, KitUse, StructureDef, VehicleType } from '../../types.ts';
 import { dcos, dsin, PI } from '../dmath.ts';
-import { type Builder, COMMUTER, type Opts, setback } from './builder.ts';
+import { type Builder, COMMUTER, type Opts } from './builder.ts';
 
 export type Kit = (b: Builder, k: KitUse) => void;
 const TRUCKS: readonly (readonly [VehicleType, number])[] = [['boxtruck', 4], ['semi', 2], ['tanker', 2], ['van', 3]];
@@ -83,14 +83,9 @@ export function port(b: Builder, k: KitUse, off = 0): void {
 /** Grey ship, bow towards local -X. */
 export const navyShip = (b: Builder, dx: number, dz: number, yaw: number, nx: number, name: string, note: string, hero = false, more: Opts = {}) => b.add('ship', dx, dz, nx, 5, 2, 7, 5, 6.5, { name, note, look: 'navy', tint: [0.46, 0.5, 0.53], yaw, y: -3, hero, worth: 1.3, ...more,
   mask: (ix, iy, iz) => (iy < 2 ? true : iy === 2 ? ix > nx * 0.3 && ix < nx * 0.8 : iy === 3 ? ix > nx * 0.36 && ix < nx * 0.62 : iz === 0 && ix === Math.floor(nx * 0.5)) });
-function navy(b: Builder, k: KitUse): void {
-  b.kit(k); navyShip(b, 0, 0, 0.2, 18, 'The Cost Overrun', 'Delivered nine years late', true); navyShip(b, -130, -100, -0.35, 14, 'The Strongly Worded Letter', 'Crew on shore leave'); navyShip(b, 100, 120, 0.55, 14, 'The Undisclosed Amount', 'Crew also on shore leave'); b.zone('navy', k.name ?? 'THE NAVY', k.note ?? 'On patrol since breakfast', 0, 0, 90, 0.8, 'port');
-}
 export const hangar = (b: Builder, dx: number, dz: number, yaw: number, name: string, o: Opts = {}) => b.add('warehouse', dx, dz, 5, 2, 6, 8, 8, 8, { name, look: 'hangar', tint: [0.62, 0.6, 0.54], yaw, ...o });
-function airbase(b: Builder, k: KitUse): void { b.kit(k, 'lot'); for (let i = 0; i < 2; i++) hangar(b, 8, -24 + i * 50, 0, `Hangar ${i + 1}`); b.add('concrete', -28, 0, 1, 4, 1, 8, 6, 8, { name: 'Control Tower', look: 'watchtower', yaw: 0 }); b.zone('airbase', k.name ?? 'AIR STATION', k.note ?? 'Nothing takes off today', 0, 0, 60, 0.7, 'star'); }
-function collider(b: Builder, k: KitUse): void { b.kit(k, 'lot'); b.bldg('warehouse', 0, 0, 44, 24, 18, { name: k.name ?? 'Experiment Hall', note: k.note, look: 'collider', worth: 6, hero: true }); }
 /** Iron tower on four legs, one structure, so that it falls as one. `storeys`: from the ground up, [how many levels, half width in cells, how they are filled]; neighbours must touch face to face. */
-export type Storey = readonly [number, number, 'legs' | 'ring' | 'full' | 'cross' | 'one'];
+type Storey = readonly [number, number, 'legs' | 'ring' | 'full' | 'cross' | 'one'];
 export function lattice(b: Builder, dx: number, dz: number, w: number, h: number, storeys: readonly Storey[], o: Opts): void {
   const half = storeys.reduce((a, s) => Math.max(a, s[1]), 0), n = 2 * half + 1, plan: Storey[] = storeys.flatMap((s) => Array.from({ length: s[0] }, () => s));
   b.add('crane', dx, dz, n, plan.length, n, w, h, w, { look: 'lattice', ...o, mask: (ix, iy, iz) => {
@@ -98,13 +93,8 @@ export function lattice(b: Builder, dx: number, dz: number, w: number, h: number
     return fill === 'full' || (fill === 'legs' ? ax >= R - 1 && az >= R - 1 : fill === 'ring' ? ax >= R - 1 || az >= R - 1 : fill === 'cross' ? ax === 0 || az === 0 : ax === 0 && az === 0);
   } });
 }
-const later: Kit = (b, k) => { b.kit(k); };
-function spire(b: Builder, k: KitUse): void {
-  b.kit(k, 'plaza'); // one structure: podium, shaft, crown and a needle of single cells
-  const n = 7, ny = 42; b.add('deco', 0, 0, n, ny, n, 7.6, 7.4, 7.6, { name: k.name ?? 'Spire', note: k.note, look: 'spire', hero: true, worth: 1.7, tint: [0.62, 0.58, 0.5], mask: (ix, iy, iz) => (iy >= 38 ? ix === 3 && iz === 3 : setback(n, 38, n, [[0.14, 1], [0.86, 2]])(ix, iy, iz)) });
-}
-function market(b: Builder, k: KitUse): void { b.kit(k, 'lot'); for (const s of [-1, 1]) b.bldg('greenhouse', 0, s * 18, 60, 26, 12, { name: k.name ?? 'Market Hall', note: k.note, look: 'hall', yaw: 0, worth: 3, hero: s > 0 }, 10); b.lot(TRUCKS, 0, 0, 7, 1, 9, 6, 0.8, 0); b.zone('market', (k.name ?? 'Market Hall').toUpperCase(), 'Fresh, until now', 0, 0, 45, 0.5, 'grain'); }
 export const statue = (b: Builder, dx: number, dz: number, yaw: number, name: string, note: string) => {
   b.add('concrete', dx, dz, 3, 2, 3, 8, 8, 8, { name: `${name} (plinth)`, tint: [0.6, 0.56, 0.48], worth: 1.5 }); return b.add('crane', dx, dz, 1, 6, 1, 9, 7.6, 9, { name, note, look: 'statue', y: 16, yaw, mat: 'steel', tint: [0.36, 0.6, 0.52], hero: true, cell: 38_000_000 });
 };
-export const KITS: Record<KitId, Kit> = { refinery, tnt, fireworks, reactor, grain, substation, datacentre, stadium, port, navy, airbase, dealership, gas, collider, spire, market, lattice: later, suspension: later, statue: (b, k) => { b.kit(k, 'park'); statue(b, 0, 0, 0, k.name ?? 'Large Green Woman', k.note ?? 'Holding a torch for somebody'); } };
+/** What a PlaceDef can order by name. Everything else is built by the places themselves out of the pieces above. */
+export const KITS: Partial<Record<KitId, Kit>> = { refinery, tnt, fireworks, reactor, grain, substation, datacentre, stadium, port, dealership, gas };

@@ -1,7 +1,7 @@
 /** Nevada: a white dry lake, a runway that is on no map, hangars that are only about the weather, bunkers in a line, and a diner. */
 import { PI } from '../dmath.ts';
 import type { Vec3 } from '../../types.ts';
-import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
+import type { Builder, Place, Recipe } from './builder.ts';
 import { bunker, fuse, gas, hangar, jet, saucer, sphere, tank } from './kits.ts';
 
 const SAND: Vec3[] = [[0.62, 0.55, 0.43], [0.56, 0.5, 0.4], [0.66, 0.6, 0.5]];
@@ -43,7 +43,7 @@ function dress(b: Builder): void {
 export const NEVADA: Place = {
   def: {
     id: 'nevada', n: 4, name: 'NEVADA', hint: 'There is nothing here. Please do not hit it.', lat: 37.238, lon: -115.805, turn: 0, squeeze: 8, seed: 51, light: 'desert',
-    blocks: ['...........', '...........', '...........', '...........', '...........', '...........', '...........', '...........', 'bb#........', 'bb......##.', '........##.'], legend, prices: 1.05, traffic: { density: 0.9, left: false, mix: { rv: 9, semi: 9, pickup: 20, suv: 26, taxi: 0, limo: 0.4, bus: 1, schoolbus: 0.4, tanker: 6, sports: 1, garbage: 0.2, icecream: 0.6, foodtruck: 0.6 } }, medals: [100e6, 400e6, 1200e6], kits: [],
+    blocks: ['...........', '...........', '...........', '...........', '...........', '...........', '...........', '...........', 'bb#........', 'bb......##.', '........##.'], legend, prices: 1.05, traffic: { density: 0.9, left: false, mix: { rv: 9, semi: 9, pickup: 20, suv: 26, taxi: 0, limo: 0.4, bus: 1, schoolbus: 0.4, tanker: 6, sports: 1, garbage: 0.2, icecream: 0.6, foodtruck: 0.6 } }, medals: [800e6, 3000e6, 6000e6], kits: [],
     roads: [{ kind: 'bridge', axis: 0, line: 240, lo: -432, hi: 816, y: 0, width: 14, lanes: 4, name: 'Extraterrestrial-Adjacent Highway' }, { kind: 'bridge', axis: 2, line: 144, lo: 48, hi: 240, y: 0, width: 14, lanes: 4, name: 'Unnumbered Road' }, { kind: 'bridge', axis: 0, line: 48, lo: -336, hi: 144, y: 0, width: 14, lanes: 4, name: 'Unnumbered Road' },
       { kind: 'runway', axis: 2, line: 180, lo: -600, hi: 200, y: 0, width: 34, lanes: 0, name: 'Runway (on no map)' }],
   },

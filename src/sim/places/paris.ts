@@ -1,7 +1,7 @@
 /** Paris: stone blocks of one height for miles, a river with a bend, and one iron exception, which falls in one piece and in the direction you push. */
 import { PI } from '../dmath.ts';
 import type { StructureDef, Vec3 } from '../../types.ts';
-import { type Builder, COMMUTER, type Place, type Recipe } from './builder.ts';
+import type { Builder, Place, Recipe } from './builder.ts';
 import { fuse, gas, lattice, tank } from './kits.ts';
 
 const STONE: Vec3[] = [[0.7, 0.65, 0.55], [0.74, 0.7, 0.61], [0.66, 0.6, 0.5], [0.72, 0.68, 0.62]];
@@ -64,7 +64,7 @@ export const PARIS: Place = {
       '~~CCMCpCCMCC..',
       '~..MCCCMCCC...',
     ],
-    legend, prices: 0.85, traffic: { density: 0.66, left: false, mix: { hatch: 44, sedan: 14, suv: 6, taxi: 9, pickup: 0.6, bus: 4, van: 9, boxtruck: 4, semi: 1, schoolbus: 0, rv: 0.4, garbage: 3, tanker: 1.6, sports: 1.6, foodtruck: 0.8, icecream: 0.7 } }, medals: [100e6, 400e6, 1200e6], kits: [{ kit: 'substation', col: 8, row: 7, name: 'CITY OF LIGHT', note: 'Off' }],
+    legend, prices: 0.85, traffic: { density: 0.66, left: false, mix: { hatch: 44, sedan: 14, suv: 6, taxi: 9, pickup: 0.6, bus: 4, van: 9, boxtruck: 4, semi: 1, schoolbus: 0, rv: 0.4, garbage: 3, tanker: 1.6, sports: 1.6, foodtruck: 0.8, icecream: 0.7 } }, medals: [800e6, 3000e6, 5000e6], kits: [{ kit: 'substation', col: 8, row: 7, name: 'CITY OF LIGHT', note: 'Off' }],
     roads: [
       { kind: 'elevated', axis: 2, line: 144, lo: -700, hi: 700, y: 13, width: 12, lanes: 2, name: 'Elevated Métro' },
       { kind: 'bridge', axis: 2, line: 48, lo: -240, hi: -144, y: 0, width: 20, lanes: 4, name: 'Pont de la Franchise' }, { kind: 'bridge', axis: 2, line: 240, lo: -240, hi: -144, y: 0, width: 20, lanes: 4, name: 'Pont du Sinistre' }, { kind: 'bridge', axis: 2, line: -48, lo: -240, hi: -144, y: 0, width: 20, lanes: 4, name: 'Pont de l’Assurance' },
