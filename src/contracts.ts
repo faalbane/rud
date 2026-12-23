@@ -26,6 +26,8 @@ export interface HudFrame {
   clip: boolean;                    // rendering a video: no controls/hints, add the "beat me" sign-off + URL watermark
   /** Watching a run: no hints and no touch controls (the DOM shows BEAT IT / EXIT), but also no clip branding. */
   replay?: boolean;
+  /** On the start line: time stands still until somebody touches a control, and the display says so. */
+  ready?: boolean;
   playerName: string;
   /** Empty unless phase is 'orbit'. */
   pins: readonly PinView[];
@@ -38,6 +40,8 @@ export interface Hud { draw(ctx: CanvasRenderingContext2D, f: HudFrame): void; r
 export interface Input {
   /** Current state; boom latches until read. */
   read(): InputFrame;
+  /** Somebody has a hand on a control, or had since the last read. */
+  readonly busy: boolean;
   readonly touch: boolean;
   /** Virtual stick/buttons state for the HUD to draw. */
   readonly pad: { stick: { active: boolean; ox: number; oy: number; x: number; y: number }; burn: boolean };
