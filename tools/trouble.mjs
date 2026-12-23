@@ -88,6 +88,13 @@ const CASES = {
       const said = await new Promise((ok) => { w.onloadeddata = () => ok('plays'); w.onerror = () => ok(`error ${w.error?.message}`); setTimeout(() => ok('no answer'), 15000); w.load(); }); return { type: b.type, kb: Math.round(b.size / 1024), notes: b.notes, s: +((performance.now() - t0) / 1000).toFixed(1), said, long: +w.duration.toFixed(1), w: w.videoWidth, h: w.videoHeight };
     }, [tape(soft ? 'the sea' : 'New York').code, soft]).catch(async (e) => { throw new Error(`${e.message.split('\n')[0]} (at ${await v.do(() => window.__clip).catch(() => '?')})`); }); v.ok(how.kb > 60 && how.w >= 480 && how.said === 'plays' && how.long > 4, `a clip: ${JSON.stringify(how)}`); v.ok((await v.state()).state === 'home', 'and back home'); await v.clean();
   },
+  /** Somebody changes his mind while a clip is being made, and flies again at once. */
+  async cancel(v) {
+    const p = await v.open('/'); await v.to('invoice'); for (const [what, ms] of [['at once', 120], ['after three seconds', 3000]]) {
+      await p.click('#ui .on button:has-text("Make a clip")'); await p.click('#ui .on button:has-text("Film it")'); await sleep(ms); await p.click('#ui .on button:has-text("Cancel")'); await p.click('#ui .on button:has-text("Back")'); await v.until(`cancelled ${what}: the invoice again`, () => window.__rud.state().screen === 'invoice' && !window.__rud.game.clip, 20_000);
+      await p.keyboard.press('r'); await v.until(`cancelled ${what}: and off again`, () => window.__rud.state().state === 'flight', 10_000); await sleep(4000); const s = await v.state(); v.ok(s.state === 'flight' && s.step === 0 && s.phase === 'orbit', `cancelled ${what}: the new flight is left alone (${s.state}, ${s.phase}, step ${s.step})`); await v.do(() => window.__rud.game.menu()); await sleep(300); await v.to('invoice');
+    } await v.clean(/AbortError|aborted/i);
+  },
   /** The graphics driver goes away. */
   async lost(v) {
     for (const phase of PHASES) {
