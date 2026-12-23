@@ -71,7 +71,7 @@ export const NEW_YORK: Place = {
       'L,~~S#~~#LLL',
       'p,~~p#~~LLLL',
     ],
-    legend, prices: 1.4, traffic: { density: 0.62, left: false, mix: { taxi: 46, limo: 2.5, pickup: 4, bus: 6, schoolbus: 2, rv: 0.2, garbage: 3.5, foodtruck: 2.6 } }, medals: [100e6, 400e6, 1200e6],
+    legend, prices: 1.35, traffic: { density: 0.62, left: false, mix: { taxi: 46, limo: 2.5, pickup: 4, bus: 6, schoolbus: 2, rv: 0.2, garbage: 3.5, foodtruck: 2.6 } }, medals: [100e6, 400e6, 1200e6],
     kits: [{ kit: 'substation', col: 7, row: 7 }, { kit: 'stadium', col: 9, row: 2, name: 'Baseball Stadium', note: 'Rained out' }, { kit: 'port', col: 8, row: 11, turn: 3 }],
     roads: [{ kind: 'bridge', axis: 0, line: 336, lo: 292, hi: 572, y: 26, width: 24, lanes: 6, name: 'The Hanging Bridge' }, { kind: 'bridge', axis: 0, line: 528, lo: 100, hi: 384, y: 24, width: 22, lanes: 6, name: 'The Other Bridge' }],
   },
