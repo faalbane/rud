@@ -344,7 +344,7 @@ export class Game implements GameHost, ReplayHost {
     if (isWebKit()) /* see snap.ts */ c.ctx.putImageData(this.engine.snap.now(c.canvas.width, c.canvas.height), 0, 0); else c.ctx.drawImage(this.view, 0, 0, c.canvas.width, c.canvas.height); c.ctx.drawImage(c.sheet, 0, 0);
   }
   private endClip(): void {
-    const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.eager = this.engine.build.impatient = this.frozen; this.engine.setFixed(null); this.resize(); const K = c.keep, mine = K.s; this.state = K.state; this.director.reset('menu'); this.engine.post.cut = true;
+    const c = this.clip; if (!c) return; this.clip = null; c.film.dispose(); this.engine.snap.tidy(); for (const k of [c.canvas, c.sheet]) k.width = k.height = 0; /* thirty megabytes that Safari would keep until it cleans up */ this.engine.eager = this.engine.build.impatient = this.frozen; this.engine.setFixed(null); this.resize(); const K = c.keep, mine = K.s; this.state = K.state; this.director.reset('menu'); this.engine.post.cut = true;
     if (!mine) { c.s.sim.free(); this.stage.reset(); this.time = 0; } // was at home or on the board
     else if (settled(c.s.sim) && c.s.code === mine.code) { mine.sim.free(); c.s.mine = mine.mine; c.s.name = mine.name; this.s = c.s; if (!c.s.sim.doom) this.director.restOver(c.s.sim); } // the scene already shows this very crash
     else { // a different crash, or cancelled half-way: replay ours at speed behind the invoice
