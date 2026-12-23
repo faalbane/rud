@@ -15,6 +15,7 @@
 //     --bench              afterwards: milliseconds per frame of each quality tier, over the globe and in a city, as fast as the card can
 //     --steady             hold the resolution: the game's own lowering of it is switched off (fair comparisons, best pictures)
 //     --canvas-pictures    also read every picture back from the canvas (happens by itself where the browser's own pictures are empty)
+//     --try look           say which call the page hangs in; with soft, keep, nostroke, nohud also change how its 2D canvases are used
 //     --log-pictures       print the pictures into the log as text, for whoever can read the log but not download the artifact
 //   node mac-probe.mjs --unpack job.log --out dir     ... and get them back out of it
 //   node mac-probe.mjs --compare dir                  one table from every report.json below dir
@@ -29,7 +30,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync, inflateSync } from 'node:zlib';
 
-const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'places', 'runs', 'pictures', 'limit', 'mbit', 'ping', 'angle', 'title', 'unpack', 'compare'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures'].map((k) => [k, { type: 'boolean' }]))) });
+const { values: O } = parseArgs({ options: Object.fromEntries(['dist', 'out', 'browser', 'query', 'as', 'width', 'height', 'dpr', 'zone', 'places', 'runs', 'pictures', 'limit', 'mbit', 'ping', 'angle', 'title', 'unpack', 'compare', 'try'].map((k) => [k, { type: 'string' }]).concat(['headed', 'load-only', 'trace', 'bench', 'log-pictures', 'steady', 'canvas-pictures'].map((k) => [k, { type: 'boolean' }]))) });
 const opt = { dist: 'dist', out: 'mac-probe', browser: 'chrome', query: '', as: '', width: '1440', height: '789', dpr: '2', zone: 'refinery', places: '2,1', runs: '3', pictures: '1,3', limit: '540', mbit: '50', ping: '30', angle: platform() === 'darwin' ? 'metal' : '', title: '', ...O };
 const W = +opt.width, H = +opt.height, DPR = +opt.dpr, RUNS = +opt.runs, PLACES = opt.places.split(',').map(Number), SAFARI = opt.browser === 'safari' || opt.browser === 'stp', DIST = resolve(opt.dist), OUT = resolve(opt.out), photograph = new Set(opt.pictures.split(',').map(Number));
 mkdirSync(OUT, { recursive: true });
@@ -90,6 +91,21 @@ function recorder(cfg) {
     const size = (k, a) => (k === 'texSubImage3D' ? a[5] * a[6] * a[7] * 4 : k === 'texSubImage2D' && a.length > 7 ? a[4] * a[5] * 4 : a.reduce((n, v) => n || (ArrayBuffer.isView(v) ? v.byteLength : v?.width ? v.width * v.height * 4 : 0), 0));
     for (const k of ['bufferSubData', 'bufferData', 'texSubImage2D', 'texSubImage3D', 'texImage2D']) if (G[k]) { const f = G[k]; G[k] = function (...a) { P.sent[k.slice(0, 3)] += k === 'bufferSubData' && a[4] ? a[4] * a[2].BYTES_PER_ELEMENT : size(k, a); return f.apply(this, a); }; }
     for (const k of ['texImage2D', 'texSubImage2D', 'texStorage2D', 'texStorage3D', 'texSubImage3D', 'bufferData', 'renderbufferStorageMultisample', 'readPixels', 'generateMipmap']) if (G[k]) timed(k);
+  }
+  // ── which call the page hangs in, and experiments that might cure it: --try soft,keep,nostroke,nohud,look ──
+  if (cfg.tricks) {
+    const tricks = new Set(cfg.tricks.split(',')), kept = (window.__kept = []), dims = (c) => (c ? `${c.constructor?.name} ${c.width ?? ''}x${c.height ?? ''}${c.id ? ' #' + c.id : ''}` : '');
+    const hung = (P.hung = (what, ms, from) => { const line = `${(now() / 1000).toFixed(1)}s hung ${Math.round(ms)} ms in ${what} (${P.labels[P.frames.at(-1)?.[2]] ?? ''}, ${P.made ?? 0} canvases made) ${from}`; try { sessionStorage.setItem('probe.hung', (sessionStorage.getItem('probe.hung') ?? '') + line + '\n'); } catch { /* then only here */ } err(line); });
+    const clock = (o, k, what) => { const f = o?.[k]; if (typeof f !== 'function') return; o[k] = function (...a) { const t = now(); try { return f.apply(this, a); } finally { const d = now() - t; if (d > 1500) hung(`${k} ${what(this, a)}`, d, (new Error().stack ?? '').split('\n').slice(1, 9).map((x) => x.replace(/https?:\/\/[^/]+\//, '')).join(' < ')); } }; };
+    const own2d = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, o, ...a) {
+      if (kind !== '2d') return own2d.call(this, kind, o, ...a); P.made = (P.made ?? 0) + 1; if (tricks.has('keep')) kept.push(this); const c = own2d.call(this, kind, tricks.has('soft') ? { ...o, willReadFrequently: true } : o, ...a);
+      if (c && tricks.has('nohud') && this.id === 'hud') for (const k of ['drawImage', 'fillText', 'strokeText', 'fill', 'stroke', 'fillRect', 'strokeRect']) c[k] = () => {}; return c; };
+    if (window.OffscreenCanvas) { const off = OffscreenCanvas.prototype.getContext; OffscreenCanvas.prototype.getContext = function (...a) { if (tricks.has('keep')) kept.push(this); return off.apply(this, a); }; }
+    const bitmap = window.createImageBitmap; window.createImageBitmap = (...a) => bitmap.apply(window, a).then((b) => { if (tricks.has('keep')) { kept.push(b); b.close = () => {}; } return b; });
+    const D2 = [CanvasRenderingContext2D.prototype, window.OffscreenCanvasRenderingContext2D?.prototype]; if (tricks.has('nostroke')) for (const c of D2) if (c) c.stroke = c.strokeRect = () => {};
+    for (const c of D2) for (const k of ['drawImage', 'getImageData', 'putImageData', 'fillText', 'strokeText', 'fill', 'stroke', 'fillRect', 'clearRect', 'measureText', 'clip', 'save', 'restore', 'createPattern']) clock(c, k, (me, a) => `on ${dims(me.canvas)} of ${dims(typeof a[0] === 'object' ? a[0] : null)}`);
+    if (G) for (const k of Object.getOwnPropertyNames(G)) { const d = Object.getOwnPropertyDescriptor(G, k); if (typeof d?.value === 'function' && k !== 'constructor') clock(G, k, (_, a) => dims(a.find((x) => x && typeof x === 'object' && x.width))); }
+    clock(HTMLCanvasElement.prototype, 'getContext', (me, a) => `${a[0]} ${dims(me)}`); let t0 = now(); setInterval(() => { const t = now(); if (t - t0 > 4000) hung('something between two timers', t - t0, `kept ${kept.length}`); t0 = t; }, 200);
   }
   // ── every frame ──
   const game = () => window.__rud?.game, label = (g) => { const st = g?.state, p = g?.s?.sim.phase; return !P.marks['rud:launch'] && !window.__ready ? 'loading' : st === 'home' ? (g.stage.ready > 0 ? 'home' : 'home, building') : st === 'flight' || st === 'crash' || st === 'replay' ? (p === 'approach' ? 'dive' : p) : st ?? 'loading'; };
@@ -156,7 +172,7 @@ const CONTROL = `<!doctype html><meta charset=utf-8><title>control</title><style
 const a=document.getElementById('a').getContext('2d'),gl=document.getElementById('b').getContext('webgl2'),t=[];function f(x){t.push(x);a.fillStyle='#18c018';a.fillRect(0,0,300,300);if(gl){gl.clearColor(.1,.1,.9,1);gl.clear(gl.COLOR_BUFFER_BIT)}requestAnimationFrame(f)}requestAnimationFrame(f);
 window.__control=()=>{const d=t.slice(10).map((x,i,v)=>i?x-v[i-1]:0).slice(1),e=gl&&gl.getExtension('WEBGL_debug_renderer_info');let read='ok';try{a.getImageData(1,1,1,1)}catch(x){read=String(x.message||x)}return{intervals:d,renderer:gl?String(gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER)):null,canvasReadback:read,screen:[screen.width,screen.height],dpr:devicePixelRatio,inner:[innerWidth,innerHeight],visible:document.visibilityState}}</script>`;
 async function serve() {
-  const cfg = { dpr: SAFARI ? DPR : 0, as: chip, steady: !!opt.steady, board: BOARD }, index = readFileSync(join(DIST, 'index.html'), 'utf8').replace(/<head>/i, '<head><script src="__probe.js"></script>');
+  const cfg = { dpr: SAFARI ? DPR : 0, as: chip, steady: !!opt.steady, board: BOARD, tricks: opt.try ?? '' }, index = readFileSync(join(DIST, 'index.html'), 'utf8').replace(/<head>/i, '<head><script src="__probe.js"></script>');
   const guard = { 'content-security-policy': "connect-src 'self' blob: data:", 'cache-control': 'max-age=600' };
   const small = new Map(), pack = (f) => { let b = small.get(f); if (!b) small.set(f, (b = gzipSync(readFileSync(f)))); return b; };
   const srv = createServer((q, r) => {
@@ -257,7 +273,7 @@ async function watchFreeze() {
 }
 const taken = new Set();
 /** Follow the flight until `done` says so; pictures as they come due. */
-async function follow(done, shoot) { let was = '', top = 0; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.run < top) throw new Error('the page started over: the browser threw it away, or the game reloaded itself'); top = s.run; if (s.label !== was) { was0 = `${s.run} ${s.label}`; since0 = secs(); if (opt.browser !== 'chrome') await collect(); say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
+async function follow(done, shoot) { let was = '', top = 0; while (secs() < +opt.limit) { let s; try { s = await peek(); } catch (e) { note(e.message); await sleep(1000); continue; } if (s.run < top) for (const l of (await ask(`sessionStorage.getItem('probe.hung')`).catch(() => ''))?.split('\n') ?? []) if (l) say(l.slice(0, 900)); if (s.run < top) throw new Error('the page started over: the browser threw it away, or the game reloaded itself'); top = s.run; if (s.label !== was) { was0 = `${s.run} ${s.label}`; since0 = secs(); if (opt.browser !== 'chrome') await collect(); say(`run ${s.run}: ${s.label}`, s.built ? '' : '(still building)'); was = s.label; } if (s.dead) throw new Error('the game gave up (its fatal screen is showing)'); for (const n of s.due) if (!taken.has(n)) { taken.add(n); if (shoot) await picture(n); } if (done(s)) return s; await sleep(120); } throw new Error(`time is up (${opt.limit} s) in phase ${was}`); }
 
 const untrace = async () => { const t = D?.trace; if (!t) return; D.trace = null; await within(t.stop(), 60000, 'trace').then(() => say('trace.json written'), (e) => note(e.message)); };
 async function visit() {

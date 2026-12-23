@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       commit: { description: 'The game to measure: branch, tag or full commit id (empty = the commit this was started on)', default: '' }
-      legs: { description: 'Any of: chrome safari webkit windows css', default: 'chrome safari webkit windows' }
+      legs: { description: 'Any of: chrome safari (or safari15, safari27 alone) webkit windows css', default: 'chrome safari webkit windows' }
       query: { description: 'Extra address parameters, such as q=high (empty = automatic quality, as for a visitor)', default: '' }
       zone: { description: 'Where the autopilot crashes', default: 'refinery' }
       extra: { description: 'More options for the probe, such as --bench or --trace', default: '' }
@@ -119,13 +119,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: safari-xcode27, os: xcode-27, browser: safari, group: safari }
-          - { leg: safari-macos15, os: macos-15, browser: safari, group: safari }
+          - { leg: safari-xcode27, os: xcode-27, browser: safari, group: safari27 }
+          - { leg: safari-macos15, os: macos-15, browser: safari, group: safari15 }
           - { leg: webkit, os: macos-26, browser: webkit, group: webkit }
     name: ${{ matrix.leg }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    env: { WANTED: "${{ contains(inputs.legs, matrix.group) && 'yes' || 'no' }}" }
+    env: { WANTED: "${{ (contains(inputs.legs, matrix.group) || (matrix.browser == 'safari' && contains(format(' {0} ', inputs.legs), ' safari '))) && 'yes' || 'no' }}" }
     steps:
       - *tools
       - *node
