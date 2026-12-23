@@ -37,6 +37,8 @@ vec2 globeUv(vec3 n) { return vec2(atan(n.x, n.z) * 0.15915494 + 0.5, 0.5 - asin
 /** How uv changes when n changes by d: no seam at the date line, unlike dFdx(uv). */
 vec2 globeD(vec3 n, vec3 d) { float r = max(dot(n.xz, n.xz), 1e-4); return vec2((n.z * d.x - n.x * d.z) / r * 0.15915494, -d.y / sqrt(r) * 0.31830989); }
 float rise_; // left behind by tile(): how steeply the tile climbs in the direction asked for
+/** A flat map is squeezed together towards the poles. Unless more of it is taken in that direction, mountains and clouds up there are combed into hairs (and the pole lies on the way to Tokyo). */
+float comb(vec3 n, float x) { return sign(x) * 0.0006 * max(inversesqrt(max(1.0 - n.y * n.y, 1e-4)) - 2.0, 0.0); }
 /** A tile that repeats, in a size that suits the pixel: two sizes, four times apart, one fading into the other (size = least and most of it; the same twice = it stands still). p = point on a cube face (z = main axis), to = a direction there. 1 tile = 102 km at size 0. */
 vec4 tile(sampler2D t, vec3 p, vec3 px, vec3 py, vec2 to, vec2 size, out float km) {
   vec2 q = p.xy / p.z, a = (px.xy - q * px.z) / p.z * 62.2, b = (py.xy - q * py.z) / p.z * 62.2; q *= 62.2;
@@ -89,7 +91,7 @@ void main() {
   vec3 q = uQ + T * (uAxes * d), qo = uQo + T * (uAxesO * d); vec2 ll = rudAway(q, uLat), lx = dFdx(ll), ly = dFdy(ll), lo = rudAway(qo, uLatO), lox = dFdx(lo), loy = dFdy(lo); bool near = FULL && dot(q, q) < 0.03, nearO = dot(qo, qo) < 0.10;
 
   // ── the ground: colour, shore, relief ──
-  vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
+  vec2 uv = globeUv(n), ux = globeD(n, nx), uy = globeD(n, ny); ux.x += comb(n, ux.x); vec4 g = textureGrad(tDay, uv, ux, uy), facts = textureGrad(tFacts, uv, ux, uy); g.a = shore(g.a); float texel = 9.8, seen = 0.0, a; vec3 base = g.rgb;
   if (nearO) { a = lay(tOld, uOld, uOn.w, lo, lox, loy, g); texel = mix(texel, uGrain, a); if (uGrain > 1.0) base = g.rgb; else seen = a; } // the home screen's close-up has land colour under its sea, like the map of the world
   if (near) { a = lay(tWide, uWide, uOn.z, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.8, a); a = lay(tMid, uMid, uOn.y, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.1, a); a = lay(tNear, uNear, uOn.x, ll, lx, ly, g); seen += (1.0 - seen) * a; texel = mix(texel, 0.02, a); }
   float land = g.a;
@@ -116,7 +118,8 @@ void main() {
   if (CITY < 1.0) { // ── seen from space ──
     vec3 sun = sunlight(ml, 0.0) * LE, sky = uSunE * vec3(0.045, 0.085, 0.165) * smoothstep(-0.16, 0.35, mu) + MOONLIGHT * 0.16 * smoothstep(0.02, -0.22, mu); float off = ${CLOUD_H} * sqrt(max(1.0 - ml * ml, 0.0)) / max(ml, 0.16), shade = 0.0;
     float thin = uFall + uAim.w * smoothstep(0.978, 0.9985, dot(m, uAim.xyz)); vec2 cu = globeUv(m) + vec2(uDrift, 0.0), cx = globeD(m, mx), cy = globeD(m, my), along = vec2(dot(flat_, E) * 0.15915494 / max(sqrt(max(1.0 - n.y * n.y, 0.0)), 0.05), -dot(flat_, N) * 0.31830989);
-    if (ml > -0.02) shade = smoothstep(0.04, 0.75, textureGrad(tCloud, uv + vec2(uDrift, 0.0) + along * off, ux * 2.0, uy * 2.0).r - (uFall + uAim.w * smoothstep(0.978, 0.9985, dot(n, uAim.xyz))) * 0.9) * 0.66;
+    cx.x += comb(m, cx.x);
+    if (ml > -0.02) shade = smoothstep(0.04, 0.75, textureGrad(tCloud, uv + vec2(uDrift, 0.0) + along * off, cx * 2.0, cy * 2.0).r - (uFall + uAim.w * smoothstep(0.978, 0.9985, dot(n, uAim.xyz))) * 0.9) * 0.66;
     sun *= 1.0 - shade; float day = max(ml, 0.0), nl = max(dot(relief, L), 0.0);
     vec3 ink = max(mix(vec3(dot(alb, vec3(0.25, 0.6, 0.15))), alb, 1.30), 0.0) * 1.22; ink.r += 0.32 * max(ink.g - ink.r, 0.0); vec3 ground = ink * (sun * mix(day, nl, smoothstep(-0.02, 0.06, ml)) + sky) / PI + lamps, water = sea * (sun * day + sky) / PI + fres * sky * 0.62 + foil * sun; col = mix(water, ground, land); // ink: richer than a map, but woods are olive from up here, never emerald
     vec4 air = airSeen(D, c); float haze = mix(0.58, 1.0, smoothstep(1.5, 9.0, 1.0 / max(cv, 0.05))); vec3 S = air.rgb * uSunE, thru = exp(-TAU * airMass(cv) * uEye.z * haze); col = col * thru + S * haze + AIRGLOW * (0.10 * smoothstep(0.0, -0.22, mu) * min(1.0, 0.10 / max(cv, 0.02))); // photographs are printed clearer than the air is, but for the last degrees before the edge
