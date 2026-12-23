@@ -4,7 +4,6 @@
  * from the game once there is one. LAUNCH pressed early is remembered by the screens and carried out by ready().
  */
 import type { GameHost, Leaderboard } from '../contracts.ts';
-import { rehearse } from '../ui/rehearse.ts';
 import { createScreens, type GameScreens, type ReplayHost } from '../ui/screens.ts';
 import { createQuickBoard } from './board.ts';
 import { readLink, type Link } from './link.ts';
@@ -40,7 +39,7 @@ export function openLobby(ui: HTMLElement): Lobby {
     screens, board, link,
     progress: () => {}, // nobody is shown how far it is: the opening screen works, and that is all it says
     attach(g) { game = g; },
-    ready() { for (const g of gestures) removeEventListener(g, wake, { capture: true }); screens.setReady(); if (!document.documentElement.classList.contains('freeze')) rehearse(); },
+    ready() { for (const g of gestures) removeEventListener(g, wake, { capture: true }); screens.setReady(); },
     menu(c) { screens.show('menu', { challenge: c ?? undefined }); },
   };
   screens.setLoading(0, ''); lobby.menu(link); if (location.hash === '#board') screens.show('board');
