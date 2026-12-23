@@ -187,7 +187,7 @@ type U = Record<string, THREE.IUniform>;
 const KEEP = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendEquation: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation } as const;
 export function materials(uniforms: U): { solid: THREE.ShaderMaterial; leaf: THREE.ShaderMaterial; depth: THREE.ShaderMaterial } {
   return {
-    solid: rudMaterial({ name: 'street', vertex: `#define SOLID\n${VERTEX}`, fragment: SOLID_FRAGMENT, uniforms }),
+    solid: rudMaterial({ name: 'street things', vertex: `#define SOLID\n${VERTEX}`, fragment: SOLID_FRAGMENT, uniforms }),
     leaf: rudMaterial({ name: 'street leaf', vertex: VERTEX, fragment: LEAF_FRAGMENT, uniforms, rest: { side: THREE.DoubleSide, alphaToCoverage: true, ...KEEP } }),
     depth: rudDepth('street depth', `#define DEPTH\n${VERTEX}`, uniforms, DEPTH_FRAGMENT),
   };
