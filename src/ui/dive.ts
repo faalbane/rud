@@ -15,7 +15,7 @@ import { slam, slamWidth } from './slam.ts';
 
 /** What the tracker thinks it is looking at. Changes its mind every time the thing moves. */
 const GUESSES = ['BIRD', 'SWAMP GAS', 'LENS FLARE', 'KITE', 'VENUS', 'SMUDGE', 'BALLOON', 'PLANE, SORT OF', 'NOTHING'];
-interface Target { z: Zone; name: string; price: string; worth: number; top: number; a: number; x: number; y: number; hot: number; }
+interface Target { z: Zone; name: string; price: string; worth: number; top: number; a: number; x: number; y: number; w: number; h: number; hot: number; }
 const MOST = 5;
 
 export class Dive {
@@ -25,7 +25,7 @@ export class Dive {
   /** What stands in and around each zone, at the price on the invoice. */
   private open(L: PlaceLayout): void {
     this.of = L; const near = (s: StructureDef, z: Zone) => Math.hypot(s.x - z.x, s.z - z.z) < z.r + Math.max(s.nx * s.sx, s.nz * s.sz) * 0.35;
-    this.list = L.zones.map((z) => { const all = L.structures.filter((s) => near(s, z)), worth = all.reduce((n, s) => n + s.cellValue * count(s), 0), cars = L.vehicles.reduce((n, v) => n + (Math.hypot(v.x - z.x, v.z - z.z) < z.r ? 1 : 0), 0), top = all.reduce((m, s) => Math.max(m, s.y + s.ny * s.sy), 6); return { z, name: z.name.replace(/ \(.*/, '').toUpperCase(), price: worth > 5e6 ? insured(worth) : cars > 9 ? `${cars} CARS` : '', worth, top: Math.min(top, 130), a: 0, x: NaN, y: NaN, hot: 0 }; }).sort((p, q) => q.worth * (0.3 + q.z.heat) - p.worth * (0.3 + p.z.heat));
+    this.list = L.zones.map((z) => { const all = L.structures.filter((s) => near(s, z)), worth = all.reduce((n, s) => n + s.cellValue * count(s), 0), cars = L.vehicles.reduce((n, v) => n + (Math.hypot(v.x - z.x, v.z - z.z) < z.r ? 1 : 0), 0), top = all.reduce((m, s) => Math.max(m, s.y + s.ny * s.sy), 6); return { z, name: z.name.replace(/ \(.*/, '').toUpperCase(), price: worth > 5e6 ? insured(worth) : cars > 9 ? `${cars} CARS` : '', worth, top: Math.min(top, 130), a: 0, x: NaN, y: NaN, w: 0, h: 0, hot: 0 }; }).sort((p, q) => q.worth * (0.3 + q.z.heat) - p.worth * (0.3 + p.z.heat));
   }
   /** Straight along the nose until something is in the way: the flight path swings onto it within a fraction of a second. */
   predict(f: HudFrame): void {
@@ -48,13 +48,15 @@ export class Dive {
       const on = n < MOST && st.project(t.z.x, t.top + 4, t.z.z) && st.x > W * 0.03 && st.x < W * 0.97 && st.y > st.mt && st.y < H * 0.9, px = st.x, py = st.y, nw = slamWidth(t.name, { weight: 700 }) * z, pw = slamWidth(t.price) * pz, w = Math.max(nw, pw), h = t.price ? rows : z; t.hot += ((t === this.aim ? 1 : 0) - t.hot) * Math.min(1, dt * 12); let show = false;
       if (on) { // above the middle third; if somebody stands there already, a row higher, and one more
         const side = Math.abs(px - W / 2) > W / 6 + w / 2, base = Math.min(py - z * 0.9, side ? H * 0.66 : H * 0.345), x = clamp(px, st.ml * 0.6 + w / 2, W - st.mr * 0.6 - w / 2); let y = NaN; for (let i = 0; i < 4; i++) { const top = base - h - i * rows * 0.62; if (top < st.mt * 0.5) break; if (st.free(x - w / 2 - 5, top - 3, w + 10, h + 6) && st.free(px - 3, top + h, 6, Math.max(1, py - top - h - 4))) { y = top; break; } }
-        if (!Number.isNaN(y)) { show = true; n++; if (Number.isNaN(t.x) || t.a < 0.05) { t.x = x; t.y = y; } else { t.x += (x - t.x) * Math.min(1, dt * 14); t.y += (y - t.y) * Math.min(1, dt * 9); } st.take(x - w / 2 - 5, y - 3, w + 10, h + 6); st.take(px - 3, y + h, 6, Math.max(1, py - y - h)); }
+        if (!Number.isNaN(y)) { n++; show = t.a > 0.05 || !this.leaving(x, y, w, h); if (Number.isNaN(t.x) || t.a < 0.05) { t.x = x; t.y = y; } else { t.x += (x - t.x) * Math.min(1, dt * 14); t.y += (y - t.y) * Math.min(1, dt * 9); } st.take(x - w / 2 - 5, y - 3, w + 10, h + 6); st.take(px - 3, y + h, 6, Math.max(1, py - y - h)); }
       }
-      t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + (t.price && Math.abs(px - t.x) > pw / 2 + 4 ? z : h) + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
+      t.w = w; t.h = h; t.a = clamp(t.a + (show ? dt * 6 : -dt * 12)); if (t.a <= 0.01) continue; c.save(); c.globalAlpha *= a * t.a; const y1 = t.y + (t.price && Math.abs(px - t.x) > pw / 2 + 4 ? z : h) + 2; if (on && py > y1) { c.beginPath(); c.moveTo(clamp(px, t.x - w / 2, t.x + w / 2), y1); c.lineTo(px, py); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.45)'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = t.hot > 0.5 ? GOLD : '#fff'; c.stroke(); c.beginPath(); c.arc(px, py, 3.4, 0, TAU); c.fillStyle = c.strokeStyle; c.fill(); }
       const s = 1 + 0.12 * t.hot; slam(c, dpr, t.name, t.x, t.y + z * 0.8, z * s, t.hot > 0.5 ? 'cash' : 'sign', { weight: 700, align: 'center' }); if (t.price) slam(c, dpr, t.price, t.x, t.y + z + pz * 0.8, pz * s, 'cash', { align: 'center' }); c.restore();
     }
     this.shown = n;
   }
+  /** Another one still stands or fades in this place: two names on top of each other are none. */
+  private leaving(x: number, y: number, w: number, h: number): boolean { for (const o of this.list) if (o.a > 0.2 && Math.abs(o.x - x) < (o.w + w) / 2 + 4 && o.y < y + h && o.y + o.h > y) return true; return false; }
   /** Metres outside the map. */
   private outside(f: HudFrame): number { const b = f.sim.layout.bounds, p = f.sim.rocket.pos; return Math.max(b.x0 - p[0], p[0] - b.x1, b.z0 - p[2], p[2] - b.z1); }
   /** Far outside and still leaving: a moment later the ship turns round by itself (flight.ts does the same sum). True once, just before, so that somebody can say so. */
