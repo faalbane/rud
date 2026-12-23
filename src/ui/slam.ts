@@ -5,6 +5,7 @@
  * rolling numbers costs a hundred drawImage calls and no path strokes; a word that stands still is one. The processor paints them (PAINT), so gradient, outline and
  * soft shadow never cost the graphics card a pipeline in the middle of the first explosion.
  */
+import { isWebKit } from '../render/quality.ts';
 import { COND, PAINT } from './fonts.ts';
 
 export type SlamStyle = 'gold' | 'white' | 'bronze' | 'red' | 'sign' | 'cash' | 'alarm' | 'cool' | 'ink' | 'glint';
@@ -75,7 +76,7 @@ function pick(hand: Hand, ch: number, want: number, exact: boolean, may: boolean
   const set = setOf(hand, ch), i = bucket(want), g = set[i]; if (g) return g; if (exact) return paint(hand, ch, i); let o: Glyph | undefined;
   for (let j = i + 1; !o && j < RASTER.length && RASTER[j] <= want * 2.1; j++) o = set[j];
   for (let j = i - 1; !o && j >= 0 && RASTER[j] >= want * 0.7; j--) o = set[j];
-  if (!o) { if (purse === Infinity) return paint(hand, ch, i); if (!may) { short.push([hand, ch, i, 0]); return null; } const t = performance.now(), g = seen(paint(hand, ch, i)); purse -= performance.now() - t; return g; } if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
+  if (!o) { if (purse === Infinity) return paint(hand, ch, i); if (!may) { short.push([hand, ch, i, 0]); return null; } const t = performance.now(), g = seen(paint(hand, ch, i)); purse -= RATE || performance.now() - t; return g; } if (Math.abs(Math.log(o.px / want)) > 0.16 && ++o.stoodIn > 60) { o.stoodIn = 0; ahead.push([hand, ch, i, 0]); } return o;
 }
 
 /** The edge (pass 0) or the letter (1) with the pen at x, y, k times its size. */
@@ -141,11 +142,13 @@ export function* measured(): Generator<void> { for (const weight of [900, 700]) 
 /** ms that may go into letters nobody has painted yet, from now on: a word that comes after that and lacks one is left out of the picture as a whole, and warmSome paints what it needs before anything else. The display of a flight sets itself a limit, so that it comes in over a few frames and never stops one; films, bills and stills want all of it. */
 export const spend = (ms = Infinity): void => { purse = ms; };
 let purse = Infinity; const short: typeof ahead = [];
+/** In Safari another process paints, and whoever looks waits for everything that one has to do: a whole second while it builds shaders (GitHub's Mac). So nobody looks there, and a letter counts for so many ms. */
+const RATE = isWebKit() ? 0.5 : 0;
 /** A canvas puts its painting off until somebody looks, so look. */
-const seen = (g: Glyph): Glyph => { g.c.getContext('2d')!.getImageData(0, 0, 1, 1); return g; };
+const seen = (g: Glyph): Glyph => { if (!RATE) g.c.getContext('2d')!.getImageData(0, 0, 1, 1); return g; };
 /** Some of it, once per frame: all at once would hold up the picture for a quarter of a second. Returns how many of the letters are missing that somebody has asked for in vain. */
 export function warmSome(ms = 2): number {
   fresh = 2; const t = performance.now(); for (let c; performance.now() - t < ms && (c = bin.pop()); ) c.width = c.height = 0;
-  while ((short.length || ahead.length) && performance.now() - t < ms) { const [hand, ch, i, from] = (short.shift() ?? ahead.shift())!, there = setOf(hand, ch)[i]; if (there) { if (from) there.list = from; continue; } seen(paint(hand, ch, i)).list = from; }
+  let n = 0; while ((short.length || ahead.length) && (RATE ? n * RATE : performance.now() - t) < ms) { const [hand, ch, i, from] = (short.shift() ?? ahead.shift())!, there = setOf(hand, ch)[i]; if (there) { if (from) there.list = from; continue; } seen(paint(hand, ch, i)).list = from; n++; }
   return short.length;
 }

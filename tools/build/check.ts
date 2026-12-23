@@ -1,15 +1,16 @@
 /** Loads every place into the buffers of the buildings without a browser: missing parts, buffers that are too small, triangles, milliseconds.  node --import tsx tools/build/check.ts [place ...] */
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import type { Assets, Bay, Model } from '../../src/render/build/assets.ts';
-import { Town } from '../../src/render/build/fill.ts';
-import { RUIN_ROWS } from '../../src/render/build/ruin.ts';
 import type { Store } from '../../src/render/build/store.ts';
 import type { Pen } from '../../src/render/build/town.ts';
 import { layoutOf } from '../../src/sim/places/index.ts';
 import type { FrameCtx } from '../../src/render/module.ts';
 import type { SimView } from '../../src/types.ts';
 
+registerHooks({ resolve: (at, from, next) => (/\.(woff2|wasm)(\?|$)/.test(at) ? { url: 'data:text/javascript,export default ""', shortCircuit: true } : next(at, from)) }); // the fonts of the signs are the page's business
+const { Town } = await import('../../src/render/build/fill.ts'), { RUIN_ROWS } = await import('../../src/render/build/ruin.ts');
 const models = new Map<string, Model>(), bays: Bay[] = [], bay = new Map<string, number>(); let palette: Record<string, number[]> = {}, q0 = 0;
 for (const f of ['quads.bin', 'ruin.bin']) {
   const raw = gunzipSync(readFileSync(new URL('../../public/assets/build/' + f, import.meta.url))), hl = raw.readUInt32LE(0), head = JSON.parse(raw.subarray(4, 4 + hl).toString()) as { n: number; index: Record<string, number[]>; cut: string[]; palette: Record<string, number[]> }, cut = new Set(head.cut); if (!q0) palette = head.palette;
