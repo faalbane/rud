@@ -202,14 +202,14 @@ export class Director {
 
   // ── Tour ──
   /** Plan the round of the wreckage. `short` keeps only the closing shot, for clips. */
-  startTour(sim: SimView, short = false): TourState { this.survey(sim); this.film = null; this.mode = 'tour'; this.soft.t = 9; return this.round.start(sim, this.centre, this.probe, this.street, this.haze, this.tall, this.camera.aspect, short); }
+  startTour(sim: SimView, short = false): TourState { this.survey(sim); this.film = null; this.mode = 'tour'; this.soft.t = 9; return this.round.start(sim, this.centre, this.probe, this.haze, this.tall, this.camera.aspect, short); }
   /** Looking for good angles takes a while: bit by bit while the dust settles, at most `ms` per frame. */
-  prepareTour(sim: SimView, ms: number): void { this.survey(sim); this.round.prepare(sim, this.centre, this.probe, this.street, this.haze, this.tall, this.camera.aspect, ms); }
+  prepareTour(sim: SimView, ms: number): void { this.survey(sim); this.round.prepare(sim, this.centre, this.probe, this.haze, this.tall, this.camera.aspect, ms); }
   /** Jump to the closing view with every label counted. */
   skipTour(): void { this.round.skip(); }
   /** Settle straight into the closing view over an already finished crash. */
   restOver(sim: SimView): void {
-    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.street, this.haze, this.tall);
+    this.survey(sim); let w = 0; for (const i of sim.ledger.values()) if (i.value > 0 && (i.kind === 'structure' || i.kind === 'vehicle')) { const k = Math.sqrt(i.value); w += k; this.centre.lerp(this.a.fromArray(i.pos), k / w); } this.weight = 1; this.mode = 'tour'; this.round.over(sim, this.centre, this.probe, this.haze, this.tall);
   }
 
   // ── Output ──
