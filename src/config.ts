@@ -99,9 +99,9 @@ export const GLOBE = {
   /** Highest you can climb. */ CEILING: 30_000, /** Below this height the dive begins. */ ENTRY: 900, /** Which is this high over the city, in city metres. */ TOP: 1_400,
   /** Within this many degrees of a place you come down there, and nowhere in particular elsewhere. */ CAPTURE: 8, /** A place is announced from here on, degrees off the nose. */ LOCK: 14,
   /** The nose can be raised and lowered this far. */ NOSE: 85,
-  /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 9, FALL_NOSE: -25,
+  /** Tank empty: downward pull in m/s2, and where the nose goes by itself. */ FALL: 5, FALL_NOSE: -25,
   /** Seconds after which the tank begins to leak (with the ring ship on), and how long it then lasts: a run has to fit into a link. */ PATIENCE: 150, PATIENCE_STACK: 240, LEAK: 30,
-  /** A drop-in begins this many degrees short of the place, this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 6, BEFORE: 0.25, FUEL: 0.75 },
+  /** A drop-in begins this many degrees short of the place, this many seconds before 'entry', with this much in the tank. */ DROP: { SHORT: 7, BEFORE: 0.25, FUEL: 0.75 },
 } as const;
 /** The dive, city metres. */
 export const DIVE = {
