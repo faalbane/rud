@@ -17,5 +17,5 @@ bool rudThere(vec2 xz) { return uGrow.x > 9e3 || length(xz) < uGrow.x - 0.5 * uG
 const ease = (a: number, b: number, x: number) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 export function grow(sim: SimView): void {
   const q = sim.layout.def.squeeze, k = sim.phase !== 'entry' || q >= ARRIVE_SCALE ? 1 : Math.log(ARRIVE_SCALE / sim.scale) / Math.log(ARRIVE_SCALE / q);
-  GROW.uGrow.value.x = k > 0.985 ? 1e5 : 800 + 2100 * ease(0.25, 0.97, k);
+  GROW.uGrow.value.x = k > 0.985 ? 1e5 : 750 + 550 * ease(0.2, 0.88, k) + 3300 * ease(0.88, 0.99, k); // the straight rim of the map comes last, when Earth and town have nearly the same scale
 }

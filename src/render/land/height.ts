@@ -81,9 +81,9 @@ export function groundY(l: PlaceLayout, x: number, z: number): number {
 export const diceOf = (l: PlaceLayout, c: number, r: number): number => hash(c * 13 + l.def.n, r * 7 + l.seed);
 /** The town does not end on a ruler: towards the rim of the land fewer and fewer plots are taken. h = a random number 0..1 of the plot; false = leave it empty. For houses, trees and cars outside the block map. */
 export const settled = (x: number, z: number, h: number): boolean => Math.max(Math.abs(x), Math.abs(z)) + 130 * Math.sin(x * 0.0063 + 1.7) * Math.sin(z * 0.0071 + 0.4) + 70 * Math.sin((x + z) * 0.0117 + 2.2) < 1150 + 330 * h;
-/** The squares outside the block map that streets lead around: middle, what the plot is, and whether the rows of parcels painted there run along z instead of x. */
+/** The squares outside the block map that streets lead around, as far as somebody has built there: middle, what the plot is, and whether the rows of parcels painted there run along z instead of x. */
 export function outerBlocks(l: PlaceLayout): { x: number; z: number; kind: BlockKind; turn: boolean }[] {
   const P = Plots.of(l), g = l.grid, out: { x: number; z: number; kind: BlockKind; turn: boolean }[] = [];
-  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows)) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind, turn: diceOf(l, C, R) <= 0.5 }); }
+  for (let r = 0; r < P.nr; r++) for (let c = 0; c < P.nc; c++) { const k = P.kind[c + P.nc * r], C = c + P.c0, R = r + P.r0; if (k >= 0 && k < 9 && (C < 0 || R < 0 || C >= g.cols || R >= g.rows) && settled(g.x0 + (C + 0.5) * g.pitch, g.z0 + (R + 0.5) * g.pitch, hash(C * 5 + 3, R * 11 + l.seed))) out.push({ x: g.x0 + (C + 0.5) * g.pitch, z: g.z0 + (R + 0.5) * g.pitch, kind: KINDS[k] as BlockKind, turn: diceOf(l, C, R) <= 0.5 }); }
   return out;
 }

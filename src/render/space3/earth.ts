@@ -105,10 +105,10 @@ void main() {
     if (over) { // ── clouds: the map says where, the tile says what they look like ──
       float map = textureGrad(tCloud, cu, cx, cy).r, v = map - thin, z; if (v > 0.012) {
         vec4 b = cubeTile(tBillow, m, mx, my, flat_, vec2(1.45), z); float thinly = 4.0 * v * (1.0 - v), r = v + (b.r - 0.52) * 1.05 * thinly, body = smoothstep(0.05, 0.70, r); // a thin deck comes apart into lumps, a thick one stays whole
-        float mc = dot(m, uSun), low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.55 * (0.40 + 0.60 * thinly); // what stands between here and the sun
+        float mc = dot(m, uSun), low = sqrt(max(1.0 - mc * mc, 0.0)), wall = (textureGrad(tCloud, cu + along * 0.0040, cx * 2.0, cy * 2.0).r - map) * 0.80 + rise_ * 0.62, top = smoothstep(0.24, 0.70, b.r); // what stands between here and the sun; hills and valleys of the deck, or a thick one is white paint
         float lit = clamp(mc - wall * (0.30 + 0.70 * low) * smoothstep(-0.05, 0.12, mc), 0.0, 1.12); vec3 cs = exp(-TAU * 0.22 * airMass(mc + 0.055)) * smoothstep(-0.066, -0.02, mc) * uSunE;
-        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, mc)); float slant = 1.0 / max(-dot(m, D), 0.06);
-        white = white * exp(-TAU * 0.28 * airMass(-dot(m, D))) + S * mix(0.34, 0.85, smoothstep(3.0, 14.0, slant)); col = mix(col, white, 1.0 - pow(1.0 - body, 1.35 * sqrt(min(slant, 4.0))));
+        vec3 white = 1.12 * (cs * lit / PI * (0.62 + 0.50 * body) * (0.58 + 0.42 * top) + uSunE * vec3(0.032, 0.042, 0.058) * smoothstep(-0.14, 0.40, mc)); float slant = 1.0 / max(-dot(m, D), 0.06);
+        white = white * exp(-TAU * 0.28 * airMass(-dot(m, D))) + S * mix(0.34, 0.85, smoothstep(3.0, 14.0, slant)); col = mix(col, white, 1.0 - pow(1.0 - body, 1.2 * sqrt(min(slant, 4.0))));
       }
     }
   }
@@ -117,7 +117,7 @@ void main() {
     vec3 far_ = rudHaze(mix(water, ground, land), wp, cameraPosition, 1.0); float edge = T / sqrt(e2); far_ = mix(far_, rudSky(normalize(vec3(d.x, 0.0, d.z))), smoothstep(0.30, 0.97, edge) * smoothstep(0.30, 0.97, edge)); col = mix(col, far_, uCity); // whatever the haze of the preset: at the horizon ground and sky are one
   }
   if (cover < 1.0) col = mix(mix(space(D, c, px), rudSky(d), uCity), col, cover);
-  if (melts && grain() > uLid.y * 3.0 - 2.0 + length(wp.xz) / 2300.0) discard; gl_FragColor = vec4(col, 1.0); // the town comes through from its middle outwards, so that nobody sees that it is a square
+  if (melts && grain() > uLid.y * 3.0 - 2.0 + length(wp.xz) / 1150.0) discard; gl_FragColor = vec4(col, 1.0); // the town comes through from its middle outwards; its rim last, when it has nearly the size of the ground around it: nobody sees that it is a square
 }`;
 
 /** Metres: whatever is closer than this belongs to the ship. */
