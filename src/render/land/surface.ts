@@ -59,8 +59,9 @@ Wild wild(vec2 P, vec4 l, float steep, vec4 nA, inout vec4 nB, float f) {
   vec4 A = cover_(s.x, t0, t1, t2, t3, t4, t5), B = cover_(s.z, t0, t1, t2, t3, t4, t5); Wild r; r.la = int(A.a + 0.5); r.lb = int(B.a + 0.5); r.ta = A.rgb; r.tb = B.rgb; r.soft = 0.0; int a = int(s.x + 0.5); float wa = s.y, wb = s.w;
   r.kb = wb < 0.0 ? 0.0 : 0.5 * smoothstep(mix(0.16, 0.42, uLand.y), 0.0, wa - wb); // the desert knows no borders, a meadow has an edge
   if (scrub > 0.01 && a == 4 && r.kb < 0.01) { // sagebrush stands in clumps with sand in between, and thins out
-    float d = scrub * (0.16 + 0.62 * smoothstep(0.25, 0.75, nB.g)), s = clamp(0.05 + f * 0.10, 0.05, 0.6), n = (n0.g * 0.50 + nC.g * 0.32 + n0.a * 0.18 - 0.115) * 1.64; r.ta *= 1.0 - 0.12 * scrub;
-    r.lb = M_meadow; r.tb = mix(vec3(0.130, 0.120, 0.072), vec3(0.205, 0.185, 0.115), nA.g) / mean_(M_meadow); r.kb = mix(smoothstep(1.0 - d - s, 1.0 - d + s, n), d, smoothstep(1.5, 6.0, f)); r.soft = 0.4;
+    float n = (n0.g * 0.50 + nC.g * 0.32 + n0.a * 0.18 - 0.115) * 1.64, d = scrub * (0.10 + 0.46 * smoothstep(0.25, 0.75, nB.g) + 0.50 * smoothstep(0.35, 0.85, n)); vec2 g = P / 2.9, i = floor(g); vec4 h = h24(i + 5.0); r.ta *= 1.0 - 0.12 * scrub; // bush by bush, never as a patch with an edge: from the air that is camouflage
+    float bush = smoothstep(0.46, 0.30, length(g - i - 0.5 - (h.xy - 0.5) * 0.50) / (0.50 + 0.50 * h.z) + (nA.r - 0.5) * 0.30) * step(h.w, d * 1.25);
+    r.lb = M_meadow; r.tb = mix(vec3(0.130, 0.120, 0.072), vec3(0.205, 0.185, 0.115), nA.g) / mean_(M_meadow); r.kb = mix(bush, d * 0.42, smoothstep(0.35, 1.3, f)); r.soft = 1.0;
   } else  if (wb < 0.0 || r.kb < 0.01) { // of one kind only: bare earth shows through grass, stones through sand
     if (a == 2) { float n = nB.r * 0.62 + nA.r * 0.38; r.ta = mix(r.ta, vec3(1.42, 1.12, 0.80), 0.75 * smoothstep(0.44, 0.74, n)); r.lb = M_dirt; r.tb = vec3(0.74, 0.65, 0.53); r.kb = 0.72 * smoothstep(0.62, 0.92, n); r.soft = 1.0; }
     else if (a == 4) { r.lb = M_gravel; r.tb = vec3(1.42, 1.20, 0.96); r.kb = 0.85 * smoothstep(0.50, 0.74, nB.g * 0.62 + nA.g * 0.36) * smoothstep(0.7, 0.1, salt); r.soft = 0.6; } else if (a == 1) { r.lb = M_meadow; r.tb = vec3(0.62, 0.72, 0.50); r.kb = smoothstep(0.42, 0.6, nB.g); } }
