@@ -38,7 +38,7 @@ export class Chase {
     const dip = dipOf(sim, h), margin = globe ? rad(10.5) : rad(moon ? 7 : lerp(3.5, 10.5, smooth(over, 60, 900))), climb = 0.65, big = this.stack;
     // Round the globe the lens looks out, not down: what flies at the ship's own height (satellites, The Endurable) and the Moon must be in the picture. It looks down on a place once that is near.
     const lock = sim.globe?.lock, down = globe ? Math.max(1 - smooth(h, 1_000, 1_800), 0.6 * (lock ? 1 - smooth(lock.angle, 11, 26) : 0)) : 1, level = lerp(rad(5) + 0.55 * dip, dip + margin, down);
-    const tilt = (p: number) => Math.max(rad(-88), softMin(p - rad(1.5), globe ? lerp(-level, p - rad(16), smooth(p, rad(2), rad(28))) : -(dip + margin) + climb * Math.max(0, p), rad(12)) - big * rad(5));
+    const tilt = (p: number) => Math.max(rad(-88), softMin(p - rad(1.5), globe ? lerp(-level, p - rad(16 - 7 * big), smooth(p, rad(2), rad(28))) : -(dip + margin) + climb * Math.max(0, p), rad(12)) - big * rad(5));
     const L = tilt(pitch), E = pitch - L, side = smooth(E, rad(4), rad(38)); // side: how much of its back the ship shows
     // Faster = wider and closer, so the ship keeps its size while the world opens up around it.
     const wide = (globe ? 69 : 58) + 12 * fast + 3 * this.low, close = view === 1 ? 0.78 : 1, far = lerp(lerp(34, 38, side), 23, this.low) * close, keep = Math.tan(rad(29)) / Math.tan(rad(wide / 2)), ring = STACK.RADIUS * 2.7 * (0.6 + 0.4 * tall);
@@ -59,11 +59,15 @@ export class Chase {
     headTo(r, ly, lp, this.bank * 0.4); return r;
   }
 
-  /** The docking mini-game: over the shoulder, the port in the middle; drifting out to the side at the end so that the gap can be judged. Along whatever axis the ship has lined up on. */
+  /**
+   * The docking mini-game: from above and behind, looking down so far that the edge of the Earth lies under ship and port (before pure black nobody sees that anything moves). Both are in the picture from the
+   * first second on: the further apart, the further away the lens; at the end it is close, and out to the side, so that the gap can be judged. Along whatever axis the ship has lined up on.
+   */
   dock(s: Subject, sim: SimView, dt: number, tall: number, first: boolean): Rig {
-    const gap = sim.dock ? sim.dock.distance : 0, last = 1 - smooth(gap, 4, 70), r = this.rig, f = along(s.yaw, s.pitch, this.f), u = above(s.yaw, s.pitch, this.u), sx = Math.cos(s.yaw), sz = -Math.sin(s.yaw), far = lerp(44, 34, last) * (0.75 + 0.25 * tall), aside = lerp(6, 20, last);
-    const want = this.a.copy(s.p).addScaledVector(f, -far).addScaledVector(u, lerp(9, 8, last)); want.x += sx * aside; want.z += sz * aside; const t = this.dockAt; if (first) { r.p.copy(want); } else { const v = s.rate * dt; r.p.addScaledVector(s.v, v); r.p.set(damp(r.p.x, want.x, 3, dt), damp(r.p.y, want.y, 3, dt), damp(r.p.z, want.z, 3, dt)); }
-    t.copy(s.p).addScaledVector(f, lerp(SHIP.LENGTH / 2 + gap + STACK.RADIUS * 0.2, SHIP.LENGTH / 2 + gap * 0.6, last)); lookTo(r, t); this.fov.to(50 + 8 * last, 2, dt); r.fov = this.fov.x; this.yaw = s.yaw; this.pitch = s.pitch; this.last = s.speed; this.rush = damp(this.rush, 0, 4, dt); this.dist = far; this.lag.jump(0); return r;
+    const gap = sim.dock ? sim.dock.distance : 0, last = 1 - smooth(gap, 4, 70), r = this.rig, over = rad(4), look = Math.min(rad(-22), s.pitch - rad(9)), line = look + over, bend = s.pitch - line, long = Math.min(gap, 110) + SHIP.LENGTH, d = Math.max(long * (Math.cos(bend) + Math.sin(bend) / 0.4), lerp(100, 68, last)) * (0.72 + 0.28 * tall);
+    const port = this.dockAt.copy(s.p).addScaledVector(along(s.yaw, s.pitch, this.f), SHIP.LENGTH / 2 + gap + 2), want = this.a.copy(port).addScaledVector(along(s.yaw + rad(lerp(5, 24, last)), line, this.u), -d);
+    if (first) r.p.copy(want); else { const v = s.rate * dt; r.p.addScaledVector(s.v, v); r.p.set(damp(r.p.x, want.x, 3, dt), damp(r.p.y, want.y, 3, dt), damp(r.p.z, want.z, 3, dt)); }
+    port.y -= Math.tan(over) * d; lookTo(r, port); this.fov.to(50 + 8 * last, 2, dt); r.fov = this.fov.x; this.yaw = s.yaw; this.pitch = s.pitch; this.last = s.speed; this.rush = damp(this.rush, 0, 4, dt); this.dist = d; this.lag.jump(0); return r;
   }
 }
 
