@@ -11,7 +11,7 @@ import { spaceReady } from '../space/util.ts';
 import { alien, outskirts, ribs, saucer, spire } from './aliens.ts';
 import { lcg, LIGHTS, makeUniforms, PALETTE, REACH, SCARS, smooth, SUN_AZ, sunTan } from './common.ts';
 import { type Fx, makeFx } from './fx.ts';
-import { fuse, Geo, type Lamp, type Pool } from './geo.ts';
+import { fuse, Geo, type Lamp, type Pool, type Slices } from './geo.ts';
 import { GlowMap } from './glow.ts';
 import { buildGround, type Ground, groundMaterial } from './ground.ts';
 import { boulder, heritage } from './heritage.ts';
@@ -48,22 +48,23 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
   const lamps: Lamp[] = [], pools: Pool[] = [];
   const add = (name: string, o: THREE.Object3D) => { o.name ||= name; parts[name] = o; o.matrixAutoUpdate = false; root.add(o); };
 
-  function* build(): Generator<void> {
-    const signs = makeSigns(); mats = surfaceMaterials(S, signs, town); const gm = groundMaterial(S, quality); yield; yield* buildGround(L, quality, S, gm, holder); const G = holder.ground!, h = G.heightAt; S.uCore.value.y = C.y + C.r;
+  /** A yield is a good moment to breathe. No stretch between two of them should be worth noticing: a few thousand triangles, a few rows of ground. */
+  function* build(): Slices {
+    const signs = yield* makeSigns(); yield; mats = surfaceMaterials(S, signs, town); const gm = groundMaterial(S, quality); yield; yield* buildGround(L, quality, S, gm, holder); const G = holder.ground!, h = G.heightAt; S.uCore.value.y = C.y + C.r;
     add('near', G.near); add('ahead', G.ahead); add('behind', G.behind); add('far', G.far);
     const detail = low ? 0.62 : quality.tier === 'medium' ? 0.85 : 1, near: { geo: Geo; shards: number }[] = [], far: typeof near = [], lost = new Geo(S.slots - 1, detail);
-    for (const t of T) { const day = t.z > L.terminatorZ, g = new Geo(t.id, day ? (low ? 0.75 : 1) : detail); if (day) heritage(g, t, h(t.x, t.z)); else alien(g, t, h(t.x, t.z), h); (day ? near : far).push({ geo: g, shards: Math.min(60, Math.round(22 + t.r * 0.5 + t.h * 0.2)) }); lamps.push(...g.lamps); pools.push(...g.pools); yield; }
-    const rocks = new Geo(S.slots - 1, detail); for (const k of L.rocks) if (k.type === 'boulder') boulder(rocks, k, h(k.x, k.z)); near.push({ geo: rocks, shards: 1 }); yield;
-    for (const k of L.rocks) if (k.type === 'spire') spire(lost, k, h(k.x, k.z), Math.hypot(k.x - C.x, k.z - C.z) < 175);
-    const free = (x: number, z: number, r: number) => T.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r + 6) && L.rocks.every((k) => Math.hypot(k.x - x, k.z - z) > k.r + r + 4); outskirts(lost, -L.length + 150, L.terminatorZ - 470, low ? 90 : quality.tier === 'medium' ? 200 : 300, h, free, G.seat); for (const t of T) if (t.z < L.terminatorZ - 560) { if (t.type === 'mothership') for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.32; G.seat(t.x + Math.sin(a) * t.r * 0.76, t.z + Math.cos(a) * t.r * 0.76, 6); } else if (t.type !== 'mall' && t.type !== 'saucers' && t.type !== 'core') G.seat(t.x, t.z, t.r * (t.type === 'garage' ? 1 : 0.55)); } for (const k of L.rocks) G.seat(k.x, k.z, k.r); ribs(lost, L, h); lamps.push(...lost.lamps); pools.push(...lost.pools); yield;
-    far.push({ geo: lost, shards: 240 }); museum = new THREE.Mesh(fuse(near), mats.solid); yield; city = new THREE.Mesh(fuse(far), mats.solid); yield; museum.frustumCulled = city.frustumCulled = false; add('heritage', museum); add('city', city);
-    { const g = new Geo(0, 1); saucer(g, 1, 0, 0.4, low ? 7 : 12); const one = fuse([{ geo: g, shards: 1 }]), ig = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(one.attributes)) ig.setAttribute(k, one.attributes[k]); ig.setIndex(one.index); const n = low ? 60 : 150, r = lcg(505), a = new Float32Array(n * 4), b = new Float32Array(n * 4);
+    for (const t of T) { const day = t.z > L.terminatorZ, g = new Geo(t.id, day ? (low ? 0.75 : 1) : detail); if (day) yield* heritage(g, t, h(t.x, t.z)); else yield* alien(g, t, h(t.x, t.z), h); (day ? near : far).push({ geo: g, shards: Math.min(60, Math.round(22 + t.r * 0.5 + t.h * 0.2)) }); lamps.push(...g.lamps); pools.push(...g.pools); yield; }
+    const rocks = new Geo(S.slots - 1, detail); for (const k of L.rocks) if (k.type === 'boulder') { boulder(rocks, k, h(k.x, k.z)); yield; } near.push({ geo: rocks, shards: 1 }); yield;
+    for (const k of L.rocks) if (k.type === 'spire') { spire(lost, k, h(k.x, k.z), Math.hypot(k.x - C.x, k.z - C.z) < 175); yield; }
+    const free = (x: number, z: number, r: number) => T.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r + 6) && L.rocks.every((k) => Math.hypot(k.x - x, k.z - z) > k.r + r + 4); yield* outskirts(lost, -L.length + 150, L.terminatorZ - 470, low ? 90 : quality.tier === 'medium' ? 200 : 300, h, free, G.seat); yield; for (const t of T) if (t.z < L.terminatorZ - 560) { if (t.type === 'mothership') for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.32; G.seat(t.x + Math.sin(a) * t.r * 0.76, t.z + Math.cos(a) * t.r * 0.76, 6); } else if (t.type !== 'mall' && t.type !== 'saucers' && t.type !== 'core') G.seat(t.x, t.z, t.r * (t.type === 'garage' ? 1 : 0.55)); } for (const k of L.rocks) G.seat(k.x, k.z, k.r); yield; yield* ribs(lost, L, h); lamps.push(...lost.lamps); pools.push(...lost.pools); yield;
+    far.push({ geo: lost, shards: 240 }); museum = new THREE.Mesh(yield* fuse(near), mats.solid); yield; city = new THREE.Mesh(yield* fuse(far), mats.solid); yield; museum.frustumCulled = city.frustumCulled = false; add('heritage', museum); add('city', city);
+    { const g = new Geo(0, 1); saucer(g, 1, 0, 0.4, low ? 7 : 12); const one = yield* fuse([{ geo: g, shards: 1 }]), ig = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(one.attributes)) ig.setAttribute(k, one.attributes[k]); ig.setIndex(one.index); const n = low ? 60 : 150, r = lcg(505), a = new Float32Array(n * 4), b = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) { const cross = i % 5 === 0, s = r() < 0.5 ? -1 : 1, near1 = i % 7 === 0; a.set(cross ? [1, town.x - r() * (town.x - town.y), 130 + 190 * r(), s * (50 + 70 * r())] : [0, near1 ? (r() * 2 - 1) * 210 : s * (262 + 250 * r() * r()), (near1 ? 60 : 24) + 150 * r() ** 1.6 + (near1 ? 0 : Math.max(0, 60 * r())), (r() < 0.5 ? -1 : 1) * (55 + 95 * r())], i * 4); b.set([r(), 2.6 + 4.2 * r() ** 2, [0, 1, 4, 0, 3][Math.floor(r() * 5)], r()], i * 4); }
-      ig.setAttribute('aLane', new THREE.InstancedBufferAttribute(a, 4)); ig.setAttribute('aWho', new THREE.InstancedBufferAttribute(b, 4)); ig.instanceCount = n; traffic = new THREE.Mesh(ig, mats.traffic); traffic.frustumCulled = false; add('traffic', traffic); }
-    stones = makeStones(S, quality); add('stones', stones); sky = makeSky(S, quality); add('sky', sky.group); yield; fx = makeFx(L, S, quality, signs, lamps, h); add('fx', fx.group); add('lumps', fx.lumps); glow = new GlowMap(L, S, pools);
+      ig.setAttribute('aLane', new THREE.InstancedBufferAttribute(a, 4)); ig.setAttribute('aWho', new THREE.InstancedBufferAttribute(b, 4)); ig.instanceCount = n; traffic = new THREE.Mesh(ig, mats.traffic); traffic.frustumCulled = false; add('traffic', traffic); yield; }
+    stones = makeStones(S, quality); add('stones', stones); yield; sky = makeSky(S, quality); add('sky', sky.group); yield; fx = yield* makeFx(L, S, quality, signs, lamps, h); add('fx', fx.group); add('lumps', fx.lumps); yield; glow = new GlowMap(L, S, pools);
     root.traverse((o) => { o.matrixAutoUpdate = false; }); built = true;
   }
-  let job: Generator<void> | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done) break; };
+  let job: Slices | null = null; const step = (ms: number) => { job ??= build(); const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done) break; };
 
   /** GPU-side one-offs: crater and cell textures, and the exact shadow every exhibit throws. */
   function bake(r: THREE.WebGLRenderer): void {
@@ -91,11 +92,11 @@ export function createMoon(layout: CityLayout, quality: Quality, _models?: Model
 
   const api: MoonModule = {
     object, sun, parts, showDoom: false, effects: true,
-    async preload() { await signFonts(); while (!built) { step(10); if (!built) await new Promise((ok) => setTimeout(ok)); } await spaceReady(); },
+    async preload() { await signFonts(); while (!built) { step(4); if (!built) await new Promise((ok) => setTimeout(ok)); } await spaceReady(); },
     envMaps(r) { return (env ??= [makeMoonEnv(r, 0), makeMoonEnv(r, 1)]); },
     transfer(f) { const s = f.sim, t = s.phaseTime; if (f.phase === 'orbit') return smooth(0.86, 1, s.tli); if (f.phase !== 'lunar') return 0; return 1 - smooth(LUNAR.TRANSFER * 0.42, LUNAR.TRANSFER * 0.80, t); },
     update(f) {
-      const on = shown(f), { sim, camera, alpha, renderer } = f, soon = sim.world === 'orbit' && sim.tli > 0.02; if (soon && !built) step(6); if (on && !built) step(1e9); if (built && !baked) bake(renderer);
+      const on = shown(f), { sim, camera, alpha, renderer } = f, soon = sim.world === 'orbit' && sim.tli > 0.02; if (soon && !built) step(4); if (on && !built) step(1e9); if (built && !baked) bake(renderer);
       object.visible = on; if (!on || !built) return; const G = holder.ground!, r = sim.rocket, time = f.time, w = S.uWave.value, k = sim.moonMeter;
       if (coreT >= 0 && time < coreT) coreT = -1; const ct = coreT < 0 ? -1 : time - coreT; S.uT.value = time;
       // anything destroyed that nobody told us about (seeking, late start) is simply gone already

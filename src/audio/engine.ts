@@ -196,7 +196,7 @@ class Engine {
   /** Every parked car that is still a car objects, one after the other. */
   private chorus(f: AudioFrame, now: number, scene: string): void {
     const { sim } = f; if (this.crashT < 0 || sim.rocket.pos[1] < -20) return;
-    if (this.crashT > 2.6 && !this.roused) {
+    if (this.crashT > 2.6 && !this.roused && scene !== 'bill') { // not over the paperwork: a clip saved there starts the clock again, not the cars
       this.roused = true;
       const P = this.wreck.hit, near = sim.layout.vehicles.filter((v) => v.mode === 0 && v.type !== 'forklift' && !sim.vehicleWrecked[v.id]).map((v) => ({ v, d: Math.abs(Math.hypot(v.x - P[0], v.z - P[2]) - 90) + ((v.id * 37) % 60) })).sort((a, b) => a.d - b.d);
       const seen = new Set<string>(); let n = 0; for (const { v } of near) { const cell = `${Math.round(v.x / 26)},${Math.round(v.z / 26)}`; if (seen.has(cell)) continue; seen.add(cell); const from = now + n * 0.8 + this.d.rnd(0, 0.5); this.alarm(v, ALARMS[n], from, n === 2 || n === 5 ? 1e9 : from + this.d.rnd(9, 17), n === 6 ? 0.9 : 1); if (++n >= ALARMS.length) break; }

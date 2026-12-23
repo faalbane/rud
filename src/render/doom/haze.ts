@@ -8,6 +8,7 @@ import cloudTileUrl from '../space/assets/cloudtile.webp?url';
 import { type DoomUniforms, LAVA_GLSL } from './globe.ts';
 
 const VOLUME = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform sampler2D uGaps; uniform vec3 uCam, uSun, uHit; uniform float uT, uFront, uCore, uReach, uGas, uHot, uShaft, uPlume, uCoreR, uSunk; varying vec3 vP; varying float vZ; ${LAVA_GLSL}
+float sq(float x) { return x * x; }
 float jitter() { vec2 p = floor(gl_FragCoord.xy), b = mod(p, 2.0); return 0.36 + 0.28 * fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   vec3 ro = uCam, v = vP - ro; float len = length(v); vec3 rd = v / len; float b = dot(ro, rd), D = b * b - dot(ro, ro) + uReach * uReach; if (D <= 0.0) discard; D = sqrt(D);
@@ -30,7 +31,7 @@ void main() {
     float shaft = pow(gap, 5.0) * uShaft * smoothstep(0.98, 1.04, r) * exp(-(r - 1.0) * 2.6) * smoothstep(1.0, 0.6, k) / (r * r) * smoothstep(0.1, 0.7, uFront - acos(clamp(dot(d, uHit), -1.0, 1.0)));
     e += mix(vec3(1.0, 0.70, 0.38), vec3(1.0, 0.38, 0.12), smoothstep(1.0, 1.7, r)) * shaft * (0.45 + 0.9 * texture(uNoise, d * 2.1 + r * 0.05).r) * 2.4;
     if (uPlume > 0.0) { // what the hit threw up: a leaning crown with fire at the root
-      float c = dot(d, uHit), a = acos(clamp(c, -1.0, 1.0)), hgt = r - 1.0, w = 0.10 + uPlume * 0.42, rim = exp(-pow((a - w - hgt * 0.55) / (0.05 + 0.10 * uPlume), 2.0)), top = smoothstep(0.42 * uPlume + 0.04, 0.10 * uPlume, hgt);
+      float c = dot(d, uHit), a = acos(clamp(c, -1.0, 1.0)), hgt = r - 1.0, w = 0.10 + uPlume * 0.42, rim = exp(-sq((a - w - hgt * 0.55) / (0.05 + 0.10 * uPlume))), top = smoothstep(0.42 * uPlume + 0.04, 0.10 * uPlume, hgt);
       float n = texture(uNoise, p * 1.7 + uHit * uPlume * -0.6).r, m = texture(uNoise, p * 5.1).r, rho = max(rim * 0.9 + exp(-a * a / (w * w)) * 0.35 * uSunk, 0.0) * top * step(0.0, hgt) * smoothstep(0.36, 0.72, n * 0.6 + m * 0.4) * (1.0 - smoothstep(0.75, 1.0, uPlume));
       sig += rho * 16.0; e += rho * 16.0 * (vec3(0.50, 0.40, 0.33) * max(dot(d, uSun) * 0.7 + 0.4, 0.05) * 1.6 + lava((0.46 - hgt * 1.1) * (1.0 - uPlume * 0.8) * (0.45 + 0.9 * m)));
     }
@@ -40,6 +41,7 @@ void main() {
 }`;
 
 const OPTICS = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform sampler2D uTile; uniform vec3 uCam, uSun, uHit, uRingN, uRingX; uniform float uT, uFront, uCore, uShed, uShedR, uRing, uRingR, uGlare, uAsp, uAirOn, uHalo; uniform vec4 uStarA, uStarB; varying vec3 vDir; varying vec2 vS; varying vec3 vF; ${LAVA_GLSL}
+float sq(float x) { return x * x; }
 /** Photographed point of light: hot disc, spikes, a wide veil. s = xy screen (ndc) and gain, w = size. */
 vec3 star(vec4 s, vec3 tint) {
   if (s.z <= 0.0) return vec3(0.0); vec2 d = (vS - s.xy) * vec2(uAsp, 1.0); float r = length(d) / s.w, a = atan(d.y, d.x);
@@ -54,7 +56,7 @@ void main() {
     float al = max(h - 1.0, 0.0), mu = dot(pn, uSun), x = uFront - acos(clamp(dot(pn, uHit), -1.0, 1.0)), left = 1.0 - smoothstep(-0.05, 0.12, x);
     vec3 thin = exp(-al / vec3(0.0085, 0.0125, 0.0185)) * vec3(0.55, 0.85, 1.35) + exp(-al / 0.060) * vec3(0.012, 0.035, 0.085);
     L += thin * (sunAt(mu + 0.12) * (0.25 + 0.75 * smoothstep(-0.2, 0.6, mu)) + vec3(0.02, 0.03, 0.05)) * 1.15 * left * uAirOn * open * smoothstep(0.984, 1.0, h);
-    float lit = exp(-pow((x - 0.05) / 0.10, 2.0)) * smoothstep(0.05, 0.3, uFront) * (1.0 - smoothstep(3.0, 3.3, uFront)); L += vec3(2.6, 1.15, 0.42) * exp(-al / 0.022) * lit * open * smoothstep(0.984, 1.0, h) * 1.6; // the front seen edge-on, rolling over the limb
+    float lit = exp(-sq((x - 0.05) / 0.10)) * smoothstep(0.05, 0.3, uFront) * (1.0 - smoothstep(3.0, 3.3, uFront)); L += vec3(2.6, 1.15, 0.42) * exp(-al / 0.022) * lit * open * smoothstep(0.984, 1.0, h) * 1.6; // the front seen edge-on, rolling over the limb
   }
   if (uShed > 0.002) { // the atmosphere, leaving: a thin bright-rimmed bubble torn open by the blast
     float w = uShedR * 0.05, a = sqrt(max(uShedR * uShedR - h * h, 0.0)), c = sqrt(max((uShedR - w) * (uShedR - w) - h * h, 0.0)), path = (a - c) / w;
@@ -67,8 +69,8 @@ void main() {
   if (uRing > 0.002) { // the ring: a sheet of ejecta in one plane, leading edge brightest
     float den = dot(rd, uRingN), t = -dot(ro, uRingN) / (abs(den) < 1e-4 ? 1e-4 : den); vec3 p = ro + rd * t; float r = length(p);
     if (t > 0.0 && r < uRingR * 1.15) {
-      vec3 y = cross(uRingN, uRingX); vec2 q = vec2(dot(p, uRingX), dot(p, y)) / r; float x = r / uRingR, ang = atan(q.y, q.x) * 0.159155, s1 = textureLod(uTile, vec2(ang * 2.0, x * 0.05 + 0.1), 1.0).r, s2 = textureLod(uTile, vec2(ang * 9.0, x * 0.16 + 0.5), 2.0).r, s = s1 * 0.45 + s2 * 0.55, body = smoothstep(0.30, 0.62, s1);
-      float edge = exp(-pow((x - 0.975 - (s1 - 0.5) * 0.012) / 0.007, 2.0)) * (0.18 + 0.82 * body) * (0.55 + 0.6 * s2), sheet = smoothstep(0.20, 0.97, x) * smoothstep(1.0, 0.955, x) * smoothstep(0.40, 0.80, s) * (0.2 + 0.8 * body), vis = smoothstep(-0.03, 0.03, (far - t * zs) * 0.01), graze = min(1.0 / (abs(den) + 0.12), 4.0);
+      vec3 y = cross(uRingN, uRingX); vec2 q = vec2(dot(p, uRingX), dot(p, y)) / max(r, 1e-4); float x = r / uRingR, ang = atan(q.y, q.x) * 0.159155, s1 = textureLod(uTile, vec2(ang * 2.0, x * 0.05 + 0.1), 1.0).r, s2 = textureLod(uTile, vec2(ang * 9.0, x * 0.16 + 0.5), 2.0).r, s = s1 * 0.45 + s2 * 0.55, body = smoothstep(0.30, 0.62, s1);
+      float edge = exp(-sq((x - 0.975 - (s1 - 0.5) * 0.012) / 0.007)) * (0.18 + 0.82 * body) * (0.55 + 0.6 * s2), sheet = smoothstep(0.20, 0.97, x) * smoothstep(1.0, 0.955, x) * smoothstep(0.40, 0.80, s) * (0.2 + 0.8 * body), vis = smoothstep(-0.03, 0.03, (far - t * zs) * 0.01), graze = min(1.0 / (abs(den) + 0.12), 4.0);
       L += (vec3(1.0, 0.70, 0.44) * edge * 2.2 + mix(vec3(1.0, 0.34, 0.09), vec3(0.72, 0.42, 0.30), x) * sheet * 0.9) * uRing * vis * graze * 0.55;
     }
   }

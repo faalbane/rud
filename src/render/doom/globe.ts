@@ -8,6 +8,7 @@ import cloudsUrl from './assets/clouds.webp?url';
 import lightsUrl from './assets/lights.webp?url';
 import moonUrl from './assets/moon.webp?url';
 import cracksUrl from './assets/cracks.webp?url';
+import type { Slices } from '../moon/geo.ts';
 import type { Shell } from './shell.ts';
 
 /** Direction to the sun in space. The relief baked into the maps assumes it. */
@@ -55,6 +56,7 @@ const FRAG = /* glsl */ `precision highp sampler3D; uniform sampler2D uMap, uClo
 uniform vec3 uHit; uniform vec4 uMoon; uniform float uT, uFront, uCrack, uLava, uCool, uCore, uGrind;
 varying vec3 vP; varying vec3 vV; varying vec3 vW; varying vec3 vN; varying vec2 vE; flat varying vec3 vS; flat varying vec2 vC; flat varying vec4 vQ;
 ${LAVA_GLSL}${HASH_GLSL}
+float sq(float x) { return x * x; }
 void main() {
   vec3 V = normalize(vV), S = vS, n = normalize(vP), col; float back = distance(vP, vec3(0.0)); vec2 uv = disc(n);
   float ang = acos(clamp(dot(n, uHit), -1.0, 1.0)), tile = texture2D(uTile, uv * 7.0).r, tile2 = texture2D(uTile, uv.yx * 23.0 + 0.3).r;
@@ -68,7 +70,7 @@ void main() {
   if (vE.y < 0.0) { // the outside
     float mu = dot(n, S); vec4 fr = vec4(0.0);
     float e = vE.x + (tile2 - 0.5) * 0.010, vary = texture(uNoise, n * 0.9 + 0.6).r, open = uCrack * smoothstep(0.20, 1.0, x + (vary - 0.5) * 0.9) * (0.15 + 2.6 * smoothstep(0.36, 0.70, vary) * vary), hair = texture2D(uCracks, uv * 5.0).r;
-    float on = step(1e-4, open), seam = smoothstep(open, open * 0.25, e) * on, halo = exp(-max(e, 0.0) / (open * 1.6 + 0.004)) * on, net = smoothstep(0.50, 0.98, hair + halo * 0.25) * smoothstep(0.3, 1.3, x) * (0.12 + 0.88 * exp(-e / 0.07)) * smoothstep(0.25, 0.65, vary) * on;
+    float on = step(1e-4, open); open = max(open, 1e-4); float seam = smoothstep(open, open * 0.25, e) * on, halo = exp(-max(e, 0.0) / (open * 1.6 + 0.004)) * on, net = smoothstep(0.50, 0.98, hair + halo * 0.25) * smoothstep(0.3, 1.3, x) * (0.12 + 0.88 * exp(-e / 0.07)) * smoothstep(0.25, 0.65, vary) * on;
   #ifdef MOON
     vec2 m = vec2(uv.x / 3.0, uv.y); float al = texture2D(uMap, m).r; vec2 sl = clamp(vec2(texture2D(uMap, m + vec2(1.0 / 3.0, 0.0)).r, texture2D(uMap, m + vec2(2.0 / 3.0, 0.0)).r) * 2.0 - 1.0, -0.98, 0.98); sl = 0.5 * log((1.0 + sl) / (1.0 - sl)) / 1.35;
     vec3 g = 0.5 * (sl.x * (vec3(1.0, 0.0, 0.0) - n * n.x) + sl.y * (vec3(0.0, 1.0, 0.0) - n * n.y)), N = normalize(n - g * 1.5 - (tile2 - 0.5) * 0.05); float nl = max(dot(N, S), 0.0) * smoothstep(-0.03, 0.06, mu), nv = max(dot(N, V), 0.0);
@@ -85,13 +87,13 @@ void main() {
     float mf = ms;
     #endif
     // the front bulldozes the weather: piled up ahead of it, gone behind it, ash instead
-    float pile = exp(-pow((x + 0.035) / 0.045, 2.0)) * smoothstep(0.03, 0.4, uFront), gone = smoothstep(-0.01, 0.06, x), ash = gone * smoothstep(0.42, 0.85, tile * 0.6 + texture2D(uTile, uv * 2.3 + uT * 0.004).r * 0.55) * 0.34;
+    float pile = exp(-sq((x + 0.035) / 0.045)) * smoothstep(0.03, 0.4, uFront), gone = smoothstep(-0.01, 0.06, x), ash = gone * smoothstep(0.42, 0.85, tile * 0.6 + texture2D(uTile, uv * 2.3 + uT * 0.004).r * 0.55) * 0.34;
     c = max(c * (1.0 - gone * 0.80), pile * (0.55 + 0.6 * tile2)); c = min(c, 1.0);
     float self = clamp(0.75 + (m0 - ms) * 1.5 + (tile2 - 0.5) * 0.35, 0.25, 1.35), shade = 1.0 - 0.55 * smoothstep(0.1, 0.9, mf) * (1.0 - m0), shg = 1.0 - 0.72 * smoothstep(0.05, 0.8, ms) * (1.0 - gone);
     vec3 sun = sunAt(mu), amb = vec3(0.0040, 0.0060, 0.0115) + vec3(0.02, 0.05, 0.12) * smoothstep(-0.16, 0.3, mu) * 0.5; float muL = max(mu, 0.0);
     float scorch = gone * smoothstep(-0.05, 0.9, x) * smoothstep(0.62, 0.20, tile * 0.55 + hair * 0.3) * 0.5; alb = mix(alb, mix(vec3(0.030, 0.024, 0.021), vec3(0.060, 0.034, 0.022), tile2), scorch); sea *= 1.0 - gone * 0.5;
     vec3 g = alb * (0.75 + 0.5 * tile2) * (sun * shg * (muL + 0.02) * 3.4 + amb * 3.0);
-    vec3 H = normalize(S + V); float nh = max(dot(n, H), 0.0), a2 = mix(0.020, 0.045, tile), q = nh * nh * (a2 - 1.0) + 1.0; g += sea * sun * shg * min(a2 / (3.14159 * q * q) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0)) * 0.9, 6.0) * vec3(1.0, 0.92, 0.8);
+    vec3 H = normalize(S + V); float nh = max(dot(n, H), 0.0), a2 = mix(0.020, 0.045, tile), q = nh * nh * (a2 - 1.0) + 1.0; g += sea * sun * shg * min(a2 / (3.14159 * q * q) * (0.02 + 0.98 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0)) * 0.9, 6.0) * vec3(1.0, 0.92, 0.8);
     // city lights, browning out just before the front takes them
     float dark = 1.0 - smoothstep(-0.10, 0.10, mu), li = texture2D(uLights, uv).r, far = texture2D(uLights, uv, 4.0).r; li *= li; far *= far;
     float dying = smoothstep(0.22, 0.0, -x), alive = (1.0 - smoothstep(-0.05, -0.02, x)) * (1.0 - dying * step(0.45, h11(floor(uT * 22.0) + floor(tile2 * 9.0))) * 0.9); // uFront < 0 before the hit keeps x far below
@@ -102,7 +104,7 @@ void main() {
     float nv = max(dot(n, V), 0.0), air = (1.0 - gone * 0.85) * (1.0 / (nv + 0.10)); vec3 tau = vec3(0.030, 0.072, 0.165) * air * 0.75; vec3 day = sunAt(mu + 0.10); float tw = smoothstep(-0.18, 0.08, mu);
     col = col * exp(-tau) + (1.0 - exp(-tau)) * (day * vec3(0.55, 0.75, 1.0) * (0.35 + 0.9 * muL) + vec3(0.03, 0.05, 0.10) * tw) * 1.25;
     // the front itself: white-hot lip, then a burning belt that dies down over half a radian
-    float lip = exp(-pow((x - 0.012) / 0.016, 2.0)), n3 = texture(uNoise, n * 3.1 + vec3(0.0, 0.0, uT * 0.05)).r, belt = step(0.0, x) * exp(-max(x, 0.0) * 4.2) * smoothstep(0.34, 0.74, n3 * 0.55 + tile * 0.45 + exp(-max(x, 0.0) * 16.0) * 0.35);
+    float lip = exp(-sq((x - 0.012) / 0.016)), n3 = texture(uNoise, n * 3.1 + vec3(0.0, 0.0, uT * 0.05)).r, belt = step(0.0, x) * exp(-max(x, 0.0) * 4.2) * smoothstep(0.34, 0.74, n3 * 0.55 + tile * 0.45 + exp(-max(x, 0.0) * 16.0) * 0.35);
     float live = smoothstep(0.0, 0.08, uFront) * (1.0 - smoothstep(2.9, 3.4, uFront)); fr.rgb = (lava(0.44 * belt + 0.05 * exp(-max(x, 0.0) * 2.5) * step(0.0, x) * tile) + vec3(9.0, 7.6, 6.2) * lip * (0.5 + 0.8 * tile2) + vec3(0.7, 0.42, 0.24) * exp(-max(-x, 0.0) / 0.10) * step(x, 0.0) * 0.8) * live;
     col = mix(col, vec3(0.0), min(belt * live, 0.8));
   #endif
@@ -148,9 +150,18 @@ export class Globe {
   set(i: number, x: number, y: number, z: number, heat: number, q: THREE.Quaternion): void { const d = this.data, o = this.base + i * 12; d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = heat; d[o + 4] = q.x; d[o + 5] = q.y; d[o + 6] = q.z; d[o + 7] = q.w; }
 }
 
+/** IcosahedronGeometry(1, detail) to the last bit, but one of the twenty faces at a time: in one go it is the longest pause of the whole planet. */
+function* ball(detail: number): Slices<THREE.BufferGeometry> {
+  const t = (1 + Math.sqrt(5)) / 2, at = [-1, t, 0, 1, t, 0, -1, -t, 0, 1, -t, 0, 0, -1, t, 0, 1, t, 0, -1, -t, 0, 1, -t, t, 0, -1, t, 0, 1, -t, 0, -1, -t, 0, 1];
+  const face = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1], n = 20 * 3 * (detail + 1) ** 2, g = new THREE.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size));
+  for (let i = 0; i < 20; i++) { const p = new THREE.PolyhedronGeometry(at, face.slice(i * 3, i * 3 + 3), 1, detail); for (const k in p.attributes) { const a = p.attributes[k].array; (g.attributes[k].array as Float32Array).set(a, a.length * i); } yield; }
+  return g;
+}
+
 /** The molten heart: a lumpy ball whose skin of dark plates thickens as it cools. */
-export function makeCore(u: DoomUniforms, q: Quality): THREE.Mesh {
-  const g = new THREE.IcosahedronGeometry(1, q.tier === 'low' ? 20 : 36), m = new THREE.ShaderMaterial({
+export function* makeCore(u: DoomUniforms, q: Quality): Slices<THREE.Mesh> {
+  const g = yield* ball(q.tier === 'low' ? 20 : 36), m = new THREE.ShaderMaterial({
     uniforms: { ...u }, toneMapped: false,
     vertexShader: /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform float uCoreR, uT, uCool; varying vec3 vP; varying vec3 vW; varying float vH;
 void main() { vec3 n = normalize(position); float a = texture(uNoise, n * 0.42 + vec3(0.0, uT * 0.004, 0.0)).r - 0.5, b = texture(uNoise, n * 1.35 + 0.4).r - 0.5; vH = a * 0.7 + b * 0.5; vP = n; vW = n * uCoreR * (1.0 + a * 0.34 + b * 0.16); gl_Position = projectionMatrix * modelViewMatrix * vec4(vW, 1.0); }`,

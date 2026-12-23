@@ -1,6 +1,7 @@
 /** A planet cut into crust slabs: spherical Voronoi cells with fractal, shared edges, extruded to real thickness. One mesh, one id per slab. */
 import * as THREE from 'three';
 import { lcg } from '../space/util.ts';
+import type { Slices } from '../moon/geo.ts';
 
 export interface Slab {
   /** Unit direction of the seed point. */
@@ -22,14 +23,15 @@ export interface ShellOptions {
 /** Radial positions of the rings on the top face, then of the wall (inset, depth), then of the underside. */
 const TOP = [1, 0.93, 0.68, 0.34], WALL = [[0, 0], [0.012, 0.10], [0.035, 0.34], [0.10, 0.68], [0.20, 0.94]] as const, UNDER = [0.55];
 
-export function buildShell(o: ShellOptions): Shell {
+/** In slices: a yield is a good moment to breathe. */
+export function* buildShell(o: ShellOptions): Slices<Shell> {
   const rnd = lcg(o.seed), seeds: THREE.Vector3[] = [], v = new THREE.Vector3(), pool: THREE.Vector3[] = [], want: number[] = [], best: number[] = [];
   for (let i = 0; i < 2600; i++) {
     const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, k = Math.sqrt(1 - z * z), p = new THREE.Vector3(k * Math.cos(a), k * Math.sin(a), z); pool.push(p); best.push(9);
-    want.push((0.38 + 1.3 * rnd() ** 1.6) * (1 / o.shatter + (1 - 1 / o.shatter) * Math.min(1, p.angleTo(o.hit) / 1.15)));
+    want.push((0.38 + 1.3 * rnd() ** 1.6) * (1 / o.shatter + (1 - 1 / o.shatter) * Math.min(1, p.angleTo(o.hit) / 1.15))); if (i % 400 === 399) yield;
   }
   for (let next = 0; seeds.length < o.count;) {
-    const p = pool[next]; seeds.push(p); let m = -1; for (let i = 0; i < pool.length; i++) { best[i] = Math.min(best[i], pool[i].distanceTo(p)); if (best[i] / want[i] > m) { m = best[i] / want[i]; next = i; } }
+    const p = pool[next]; seeds.push(p); let m = -1; for (let i = 0; i < pool.length; i++) { best[i] = Math.min(best[i], pool[i].distanceTo(p)); if (best[i] / want[i] > m) { m = best[i] / want[i]; next = i; } } if (seeds.length % 8 === 0) yield;
   }
   const corners: THREE.Vector3[] = [], corner = (p: THREE.Vector3) => { for (const c of corners) if (c.distanceToSquared(p) < 1e-9) return c; const c = p.clone(); corners.push(c); return c; };
   const edges = new Map<string, THREE.Vector3[]>();
@@ -77,15 +79,15 @@ export function buildShell(o: ShellOptions): Shell {
     for (const [inset, depth] of WALL) { const at = ring((p, k) => { const j = (jag[k] - 0.5) * 0.5 + (jag[(k * 3 + 1) % n] - 0.5) * 0.35 + (w() - 0.5) * 0.35, z = depth * (1 + (inset ? j * 0.5 : 0)); return lie(p, 1 - inset * (1 + j * 1.6) - (inset ? 0.02 * w() : 0)).multiplyScalar(1 - thick * z); }, 0, (r) => 1 - r); if (last >= 0) strip(last, at, true); last = at; }
     // underside: a keel, thickest in the middle
     for (const f of UNDER) { const at = ring((p) => lie(p, f * (0.85 + 0.3 * w())).multiplyScalar(1 - thick * (1.12 + 0.30 * w())), 0, (r) => 1 - r); strip(last, at, true); last = at; }
-    const keel = push(c.clone().multiplyScalar(1 - thick * 1.35), i, 0, thick * 1.35); for (let k = 0; k < n; k++) index.push(last + k, keel, last + ((k + 1) % n));
+    const keel = push(c.clone().multiplyScalar(1 - thick * 1.35), i, 0, thick * 1.35); for (let k = 0; k < n; k++) index.push(last + k, keel, last + ((k + 1) % n)); yield;
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aSlab', new THREE.BufferAttribute(new Float32Array(info), 3));
-  g.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); yield; g.setAttribute('aSlab', new THREE.BufferAttribute(new Float32Array(info), 3)); yield;
+  g.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1)); yield;
 
-  const N = 192, px = new Uint8Array(N * N); for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) {
+  const N = 192, px = new Uint8Array(N * N), dark = (x: number, y: number) => {
     let qx = (x + 0.5) / N * 2 - 1, qy = (y + 0.5) / N * 2 - 1; const r = Math.hypot(qx, qy); if (r > 0.999) { qx *= 0.999 / r; qy *= 0.999 / r; } const r2 = qx * qx + qy * qy, s = 2 * Math.sqrt(1 - r2); v.set(qx * s, qy * s, 1 - 2 * r2);
-    let a = -9, b = -9; for (const p of seeds) { const d = p.dot(v); if (d > a) { b = a; a = d; } else if (d > b) b = d; } const e = Math.sqrt(2 - 2 * b) - Math.sqrt(2 - 2 * a); px[k] = Math.max(0, 255 * (1 - e / 0.2));
-  }
+    let a = -9, b = -9; for (const p of seeds) { const d = p.dot(v); if (d > a) { b = a; a = d; } else if (d > b) b = d; } const e = Math.sqrt(2 - 2 * b) - Math.sqrt(2 - 2 * a); return Math.max(0, 255 * (1 - e / 0.2));
+  }; for (let y = 0, k = 0; y < N; y++) { for (let x = 0; x < N; x++, k++) px[k] = dark(x, y); if (y % 8 === 7) yield; }
   const gaps = new THREE.DataTexture(px, N, N, THREE.RedFormat); gaps.unpackAlignment = 1; gaps.minFilter = gaps.magFilter = THREE.LinearFilter; gaps.needsUpdate = true;
   return { geometry: g, slabs, gaps };
 }

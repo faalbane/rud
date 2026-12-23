@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { CraterDef, LunarLayout, Quality } from '../../types.ts';
 import { lunarHeight } from '../../sim/moon.ts';
 import { HERITAGE_GLSL, lcg, MOON_GLSL, REACH, SCARS, type Shared, shared, smooth, SUN_AZ, sunTan } from './common.ts';
+import type { Slices } from './geo.ts';
 
 /** Same function as the simulation, minus the craters that cannot reach this row. */
 class Rows {
@@ -18,7 +19,7 @@ export interface Ground { near: THREE.Mesh; ahead: THREE.Mesh; behind: THREE.Mes
 
 const FRAG = /* glsl */ `${MOON_GLSL}${HERITAGE_GLSL}
 uniform vec4 uScar[${SCARS}]; uniform float uScarOn[${SCARS}]; 
-varying vec3 vP; varying vec4 vN;
+varying vec3 vP; varying vec4 vN; float sq(float x) { return x * x; } // pow() of something negative is anybody's guess
 /** Commercial and residential zoning, as grown rather than drawn: cell walls carry light. */
 vec3 streets(vec2 p, float px, float vis) {
   vec3 c = vec3(0.0); vec4 a = texture2D(uCells, p / 430.0); float w = 0.010 + px * 0.0016;
@@ -52,7 +53,7 @@ void main() {
     lit *= mix(1.0, smoothstep(-0.12, 0.12, rel - dot(dir * slope, uAz)), step(k, 3.0)); float rays = smoothstep(0.50, 0.78, n2) * smoothstep(8.0, 1.4, r) * step(0.8, k) + exp(-max(k - 1.0, 0.0) * 2.2) * 0.7 * step(0.7, k);
     alb = mix(alb, k < 1.0 ? 0.05 : 0.25, clamp(rays + smoothstep(1.02, 0.86, k) * 0.9, 0.0, 1.0) * grow);
     // the dust that left all at once arrives all at once: a ring, its shadow running ahead of it, a paler Moon behind
-    float rf = 1.0 + 7.2 * (1.0 - exp(-t * 0.75)), rk = r + (n2 - 0.5) * 0.25, fade = exp(-t * 0.55) * step(0.02, t), front = exp(-pow((rk - rf) / (0.14 + 0.05 * rf), 2.0)), rs = length(q + uAz * R * 0.75) / R, shade = exp(-pow((rs - rf * 0.94) / (0.20 + 0.05 * rf), 2.0)); alb *= 1.0 + 2.2 * front * fade - 0.42 * smoothstep(rf, rf * 0.75, r) * smoothstep(8.5, 3.0, r) * (0.55 + 0.9 * smoothstep(0.62, 0.35, n2)) * step(1.0, k); lit *= 1.0 - 0.88 * shade * fade * (1.0 - front);
+    float rf = 1.0 + 7.2 * (1.0 - exp(-t * 0.75)), rk = r + (n2 - 0.5) * 0.25, fade = exp(-t * 0.55) * step(0.02, t), front = exp(-sq((rk - rf) / (0.14 + 0.05 * rf))), rs = length(q + uAz * R * 0.75) / R, shade = exp(-sq((rs - rf * 0.94) / (0.20 + 0.05 * rf))); alb *= 1.0 + 2.2 * front * fade - 0.42 * smoothstep(rf, rf * 0.75, r) * smoothstep(8.5, 3.0, r) * (0.55 + 0.9 * smoothstep(0.62, 0.35, n2)) * step(1.0, k); lit *= 1.0 - 0.88 * shade * fade * (1.0 - front);
     vec4 cr = texture2D(uCells, q / (R * 3.2) + 0.2); float seam = exp(-min(cr.r, cr.a * 1.6) * 26.0), heat = exp(-t * 0.16) * grow; float pool = smoothstep(0.92, 0.1, k + (cr.b - 0.5) * 0.5);
     vec3 warm = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.74, 0.40), clamp(heat * 1.6 - 0.5 + (1.0 - k), 0.0, 1.0)); warm = mix(warm, pal(2.0) * 1.2, darkSide(uScar[i].y) * 0.35);
     hot += warm * heat * uScarOn[i] * (pool * (0.5 + 3.4 * seam) * (1.4 + 5.0 * exp(-t * 1.4)) + seam * smoothstep(2.6, 0.9, k) * 1.6 + 0.25 * exp(-max(k - 0.9, 0.0) * 3.0)); }
@@ -67,7 +68,7 @@ void main() {
   }
   if (dark > 0.0) { // fused to black glass where they have been driving on it for a million years
     vec3 glow = cityGlow(p.xz, 0.0), wide = cityGlow(p.xz, 3.0); float up = exp(-max(p.y - 30.0, 0.0) / 130.0), pave = dark * smoothstep(0.30, 0.52, g1.b + 0.28 * smoothstep(0.05, 0.35, dot(wide, vec3(0.4)))) * smoothstep(420.0, 250.0, abs(p.x));
-    vec3 nn = normalize(mix(N, gN, pave * 0.86)), H = reflect(-V, nn); float fr = 0.045 + 0.955 * pow(1.0 - max(dot(nn, V), 0.0), 5.0);
+    vec3 nn = normalize(mix(N, gN, pave * 0.86)), H = reflect(-V, nn); float fr = 0.045 + 0.955 * pow(1.0 - clamp(dot(nn, V), 0.0, 1.0), 5.0);
     vec3 dif = (glow * 1.75 + wide * 0.75) * up * (0.55 + 0.45 * nn.y) + EARTHSHINE * 0.085 * max(dot(nn, uEarth) * 0.6 + 0.4, 0.0);
     float ao = clamp((fieldAt(p.xz).g + 200.0) * 0.01, 0.0, 1.0); dif *= 1.0 - 0.88 * ao; vec3 c2 = alb * mix(1.65, 0.55, pave) * dif;
     vec2 h = normalize(H.xz + 1e-4); vec3 mir = cityGlow(p.xz + h * 26.0, 1.0) * 0.8 + cityGlow(p.xz + h * 74.0, 2.0) * 0.9 + cityGlow(p.xz + h * 170.0, 3.0) * 0.9; c2 += mir * fr * pave * 0.75 * (1.0 - 0.7 * ao);
@@ -88,7 +89,7 @@ export function groundMaterial(S: Shared, q: Quality): THREE.ShaderMaterial {
 }
 
 /** Builds in slices (yield = a good moment to breathe). */
-export function* buildGround(L: LunarLayout, q: Quality, S: Shared, mat: THREE.Material, out: { ground?: Ground }): Generator<void> {
+export function* buildGround(L: LunarLayout, q: Quality, S: Shared, mat: THREE.Material, out: { ground?: Ground }): Slices {
   const low = q.tier === 'low', step = low ? 9 : q.tier === 'medium' ? 6 : 5, K = 3, z1 = REACH.SOUTH, z0 = REACH.NORTH(L), rows = new Rows(L), r = lcg(77);
   // columns: even where the ship can go, stretching up the walls
   const half: number[] = []; for (let x = 0; x <= 315; x += step) half.push(x); for (let x = half[half.length - 1], d = step; x < REACH.X;) { d *= 1.22; x = Math.min(REACH.X, x + d); half.push(x); } while ((2 * (half.length - 1)) % K) half.splice(half.length - 2, 1);
@@ -98,7 +99,7 @@ export function* buildGround(L: LunarLayout, q: Quality, S: Shared, mat: THREE.M
   const lane = Float32Array.from({ length: 256 }, () => r()), ray = (t: number) => { const u = ((t % 256) + 256) % 256, i = u | 0, f = u - i, g = f * f * (3 - 2 * f); return lane[i] * (1 - g) + lane[(i + 1) & 255] * g; };
   for (let j = 0; j < nz; j++) {
     const z = z1 - j * step; for (let i = 0; i < nx; i++) { const o = (j * nx + i) * 3; pos[o] = X[i]; pos[o + 1] = rows.at(X[i], z); pos[o + 2] = z; }
-    if ((j & 31) === 31) yield;
+    if ((j & 15) === 15) yield;
   }
   for (let j = 0; j < nz; j++) {
     const z = z1 - j * step, jm = Math.max(0, j - 1), jp = Math.min(nz - 1, j + 1);
@@ -107,33 +108,33 @@ export function* buildGround(L: LunarLayout, q: Quality, S: Shared, mat: THREE.M
       let w = 0; for (const f of fresh) { const dx = X[i] - f.c.x, dz = z - f.c.z, R = f.c.r, d2 = dx * dx + dz * dz; if (d2 > R * R * 30) continue; const d = Math.sqrt(d2) / R, th = Math.atan2(dz, dx) / Math.PI * 128; const n = ray(th * 0.35 + f.a) * 0.55 + ray(th * 1.1 + f.a * 3) * 0.45; w += f.k * (d < 1 ? 0.25 * d * d : (0.35 * Math.exp(-(d - 1) * 2.4) + smooth(0.5, 0.78, n) * 0.62 * smooth(5.4, 1.2, d))); }
       nor[o] = -sx * l; nor[o + 1] = l; nor[o + 2] = -sz * l; nor[o + 3] = Math.min(127, w * 127);
     }
-    if ((j & 31) === 31) yield;
+    if ((j & 7) === 7) yield;
   }
   // index blocks are row-contiguous, so any stretch of the valley is one draw range
-  const mesh = (s: number): THREE.Mesh => {
+  const mesh = function* (s: number): Slices<THREE.Mesh> {
     const cx = (nx - 1) / s, cz = (nz - 1) / s, ix = new Uint32Array(cx * cz * 6); let o = 0;
-    for (let j = 0; j < cz; j++) for (let i = 0; i < cx; i++) { const a = j * s * nx + i * s, b = a + s, c = a + s * nx, d = c + s; ix[o++] = a; ix[o++] = b; ix[o++] = c; ix[o++] = b; ix[o++] = d; ix[o++] = c; }
+    for (let j = 0; j < cz; j++) { for (let i = 0; i < cx; i++) { const a = j * s * nx + i * s, b = a + s, c = a + s * nx, d = c + s; ix[o++] = a; ix[o++] = b; ix[o++] = c; ix[o++] = b; ix[o++] = d; ix[o++] = c; } if ((j & 255) === 255) yield; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', attrP); g.setAttribute('aN', attrN); g.setIndex(new THREE.BufferAttribute(ix, 1)); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.userData.row = cx * 6; m.userData.rows = cz; return m;
   };
-  const attrP = new THREE.BufferAttribute(pos, 3), attrN = new THREE.BufferAttribute(nor, 4, true), near = mesh(1); yield;
-  const ahead = mesh(K), bg = new THREE.BufferGeometry(), behind = new THREE.Mesh(bg, mat); bg.setAttribute('position', attrP); bg.setAttribute('aN', attrN); bg.setIndex(ahead.geometry.index); behind.frustumCulled = false; behind.matrixAutoUpdate = false; behind.userData = ahead.userData; yield;
+  const attrP = new THREE.BufferAttribute(pos, 3), attrN = new THREE.BufferAttribute(nor, 4, true), near = yield* mesh(1); yield;
+  const ahead = yield* mesh(K), bg = new THREE.BufferGeometry(), behind = new THREE.Mesh(bg, mat); bg.setAttribute('position', attrP); bg.setAttribute('aN', attrN); bg.setIndex(ahead.geometry.index); behind.frustumCulled = false; behind.matrixAutoUpdate = false; behind.userData = ahead.userData; yield;
 
   // height and shadow ceiling: one sweep from the sun outwards, each column inheriting from the one before
   const T = low ? 5 : 2.5, fw = Math.round((2 * REACH.X) / T) + 1, fh = Math.floor((z1 - z0) / T) + 1, H = new Float32Array(fw * fh);
-  for (let j = 0; j < fh; j++) { const z = z0 + j * T; for (let i = 0; i < fw; i++) H[j * fw + i] = rows.at(-REACH.X + i * T, z); if ((j & 31) === 31) yield; }
-  const C = Float32Array.from(H);
+  for (let j = 0; j < fh; j++) { const z = z0 + j * T; for (let i = 0; i < fw; i++) H[j * fw + i] = rows.at(-REACH.X + i * T, z); if ((j & 15) === 15) yield; }
+  const C = H.slice(); yield;
   for (const k of L.rocks) { // boulders and spires stand in the light like anything else
     const R = k.r * 1.05, i0 = Math.max(0, Math.floor((k.x - R + REACH.X) / T)), i1 = Math.min(fw - 1, Math.ceil((k.x + R + REACH.X) / T)), j0 = Math.max(0, Math.floor((k.z - R - z0) / T)), j1 = Math.min(fh - 1, Math.ceil((k.z + R - z0) / T)), base = rows.at(k.x, k.z);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-REACH.X + i * T - k.x, z0 + j * T - k.z) / R; if (d < 1) C[j * fw + i] = Math.max(C[j * fw + i], base + (k.type === 'spire' ? k.h * (1 - d) : k.h * 0.92 * Math.sqrt(1 - d * d))); }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-REACH.X + i * T - k.x, z0 + j * T - k.z) / R; if (d < 1) C[j * fw + i] = Math.max(C[j * fw + i], base + (k.type === 'spire' ? k.h * (1 - d) : k.h * 0.92 * Math.sqrt(1 - d * d))); } if ((k.id & 7) === 7) yield;
   }
   yield;
-  const data = new Uint16Array(fw * fh * 2), half16 = THREE.DataUtils.toHalfFloat, sh = new Float32Array(fw * fh).fill(-1e4), dz = sun.y / sun.x, ds = T / sun.x, drop = Float32Array.from({ length: fh }, (_, j) => ds * sunTan(z0 + j * T, L.terminatorZ));
+  const data = new Uint16Array(fw * fh * 2), half16 = THREE.DataUtils.toHalfFloat, sh = new Float32Array(fw * fh).fill(-1e4), dz = sun.y / sun.x, ds = T / sun.x, drop = Float32Array.from({ length: fh }, (_, j) => ds * sunTan(z0 + j * T, L.terminatorZ)); yield;
   for (let i = fw - 2; i >= 0; i--) {
     for (let j = 0; j < fh; j++) { const q = j + dz, a = Math.min(fh - 1, q | 0), b = Math.min(fh - 1, a + 1), f = q - (q | 0), ia = a * fw + i + 1, ib = b * fw + i + 1; sh[j * fw + i] = Math.max(Math.max(C[ia], sh[ia]) * (1 - f) + Math.max(C[ib], sh[ib]) * f, -1e4) - drop[j]; }
-    if ((i & 15) === 15) yield;
+    if ((i & 3) === 3) yield;
   }
-  for (let k = 0; k < fw * fh; k++) { data[k * 2] = half16(H[k]); data[k * 2 + 1] = half16(Math.max(-500, Math.min(2000, sh[k]))); if ((k & 0x3ffff) === 0x3ffff) yield; }
-  const town = Math.max(0, Math.min(fh, Math.floor((L.terminatorZ - 560 - z0) / T))), none = half16(-200); for (let k = 0; k < town * fw; k++) data[k * 2 + 1] = none;
+  for (let k = 0; k < fw * fh; k++) { data[k * 2] = half16(H[k]); data[k * 2 + 1] = half16(Math.max(-500, Math.min(2000, sh[k]))); if ((k & 0x3fff) === 0x3fff) yield; }
+  const town = Math.max(0, Math.min(fh, Math.floor((L.terminatorZ - 560 - z0) / T))), none = half16(-200); for (let k = 0; k < town * fw; k++) { data[k * 2 + 1] = none; if ((k & 0x3ffff) === 0x3ffff) yield; } yield;
   const seat = (x: number, z: number, R: number) => { const reach = R * 1.5 + 9, i0 = Math.max(0, Math.floor((x - reach + REACH.X) / T)), i1 = Math.min(fw - 1, Math.ceil((x + reach + REACH.X) / T)), j0 = Math.max(0, Math.floor((z - reach - z0) / T)), j1 = Math.min(town - 1, Math.ceil((z + reach - z0) / T));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-REACH.X + i * T - x, z0 + j * T - z), a = 1 - smooth(R * 0.85, reach, d); if (a <= 0) continue; const o = (j * fw + i) * 2 + 1, v = Math.max(THREE.DataUtils.fromHalfFloat(data[o]), -200 + 100 * a); data[o] = half16(v); } };
   const field = new THREE.DataTexture(data, fw, fh, THREE.RGFormat, THREE.HalfFloatType); field.minFilter = field.magFilter = THREE.LinearFilter; field.wrapS = field.wrapT = THREE.ClampToEdgeWrapping; field.unpackAlignment = 4; field.needsUpdate = true;

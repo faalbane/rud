@@ -7,12 +7,14 @@ import { smoothstep, spaceReady } from '../space/util.ts';
 import { makeBits, type Bits } from './bits.ts';
 import { DOOM_SUN, Globe, makeCore, makeUniforms, MAX_SLABS } from './globe.ts';
 import { makeHaze, type Haze } from './haze.ts';
+import type { Slices } from '../moon/geo.ts';
 import { makeBackdrop } from './sky.ts';
 import { buildShell } from './shell.ts';
 import { makeSilo, type Silo } from './silo.ts';
 import { makeSurvivor, type Survivor } from './survivor.ts';
 
 export interface DoomModule extends RenderModule {
+  /** Builds the scenery in small slices; nothing is made before this. Everything still works without it, after one long frame. */
   preload(): Promise<void>;
   /** Call before update(). True while this module owns the camera (position, orientation, fov). */
   camera(f: FrameCtx, cam: THREE.PerspectiveCamera): boolean;
@@ -43,17 +45,19 @@ interface Move { rel: number; dir: THREE.Vector3; A: number; B: number; axis: TH
 export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
   const object = new THREE.Group(), space = new THREE.Group(); object.name = 'doom'; object.visible = false; space.scale.setScalar(R); object.add(space);
   const u = makeUniforms(), extra = { ...u, uBreak: { value: 9 }, uHitT: { value: 9 } }, q = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), eul = new THREE.Euler(), m4 = new THREE.Matrix4(), hitA = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), clean = new THREE.Matrix4(), still = new THREE.PerspectiveCamera();
-  let tier = quality.tier, earth!: Globe, moon!: Globe, core!: THREE.Mesh, bits!: Bits, haze!: Haze, back!: ReturnType<typeof makeBackdrop>, guest!: Survivor, silo!: Silo, moves: Move[][] = [[], []], moved: DoomCause | null = null;
+  let tier = quality.tier, earth!: Globe, moon!: Globe, core!: THREE.Mesh, bits!: Bits, haze!: Haze, back!: ReturnType<typeof makeBackdrop>, guest!: Survivor, silo!: Silo, moves: Move[][] = [[], []], moved: DoomCause | null = null, built = false;
 
-  const build = (qual: Quality) => {
+  /** A yield is a good moment to breathe. Nothing joins the scene before all of it is there. */
+  function* build(qual: Quality): Slices {
     tier = qual.tier; const seg = { low: 0.045, medium: 0.028, high: 0.020, ultra: 0.014 }[qual.tier];
-    earth = new Globe(buildShell({ count: tier === 'low' ? 54 : 66, seed: 5, thick: [0.11, 0.25], segment: seg, hit: HIT.bomb, shatter: 2.0 }), u, 0, qual);
-    moon = new Globe(buildShell({ count: tier === 'low' ? 18 : 26, seed: 21, thick: [0.18, 0.42], segment: seg * 2.2, hit: HIT.moon.clone().negate(), shatter: 1.6 }), u, 1, qual);
-    core = makeCore(u, qual); haze = makeHaze(u, earth.shell.gaps, qual); bits = makeBits({ ...extra, uRingN: haze.u.uRingN, uRingX: haze.u.uRingX, uRingR: haze.u.uRingR }, qual); back = makeBackdrop(DOOM_SUN, qual); guest = makeSurvivor(u, qual); silo = makeSilo(layout, qual); object.add(guest.mesh, silo.group);
-    space.add(core, earth.mesh, moon.mesh, bits.rocks, bits.sparks, haze.group, back.group); moved = null;
-  };
-  const drop = () => { space.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); space.clear(); object.remove(guest.mesh, silo.group); guest.dispose(); silo.dispose(); };
-  build(quality);
+    earth = new Globe(yield* buildShell({ count: tier === 'low' ? 54 : 66, seed: 5, thick: [0.11, 0.25], segment: seg, hit: HIT.bomb, shatter: 2.0 }), u, 0, qual); yield;
+    moon = new Globe(yield* buildShell({ count: tier === 'low' ? 18 : 26, seed: 21, thick: [0.18, 0.42], segment: seg * 2.2, hit: HIT.moon.clone().negate(), shatter: 1.6 }), u, 1, qual); yield;
+    core = yield* makeCore(u, qual); haze = makeHaze(u, earth.shell.gaps, qual); yield; bits = yield* makeBits({ ...extra, uRingN: haze.u.uRingN, uRingX: haze.u.uRingX, uRingR: haze.u.uRingR }, qual); yield; back = makeBackdrop(DOOM_SUN, qual); yield; guest = makeSurvivor(u, qual); silo = yield* makeSilo(layout, qual); silo.warm(); yield; yield* guest.warm(); yield; moved = null; choreograph('silo'); yield;
+    object.add(guest.mesh, silo.group); space.add(core, earth.mesh, moon.mesh, bits.rocks, bits.sparks, haze.group, back.group); built = true;
+  }
+  /** What was never finished was never drawn either: the garbage collector may have it. */
+  const drop = () => { if (!built) return; built = false; space.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); space.clear(); object.remove(guest.mesh, silo.group); guest.dispose(); silo.dispose(); };
+  let job = build(quality); const step = (ms: number) => { const t = performance.now(); while (!built && performance.now() - t < ms) if (job.next().done && !built) throw new Error('doom: the scenery broke off half-way'); }, pump = async () => { while (!built) { step(4); if (!built) await new Promise((ok) => setTimeout(ok)); } };
 
   /** Who flies where. Front slabs are steered out of the line of sight so the core shows through. */
   const choreograph = (cause: DoomCause) => {
@@ -138,18 +142,18 @@ export function createDoom(layout: CityLayout, quality: Quality): DoomModule {
 
   return {
     object,
-    preload: async () => { await spaceReady(); silo.warm(); guest.warm(); choreograph('silo'); },
+    preload: async () => { await pump(); await spaceReady(); if (built) silo.warm(); }, // again, in case the models came later than we did
     camera(f, cam) {
-      const t = read(f); if (t < 0) return false; clock = t; shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t);
+      const t = read(f); if (t < 0) return false; step(1e9); clock = t; shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t);
       if (shot === 'space') spaceCam(t, cam); else cityCam(t, cam); cam.updateMatrixWorld(); return true;
     },
     update(f) {
-      const t = read(f); object.visible = t >= 0; clock = t; if (t < 0) { lastShot = ''; flash = shake = 0; cut = false; return; }
+      const t = read(f); object.visible = t >= 0; clock = t; if (t < 0) { lastShot = ''; flash = shake = 0; cut = false; return; } step(1e9);
       shot = t < TIMES[cause].cut ? 'city' : 'space'; levels(t); cut = lastShot !== shot; lastShot = shot; space.visible = shot === 'space'; silo.group.visible = shot === 'city'; if (shot === 'space') drawSpace(f, t); else { guest.mesh.visible = false; silo.update(t, cause === 'donut'); }
     },
     onEvents(_e: readonly SimEvent[]) { /* pose comes from sim.doom alone, so seeking works */ },
     reset() { object.visible = false; clock = -1; flash = shake = 0; lastShot = ''; cut = false; },
-    setQuality(qual) { if (qual.tier !== tier) { drop(); build(qual); } },
+    setQuality(qual) { if (qual.tier === tier) return; drop(); tier = qual.tier; job = build(qual); void pump(); }, // the old one is gone, the new one grows quietly; if the end comes first, update() finishes it on the spot
     get flash() { return flash; }, get shake() { return shake; }, get shot() { return shot; }, get seconds() { return clock; }, get cut() { return cut; },
   };
 }

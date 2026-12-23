@@ -57,7 +57,7 @@ const L = buildCity(), silo = L.structures.find((s) => s.style === 'silo');
 }
 window.onunhandledrejection = window.onerror = () => { window.__ready = true; };
 try { shareModels(await loadModels()); } catch (e) { console.log('[models]', String(e)); }
-const tb = performance.now(), doom = createDoom(L, quality); console.log('[doom] built in', Math.round(performance.now() - tb), 'ms'); scene.add(doom.object); await doom.preload();
+const tb = performance.now(), doom = createDoom(L, quality); { let on = true, last = tb, worst = 0; const beat = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (on) setTimeout(beat); }; beat(); await doom.preload(); on = false; console.log('[doom] built in', Math.round(performance.now() - tb), 'ms, longest block', Math.round(worst), 'ms'); } scene.add(doom.object);
 const sim = { layout: L, step: 1000, phase: 'doom', phaseTime: 0, world: cause === 'moon' ? 'moon' : 'city', doom: { cause, step: 1000 }, bodies: [], rocket: { pos: [0, 0, 0] } };
 const N = L.totalCells, u8 = (n) => new Uint8Array(n), real = []; Object.assign(sim, { time: 0, sinceImpact: 1, timeScale: 1, cellAlive: u8(N).fill(1), cellCluster: new Uint16Array(N), clusters: [], vehicleAwake: u8(L.vehicles.length), vehicleWrecked: u8(L.vehicles.length), propGone: u8(L.props.length), pickupTaken: u8(64), satelliteHit: u8(64), airborneHit: u8(64), pools: [], ledger: new Map() });
 const f = { sim, alpha: 0, dt: 0, realDt: 0, time: 0, camera: cam, renderer: r, quality, phase: 'doom', focus: new THREE.Vector3() }, out = document.getElementById('out'), g = out.getContext('2d');

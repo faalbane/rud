@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityLayout, Quality } from '../../types.ts';
 import { SUN_COLOR, SUN_DIR } from '../env.ts';
 import { fxMaterial, fxMesh, HASH_GLSL, lcg, noiseVolume, screenTriangle, sharedModels, smoothstep, VIEW_RAY_VERT } from '../space/util.ts';
+import type { Slices } from '../moon/geo.ts';
 import { LAVA_GLSL } from './globe.ts';
 import { LAYER_FX } from '../passes.ts';
 
@@ -15,25 +16,25 @@ const SPOT = new THREE.Vector3(-9, 2.4, 52);
 const tailAt = (t: number) => { const u = Math.max(0, t - LIT); return -LEN + 27 + 38 * u + 28 * u * u; };
 
 const wheat = (x: CanvasRenderingContext2D, X: number, Y: number, s: number) => { x.save(); x.translate(X, Y); x.lineWidth = s * 0.05; x.beginPath(); x.moveTo(0, s * 0.62); x.lineTo(0, -s * 0.25); x.stroke(); for (let i = 0; i < 9; i++) { const k = Math.floor(i / 2), side = i === 8 ? 0 : i % 2 ? 1 : -1; x.save(); x.translate(side * s * 0.12, s * (0.18 - k * 0.19) - (i === 8 ? 0.02 * s : 0)); x.rotate(side * 0.55); x.beginPath(); x.ellipse(0, 0, s * 0.072, s * 0.145, 0, 0, 7); x.fill(); x.restore(); } x.restore(); };
-const canvas = (w: number, h: number, draw: (x: CanvasRenderingContext2D) => void, srgb = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const canvas = function* (w: number, h: number, draw: (x: CanvasRenderingContext2D) => Slices, srgb = true): Slices<THREE.CanvasTexture> { const c = document.createElement('canvas'); c.width = w; c.height = h; yield* draw(c.getContext('2d')!); yield; const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
 const FONT = '"Barlow Condensed","Arial Narrow",Arial,sans-serif';
 
 /** u around the hull with the camera side at 0.5, v from the nozzles up. */
-const hullMap = () => canvas(1024, 2048, (x) => {
+const hullMap = () => canvas(1024, 2048, function* (x) {
   const W = 1024, H = 2048, r = lcg(9), Y = (m: number) => H * (1 - m / LEN), M = H / LEN; x.fillStyle = '#e6e5df'; x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '70,62,52' : '255,255,255'},${0.02 + 0.05 * r()})`; x.fillRect(r() * W, r() * H, 1 + r() * 5, 20 + r() * 160); }
+  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '70,62,52' : '255,255,255'},${0.02 + 0.05 * r()})`; x.fillRect(r() * W, r() * H, 1 + r() * 5, 20 + r() * 160); if (i % 400 === 399) yield; }
   x.fillStyle = '#17181a'; for (const [a, b] of [[17.2, 18.2], [35.2, 36.2], [46.0, 46.6]]) x.fillRect(0, Y(b), W, (b - a) * M); for (let i = 0; i < 4; i++) x.fillRect(i * W / 4 + (i % 2 ? W / 8 : 0) * 0, Y(9), W / 8, 5 * M); for (let i = 0; i < 4; i++) x.fillRect((i + 0.5) * W / 4, Y(4), W / 8, 4 * M);
-  x.fillStyle = '#b3341f'; x.fillRect(0, Y(53), W, 1.1 * M);
+  x.fillStyle = '#b3341f'; x.fillRect(0, Y(53), W, 1.1 * M); yield;
   x.strokeStyle = 'rgba(40,40,44,.42)'; x.lineWidth = 2; for (let m = 3; m < LEN - 6; m += 3) { x.beginPath(); x.moveTo(0, Y(m)); x.lineTo(W, Y(m)); x.stroke(); } for (let i = 0; i < 8; i++) { x.beginPath(); x.moveTo((i + 0.25) * W / 8, 0); x.lineTo((i + 0.25) * W / 8, H); x.stroke(); }
-  x.fillStyle = 'rgba(40,40,44,.55)'; for (let m = 3; m < LEN - 6; m += 3) for (let i = 0; i < 96; i++) x.fillRect(i * W / 96, Y(m) - 5, 2, 2);
+  x.fillStyle = 'rgba(40,40,44,.55)'; for (let m = 3; m < LEN - 6; m += 3) for (let i = 0; i < 96; i++) x.fillRect(i * W / 96, Y(m) - 5, 2, 2); yield;
   // a small, tasteful grain symbol
   const cx = W * 0.5, cy = Y(28), s = 104; x.fillStyle = '#17181a'; x.strokeStyle = '#17181a'; x.lineWidth = 7; x.beginPath(); x.arc(cx, cy, s, 0, 7); x.stroke(); x.fillStyle = '#c58a1d'; x.strokeStyle = '#c58a1d'; wheat(x, cx, cy + 4, s * 1.25);
-  x.fillStyle = '#17181a'; x.textAlign = 'center'; x.font = `800 82px ${FONT}`; x.fillText('GRAIN', cx, cy + s + 86, 250); x.font = `600 38px ${FONT}`; x.fillText('NET WT. 50 MT', cx, cy + s + 132, 250);
+  x.fillStyle = '#17181a'; x.textAlign = 'center'; x.font = `800 82px ${FONT}`; x.fillText('GRAIN', cx, cy + s + 86, 250); x.font = `600 38px ${FONT}`; x.fillText('NET WT. 50 MT', cx, cy + s + 132, 250); yield;
   for (let i = 0; i < 90; i++) { const g = x.createLinearGradient(0, H, 0, H - 260 * r()); g.addColorStop(0, 'rgba(30,26,22,.30)'); g.addColorStop(1, 'rgba(30,26,22,0)'); x.fillStyle = g; x.fillRect(r() * W, H - 260, 6 + r() * 30, 260); }
 });
-const canMap = () => canvas(2048, 1024, (x) => {
-  const W = 2048, H = 1024, r = lcg(4); x.fillStyle = '#9b9f9e'; x.fillRect(0, 0, W, H); for (let i = 0; i < 24; i++) { x.fillStyle = `rgba(${i % 3 ? '255,255,255' : '40,44,46'},${0.03 + 0.05 * r()})`; x.fillRect(i * W / 24, 0, W / 24, H); x.fillStyle = 'rgba(30,32,34,.45)'; x.fillRect(i * W / 24, 0, 5, H); }
-  for (let i = 0; i < 700; i++) { x.fillStyle = `rgba(${r() < 0.6 ? '92,58,34' : '30,32,32'},${0.03 + 0.10 * r()})`; const y = r() * H * 0.9; x.fillRect(r() * W, y, 2 + r() * 7, 30 + r() * 220); }
+const canMap = () => canvas(2048, 1024, function* (x) {
+  const W = 2048, H = 1024, r = lcg(4); x.fillStyle = '#9b9f9e'; x.fillRect(0, 0, W, H); for (let i = 0; i < 24; i++) { x.fillStyle = `rgba(${i % 3 ? '255,255,255' : '40,44,46'},${0.03 + 0.05 * r()})`; x.fillRect(i * W / 24, 0, W / 24, H); x.fillStyle = 'rgba(30,32,34,.45)'; x.fillRect(i * W / 24, 0, 5, H); } yield;
+  for (let i = 0; i < 700; i++) { x.fillStyle = `rgba(${r() < 0.6 ? '92,58,34' : '30,32,32'},${0.03 + 0.10 * r()})`; const y = r() * H * 0.9; x.fillRect(r() * W, y, 2 + r() * 7, 30 + r() * 220); if (i % 350 === 349) yield; }
   x.fillStyle = '#e8e3d2'; x.fillRect(W / 2 - 250, 250, 500, 330); x.strokeStyle = '#2b2a26'; x.lineWidth = 10; x.strokeRect(W / 2 - 236, 264, 472, 302); x.fillStyle = '#2b2a26'; x.textAlign = 'center'; x.font = `800 190px ${FONT}`; x.fillText('GRAIN', W / 2, 436, 430); x.font = `600 62px ${FONT}`; x.fillText('(DEFINITELY)', W / 2, 526, 400);
 });
 
@@ -47,21 +48,22 @@ const lit = (o: THREE.MeshStandardMaterialParameters, uFire: THREE.IUniform, ins
 };
 
 const BLAST = /* glsl */ `precision highp sampler3D; uniform sampler3D uNoise; uniform vec3 uAt, uSunC; uniform float uT, uTail, uOn, uBeam, uVent, uTop; varying vec3 vP; varying float vZ; ${LAVA_GLSL}
+float sq(float x) { return x * x; }
 void main() {
   vec3 ro = cameraPosition - uAt, v = vP - ro; float len = length(v); vec3 rd = v / len; float R = 62.0, A = max(dot(rd.xz, rd.xz), 1e-5), B = dot(ro.xz, rd.xz), D = B * B - A * (dot(ro.xz, ro.xz) - R * R); if (D <= 0.0) discard; D = sqrt(D);
-  float t0 = max((-B - D) / A, 1.0), t1 = min((-B + D) / A, rudSceneZ() * len / max(vZ, 1e-3)), y0 = (0.0 - ro.y) / rd.y, y1 = (uTop - ro.y) / rd.y; t0 = max(t0, min(y0, y1)); t1 = min(t1, max(y0, y1)); if (t1 <= t0) discard;
+  float t0 = max((-B - D) / A, 1.0), t1 = min((-B + D) / A, rudSceneZ() * len / max(vZ, 1e-3)), ry = abs(rd.y) < 1e-6 ? 1e-6 : rd.y, y0 = (0.0 - ro.y) / ry, y1 = (uTop - ro.y) / ry; t0 = max(t0, min(y0, y1)); t1 = min(t1, max(y0, y1)); if (t1 <= t0) discard;
   vec2 pj = floor(gl_FragCoord.xy); float dt = (t1 - t0) / float(STEPS), t = t0 + dt * (0.3 + 0.4 * fract(52.9829189 * fract(dot(pj, vec2(0.06711056, 0.00583715))))), T = 1.0, reach = max(uTail - ${WALL.toFixed(1)}, 0.0); vec3 L = vec3(0.0);
   for (int i = 0; i < STEPS; i++, t += dt) {
     vec3 p = ro + rd * t, e = vec3(0.0); float r = length(p.xz) / 1.37, z = uTail - p.y, sig = 0.0, up = p.y - ${WALL.toFixed(1)}; vec3 q = vec3(p.x, p.y + uT * 26.0, p.z);
     float n = texture(uNoise, q * 0.021).r, m = texture(uNoise, vec3(p.x, p.y + uT * 60.0, p.z) * 0.062).r, f = n * 0.62 + m * 0.38;
     if (uOn > 0.0 && z > 0.0 && up > -1.0) { // the pillar
-      float w = 3.1 + z * 0.035 + (n - 0.5) * 5.0 * smoothstep(2.0, 24.0, z), core = exp(-pow(r / max(w, 1.0), 2.0) * 1.6), k = z / 70.0; e += (lava(clamp(0.98 - k * 0.75 + (m - 0.5) * 0.6, 0.0, 1.15)) * 0.36 + vec3(7.0, 4.8, 2.7) * exp(-z * 0.16)) * core * uOn; sig += core * 0.05;
+      float w = 3.1 + z * 0.035 + (n - 0.5) * 5.0 * smoothstep(2.0, 24.0, z), core = exp(-sq(r / max(w, 1.0)) * 1.6), k = z / 70.0; e += (lava(clamp(0.98 - k * 0.75 + (m - 0.5) * 0.6, 0.0, 1.15)) * 0.36 + vec3(7.0, 4.8, 2.7) * exp(-z * 0.16)) * core * uOn; sig += core * 0.05;
       // smoke it leaves standing: older further down, wider with age
       float age = z / (22.0 + uTail * 0.35), ws = 7.0 + 20.0 * (1.0 - exp(-age * 1.5)), rho = smoothstep(0.42, 0.56, f + 0.20 - 0.46 * smoothstep(0.35, 1.1, r / ws)) * smoothstep(0.22, 0.95, age) * smoothstep(1.3, 0.8, r / ws);
       sig += rho * 0.42; e += rho * 0.42 * (lava(0.44 * exp(-max(r - w, 0.0) * 0.30) * (0.55 + 0.9 * m)) * exp(-z * 0.012) + vec3(0.07, 0.075, 0.11) + uSunC * 0.26 * clamp(0.20 + (f - texture(uNoise, (q - vec3(${(SUN_DIR.x * -5).toFixed(2)}, -1.0, ${(SUN_DIR.z * -5).toFixed(2)})) * 0.021).r) * 3.4, 0.0, 1.8));
     }
     if (uVent > 0.0) { // steam forced out sideways under the eaves and through the bottom
-      float g = uVent, a = atan(p.z, p.x), jet = 0.45 + 0.55 * pow(0.5 + 0.5 * cos(a * 7.0 + 0.6), 2.0), out1 = 7.0 + 24.0 * g * jet, ring = smoothstep(out1, out1 * 0.45, r) * smoothstep(6.6, 7.6, r), hi = exp(-pow((p.y - 28.5 - (r - 7.0) * 0.10) / (1.2 + (r - 7.0) * 0.20), 2.0)), lo = exp(-max(p.y, 0.0) / (2.0 + (r - 7.0) * 0.16)) * smoothstep(9.0 + 38.0 * g * jet, 6.0, r) * smoothstep(6.6, 7.6, r);
+      float g = uVent, a = atan(p.z, p.x), jet = 0.45 + 0.55 * sq(0.5 + 0.5 * cos(a * 7.0 + 0.6)), out1 = 7.0 + 24.0 * g * jet, ring = smoothstep(out1, out1 * 0.45, r) * smoothstep(6.6, 7.6, r), hi = exp(-sq((p.y - 28.5 - (r - 7.0) * 0.10) / max(1.2 + (r - 7.0) * 0.20, 1.0))), lo = exp(-max(p.y, 0.0) / (2.0 + (r - 7.0) * 0.16)) * smoothstep(9.0 + 38.0 * g * jet, 6.0, r) * smoothstep(6.6, 7.6, r);
       vec3 flow = vec3(p.x, 0.0, p.z) / max(r, 1.0) * uT; float cloud = texture(uNoise, p * 0.032 - flow * 0.8).r * 0.60 + texture(uNoise, p * 0.105 - flow * 2.2).r * 0.40, rho = smoothstep(0.50, 0.66, cloud + 0.34 * (ring * hi + lo) - 0.16) * min((ring * hi + lo) * 2.2, 1.0) * (1.0 - 0.25 * g); sig += rho * 0.55; e += rho * 0.55 * (vec3(0.13, 0.14, 0.20) + uSunC * 0.22 * clamp((cloud - texture(uNoise, p * 0.032 - flow * 0.8 + vec3(-0.10, 0.05, -0.12)).r * 0.60 - 0.18) * 3.0, 0.0, 1.0) + uSunC * 0.10 + vec3(1.0, 0.40, 0.11) * 1.7 * uBeam * exp(-max(r - 7.0, 0.0) * 0.10));
     }
     if (up > 0.0) { float c = r / (5.4 + up * 0.16), st = texture(uNoise, vec3(p.xz * 0.11 / (1.0 + up * 0.03), uT * 0.6)).r; e += mix(vec3(1.0, 0.80, 0.52), vec3(1.0, 0.45, 0.14), smoothstep(0.0, 1.2, c)) * uBeam * exp(-c * c * 1.5) * exp(-up / 15.0) * smoothstep(0.25, 0.8, st) * 0.62; } // light out of the opening
@@ -78,26 +80,26 @@ void main() { vec3 r = h31(aHow.w * 611.0 + 3.0); float u = uT - ${(OPEN + 0.10)
   vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; float px = (0.12 + 0.20 * r.x) * uPx * projectionMatrix[1][1] / -v.z; gl_PointSize = clamp(px, 1.5, 14.0); float d2 = dot(uFire.xyz - p, uFire.xyz - p); vC = vec3(0.72, 0.42, 0.10) * (0.35 + 0.5 * r.y + uFire.w * 420.0 / (d2 + 60.0)) * vec3(1.0, 0.8, 0.5) * min(px * px / 2.25, 1.0); }`;
 
 export interface Silo { group: THREE.Group; warm(): void; update(t: number, withDonut: boolean): void; camera(t: number, cam: THREE.PerspectiveCamera, look: THREE.Vector3): void; dispose(): void }
-export function makeSilo(layout: CityLayout, q: Quality): Silo {
+export function* makeSilo(layout: CityLayout, q: Quality): Slices<Silo> {
   const s = layout.structures.find((a) => a.style === 'silo'), at = new THREE.Vector3(s?.x ?? 0, s?.y ?? 0, s?.z ?? 0), group = new THREE.Group(), low = q.tier === 'low'; group.name = 'silo';
   const uFire = { value: new THREE.Vector4(at.x, at.y + 20, at.z, 0) }, uT = { value: 0 }, seg = low ? 40 : 72, toCam = Math.atan2(SPOT.x, SPOT.z), junk: { dispose(): void }[] = [];
   const add = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = group) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; parent.add(o); junk.push(g, m); return o; }, turn = (g: THREE.BufferGeometry) => g.rotateY(toCam + Math.PI); // LatheGeometry: u = 0 faces +z, so put u = 0.5 there instead
   group.position.copy(at);
   { // corrugated steel, real ribs: they catch the low sun
-    const n = low ? 48 : 112, pts = Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(RAD + 0.09 * Math.sin(i / n * Math.PI * 2 * 30), i / n * WALL)), map = canMap(); junk.push(map);
-    add(turn(new THREE.LatheGeometry(pts, seg)), lit({ map, roughness: 0.42, metalness: 0.55 }, uFire)); add(new THREE.TorusGeometry(RAD + 0.05, 0.22, 8, seg).rotateX(Math.PI / 2).translate(0, WALL, 0), lit({ color: 0x6d7070, roughness: 0.5, metalness: 0.6 }, uFire));
-    add(new THREE.CylinderGeometry(RAD - 0.25, RAD - 0.25, 16, seg, 1, true).translate(0, WALL - 8, 0), lit({ color: 0x4a4640, roughness: 0.9, metalness: 0, side: THREE.BackSide }, uFire, true));
+    const n = low ? 48 : 112, pts = Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(RAD + 0.09 * Math.sin(i / n * Math.PI * 2 * 30), i / n * WALL)), map = yield* canMap(); junk.push(map);
+    add(turn(new THREE.LatheGeometry(pts, seg)), lit({ map, roughness: 0.42, metalness: 0.55 }, uFire)); yield; add(new THREE.TorusGeometry(RAD + 0.05, 0.22, 8, seg).rotateX(Math.PI / 2).translate(0, WALL, 0), lit({ color: 0x6d7070, roughness: 0.5, metalness: 0.6 }, uFire));
+    add(new THREE.CylinderGeometry(RAD - 0.25, RAD - 0.25, 16, seg, 1, true).translate(0, WALL - 8, 0), lit({ color: 0x4a4640, roughness: 0.9, metalness: 0, side: THREE.BackSide }, uFire, true)); yield;
   }
   // the roof: eight petals hinged at the eaves
-  const petal = mergeGeometries([new THREE.CylinderGeometry(0.05, RAD + 0.4, 4.8, 8, 1, true, -Math.PI / 8, Math.PI / 4).translate(0, 2.4, -RAD), ...[-0.36, 0, 0.36].map((a) => new THREE.BoxGeometry(0.18, 0.32, 10.8).rotateX(Math.atan2(4.8, RAD + 0.4)).translate(0, 2.5, RAD / 2 + 0.2).rotateY(a).translate(0, 0, -RAD))])!, lids = new THREE.InstancedMesh(petal, lit({ color: 0x8b8f8d, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide }, uFire), 8); lids.frustumCulled = false; lids.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(lids); junk.push(petal, lids.material as THREE.Material, lids);
+  const petal = mergeGeometries([new THREE.CylinderGeometry(0.05, RAD + 0.4, 4.8, 8, 1, true, -Math.PI / 8, Math.PI / 4).translate(0, 2.4, -RAD), ...[-0.36, 0, 0.36].map((a) => new THREE.BoxGeometry(0.18, 0.32, 10.8).rotateX(Math.atan2(4.8, RAD + 0.4)).translate(0, 2.5, RAD / 2 + 0.2).rotateY(a).translate(0, 0, -RAD))])!, lids = new THREE.InstancedMesh(petal, lit({ color: 0x8b8f8d, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide }, uFire), 8); lids.frustumCulled = false; lids.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(lids); junk.push(petal, lids.material as THREE.Material, lids); yield;
   const mA = new THREE.Matrix4(), mB = new THREE.Matrix4();
   // the missile
   const missile = new THREE.Group(); group.add(missile); {
     const p: [number, number][] = [[4.9, 0], [5.7, 0.7], [BODY, 1.9], [BODY, 35], [5.85, 36.2], [5.85, 46]]; for (let i = 1; i <= 16; i++) { const k = i / 16; p.push([5.85 * Math.sqrt(Math.max(1 - k * k * (0.72 + 0.28 * k), 0)), 46 + k * 18]); } p[p.length - 1][0] = 0.02;
-    const g = turn(new THREE.LatheGeometry(p.map((a) => new THREE.Vector2(...a)), seg)), uv = g.attributes.uv, pos = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, pos.getY(i) / LEN); const map = hullMap(); junk.push(map); add(g, lit({ map, roughness: 0.38, metalness: 0.05 }, uFire), missile);
+    const g = turn(new THREE.LatheGeometry(p.map((a) => new THREE.Vector2(...a)), seg)), uv = g.attributes.uv, pos = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, pos.getY(i) / LEN); yield; const map = yield* hullMap(); junk.push(map); add(g, lit({ map, roughness: 0.38, metalness: 0.05 }, uFire), missile); yield;
     const dark = lit({ color: 0x2b2c2f, roughness: 0.45, metalness: 0.7, side: THREE.DoubleSide }, uFire), white = lit({ color: 0xdedcd4, roughness: 0.4, metalness: 0.05 }, uFire);
     const fin = (i: number) => new THREE.ExtrudeGeometry(new THREE.Shape([[BODY - 0.3, 0.6], [BODY + 3.0, -2.0], [BODY + 3.0, 5.0], [BODY - 0.3, 16]].map((a) => new THREE.Vector2(...a as [number, number]))), { depth: 0.36, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 1 }).translate(0, 0, -0.18).rotateY(toCam + Math.PI / 4 + i * Math.PI / 2), bell = (i: number) => { const a = i * Math.PI / 2 + toCam, r = i === 4 ? 0 : 3.15; return new THREE.CylinderGeometry(1.0, 1.8, 3.4, 20, 1, true).translate(Math.cos(a) * r, -1.4, Math.sin(a) * r); };
-    add(mergeGeometries([fin(0), fin(2)])!, lit({ color: 0xb3341f, roughness: 0.4, metalness: 0.05 }, uFire), missile); add(mergeGeometries([fin(1), fin(3)])!, white, missile); add(mergeGeometries([0, 1, 2, 3, 4].map(bell))!, dark, missile);
+    add(mergeGeometries([fin(0), fin(2)])!, lit({ color: 0xb3341f, roughness: 0.4, metalness: 0.05 }, uFire), missile); yield; add(mergeGeometries([fin(1), fin(3)])!, white, missile); add(mergeGeometries([0, 1, 2, 3, 4].map(bell))!, dark, missile); yield;
   }
   let donut: THREE.Mesh | null = null;
   // fire, smoke, steam, light on the street, and yes, some actual grain

@@ -51,7 +51,7 @@ vec3 film(float c, float th) { return 0.5 + 0.5 * cos(6.2831853 * (th * (0.55 + 
 vec3 around(vec3 r, vec3 p) { float up = 0.22 + 0.78 * awake(p.z); vec3 g = cityGlow(p.xz + normalize(r.xz + 1e-3) * 130.0, 3.0) * 1.1 + vec3(0.010, 0.020, 0.026) * up; float h = r.y; vec3 c = g * exp(-abs(h + 0.03) * 3.0) + vec3(0.003, 0.005, 0.011) * (1.0 + h); float e = dot(r, uEarth); return c + EARTHSHINE * up * (1.6 * smoothstep(0.955, 0.985, e) + 0.10 * smoothstep(0.55, 1.0, e)); }
 void main() {
   float code = floor(vM.x + 0.5), hue = floor(vM.y + 0.5), par = vM.z / 255.0, seed = vM.w / 255.0, pw = vS.x; vec3 p = vP, V = uEye - p; float dist = length(V); V /= dist; vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
-  vec3 col, em = vec3(0.0); float foot = 1.0; float px = max(fwidth(vU.x), fwidth(vU.y)), nv = max(dot(N, V), 0.0);
+  vec3 col, em = vec3(0.0); float foot = 1.0; float px = max(fwidth(vU.x), fwidth(vU.y)), nv = clamp(dot(N, V), 0.0, 1.0);
   float dark = darkSide(p.z), st = sunTan(p.z); vec3 L = normalize(vec3(uAz.x, st, uAz.y)); vec2 F = fieldAt(p.xz); float sun = smoothstep(0.0, 0.05, st) * smoothstep(-1.0, 1.4, p.y - F.g);
   vec3 glow = cityGlow(p.xz, 1.0), sky = EARTHSHINE * 0.085 * (max(dot(N, uEarth), 0.0) + 0.25) * mix(0.4, 0.3 + 0.7 * awake(p.z), dark);
   vec3 under = glow * exp(-max(p.y - F.r, 0.0) / 46.0) * (0.62 - 0.38 * N.y) + cityGlow(p.xz, 4.0) * (0.35 - 0.15 * N.y);

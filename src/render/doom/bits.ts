@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Quality } from '../../types.ts';
 import { HASH_GLSL, lcg } from '../space/util.ts';
+import type { Slices } from '../moon/geo.ts';
 import { type DoomUniforms, LAVA_GLSL } from './globe.ts';
 
 /** Shared drift law: a burst that brakes hard, then a creep that never quite stops. */
@@ -38,21 +39,21 @@ void main() {
 const SPARK_FRAG = /* glsl */ `varying vec3 vC; void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; gl_FragColor = vec4(vC * exp(-r * 3.5) * 1.3, 1.0); }`;
 
 export interface Bits { rocks: THREE.Mesh; sparks: THREE.Points }
-export function makeBits(u: DoomUniforms & Record<string, THREE.IUniform>, q: Quality): Bits {
+export function* makeBits(u: DoomUniforms & Record<string, THREE.IUniform>, q: Quality): Slices<Bits> {
   const R = lcg(77), n = { low: 260, medium: 700, high: 1300, ultra: 2000 }[q.tier], g = new THREE.InstancedBufferGeometry();
   { // one jagged boulder; per-instance stretch and spin hide the repetition
     const b = new THREE.IcosahedronGeometry(1, q.tier === 'low' ? 1 : 2), p = b.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), cut = Array.from({ length: 11 }, () => new THREE.Vector4(R() - 0.5, R() - 0.5, R() - 0.5, 0.52 + 0.36 * R()));
     for (const c of cut) { v.set(c.x, c.y, c.z).normalize(); c.set(v.x, v.y, v.z, c.w); }
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); for (const c of cut) { const d = v.x * c.x + v.y * c.y + v.z * c.z - c.w; if (d > 0) v.set(v.x - c.x * d, v.y - c.y * d, v.z - c.z * d); } p.setXYZ(i, v.x, v.y, v.z); }
-    g.setAttribute('position', p); g.setIndex(b.index);
+    g.setAttribute('position', p); g.setIndex(b.index); yield;
   }
   const from = new Float32Array(n * 4), how = new Float32Array(n * 4), dir = (o: Float32Array, i: number, w: number) => { const z = R() * 2 - 1, a = R() * 6.2832, k = Math.sqrt(1 - z * z); o.set([k * Math.cos(a), k * Math.sin(a), z, w], i * 4); };
   for (let i = 0; i < n; i++) { const big = R(); dir(from, i, 0.55 + 0.45 * R()); how.set([0.15 + 2.1 * R() ** 1.7, 0.006 + 0.034 * big ** 5 + 0.008 * R(), R(), (i % 5 === 0 ? 1 : 0) + 0.3 * R()], i * 4); }
   g.setAttribute('aFrom', new THREE.InstancedBufferAttribute(from, 4)); g.setAttribute('aHow', new THREE.InstancedBufferAttribute(how, 4)); g.instanceCount = n;
-  const rocks = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: ROCK_VERT, fragmentShader: ROCK_FRAG, toneMapped: false, side: THREE.DoubleSide })); rocks.frustumCulled = false; rocks.matrixAutoUpdate = false; rocks.name = 'rocks';
+  const rocks = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: ROCK_VERT, fragmentShader: ROCK_FRAG, toneMapped: false, side: THREE.DoubleSide })); rocks.frustumCulled = false; rocks.matrixAutoUpdate = false; rocks.name = 'rocks'; yield;
 
   const m = { low: 2600, medium: 6000, high: 11000, ultra: 16000 }[q.tier], f2 = new Float32Array(m * 4), h2 = new Float32Array(m * 4), pg = new THREE.BufferGeometry();
-  for (let i = 0; i < m; i++) { const k = i % 10 < 6 ? 0 : i % 10 < 8 ? 1 : 2; dir(f2, i, k === 2 ? 0.35 + 0.66 * R() ** 0.6 : 0.6 + 0.4 * R()); h2.set([k === 1 ? 0.3 + 1.5 * R() ** 2 : 0.1 + 3.2 * R() ** 1.6, 0.005 + 0.013 * R() ** 4, R(), k + 0.999 * R()], i * 4); }
+  for (let i = 0; i < m; i++) { const k = i % 10 < 6 ? 0 : i % 10 < 8 ? 1 : 2; dir(f2, i, k === 2 ? 0.35 + 0.66 * R() ** 0.6 : 0.6 + 0.4 * R()); h2.set([k === 1 ? 0.3 + 1.5 * R() ** 2 : 0.1 + 3.2 * R() ** 1.6, 0.005 + 0.013 * R() ** 4, R(), k + 0.999 * R()], i * 4); if (i % 2048 === 2047) yield; }
   pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * 3), 3)); pg.setAttribute('aFrom', new THREE.BufferAttribute(f2, 4)); pg.setAttribute('aHow', new THREE.BufferAttribute(h2, 4));
   const sm = new THREE.ShaderMaterial({ uniforms: { ...u, uPx: { value: 540 } }, vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending }), sparks = new THREE.Points(pg, sm);
   sparks.frustumCulled = false; sparks.matrixAutoUpdate = false; sparks.renderOrder = 5; sparks.name = 'sparks';

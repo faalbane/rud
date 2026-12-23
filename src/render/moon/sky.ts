@@ -12,13 +12,13 @@ export const EARTH_SIZE = 0.142;
 /** Where the light on it comes from: further round than the ground's sun, so that there is a night side to put cities on. */
 const LIGHT = new THREE.Vector3(0.90, 0.17, 0.10).normalize();
 
-const FRAG = /* glsl */ `varying vec3 vDir; uniform mat3 uTilt; uniform sampler2D uLand, uClouds, uLights, uCells; uniform vec3 uEarth, uLightE, uSunD; uniform float uSize, uT, uStars, uHint;
+const FRAG = /* glsl */ `varying vec3 vDir; uniform mat3 uTilt; uniform sampler2D uLand, uClouds, uLights, uCells; uniform vec3 uEarth, uLightE, uSunD; uniform float uSize, uT, uStars, uHint; float sq(float x) { return x * x; }
 vec2 globe(vec3 n) { float lat = asin(clamp(n.y, -1.0, 1.0)), lon = atan(n.x, n.z); return vec2(lon * 0.185 * (0.55 + 0.45 * cos(lat)), -lat * 0.26); }
 void main() {
   vec3 d = uTilt * normalize(vDir), col = vec3(0.0); float ca = dot(d, uEarth), ang = acos(clamp(ca, -1.0, 1.0)), px = length(fwidth(d)) * 0.8;
   // Milky Way: only where the ground is dark enough for eyes to have adapted
   if (uStars > 0.01) { vec3 mn = normalize(vec3(0.75, 0.42, 0.30)); float b = dot(d, mn); if (abs(b) < 0.5) { vec3 mx = normalize(cross(mn, vec3(0.0, 1.0, 0.0))); float l = atan(dot(d, mx), dot(d, cross(mn, mx)));
-    float w1 = textureLod(uCells, vec2(l * 0.24, b * 0.55 + 0.2), 2.5).b, w2 = textureLod(uCells, vec2(l * 0.62 + 0.3, b * 1.5), 1.0).b; float band = exp(-pow((b + (w1 - 0.5) * 0.10) / 0.13, 2.0)), rift = smoothstep(0.42, 0.80, w2 * 0.75 + w1 * 0.15 + 0.22 * exp(-pow(b / 0.045, 2.0)));
+    float w1 = textureLod(uCells, vec2(l * 0.24, b * 0.55 + 0.2), 2.5).b, w2 = textureLod(uCells, vec2(l * 0.62 + 0.3, b * 1.5), 1.0).b; float band = exp(-sq((b + (w1 - 0.5) * 0.10) / 0.13)), rift = smoothstep(0.42, 0.80, w2 * 0.75 + w1 * 0.15 + 0.22 * exp(-sq(b / 0.045)));
     col += mix(vec3(0.018, 0.022, 0.040), vec3(0.055, 0.040, 0.034), exp(-l * l)) * band * (0.35 + w1) * (1.0 - 0.8 * rift) * 0.9 * uStars; } }
   // something over that ridge is switched on
   if (uHint > 0.0 && d.z < 0.0) col += (vec3(0.02, 0.30, 0.27) * exp(-max(d.y, 0.0) * 15.0) + vec3(0.17, 0.09, 0.30) * exp(-max(d.y, 0.0) * 7.0) * exp(-d.x * d.x * 30.0)) * exp(-d.x * d.x * 5.0) * uHint;
@@ -36,7 +36,7 @@ void main() {
       vec3 s = alb * sun * (1.0 - 0.65 * cs); vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0)); s += (1.0 - land) * (1.0 - cl) * warm * day * (pow(max(dot(n, hv), 0.0), 60.0) * 1.3 + pow(max(dot(n, hv), 0.0), 9.0) * 0.12);
       s = mix(s, sun * (0.80 + 0.55 * (cl - c2)) * 0.62, cl * 0.95);
       // blue veil, thicker towards the limb
-      float fz = pow(1.0 - n.z, 2.6); s = mix(s, vec3(0.16, 0.42, 1.0) * day * 2.0, 0.16 + 0.62 * fz) + vec3(0.10, 0.35, 1.0) * fz * day * 0.6;
+      float fz = pow(max(1.0 - n.z, 0.0), 2.6); s = mix(s, vec3(0.16, 0.42, 1.0) * day * 2.0, 0.16 + 0.62 * fz) + vec3(0.10, 0.35, 1.0) * fz * day * 0.6;
       float night = smoothstep(0.06, -0.12, mu); vec2 lu = uv * 2.0 + 0.11; float li = texture2D(uLights, lu, -0.8).r, lg = texture2D(uLights, lu, 2.5).r; vec3 city = mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.84, 0.6), li) * (li * li * 4.4 + lg * lg * 3.2) * smoothstep(-0.01, 0.03, (texture2D(uLand, lu).r - 0.5) + 0.03);
       s += (city * (1.0 - cl * 0.7) + vec3(0.0035, 0.006, 0.014) * (1.0 + 3.0 * cl)) * night;
       col = mix(col, s, disc); halo *= 1.0 - disc;

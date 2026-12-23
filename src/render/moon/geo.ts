@@ -72,26 +72,36 @@ export class Geo {
   pool(x: number, z: number, r: number, hue: number, gain = 1): this { v0.set(x, 0, z).applyMatrix4(this.m); this.pools.push({ x: v0.x, z: v0.z, r, hue, gain, id: this.id }); return this; }
 }
 
+/** Work that can be put down at every yield and picked up in the next free moment. */
+export type Slices<T = void> = Generator<void, T>;
+
+const byte = (v: number) => Math.min(255, Math.max(0, Math.round(v)));
+const gap = (c: Float32Array, i: number, s: Float32Array, j: number, tall: number) => { const x = c[i] - s[j], y = c[i + 1] - s[j + 1], z = c[i + 2] - s[j + 2]; return x * x + y * y * tall + z * z; };
+/** How far triangle t is from the first k seeds, and which of them is the closest (shards are a little flatter than they are wide). */
+const lonely = (c: Float32Array, t: number, s: Float32Array, k: number) => { let d = 1e18; for (let j = 0; j < k; j++) d = Math.min(d, gap(c, t * 3, s, j * 3, 1)); return d; };
+const nearest = (c: Float32Array, t: number, s: Float32Array, k: number) => { let b = 0, bd = 1e18; for (let i = 0; i < k; i++) { const d = gap(c, t * 3, s, i * 3, 1.4); if (d < bd) { bd = d; b = i; } } return b; };
+
 /** All sites in one mesh. Every triangle belongs to a shard; a shard is a centroid, and the vertex shader does the rest. */
-export function fuse(sites: readonly { geo: Geo; shards: number }[]): THREE.BufferGeometry {
+export function* fuse(sites: readonly { geo: Geo; shards: number }[]): Slices<THREE.BufferGeometry> {
   let tris = 0; for (const s of sites) tris += s.geo.idx.length / 3;
-  const remap = new Map<number, number>(), P: number[] = [], N: number[] = [], U: number[] = [], A: number[] = [], C: number[] = [], S: number[] = [], ix = new Uint32Array(tris * 3); let o = 0;
+  // room for the worst case, every corner a vertex of its own; what stays empty is never touched, and cut off at the end
+  const room = tris * 3, P = new Float32Array(room * 3), N = new Int8Array(room * 4), U = new Float32Array(room * 2), A = new Uint8Array(room * 4), C = new Uint8Array(room * 4), S = new Float32Array(room * 4), ix = new Uint32Array(room), link = new Int32Array(room), whose = new Uint8Array(room); let o = 0, w = 0;
+  const copy = (g: Geo, v: number, sum: Float64Array, b: number) => { const i = w++, n = sum[b * 4 + 3]; whose[i] = b; for (let a = 0; a < 3; a++) { P[i * 3 + a] = g.pos[v * 3 + a]; N[i * 4 + a] = g.nor[v * 3 + a] * 127; S[i * 4 + a] = sum[b * 4 + a] / n; } S[i * 4 + 3] = g.id; U[i * 2] = g.uv[v * 2]; U[i * 2 + 1] = g.uv[v * 2 + 1]; for (let a = 0; a < 4; a++) { A[i * 4 + a] = byte(g.mat[v * 4 + a] * (a < 2 ? 1 : 255)); C[i * 4 + a] = byte(g.col[v * 4 + a] * 255); } return i; };
   for (const { geo: g, shards } of sites) {
-    const n = g.idx.length / 3, r = lcg(g.id * 131 + 7 + n), k = Math.min(shards, n), seeds = new Float32Array(k * 3), sum = new Float64Array(k * 4), own = new Uint16Array(n), c = new Float32Array(n * 3);
-    for (let t = 0; t < n; t++) for (let a = 0; a < 3; a++) c[t * 3 + a] = (g.pos[g.idx[t * 3] * 3 + a] + g.pos[g.idx[t * 3 + 1] * 3 + a] + g.pos[g.idx[t * 3 + 2] * 3 + a]) / 3;
+    const n = g.idx.length / 3, r = lcg(g.id * 131 + 7 + n), k = Math.min(shards, n), seeds = new Float32Array(k * 3), sum = new Float64Array(k * 4), own = new Uint8Array(n), c = new Float32Array(n * 3), some = Math.min(2048, Math.ceil(1.5e5 / k)); if (k > 256) throw new Error('fuse: at most 256 shards a site');
+    for (let t = 0; t < n; t++) { for (let a = 0; a < 3; a++) c[t * 3 + a] = (g.pos[g.idx[t * 3] * 3 + a] + g.pos[g.idx[t * 3 + 1] * 3 + a] + g.pos[g.idx[t * 3 + 2] * 3 + a]) / 3; if (t % 4096 === 4095) yield; }
     for (let i = 0; i < k; i++) { // best of a few candidates keeps the pieces about the same size
-      let best = 0, far = -1; for (let q = 0; q < 6; q++) { const t = Math.floor(r() * n); let d = 1e18; for (let j = 0; j < i; j++) d = Math.min(d, (c[t * 3] - seeds[j * 3]) ** 2 + (c[t * 3 + 1] - seeds[j * 3 + 1]) ** 2 + (c[t * 3 + 2] - seeds[j * 3 + 2]) ** 2); if (d > far) { far = d; best = t; } }
-      seeds.set(c.subarray(best * 3, best * 3 + 3), i * 3);
+      let best = 0, far = -1; for (let q = 0; q < 6; q++) { const t = Math.floor(r() * n), d = lonely(c, t, seeds, i); if (d > far) { far = d; best = t; } }
+      seeds.set(c.subarray(best * 3, best * 3 + 3), i * 3); if (i % 32 === 31) yield;
     }
-    for (let t = 0; t < n; t++) { let b = 0, bd = 1e18; for (let i = 0; i < k; i++) { const d = (c[t * 3] - seeds[i * 3]) ** 2 + (c[t * 3 + 1] - seeds[i * 3 + 1]) ** 2 * 1.4 + (c[t * 3 + 2] - seeds[i * 3 + 2]) ** 2; if (d < bd) { bd = d; b = i; } } own[t] = b; sum[b * 4] += c[t * 3]; sum[b * 4 + 1] += c[t * 3 + 1]; sum[b * 4 + 2] += c[t * 3 + 2]; sum[b * 4 + 3]++; }
-    remap.clear();
-    for (let t = 0; t < n; t++) for (let q = 0; q < 3; q++) {
-      const v = g.idx[t * 3 + q], b = own[t], key = v * 256 + b; let i = remap.get(key);
-      if (i === undefined) { i = P.length / 3; remap.set(key, i); const w = sum[b * 4 + 3]; for (let a = 0; a < 3; a++) { P.push(g.pos[v * 3 + a]); N.push(g.nor[v * 3 + a] * 127); S.push(sum[b * 4 + a] / w); } N.push(0); U.push(g.uv[v * 2], g.uv[v * 2 + 1]); A.push(g.mat[v * 4], g.mat[v * 4 + 1], g.mat[v * 4 + 2] * 255, g.mat[v * 4 + 3] * 255); for (let a = 0; a < 4; a++) C.push(g.col[v * 4 + a] * 255); S.push(g.id); }
-      ix[o++] = i;
-    }
+    yield; for (let t = 0; t < n; t++) { const b = (own[t] = nearest(c, t, seeds, k)); sum[b * 4] += c[t * 3]; sum[b * 4 + 1] += c[t * 3 + 1]; sum[b * 4 + 2] += c[t * 3 + 2]; sum[b * 4 + 3]++; if (t % some === some - 1) yield; }
+    yield; const head = new Int32Array(g.pos.length / 3).fill(-1); // a vertex is needed once per shard that touches it: its copies hang on a chain
+    for (let t = 0; t < n; t++) { for (let q = 0; q < 3; q++) {
+      const v = g.idx[t * 3 + q], b = own[t]; let i = head[v]; while (i >= 0 && whose[i] !== b) i = link[i];
+      if (i < 0) { i = copy(g, v, sum, b); link[i] = head[v]; head[v] = i; } ix[o++] = i;
+    } if (t % 2048 === 2047) yield; }
+    yield;
   }
-  const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); G.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(N), 4, true)); G.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(U), 2));
-  G.setAttribute('aM', new THREE.BufferAttribute(new Uint8Array(A.map((v) => Math.min(255, Math.max(0, Math.round(v))))), 4)); G.setAttribute('aC', new THREE.BufferAttribute(new Uint8Array(C.map((v) => Math.min(255, Math.max(0, Math.round(v))))), 4, true)); G.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(S), 4)); G.setIndex(new THREE.BufferAttribute(ix, 1));
-  return G;
+  const G = new THREE.BufferGeometry(); for (const [name, all, size, unit] of [['position', P, 3, false], ['normal', N, 4, true], ['uv', U, 2, false], ['aM', A, 4, false], ['aC', C, 4, true], ['aS', S, 4, false]] as const) { G.setAttribute(name, new THREE.BufferAttribute(all.slice(0, w * size), size, unit)); yield; }
+  G.setIndex(new THREE.BufferAttribute(ix, 1)); return G;
 }
