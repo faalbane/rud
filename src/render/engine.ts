@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLOBE } from '../config.ts';
 import type { Quality, QualityTier } from '../types.ts';
 import { AMBIENT_INTENSITY, ENV_UNIFORMS, GROUND_AMBIENT, makeFog, makeLights, shareLight, SKY_AMBIENT, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './env.ts';
-import { encodeOutput, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight } from './light/index.ts';
+import { encodeOutput, LIGHT, light, type LightPreset, Mirrors, onLight, PRESETS, setLight, setPlanet, Shadows, town, TownLight } from './light/index.ts';
 import type { FrameCtx, RenderModule } from './module.ts';
 import { DEPTH_UNIFORMS, LAYER_FX, LAYER_MIRROR } from './passes.ts';
 import { PostChain, type PostState } from './post.ts';
@@ -154,7 +154,7 @@ export class Engine {
 
   /** One face of the street for the mirrors, in the formats of the real picture. */
   private shoot(eye: THREE.PerspectiveCamera): THREE.Texture {
-    const r = this.renderer, n = this.spec.mirror * 2, was = r.getRenderTarget(); this.shot ??= sceneTarget(n, n, this.spec.msaa); eye.layers.set(LAYER_MIRROR); r.setRenderTarget(this.shot); r.setClearColor(0, 1); r.clear(true, true, false); r.render(this.scene, eye); r.setRenderTarget(was); return this.shot.texture;
+    const r = this.renderer, n = this.spec.mirror * 2, was = r.getRenderTarget(); this.shot ??= sceneTarget(n, n, this.spec.msaa); eye.layers.set(LAYER_MIRROR); r.setRenderTarget(this.shot); r.setClearColor(0, 1); r.clear(true, true, false); LIGHT.uPlanet.value.w = 1; r.render(this.scene, eye); LIGHT.uPlanet.value.w = 0; r.setRenderTarget(was); return this.shot.texture;
   }
 
   /** Render everything. Modules must have been updated already. */

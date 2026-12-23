@@ -28,11 +28,15 @@ export const LIGHT = {
   tTown: { value: plain as THREE.Texture },
   /** Shadow of the sun: two depth maps with hardware comparison. uShadowM: world -> plane of light (metres), z towards the sun. Per map: C = centre x, y, texels per metre, half its size in texels; D = z of the near plane, 1 / depth, 1 = in use, metres per texel. */
   tShadow: { value: null as THREE.Texture | null }, uShadowM: { value: new THREE.Matrix3() }, uShadowC: { value: [v4(), v4()] }, uShadowD: { value: [v4(), v4()] },
-  /** In orbit: x 1, y sine of how far the horizon lies below eye level, z share of the sun that reaches the ship. */
+  /** In orbit: x 1, y sine of how far the horizon lies below eye level. w 1 while the street is being photographed for the mirrors. */
   uPlanet: { value: v4() },
+  /** The layer of cumulus (sky module): how far inside a cloud a point is, a tile that repeats. A: x 1 / tile (m), zw where it lies; B: x height of the flat bellies, y 1 / thickness of the layer, z metres they have grown, w 0..1 there are any. */
+  tCloud: { value: OPEN as THREE.Data3DTexture }, uCloudA: { value: v4(1 / 6144, 0, 0, 0) }, uCloudB: { value: v4(1250, 1 / 600, 0, 0) },
   /** Seconds, runs slower in slow motion. */
   uTime: { value: 0 },
 };
+/** The part of it AIR_GLSL reads. */
+export const AIR = { uSunDir: LIGHT.uSunDir, uSunColor: LIGHT.uSunColor, uSky: LIGHT.uSky, uAir: LIGHT.uAir };
 /** The preset in force (blended ones have no name of their own). */
 export const light: { now: LightPreset } = { now: PRESETS.dusk };
 
@@ -63,12 +67,15 @@ const NORM = (() => { const Y0 = 0.282095, Y1 = 0.488603, Y2 = 1.092548, Y3 = 0.
 const sum = new Float64Array(27), sky = [0, 0, 0], col: [number, number, number] = [0, 0, 0];
 /** Projects sky and sunlit ground onto nine smooth functions; what is stored is irradiance, ready to use (Ramamoorthi and Hanrahan 2001). About 0.05 ms. */
 function project(p: LightPreset, sun: THREE.Vector3): void {
+  // Clouds cover some of the blue with white: more light, less colour. Seen from below they are about half as bright as a sunlit sheet of paper.
+  const cover = p.clouds * 0.55, high = Math.max(0.15, sun.y), w0 = (p.sun[0] * high + p.horizon[0]) * 0.2, w1 = (p.sun[1] * high + p.horizon[1]) * 0.2, w2 = (p.sun[2] * high + p.horizon[2]) * 0.2;
+  const above = (x: number, y: number, z: number): void => { skyAt(x, y, z, p, sun, col); const k = cover * Math.min(1, y * 4); col[0] += (w0 - col[0]) * k; col[1] += (w1 - col[1]) * k; col[2] += (w2 - col[2]) * k; };
   sum.fill(0); sky.fill(0); const planet = LIGHT.uPlanet.value, edge = planet.x > 0.5 ? -planet.y : 0;
-  if (planet.x < 0.5) for (let o = 0; o < dirs.length; o += 13) if (dirs[o + 1] > 0) { skyAt(dirs[o], dirs[o + 1], dirs[o + 2], p, sun, col); const w = dirs[o + 1] * dirs[o + 3]; sky[0] += col[0] * w; sky[1] += col[1] * w; sky[2] += col[2] * w; }
+  if (planet.x < 0.5) for (let o = 0; o < dirs.length; o += 13) if (dirs[o + 1] > 0) { above(dirs[o], dirs[o + 1], dirs[o + 2]); const w = dirs[o + 1] * dirs[o + 3]; sky[0] += col[0] * w; sky[1] += col[1] * w; sky[2] += col[2] * w; }
   // 0.6: some of the ground lies in shadow. From orbit it is the lit half of the Earth.
   const up = planet.x > 0.5 ? Math.max(sun.y * 0.9 + 0.1, 0) : Math.max(sun.y, 0) * 0.6, e0 = p.ground[0] / Math.PI * (sky[0] + p.sun[0] * up), e1 = p.ground[1] / Math.PI * (sky[1] + p.sun[1] * up), e2 = p.ground[2] / Math.PI * (sky[2] + p.sun[2] * up);
   for (let o = 0; o < dirs.length; o += 13) {
-    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) continue; else if (dirs[o + 1] > 0) skyAt(dirs[o], dirs[o + 1], dirs[o + 2], p, sun, col);
+    if (dirs[o + 1] <= edge) { col[0] = e0; col[1] = e1; col[2] = e2; } else if (planet.x > 0.5) continue; else if (dirs[o + 1] > 0) above(dirs[o], dirs[o + 1], dirs[o + 2]);
     for (let i = 0; i < 9; i++) { const b = dirs[o + 4 + i]; sum[i * 3] += col[0] * b; sum[i * 3 + 1] += col[1] * b; sum[i * 3 + 2] += col[2] * b; }
   }
   const N = LIGHT.uSH.value; for (let i = 0; i < 9; i++) N[i].set(sum[i * 3] * NORM[i], sum[i * 3 + 1] * NORM[i], sum[i * 3 + 2] * NORM[i]);
