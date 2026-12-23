@@ -55,7 +55,7 @@ const ball = (squash: number): T[] => { const ring = Array.from({ length: 6 }, (
 const small = (): T[][] => [
   box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, CLAY + 0.5, jitter(0.03, 0.05, 0.05)), ball(1), box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, [BREAK, BREAK, INSIDE, OUTSIDE, BREAK, BREAK], jitter(0.2, 0.04, 0.22)),
   box(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, OWN, (p) => (p[0] > 0 ? [p[0] + r(-0.05, 0.05), p[1] * 0.25, p[2] * 0.2] : [p[0] + r(-0.05, 0.05), p[1] * 0.8, p[2]])), strip((u) => { const y = Math.sin(u * 5.2) * 0.36, x = u - 0.5; return [[x, y + r(-0.1, 0.1), -0.5 + r(-0.07, 0.07)], [x + r(-0.05, 0.05), y * 0.4 + r(-0.1, 0.1), 0.5 + r(-0.07, 0.07)]]; }, 6),
-  (() => { const rim = Array.from({ length: 6 }, (_, i): P => { const a = (i / 6) * TAU, q = r(0.22, 0.5); return [Math.cos(a) * q, 0, Math.sin(a) * q]; }); return rim.slice(1, 5).map((p, i): T => [rim[0], p, rim[i + 2], OWN]); })(), bar([[-0.5, -0.3, 0], [0, 0.3, 0], [0.5, -0.2, 0]], 0.4, 0.4),
+  (() => { const rim = [[0, 0.52], [62, 0.2], [158, 0.38], [184, 0.5], [262, 0.24], [318, 0.27]].map(([a, q]): P => [Math.cos((a / 360) * TAU) * q, 0, Math.sin((a / 360) * TAU) * q]); return rim.slice(1, 5).map((p, i): T => [rim[0], p, rim[i + 2], OWN]); /* a blade, not a disc */ })(), bar([[-0.5, -0.3, 0], [0, 0.3, 0], [0.5, -0.2, 0]], 0.4, 0.4),
   ball(0.8).map((t): T => [t[0], t[1], t[2], OWN]), strip((u) => [[u - 0.5, Math.sin(u * 3.1) * 0.5, -0.5], [u - 0.5, Math.sin(u * 3.1 + 0.7) * 0.5, 0.5]], 6), [...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5, -0.5, 0.5]], 3), ...strip((u) => [[u - 0.5, -0.5, -0.5], [u - 0.5, 0.5 + r(-0.1, 0.1), -0.5]], 3)],
 ];
 const large: readonly (readonly [number, () => T[]])[] = [

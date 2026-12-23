@@ -49,7 +49,8 @@ void main() {
   vSun = vec4(dot(uSunDir, X), dot(uSunDir, Y), dot(uSunDir, toCam), X.y);
   float s = a0.w * 0.4; vec3 col = a4.x * mix(vec3(1.0, 0.40, 0.10), vec3(0.16, 0.9, 0.74), a4.y), dir = a5.xyz * dot(col, vec3(0.4));
   for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uBlastPos[i].xyz - c; float r2 = dot(d, d), w = uBlastPos[i].w; vec3 e = uBlastCol[i] * 0.32 / (r2 + s * s + w * w); col += e; dir += d / sqrt(r2 + s * s * 0.2 + 1.0) * dot(e, vec3(0.4)); }
-  dir /= dot(col, vec3(0.4)) + 1e-5; vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
+  dir /= dot(col, vec3(0.4)) + 1e-5; col /= 1.0 + max(col.r, max(col.g, col.b)) * 0.4; // the sun stays the stronger light: a cloud beside a fire keeps its own colour
+  vFire = vec4(dot(dir, X), dot(dir, Y), dot(dir, toCam), Y.y); vFireCol = vec4(col * (a1.z < 0.5 && look > -0.5 && book > 0.5 ? 0.28 : 1.0), toCam.y);
   vTop = vec4(sh(vec3(0.0, 1.0, 0.0)) * a5.w, floor(a4.z) / 64.0); vLow = sh(vec3(0.0, -1.0, 0.0)) * (0.4 + 0.6 * a5.w); vSide = sh(normalize(vec3(toCam.x, 0.0, toCam.z) + 1e-4)) * (0.25 + 0.75 * a5.w);
   vHaze = vec4(rudFog(vec3(0.0), c, cameraPosition, 1.0), a1.z); vMisc.xy = vec2(rudFog(vec3(1.0), c, cameraPosition, 1.0).g - vHaze.g, a4.w);
   vCol.a *= smoothstep(0.16, 0.62, dist / a0.w); if (vCol.a < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

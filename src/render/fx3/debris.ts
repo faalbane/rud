@@ -28,7 +28,7 @@ void main() {
     if (id > 2.5) { s.albedo = id < 3.5 ? vec3(0.13, 0.07, 0.04) * (0.6 + 0.6 * w) : vec3(0.25, 0.12, 0.085) * (0.6 + 0.75 * fract(vMat.y)) * (0.55 + 0.65 * w); bump = 0.4; } }
   else if (vMat.x < 1.5) { s.albedo *= 0.55 + 0.75 * texture2D(tN, uv * vec2(0.4, 6.0) + vTint.w).a; s.rough = 0.85; }
   else if (vMat.x < 2.5) { float bare = smoothstep(0.5, 0.75, u); s.albedo = id > 2.5 && id < 3.5 ? vec3(0.13, 0.07, 0.04) * (0.6 + 0.6 * w) : mix(s.albedo, vec3(0.42, 0.42, 0.43), bare) * (0.66 + 0.4 * g.a); s.metal = bare * 0.8; s.rough = 0.42 + 0.25 * g.a; bump = 0.2; }
-  else if (vMat.x < 3.5) { s.albedo = vTint.rgb * 0.35; s.rough = 0.09; s.coat = 0.6; bump = 0.0; }
+  else if (vMat.x < 3.5) { vec3 v = normalize(cameraPosition - vW); float f = max(0.0, 1.0 - abs(dot(n, v))); f *= f * f; if (f < 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard; s.albedo = vTint.rgb * 0.45; s.rough = 0.09; s.coat = 0.6; s.emit = rudSky(reflect(-v, n)) * (0.16 + 0.6 * f) * vec3(0.86, 1.0, 0.97); bump = 0.0; } // glass: every second pixel is what lies behind it, the rest mirrors the sky
   else if (vMat.x < 4.5) { s.albedo *= 0.7 + 0.45 * u; s.rough = 1.0; }
   else { s.albedo = id < 2.5 ? vec3(0.38, 0.38, 0.37) : id < 5.5 ? vTint.rgb : id < 6.5 ? vec3(0.035, 0.036, 0.04) : vec3(0.008); s.albedo = mix(s.albedo, vec3(0.34, 0.32, 0.29), 0.40 * smoothstep(0.2, 0.8, u)); s.rough = id > 6.5 ? 0.1 : 0.6; bump = 0.06; } // chairs, screens, desks: with a coat of dust
   vec2 b = (g.gb - 0.5) * 0.7 + (k.gb - 0.5); s.normal = normalize(n + (b.x * vec3(0.8, 0.2, -0.5) + b.y * vec3(-0.4, 0.3, 0.8)) * bump);

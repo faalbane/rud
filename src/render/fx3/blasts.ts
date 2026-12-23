@@ -8,7 +8,7 @@ import { CRACKLE, EMBER, GLINT, SPARK } from './streaks.ts';
 
 /** Firework colours. */
 export const HUES: readonly RGB[] = [[26, 3.2, 1.6], [4, 9, 28], [28, 15, 3.5], [3, 24, 6], [20, 4, 24], [22, 22, 24], [2.5, 20, 22]];
-const HOT: RGB = [40, 19, 6], DULL: RGB = [22, 4.5, 0.6], PALE: RGB = [0.62, 0.58, 0.52];
+const HOT: RGB = [18, 7.5, 1.6], DULL: RGB = [9, 1.6, 0.18], PALE: RGB = [0.62, 0.58, 0.52];
 
 export function makeBlasts(kit: Kit) {
   const { S, K, st, ground, later, light, jolt, wave, front, emitter, tint, fireball, lobe, mushroom, puff, billow, glow, spray, sparks, embers, drops, grit, rubble, panes, papers, skirt, spikes, burn, trails, detonate } = kit; let lastSat = -9;
