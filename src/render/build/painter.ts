@@ -35,10 +35,11 @@ export interface Boards { small: number; names: readonly string[] | null; faces:
 /** One layer, turned over: canvas rows run down, texture rows up. */
 export interface Board { layer: number; data: Uint8Array<ArrayBuffer> }
 
-const known = new Set<string>();
-async function learn(faces: readonly Face[]): Promise<void> {
+const known = new Map<string, Promise<void>>();
+/** A worker does not have the page's fonts. Each is fetched once, and whoever comes while it is on its way waits for it, too. */
+export async function learn(faces: readonly Face[]): Promise<void> {
   if (typeof document !== 'undefined') return; const { fonts } = globalThis as unknown as { fonts: FontFaceSet };
-  await Promise.all(faces.map(async ([family, url, weight, style]) => { if (known.has(url)) return; known.add(url); const f = new FontFace(family, `url(${JSON.stringify(url)}) format("woff2")`, { weight, style }); fonts.add(f); try { await f.load(); } catch (e) { known.delete(url); fonts.delete(f); throw e; } }));
+  await Promise.all(faces.map(([family, url, weight, style]) => { let p = known.get(url); if (!p) known.set(url, (p = (async () => { const f = new FontFace(family, `url(${JSON.stringify(url)}) format("woff2")`, { weight, style }); fonts.add(f); try { await f.load(); } catch (e) { known.delete(url); fonts.delete(f); throw e; } })())); return p; }));
 }
 export async function paint({ small, names, faces }: Boards, out: (b: Board) => void, breath: () => Promise<void> = async () => {}): Promise<void> {
   await learn(faces); const w = W / small, h = H / small, c = typeof document === 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true }) as Ctx; g.scale(1 / small, 1 / small); g.textAlign = 'center'; g.textBaseline = 'middle';

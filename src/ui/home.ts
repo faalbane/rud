@@ -10,6 +10,7 @@ import { FIRST, inPlace, placeInfo } from './atlas.ts';
 import { el } from './dom.ts';
 import { commas, insured, moneyWords, safeName, tally } from './format.ts';
 import { prefs } from './prefs.ts';
+import { copyText } from './share.ts';
 
 export type Watchable = { code: string; name: string; score: number };
 interface Deps {
@@ -42,9 +43,12 @@ export function createHome(d: Deps): Home {
   press(launch, () => d.launch(place())); press(drop, () => d.drop(place())); press(q('.all'), () => d.full());
   for (const r of radios) { r.addEventListener('change', () => { d.hover(); choose(); }); r.addEventListener('dblclick', () => d.launch(place())); }
 
-  // ── Settings: three switches, nothing else ──
+  // ── Settings: three switches and one line ──
   const row = (name: string, on: () => void) => { const v = el('span'), b = el('button', { type: 'button' }, el('b', {}, name), v); press(b, () => { on(); settings(); }); set.append(b); return { b, v }; };
   const sound = row('Sound', () => d.host.setMuted(!d.host.muted())), graphics = row('Graphics', () => { const t = d.host.tier(); d.host.setTier(TIERS[(TIERS.indexOf(t.chosen) + 1) % TIERS.length]); }), flip = row('Stick forward is nose', () => { prefs.invert = !prefs.invert; });
+  // for whoever says that it was slow: numbers to paste into a message. The click only copies
+  const HERE = 'Nothing is sent', report = row('Copy performance report', () => { const text = d.host.report(); if (!text) { said('Fly first'); return; } void copyText(text).then((ok) => said(ok ? 'Copied' : 'Not allowed here')); }); report.v.textContent = HERE;
+  let back = 0; const said = (what: string): void => { report.v.textContent = what; clearTimeout(back); back = window.setTimeout(() => { report.v.textContent = HERE; }, 2600); };
   const settings = () => {
     let t: ReturnType<GameHost['tier']> | null = null; try { t = d.host.tier(); } catch { /* no engine yet */ }
     sound.v.textContent = d.host.muted() ? 'Off' : 'On'; graphics.v.textContent = !t ? 'Auto' : t.chosen === 'auto' ? `Auto (${cap(t.actual)})` : cap(t.chosen); graphics.b.disabled = !t; flip.v.textContent = prefs.invert ? 'Down' : 'Up';

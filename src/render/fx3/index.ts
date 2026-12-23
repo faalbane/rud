@@ -9,6 +9,7 @@ import { realHeight } from '../../fall.ts';
 import type { BodyState, ClusterState, Material, PlaceLayout, Quality, SimEvent, SimView, StructStyle, StructureDef } from '../../types.ts';
 import type { FrameCtx, PlaceModule, StageCtx } from '../module.ts';
 import { LAYER_FX } from '../passes.ts';
+import { TIERS } from '../quality.ts';
 import { makeBlasts } from './blasts.ts';
 import { LOOK, WIND } from './cloud.ts';
 import { smoke as view } from '../director/haze.ts';
@@ -47,7 +48,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
   const signs = new Signs(quality.tier === 'low' ? 32 : 56);
   const object = new THREE.Group(); object.name = 'fx'; for (const m of [W.group.children[0], S.mesh, W.group.children[1], K.mesh, K.motes]) m.layers.set(LAYER_FX); S.mesh.renderOrder = 14; K.mesh.renderOrder = 16; K.motes.renderOrder = 40; W.group.children[0].renderOrder = 12; W.group.children[1].renderOrder = 15; object.add(S.mesh, K.mesh, K.motes, W.group, D.group, signs.mesh); early?.(object);
   const sheets = await loadSheets(renderer, quality.tier === 'low', files); S.setSheets(sheets); W.setNoise(sheets.n); D.setNoise(sheets.n); signs.setPicture(sheets.signs);
-  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), /** Where the lens has got to, as the lines in the air count it. */ drift = new THREE.Vector3(), v3 = new THREE.Vector3(), quat = new THREE.Quaternion();
+  const blast = { pos: new THREE.Vector3(), intensity: 0, color: new THREE.Color() }, clusterOf = new Map<number, { cells: number; tint: RGB; mat: Material; acc: number }>(), trailAcc = new Float32Array(1024), hotness = new Float32Array(1024), last = new THREE.Vector3(), rush = new THREE.Vector3(), /** Where the lens has got to, as the lines in the air count it. */ drift = new THREE.Vector3(), v3 = new THREE.Vector3();
   let layout: PlaceLayout | null = null, lastBig = -9, over = 0, fires = 0, wakeAcc = 0, wispAcc = 0, haste = 0, warm = false, chains: StructureDef[] = []; const vents: { x: number; y: number; z: number; r: number; s: number; steam: boolean; acc: number }[] = [];
 
   // ── Things breaking ───────────────────────────────────────────────────────────────
@@ -135,7 +136,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
       case 'firework': { const m = emitter(E.Shell, ...e.pos, ...e.vel, 1, e.fuse); m.r = e.hue; break; }
       case 'pickup': { if (e.space) break; const [x, y, z] = e.pos, c = ENAMEL[e.type], big = e.pos[1] > 300 ? 5 : 1, C: RGB = [2 + c[0] * 26, 2 + c[1] * 26, 2 + c[2] * 26]; spray(GLINT, 90, x, y, z, 0, 0.1, 0, 1, 8 * big, 34 * big, 0.6, 1.5, 0.12 * big, 0.03, GRAVITY * 0.6, 0.8, C, [9, 9, 9], 0, 4 * big); spray(SPARK, 60, x, y, z, 0, 0, 0, 1, 14 * big, 40 * big, 0.3, 0.8, 0.10 * big, 0.06, 6, 1.6, C, C, 0, 4 * big); light(x, y, z, 5000 * big * big, 0.35, c[0], c[1], c[2], 4 * big); break; }
       case 'silo': if (e.state === 'launch') { const [x, , z] = e.pos; skirt(x, z, 6, 9, 46, 8, 24, 9, STEAM, 0.95); } break;
-      case 'arrive': sweep(true); /* what flew about in orbit stays there */ last.set(0, 0, 0); warm = false; rush.applyQuaternion(quat.fromArray(e.turn)); K.turn(quat); break; // the world has other axes now: the lines go on in the direction of the flight
+      case 'arrive': { sweep(true); /* what flew about in orbit stays there */ last.set(0, 0, 0); warm = false; const q = new THREE.Quaternion(...e.turn); rush.applyQuaternion(q); K.turn(q); break; } // the world has been turned under us: the lines go on in the direction of the flight
     }
     breakCells();
   };
@@ -241,7 +242,7 @@ export async function createFx({ renderer, quality, early, files }: StageCtx): P
     },
     reset: () => sweep(),
     prime(camera: THREE.PerspectiveCamera): void { const p = camera.getWorldDirection(v3).multiplyScalar(60).add(camera.position), { x, y, z } = p; eye.copy(camera.position); st.air = true; blasts.explode(layout, { t: 'explosion', kind: 'transformer', pos: [x, y, z], radius: 20, power: 1 }, -9); blasts.explode(layout, { t: 'explosion', kind: 'tank', pos: [x, y, z], radius: 30, power: 1 }, -9); K.motes.visible = true; for (let i = 0; i < 3; i++) S.simulate(0.05, 0.05, 0, true); S.build(camera, p, 0); K.update(0.05, 0, true, 0.5, new THREE.Vector3(100, 0, 0)); D.update(0.05); W.update(0.05); },
-    setQuality(q: Quality): void { st.quality = q; st.q = TIER[q.tier].q; st.low = q.tier === 'low'; S.limit = TIER[q.tier].layers; },
+    setQuality(q: Quality): void { const T = TIER[q.tier], k = q.particles / TIERS[q.tier].particles; /* below 1: the card is at its end (stage.ts) */ st.quality = q; st.q = T.q * k; st.low = q.tier === 'low'; S.limit = Math.max(3, Math.round(T.layers * k)); },
   };
   return api;
 }

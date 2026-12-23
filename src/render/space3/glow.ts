@@ -10,7 +10,9 @@ import { SPOTS } from './places.ts';
 import { oncePicture } from '../../boot/once.ts';
 import { breath, launched } from '../../boot/warm.ts';
 
-const CENTRE: Vec3 = [0, 0, 0], MAX = 96, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
+const CENTRE: Vec3 = [0, 0, 0], MAX = 128, STRIDE = 12, SUN = 0, BEAM = 1, RING = 2, COIN = 3, GLINT = 4, POP = 5;
+/** The Endurable's lamps: one between every two modules, metres from the hub, rounds per second of the light that runs along them. That is how one knows her from far away. */
+const LAMPS = 12, RIM = 41.5, ROUNDS = 0.55;
 /** Colours of the signs; fx3 uses the same ones at a place. */
 export const COIN_COLOR: Record<PickupType, readonly [number, number, number]> = { x2: [1.0, 0.62, 0.16], x3: [1.0, 0.42, 0.10], x4: [1.0, 0.36, 0.11], x5: [1.0, 0.30, 0.12], half: [0.8, 0.2, 0.2], heartbreaker: [0.8, 0.2, 0.2], crashbreaker: [1.0, 0.42, 0.10], fuel: [0.45, 1.0, 0.6], cash: [0.25, 0.9, 0.35] };
 const GLYPH: Record<PickupType, number> = { x2: 0, x3: 1, x4: 2, x5: 2, half: 3, heartbreaker: 3, fuel: 4, crashbreaker: 4, cash: 5 };
@@ -72,11 +74,12 @@ export class Glow {
     if (sim.globe) {
       const lock = sim.globe.lock?.place ?? 0, p = this.p;
       if (signs > 0) for (const s of SPOTS) { const b = s.basis.u, on = s.n === lock, high = on ? 640 : 430; p[0] = b[0] * R; p[1] = b[1] * R; p[2] = b[2] * R; eye.stand(p, v); eye.toWorld(b, this.up, eye.seen); const U = this.up, k = (on ? 1.7 : 0.85) * signs; this.add(v.x, v.y, v.z, RING, U.x, U.y, U.z, on ? 190 : 130, 1.0, 0.70, 0.30, k); this.add(v.x, v.y, v.z, BEAM, U.x, U.y, U.z, high, 1.0, 0.72, 0.34, k); }
-      const calm = 1 - Math.min(1, sim.phase === 'docking' ? sim.phaseTime / 0.5 : 0); for (let i = 0; calm > 0 && i < this.space.pickups.length; i++) { // at the port there is one thing to look at
+      const calm = sim.phase === 'docking' ? 1 - Math.min(1, sim.phaseTime / 0.5) : sim.docked ? Math.min(1, Math.max(0, (sim.phaseTime - 2) / 0.6)) : 1; for (let i = 0; calm > 0 && i < this.space.pickups.length; i++) { // at the port there is one thing to look at
         const d = this.space.pickups[i], gone = !!sim.spaceTaken[i]; if (gone && this.taken[i] < 0) this.taken[i] = f.time; if (gone) continue; p[0] = d.x; p[1] = d.y; p[2] = d.z; eye.level(p, v); const far = v.distanceTo(c.position); if (far > 5200 || !eye.above(p)) continue;
         const t = COIN_COLOR[d.type], size = d.r * 0.8, fade = Math.min(1, (5200 - far) / 900) * Math.min(1, Math.max(0, (far / size - 1.3) / 2.6)) * calm; /* nobody needs a coin that fills the picture */ this.add(v.x, v.y, v.z, COIN + GLYPH[d.type] / 16, 0, 0, 0, size, t[0], t[1], t[2], fade);
       }
       for (const t of hardware.things) { if (sim.satelliteHit[t.def.id] || (t.def.ring && sim.docked)) continue; const far = eye.level(t.ball, v).distanceTo(c.position); if (far < 500 || far > 9000 || !eye.above(t.ball)) continue; const k = Math.min(1, (far - 500) / 900) * Math.min(1, (9000 - far) / 2500) * (0.65 + 0.35 * Math.sin(f.time * 1.7 + t.def.id * 2.1)); this.add(v.x, v.y, v.z, GLINT, 0, 0, 0, 10, 1.0, 0.95, 0.85, k * 0.9); }
+      for (const t of hardware.things) if (t.def.ring && t.mesh.visible) { const far = v.setFromMatrixPosition(t.mesh.matrix).distanceTo(c.position), k = Math.min(1, 0.45 + far / 900); for (let i = 0; i < LAMPS; i++) { const a = (i + 0.5) / LAMPS * Math.PI * 2, run = Math.pow(Math.max(0, Math.cos((i / LAMPS - f.time * ROUNDS) * Math.PI * 2)), 6); v.set(Math.cos(a) * RIM, Math.sin(a) * RIM, 0).applyMatrix4(t.mesh.matrix); this.add(v.x, v.y, v.z, GLINT, 0, 0, 0, Math.max(4.4, far * u.uView.value.w * 0.0065), 0.62, 0.88, 1.0, k * (1.2 + 5 * run)); } }
     }
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i], k = (f.time - q.born) / 0.7; if (k >= 1 || k < 0) { this.pops.splice(i, 1); continue; } for (let j = 0; j < 3; j++) q.at[j] += sim.rocket.vel[j] * Glow.RIDE * f.dt; this.add(q.at[0], q.at[1], q.at[2], POP, 0, 0, 0, q.size, q.tint[0], q.tint[1], q.tint[2], k); }
     this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; this.buf.needsUpdate = true;

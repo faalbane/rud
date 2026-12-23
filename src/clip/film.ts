@@ -34,8 +34,8 @@ const SUITS: Record<MomentKind, readonly ShotKind[]> = {
 };
 /** Seconds of sim before and after the hit, slowest rate, cruising rate. */
 const PACE: Record<MomentKind, [pre: number, post: number, lo: number, hi: number]> = {
-  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.36, 0.03, 0.14, 0.5], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.18, 1], pileup: [0.45, 0.85, 0.2, 1],
-  ram: [0.34, 0.55, 0.12, 1], orbital: [0.7, 0.9, 0.14, 1], ring: [0.6, 1.2, 0.3, 1], slam: [0.3, 0.8, 0.18, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.1, 0.8], core: [0.1, 3, 0.12, 0.8], wave: [1, 0.85, 0.2, 1],
+  visitor: [0.6, 0.8, 0.12, 1], satellite: [0.42, 0.42, 0.12, 1], dock: [1, 0.9, 0.6, 1], flyby: [0.36, 0.03, 0.14, 0.5], impact: [0, 0.3, 0.1, 0.3], boom: [0.2, 1, 0.16, 1], blast: [0.3, 1.05, 0.16, 1], fall: [1.2, 0.8, 0.3, 1], crush: [0.34, 0.5, 0.26, 1], pileup: [0.45, 0.85, 0.3, 1],
+  ram: [0.34, 0.6, 0.2, 1], orbital: [0.7, 0.9, 0.14, 1], ring: [0.6, 1.2, 0.3, 1], slam: [0.3, 0.8, 0.18, 1], launch: [0.4, 2.1, 0.6, 1], moon: [0.4, 1.3, 0.1, 0.8], core: [0.1, 3, 0.12, 0.8], wave: [1, 0.9, 0.28, 1],
 };
 const DT = SIM_DT, steps = (seconds: number) => Math.round(seconds / DT);
 /** Seconds of the closing shot: the total slams, then the end card. */
@@ -67,8 +67,8 @@ export class Film {
     // Up there: the best strikes, if there were any.
     for (const m of up.filter((q) => q.kind !== 'dock' && q.weight > (clip ? 4.5 : 2.5)).slice(0, clip ? 1 : 5).sort((a, b) => a.step - b.step)) { const c = of(m, clip ? 0.85 : 1), l = cuts[cuts.length - 1]; if (l && c.from < l.to) c.from = l.to; if (c.to - c.from > 15) cuts.push(c); }
     // The fall: the planet becomes a city. That is the first thing a clip shows. Then the last moment through a windscreen.
-    const after = cuts[cuts.length - 1]?.to ?? 0, eyes = moon ? hit - steps(0.2) : Math.max(after, hit - steps(PACE.flyby[0])), gate = moon ? Math.max(after, hit - steps(clip ? 2.2 : 4)) : Math.max(after, S.arrive - steps(clip ? 0.75 : 1.2), 0), land = moon ? eyes : Math.min(eyes, S.arrive + steps(clip ? 2.05 : 1e3));
-    if (land - gate > 10) cuts.push(live(gate, land)); if (!moon) cuts.push({ from: eyes, to: hit + 2, hit, kinds: SUITS.flyby, m: { ...first, kind: 'flyby' }, lo: PACE.flyby[2], hi: PACE.flyby[3] });
+    const after = cuts[cuts.length - 1]?.to ?? 0, eyes = moon ? hit - steps(0.2) : Math.max(after, hit - steps(PACE.flyby[0])), gate = moon ? Math.max(after, hit - steps(clip ? 2.2 : 4)) : Math.max(after, S.arrive - steps(clip ? 0.5 : 1.2), 0); let land = eyes; if (clip && !moon) for (land = Math.max(gate, S.arrive); land < eyes && S.ship(land, this.v3)[1] * S.layout.def.squeeze > 8_500; ) land++; // until the town fills the picture
+    if (land - gate > 10) cuts.push(live(gate, land, clip && !moon ? 1.2 : 1)); if (!moon) cuts.push({ from: eyes, to: hit + 2, hit, kinds: SUITS.flyby, m: { ...first, kind: 'flyby' }, lo: PACE.flyby[2], hi: PACE.flyby[3] });
     // First contact from the side, at a crawl; then along with the wreck.
     const core = down.find((m) => m.kind === 'core' && m.step < hit + 60), run = moon ? steps(1.3) : steps(clip ? 1.35 : 1.7); if (moon) cuts.push({ ...of(first), kinds: core ? ['side', 'crane'] : ['side', 'air'], m: core ?? first });
     else cuts.push({ from: hit + 2, to: hit + 20, hit: hit + 5, kinds: SUITS.impact, m: first, lo: 0.1, hi: 0.26 }, { from: hit + 20, to: Math.min(n, hit + run), hit: -1, kinds: ['track', 'gutter'], m: first, lo: 0.5, hi: 0.62 });
@@ -156,11 +156,11 @@ export class Film {
     const at = this.subject(c, sim), world = worldOf(sim), space = world === 'orbit', city = world === 'city', S = this.scout, m = c.m, hitStep = c.hit < 0 ? (c.from + c.to) / 2 : c.hit, A = new THREE.Vector3(), H = new THREE.Vector3(), Z = new THREE.Vector3(), dir = new THREE.Vector3(), cam = new THREE.Vector3(); this.t = 0;
     at(step, sim, A); at(m?.kind === 'impact' ? S.impact - 1 : hitStep, sim, H); at(c.to - 1, sim, Z); // the hit itself: where the ship was last seen whole, outside the wall
     const V = S.vel, k = Math.min(S.n - 1, Math.max(0, Math.round(hitStep) - 2)) * 3; dir.set(V[k], V[k + 1], V[k + 2]); if (m?.kind === 'fall') dir.copy(H).sub(A).setY(0); else if (m?.dir) dir.fromArray(m.dir); const sun = LIGHT.uSunDir.value; if (dir.x ** 2 + dir.z ** 2 < 4) dir.set(sun.x, 0, sun.z);
-    const size = Math.max(m?.size ?? 30, 5), heading = Math.atan2(-dir.x, -dir.z), tall = aspect < 1, dirt = S.dirt, best: { t: Take | null; s: number } = { t: null, s: -1e9 }; const seen = H.clone(), secs = this.left(step, c.to); let reach = 100; if (city) street.survey(sim.layout, sim, H.x, H.z, reach); const long = city ? street.longest(H.x, H.z, 7) : 5;
+    const size = Math.max(m?.size ?? 30, 5), heading = Math.atan2(-dir.x, -dir.z), tall = aspect < 1, dirt = S.dirt, best: { t: Take | null; s: number } = { t: null, s: -1e9 }; const seen = H.clone(), secs = this.left(step, c.to); let reach = 100; if (city) street.survey(sim.layout, sim, H.x, H.z, reach, -1, true); const long = city ? street.longest(H.x, H.z, 7) : 5;
     const way: number[] = []; if (city) for (let i = step; i < Math.min(c.to, S.n - 1); i += 3) { S.ship(i, this.v3); way.push(this.v3[0], this.v3[1], this.v3[2]); } // where the wreck goes during this cut
     /** Along with the wreck, right after the hit: that is what the player's camera is best at. From a roof it would be a dot. */ const ride = city && m?.kind === 'impact' && c.hit < 0;
     /** The list of trees and cars must hold what stands round this lens: a falling tower is looked at from 150 m. */
-    const look = (p: THREE.Vector3) => { if (Math.hypot(p.x - seen.x, p.z - seen.z) + 40 > reach) { reach = 70; seen.copy(p); street.survey(sim.layout, sim, p.x, p.z, reach); } };
+    const look = (p: THREE.Vector3) => { if (Math.hypot(p.x - seen.x, p.z - seen.z) + 40 > reach) { reach = 70; seen.copy(p); street.survey(sim.layout, sim, p.x, p.z, reach, -1, true); } };
     /** Vertical field of view that holds `w` metres across and `h` up at distance d. */
     const lens = (h: number, w: number, d: number) => clamp((2 * Math.atan(Math.max(h / 2, w / 2 / aspect) / d) * 180) / Math.PI, 9, 78);
     /** What speaks for this place; -Infinity = impossible. beat: less than this is of no interest. */
@@ -200,7 +200,7 @@ export class Film {
       case 'crane': { const d = Math.max(150, size * 2.4) * (tall ? 1.3 : 1); ring([140, 60, 100, 20, 178], [d, d * 1.4], (a, r, i) => { for (const e of [0.3, 0.5]) { around(H, a, r * Math.cos(e), H.y * 0.4 + Math.sin(e) * r); offer('crane', cam, { fov: 46, like: like - i * 0.05 - e * 0.3, orbit: 0.04 * this.side, drift: this.v.set(0, 4, 0), shake: 0.5, chase: 3, margin: Math.max(size, STACK.RADIUS) + 60 }); } }); break; }
     } });
     // The player's own camera looks at the wreck. When that lies still, or the thing happens somewhere else, nearly any place in the street shows more.
-    let gone = 0, off = 1e9; for (let i = 0; i < way.length; i += 3) { if (i) gone += Math.hypot(way[i] - way[i - 3], way[i + 1] - way[i - 2], way[i + 2] - way[i - 1]); off = Math.min(off, Math.hypot(way[i] - H.x, way[i + 2] - H.z)); } const dull = city && !!m && way.length > 3 && (gone < 7 || off > 40);
+    let gone = 0, off = 1e9; for (let i = 0; i < way.length; i += 3) { if (i) gone += Math.hypot(way[i] - way[i - 3], way[i + 1] - way[i - 2], way[i + 2] - way[i - 1]); off = Math.min(off, Math.hypot(way[i] - H.x, way[i + 2] - H.z)); } const dull = city && !!m && way.length > 3 && (gone < 7 || off > 40 || (S.lost >= 0 && S.lost < c.to - 12));
     this.score = best.s; if (city && best.s < (ride ? -1.3 : m?.kind === 'impact' ? -4 : dull ? -2 : -0.25)) best.t = null; // rather the player's own camera than a bad place
     this.take = best.t; this.side = -this.side; if (best.t) { this.recent.push(best.t.kind); if (this.recent.length > 6) this.recent.shift(); }
   }

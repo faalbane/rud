@@ -159,7 +159,7 @@ export class Stage {
   // ── Every frame ──────────────────────────────────────────────────────────────────────────────
   /** Camera, modules, lens, picture. */
   present(f: FrameCtx, events: readonly SimEvent[], dir: Director): void {
-    const E = this.engine, P = E.post, { sim } = f, D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
+    const E = this.engine, P = E.post, { sim } = f, { strain } = E.governor; if (strain !== this.strain) { this.strain = strain; this.parts.fx.m?.setQuality?.({ ...E.quality, particles: E.quality.particles * (1 - 0.25 * strain) }); } const D = sim.doom ? this.doom : null, end = !!D && D.camera(f, f.camera); f.quality = E.quality; f.focus = dir.focus;
     if (end) dir.film = null; else dir.update(f, events);
     this.foresee(sim); this.update(f, events); dir.applyPost(P, f); this.lens(P, dir);
     if (end) this.lastDays(D!, f); else if (f.voyage !== undefined) { if (under(f)) P.fade = 0; else if (sim.world === 'moon') P.fade = this.moon ? Math.max(P.fade, sim.phase === 'lunar' ? 1 - smooth01(sim.phaseTime / 0.5) : 0) : 1; }
@@ -167,6 +167,7 @@ export class Stage {
     for (const e of events) if (e.t === 'cell' || e.t === 'cluster' || e.t === 'explosion') { E.shadowDirty = true; break; }
     P.fade = Math.max(P.fade, this.curtain); E.hold = this.work.busy; E.render(f);
   }
+  private strain = 0;
   /** One world at a time: the globe, a city, the Moon, or what is left of the planet. The others cost nothing, not even an update. */
   update(f: FrameCtx, events: readonly SimEvent[]): void {
     const w = worldIn(f), D = this.doom, over = !!f.sim.doom && !!D, gone = over && D!.shot === 'space'; this.looking = w === 'city'; this.open(f, w); this.lighten(f, w);

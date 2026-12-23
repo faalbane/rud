@@ -18,8 +18,8 @@ export const WAY = {
   /** The ship unfolds its fins. */ fins: [240 * KM, 95 * KM],
   /** From orbital speed to that of a rocket falling on a town. */ speed: [230 * KM, 8 * KM],
   /** The lines that a burn draws through space thin out. */ lines: [560 * KM, 250 * KM],
-  /** Where the air is thick enough it becomes lines itself, */ streaks: [46 * KM, 13 * KM],
-  /** and here shreds of cloud fly at the lens. */ shreds: [21 * KM, 12.5 * KM],
+  /** Where the air is thick enough it becomes lines itself, */ streaks: [33 * KM, 8.4 * KM],
+  /** and here shreds of cloud fly at the lens. */ shreds: [12.5 * KM, 7.7 * KM],
   /** The name of the town comes, and what gold costs there. */ town: [66 * KM, 36 * KM],
   /** Coins hang in the sky. */ coins: [30 * KM, 14 * KM],
   /** Prices stand over whatever is worth hitting. */ prices: [17 * KM, 10 * KM],
@@ -31,17 +31,17 @@ export function past(h: number, [from, to]: Span): number { const x = clamp(Math
 
 /** How much air there is, the way eyes and ears count it: none above 140 km, all of it from 9 km down. */
 export const airAt = (h: number): number => past(h, [140 * KM, 9 * KM]);
-/** What the air does to the hull: begins to glow at 105 km, is brightest at 55, is dark again at 26. */
-export const glowAt = (h: number): number => past(h, [105 * KM, 62 * KM]) * (1 - past(h, [48 * KM, 26 * KM]));
+/** What the air does to the hull: begins to glow at 125 km, half of it is there at 87, is brightest at 55, half of it is left at 33 and nothing at 22. */
+export const glowAt = (h: number): number => past(h, [125 * KM, 60 * KM]) * (1 - past(h, [50 * KM, 22 * KM]));
 
 /** What the air sounds like, one after the other and each into the next: a thin hiss that nobody is sure of, */
-export const hissAt = (h: number): number => past(h, [260 * KM, 84 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
+export const hissAt = (h: number): number => past(h, [420 * KM, 88 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
 /** the roar of a hull that is in its way, */
 export const roarAt = (h: number): number => past(h, [112 * KM, 48 * KM]) * (1 - past(h, [34 * KM, 3.6 * KM]));
 /** and wind, as one knows it. */
 export const windAt = (h: number): number => past(h, [72 * KM, 10.5 * KM]);
 /** How much of what is heard aboard, pumps and jets and a cooling hull, is still louder than all that. */
-export const cabinAt = (h: number): number => 1 - past(h, [430 * KM, 88 * KM]);
+export const cabinAt = (h: number): number => 1 - past(h, [330 * KM, 62 * KM]);
 
 /** Orbital speed, km/s, and what a full burn adds: just short of leaving for good. */
 const ORBIT = 7.8, BURN = 3.2;
