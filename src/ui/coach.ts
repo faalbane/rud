@@ -40,9 +40,24 @@ export class Coach {
   }
 }
 
+/** On the start line: which controls start the run. Nothing moves before one of them is touched. By touch it stands between the thumbs, otherwise beside the ship. (age = seconds it has stood there) */
+export function startLine(c: Ctx, st: Stage, f: HudFrame, age: number): void {
+  const a = easeOut((age - 0.55) / 0.3); if (a <= 0) return; const { W, H, q, dpr } = st; c.save(); c.globalAlpha *= a * (0.8 + 0.2 * Math.cos((age * TAU) / 1.6)); c.translate(0, (1 - a) * 14);
+  if (f.touch) {
+    const s = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), left = s.x + s.r, right = b.x - b.r, x = (left + right) / 2, lines = st.tall ? ['STEER', 'OR BURN', 'TO START'] : ['STEER OR BURN TO START'], z = Math.min(st.tall ? 27 : 30, ...lines.map((l) => (right - left - 14) / slamWidth(l))), y = st.tall ? b.y - z * 0.72 : H - st.mb - 6;
+    lines.forEach((l, i) => slam(c, dpr, l, x, y + i * z * 1.02, z, 'sign', { align: 'center' }));
+  } else {
+    const z = Math.max(20, 3.6 * q), cap = z * 1.18, big = z * 1.75, x0 = W / 2 + 9.5 * q, y = H * 0.68; let x = x0; for (const k of ['W', 'A', 'S', 'D', 'or', 'SPACE']) { const w = z * (k === 'or' ? 0.86 : k.length > 1 ? 2.7 : 1.18); if (k === 'or') slam(c, dpr, 'OR', x + z * 0.05, y, z * 0.62, 'sign', { weight: 700 }); else keycap(c, k, x, y - cap * 0.86, w, cap, false, false); x += w + z * 0.16; }
+    slam(c, dpr, 'TO START', x0 - z * 0.05, y + big * 1.02, big, 'sign'); st.take(x0 - 8, y - cap - 4, x - x0 + 16, cap + big * 1.3);
+  }
+  c.restore();
+}
+/** A ring that leaves a control: this one, now. */
+function beckon(c: Ctx, now: number, x: number, y: number, r: number): void { const t = (now % 1.6) / 1.6; c.save(); c.globalAlpha *= (1 - t) * 0.9; c.lineWidth = 3; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r + 26 * easeOut(t), 0, TAU); c.stroke(); c.restore(); }
+
 /** Stick and button. `gauge` draws the fuel round the button; in the crash the button counts down to the crashbreaker instead. */
 export function thumbs(c: Ctx, st: Stage, f: HudFrame, gauge: Cockpit, stuck: boolean): void {
-  const { sim } = f, { W, H, dpr, now } = st, home = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), crashed = sim.sinceImpact >= 0, close = pad.docking, k = pad.stick, x = k.active ? k.ox : home.x, y = k.active ? k.oy : home.y; c.save(); c.globalAlpha *= k.active ? 1 : 0.62;
+  const { sim } = f, { W, H, dpr, now } = st, home = stickHome(W, H, f.inset), b = burnButton(W, H, f.inset), crashed = sim.sinceImpact >= 0, close = pad.docking, k = pad.stick, x = k.active ? k.ox : home.x, y = k.active ? k.oy : home.y; if (f.ready) { beckon(c, now, x, y, STICK_R); beckon(c, now, b.x, b.y, b.r); } c.save(); c.globalAlpha *= k.active || f.ready ? 1 : 0.62;
   c.beginPath(); c.arc(x, y, STICK_R, 0, TAU); c.fillStyle = 'rgba(3,11,28,.22)'; c.fill(); c.lineWidth = 3.6; c.strokeStyle = 'rgba(3,11,28,.35)'; c.stroke(); c.lineWidth = 1.8; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { c.save(); c.translate(x, y); c.rotate((i * TAU) / 4); c.beginPath(); c.moveTo(0, -STICK_R + 8); c.lineTo(5.5, -STICK_R + 15); c.lineTo(-5.5, -STICK_R + 15); c.fill(); c.restore(); }
   c.beginPath(); c.arc(x + k.x * STICK_R, y + k.y * STICK_R, 23, 0, TAU); c.fillStyle = k.active ? '#fff' : 'rgba(255,255,255,.8)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(3,11,28,.35)'; c.stroke(); c.restore();
   if (close) { text(c, 'closer', x, y - STICK_R - 8, 13, { align: 'center' }); text(c, 'roll', x + STICK_R + 8, y + 4, 13); }

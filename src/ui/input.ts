@@ -74,7 +74,7 @@ export function createInput(root: HTMLElement): Input {
   }; }, across = axis('left', 'right'), updown = axis('down', 'up');
   /** The fingers on stick and button. Null = none: iPhones count from a random number, below zero in half of all sessions, so no number can mean that. */
   let stickId: number | null = null, burnId: number | null = null;
-  let enabled = true, boom = false, downAt = 0, gx = 0, gy = 0, padPrev = 0, polling = false;
+  let enabled = true, enabledAt = 0, boom = false, downAt = 0, gx = 0, gy = 0, padPrev = 0, polling = false;
   const emit = (a: Action) => { for (const l of listeners) l(a); };
   const sync = () => { keys.up = keys.down = keys.left = keys.right = false; for (const c of held) if (KEYS[c]) keys[KEYS[c]] = true; pad.burn = held.has('Space') || burnId !== null; };
   const release = () => { held.clear(); stickId = burnId = null; stick.active = false; stick.x = stick.y = 0; boom = false; tapped.clear(); across.reset(); updown.reset(); sync(); };
@@ -87,7 +87,7 @@ export function createInput(root: HTMLElement): Input {
     const k = keyOf(e, true), steer = k in KEYS;
     if (steer || k === 'Space') e.preventDefault(); // no page scroll
     if (e.repeat) return;
-    pad.touch = false;
+    pad.touch = false; if (e.timeStamp < enabledAt) return; // the key that pressed LAUNCH is not yet a hand on the controls
     if (steer || k === 'Space') { if (enabled) { held.add(k); if (k === 'Space') boom = true; else { const way = KEYS[k]; since[way] = ++press; tapped.add(way); } sync(); } if (k === 'Space') emit('skip'); return; }
     if (k === 'KeyR') emit('retry'); else if (k === 'Escape') emit('menu'); else if (k === 'KeyC') emit('camera'); else if (k === 'KeyM') emit('mute');
     else if (k === 'Enter' || k === 'NumpadEnter') { emit('confirm'); emit('skip'); }
@@ -149,9 +149,10 @@ export function createInput(root: HTMLElement): Input {
       if (flight && prefs.invert) sy = -sy;
       return { sx: sx || 0, sy: sy || 0, burn: pad.burn, boom: b };
     },
+    get busy() { return enabled && (stick.active || pad.burn || held.size > 0 || boom || tapped.size > 0 || Math.hypot(gx, gy) > GAMEPAD[0]); },
     get touch() { return pad.touch; },
     pad,
     onAction(cb) { listeners.push(cb); },
-    setEnabled(on) { if (enabled !== on) release(); enabled = on; },
+    setEnabled(on) { if (enabled !== on) { release(); enabledAt = performance.now(); } enabled = on; },
   };
 }
