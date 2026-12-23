@@ -48,7 +48,7 @@ void main() {
   float lead = smoothstep(-6.0, -11.8, z), burnt = uChar * clamp(lead * 1.1 + 0.55 * smoothstep(0.0, -6.0, z) * (0.4 + mask.r), 0.0, 1.0); s.albedo *= mix(vec3(1.0), vec3(0.20, 0.17, 0.15), burnt * 0.8); s.rough = mix(s.rough, 0.8, burnt * 0.6);
   float hot = uHeat * (lead * 0.95 + 0.30 * smoothstep(2.0, -9.0, z)) * (0.75 + 0.5 * mask.r), torn = uGlow * vS.w * vS.w * vS.w * (0.5 + skin.g + 0.5 * mask.r); // the nose in the air stream; torn edges, or the inside of the bells
   s.emit = vec3(1.0, 0.19, 0.03) * (hot * hot * 5.0 + torn * 3.0) + vec3(1.0, 0.62, 0.28) * (pow(hot, 5.0) * 12.0 + pow(min(torn, 1.6), 4.0) * 1.8);
-  gl_FragColor = vec4(rudShade(s, vW) + s.albedo * vec3(0.32, 0.21, 0.13) * uFlame * smoothstep(7.0, 10.5, z) * 9.0, 1.0); }`;
+  gl_FragColor = vec4(rudShade(s, vW) + s.albedo * vec3(1.35, 0.72, 0.32) * uFlame * smoothstep(7.0, 10.5, z), 1.0); }`;
 
 export interface HullState { uFold: { value: number }; uFin: { value: THREE.Vector4 }; uGimbal: { value: THREE.Vector2 }; uHeat: { value: number }; uChar: { value: number }; uFlame: { value: number }; tSkin: { value: THREE.Texture }; tForm: { value: THREE.Texture }; tMask: { value: THREE.Texture } }
 /** glow: torn edges of a piece, inside of the bells of the whole ship. shift: where a piece belongs on the whole. */
