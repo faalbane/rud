@@ -28,13 +28,13 @@ export async function createShip(c: StageCtx): Promise<Ship> {
   void launched.then(() => loadShapes('wreck.glb', true)).then((g) => { refine(whole, g.ship); g.shapes.forEach((s, i) => { pieces[i].geometry = s; }); split = true; }).catch((e: unknown) => console.warn('[ship] pieces', e));
   if (!low) void (async () => { await launched; for (const [slot, name] of [[u.tSkin, 'skin'], [u.tForm, 'form'], [u.tMask, 'mask']] as const) { const t = await sharpen(renderer, `${name}.webp`, slot === u.tSkin, aniso), old = slot.value; slot.value = t; old.dispose(); } })().catch((e: unknown) => console.warn('[ship] sharp pictures', e)); // 86 kB show the ship at once, the other 480 follow
 
-  const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, q = new THREE.Quaternion(), back = new THREE.Quaternion(); let split = false, time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, embers = 0, coals = 0, slipY = 0, slipP = 0, wasWrecked = false;
+  const shimmer: Shimmer = { x: 0, y: 0, z: 0, radius: 3, width: 3, strength: 0 }, q = new THREE.Quaternion(), back = new THREE.Quaternion(); let split = false, time = 0, burn = 0, char = 0, heat = 0, lastYaw = 0, lastPitch = 0, /** How fast it turns. */ dy = 0, dp = 0, /** Its angles are counted from another town than a picture ago: the world has been turned, not the ship. */ other = false, embers = 0, coals = 0, slipY = 0, slipP = 0, wasWrecked = false;
   const place = (o: THREE.Object3D, b: { pos: readonly number[]; prev: readonly number[]; quat: readonly number[]; prevQuat: readonly number[] }, a: number): void => { o.position.set(b.prev[0], b.prev[1], b.prev[2]).lerp(at.set(b.pos[0], b.pos[1], b.pos[2]), a); o.quaternion.set(b.prevQuat[0], b.prevQuat[1], b.prevQuat[2], b.prevQuat[3]).slerp(q.set(b.quat[0], b.quat[1], b.quat[2], b.quat[3]), a); };
   const local = (v: { mesh: THREE.Mesh; eye: THREE.Vector3; time: { value: number } }, f: FrameCtx): void => { v.time.value = time; v.eye.copy(f.camera.position).sub(ship.position).applyQuaternion(back); };
   const api: Ship = {
     object, shimmer,
     *load(): Generator<void, void, void> { api.reset(); },
-    onEvents(events: readonly SimEvent[]): void { for (const e of events) if (e.t === 'arrive') { lastYaw += e.yaw; } else if (e.t === 'boom') embers = 1; },
+    onEvents(events: readonly SimEvent[]): void { for (const e of events) if (e.t === 'arrive') other = true; else if (e.t === 'boom') embers = 1; },
     update(f: FrameCtx): void {
       const { sim } = f, dt = (f.voyage ?? -1) >= 0 ? f.realDt : f.dt /* time stands still on the way to the Moon, the engine cools down all the same */, r = sim.rocket, there = sim.bodies.some((b) => b.kind === 'rocket' && !b.hidden), whole_ = !r.wrecked || !there; time = (time + dt) % 512; ship.visible = whole_;
       for (const p of pieces) p.visible = false;
@@ -42,7 +42,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
       if (!whole_) { u.uFold.value = 0; u.uHeat.value = 0.25 * embers; u.uFlame.value = 0; shimmer.strength = 0; for (const b of sim.bodies as readonly BodyState[]) if (b.kind === 'rocket' && !b.hidden && pieces[b.ref] && (split || b.ref === 1)) { /* a very slow line: the ship stays in one piece, it does not become three */ pieces[b.ref].visible = true; place(pieces[b.ref], b, f.alpha); } return; }
       place(ship, r, f.alpha); ship.updateMatrixWorld(); back.copy(ship.quaternion).invert(); const h_ = sim.world === 'moon' ? Infinity : realHeight(sim), air = airAt(h_) /* by height alone: from orbit to the street is one way, whatever the simulation calls its parts */, flying = !r.wrecked;
       // steering: what the fins and the engines do about it is read off the way the ship turns
-      const h = Math.max(dt, 1 / 240), dy = Math.atan2(Math.sin(r.yaw - lastYaw), Math.cos(r.yaw - lastYaw)) / h, dp = (r.pitch - lastPitch) / h; lastYaw = r.yaw; lastPitch = r.pitch; const Y = Math.max(-1, Math.min(1, dy * 1.6)), P = Math.max(-1, Math.min(1, dp * 1.6)), R = Math.max(-1, Math.min(1, (r.roll ?? 0) * 0.4)), k = 1 - Math.exp(-9 * dt), F = u.uFin.value, G = u.uGimbal.value;
+      const h = Math.max(dt, 1 / 240); if (!other) { dy = Math.atan2(Math.sin(r.yaw - lastYaw), Math.cos(r.yaw - lastYaw)) / h; dp = (r.pitch - lastPitch) / h; } other = false; lastYaw = r.yaw; lastPitch = r.pitch; const Y = Math.max(-1, Math.min(1, dy * 1.6)), P = Math.max(-1, Math.min(1, dp * 1.6)), R = Math.max(-1, Math.min(1, (r.roll ?? 0) * 0.4)), k = 1 - Math.exp(-9 * dt), F = u.uFin.value, G = u.uGimbal.value;
       F.x += ((Y - P) * 0.24 + R * 0.12 - F.x) * k; F.y += ((Y + P) * 0.24 + R * 0.12 - F.y) * k; F.z += ((-Y + P) * 0.24 + R * 0.12 - F.z) * k; F.w += ((-Y - P) * 0.24 + R * 0.12 - F.w) * k; G.x += (P * 0.07 - G.x) * k; G.y += (Y * 0.07 - G.y) * k;
       { // It puts its nose into a turn before it goes there and swings its tail out: seen from behind, that is what steering looks like. Only looks: the path belongs to the simulation, and the stack with the ring ship is too heavy for it.
         const ease_ = 1 - Math.exp(-8 * dt), lean = !flying || sim.docked || f.phase === 'docking' ? 0 : 1 - 0.3 * fallen(sim); slipY += (Math.tanh(dy / 0.75) * 0.30 * lean - slipY) * ease_; slipP += (Math.tanh(dp / 0.75) * 0.18 * lean - slipP) * ease_;
@@ -55,7 +55,7 @@ export async function createShip(c: StageCtx): Promise<Ship> {
       sheath.mesh.visible = heat > 0.004; if (sheath.mesh.visible) { sheath.look.set(heat, air, 0, time); local(sheath, f); }
       at.set(0, 0, 15).applyQuaternion(ship.quaternion).add(ship.position); shimmer.x = at.x; shimmer.y = at.y; shimmer.z = at.z; shimmer.strength = burn * air * 0.25;
     },
-    reset(): void { burn = heat = char = embers = slipY = slipP = 0; bells.value = 0; torn.value = 0; wasWrecked = false; u.uFold.value = 1; u.uFin.value.set(0, 0, 0, 0); u.uGimbal.value.set(0, 0); u.uChar.value = u.uHeat.value = u.uFlame.value = 0; shimmer.strength = 0; for (const p of pieces) p.visible = false; },
+    reset(): void { burn = heat = char = embers = slipY = slipP = dy = dp = 0; other = true; bells.value = 0; torn.value = 0; wasWrecked = false; u.uFold.value = 1; u.uFin.value.set(0, 0, 0, 0); u.uGimbal.value.set(0, 0); u.uChar.value = u.uHeat.value = u.uFlame.value = 0; shimmer.strength = 0; for (const p of pieces) p.visible = false; },
   };
   return api;
 }

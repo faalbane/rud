@@ -82,7 +82,7 @@ export class Streaks {
   /** A picture held upright is narrow: the air close to the lens has to do it, and longer lines. */
   shape(aspect: number): void { const k = aspect < 1 ? 0.74 : 1; this.box.set(46 * k, 26, 46 * k); }
   /** The world has been turned (event 'arrive'), and what rushes past with it. */
-  turn(yaw: number): void { this.shown.applyAxisAngle(this.mesh.up, yaw); }
+  turn(by: THREE.Quaternion): void { this.shown.applyQuaternion(by); }
   /** on: what rushes past the lens goes on. */
   clear(on = false): void { this.clock = 0; this.high = this.scan = 0; this.lo = 1e9; this.hi = -1; this.ends.fill(0); this.mesh.visible = false; if (!on) { this.motes.visible = false; this.shown.set(0, 0, 0); } }
 }
