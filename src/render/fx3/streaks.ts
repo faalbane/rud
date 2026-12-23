@@ -12,7 +12,7 @@ export const SPARK = 0, EMBER = 1, CRACKLE = 2, GLINT = 3, DROP = 4, WAKE = 5;
 const STRIDE = 20, MOTES = 420;
 
 const VERT = /* glsl */ `
-attribute vec4 i0, i1, i2, i3, i4; uniform float uClock, uFloor; uniform vec3 uWind; uniform vec2 uFxSize; uniform vec4 uRush; uniform vec3 uBox;
+attribute vec4 i0, i1, i2, i3, i4; uniform float uClock, uFloor, uShut; uniform vec3 uWind; uniform vec2 uFxSize; uniform vec4 uRush; uniform vec3 uBox;
 varying vec4 vC; varying vec3 vUvZ;
 ${AIR_GLSL}
 float h1(float p) { p = fract(p * 0.1031); p *= p + 33.33; return fract(p * (p + p)); }
@@ -30,7 +30,7 @@ void main() {
     vec4 v = projectionMatrix * viewMatrix * vec4(cameraPosition + d, 1.0); fade *= smoothstep(0.22, 0.62, length(v.xy / max(v.w, 0.1)) * 0.75); solid = 0.55; // the middle of the picture stays free
   } else {
     if (t < 0.0 || u >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float tt = max(t - s * i4.y * 0.75 * clamp(distance(at(t), cameraPosition) / 32.0, 0.12, 1.0), 0.0); p = at(tt); /* a shutter time, not a string: near the lens it crosses the picture in the same moment */ q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
+    float tt = max(t - s * i4.y * 0.75 * uShut * clamp(distance(at(t), cameraPosition) / 32.0, 0.12, 1.0), 0.0); p = at(tt); /* a shutter time, not a string: near the lens it crosses the picture in the same moment */ q = at(tt + 0.012); w = abs(i2.w) * 0.75; fade = u < 0.02 ? u / 0.02 : 1.0; c = mix(i2.rgb, i3.rgb, smoothstep(0.1, 0.75, u)); fade *= 1.0 - smoothstep(0.55, 1.0, u);
     if (i4.z > 3.5) { solid = i4.z > 4.5 ? 0.42 : 0.8; fade *= smoothstep(0.03, 0.14, t); } // dirt comes out of the flash, it is no black star in the middle of it
     else if (i4.z > 1.5) { float f = h1(floor(t * (i4.z > 2.5 ? 18.0 : 26.0) + i4.w * 91.0) + i4.w * 777.0); fade *= i4.z > 2.5 ? pow(f, 18.0) * 6.0 + 0.03 : (u > 0.45 ? step(0.55, f) * 3.2 : 1.0); }
     else if (i4.z > 0.5) fade *= 0.65 + 0.35 * sin(t * 9.0 + i4.w * 50.0);
@@ -48,7 +48,7 @@ varying vec4 vC; varying vec3 vUvZ; ${DEPTH_GLSL}
 void main() { float x = vUvZ.x, g = exp(-x * x * 3.5) * (1.0 - x * x); g *= step(vUvZ.z - 0.25, rudSceneZ()); gl_FragColor = vC * g; }`;
 
 export class Streaks {
-  readonly mesh: THREE.Mesh; readonly motes: THREE.Mesh; clock = 0; private readonly geo: THREE.InstancedBufferGeometry; private readonly u = { uClock: { value: 0 }, uFloor: { value: 0 }, uWind: { value: new THREE.Vector3(WIND.x, 0, WIND.z) } };
+  readonly mesh: THREE.Mesh; readonly motes: THREE.Mesh; clock = 0; private readonly geo: THREE.InstancedBufferGeometry; private readonly u = { uClock: { value: 0 }, uFloor: { value: 0 }, /** Shutter: in slow motion a spark is a point with a short tail, not a yellow stick that hangs in the air. */ uShut: { value: 1 }, uWind: { value: new THREE.Vector3(WIND.x, 0, WIND.z) } };
   private readonly buf: THREE.InstancedInterleavedBuffer; private readonly ends: Float32Array; private scan = 0; private lo = 1e9; private hi = -1; private high = 0; private readonly rush = new THREE.Vector4(); private readonly shown = new THREE.Vector3();
   constructor(readonly cap: number, segments: number) {
     const p: number[] = [], ix: number[] = []; for (let i = 0; i <= segments; i++) { p.push(-1, i / segments, 0, 1, i / segments, 0); if (i < segments) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
@@ -67,8 +67,8 @@ export class Streaks {
     a[o + 12] = r2; a[o + 13] = g2; a[o + 14] = b2; a[o + 15] = gravity; a[o + 16] = Math.max(0.02, drag); a[o + 17] = trail; a[o + 18] = kind; a[o + 19] = Math.random(); this.ends[i] = this.clock + delay + life; if (i >= this.high) this.high = i + 1; if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;
   }
   /** floor = height of the street under the action. rush = how much of the grit by the lens is seen, 0..1; v = what the air does relative to the camera. */
-  update(dt: number, floor: number, air: boolean, rush: number, v: THREE.Vector3): void {
-    this.clock += dt; this.u.uClock.value = this.clock; this.u.uFloor.value = air ? floor : -1e6; this.u.uWind.value.set(air ? WIND.x : 0, 0, air ? WIND.z : 0); this.shown.lerp(v, 0.3); this.rush.set(this.shown.x, this.shown.y, this.shown.z, rush); this.motes.visible = rush > 0.01;
+  update(dt: number, floor: number, air: boolean, rush: number, v: THREE.Vector3, pace = 1): void {
+    this.clock += dt; this.u.uShut.value += (0.16 + 0.84 * Math.min(1, pace) - this.u.uShut.value) * 0.35; this.u.uClock.value = this.clock; this.u.uFloor.value = air ? floor : -1e6; this.u.uWind.value.set(air ? WIND.x : 0, 0, air ? WIND.z : 0); this.shown.lerp(v, 0.3); this.rush.set(this.shown.x, this.shown.y, this.shown.z, rush); this.motes.visible = rush > 0.01;
     if (this.hi >= 0) { const b = this.buf; b.addUpdateRange(this.lo * STRIDE, (this.hi - this.lo + 1) * STRIDE); b.needsUpdate = true; this.lo = 1e9; this.hi = -1; } // three clears the ranges once uploaded, which may be several updates from now
     if (this.buf.updateRanges.length > 24) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.cap * STRIDE); }
     while (this.high > 0 && this.ends[this.high - 1] <= this.clock) this.high--; this.scan = 0; this.mesh.visible = this.high > 0; this.geo.instanceCount = this.high;

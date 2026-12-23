@@ -7,7 +7,7 @@ import { buildLayout, nowhereAt, placeOf } from './sim/places/index.ts';
 import { dive, rehearse } from './sim/dive.ts';
 import { createSim, initPhysics, prepare as preparePhysics } from './sim/sim.ts';
 import { encodeReplay, makeReplay } from './sim/replay.ts';
-import { advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
+import { NEUTRAL, advance, MAX_TICKS, parse, session, settled, tick, type Session } from './session.ts';
 import { classOf, prefs } from './ui/prefs.ts';
 import { loadFonts, PAINT } from './ui/fonts.ts';
 import { createHud } from './ui/hud.ts';
@@ -45,6 +45,8 @@ const touched = (): boolean => navigator.userActivation?.hasBeenActive ?? true;
 const PREMIERE = 6000, DARK = 4;
 /** s of real time a ship may hang above a town that is not there yet. */
 const SLACK = 3;
+/** At the hit and at a crashbreaker the world crawls for this many seconds, at this fraction of its speed. */
+const BLOW = 0.1, STILL = 0.04;
 /** Seconds until the globe becomes a town, at this rate of descent. */
 const descent = (sim: SimView): number => { const G = sim.globe, sink = -sim.rocket.vel[1]; return G && sink > 5 ? Math.max(0, (G.height - GLOBE.ENTRY) / sink) : Infinity; };
 
@@ -149,7 +151,7 @@ export class Game implements GameHost, ReplayHost {
   // ── State machine ────────────────────────────────────────────────────────────────────────────
   private enter(to: State): void { this.state = to; document.documentElement.classList.toggle('crashing', to === 'crash'); const r = RULES[to]; this.input?.setEnabled(r.stick && !this.s?.feed); this.wait = 0; this.times.longest = 0; this.calm = 0; this.engine.governor.pause(); performance.mark(`rud:${to}`); }
   /** Nothing has happened yet. */
-  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = this.slack = 0; this.shot.taken = false; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
+  private wipe(): void { const t = performance.now(); this.stage.reset(); this.hud.reset(); this.audio?.engine.reset(this.audio.ctx.currentTime); this.time = 0; this.events = NONE; this.heat = this.shot.score = this.slack = this.halt = 0; this.shot.taken = false; this.engine.snap.drop(); this.slow = 1; this.times.reset = performance.now() - t; }
   private drop(): void { this.s?.sim.free(); this.s?.film?.dispose(); this.s = null; }
   private begin(s: Session): void {
     const home = this.state === 'home' && !s.film && !s.sim.start.drop; this.drop(); this.wipe(); this.s = s; if (home) this.director.launch(); else this.director.reset('chase'); this.waiting = !s.feed && !this.frozen; this.launched = home || this.waiting ? 0 : 9; poster.hide(0.25);
@@ -236,10 +238,10 @@ export class Game implements GameHost, ReplayHost {
       const film = s.film; film?.work(s.sim.step); rate = S.missing(s.sim) || this.airborne(s.sim) ? 0 : film && !s.sim.doom && !settled(s.sim) ? film.speed(s.sim.step + s.alpha) : s.sim.timeScale;
       if (this.curtain > 0) { if (this.curtain === 1 && s.sim.phase !== 'orbit' && S.ready !== s.sim.place && (this.dark += dt) < DARK) rate = 0; else this.curtain = Math.max(0, this.curtain - dt / 0.4); } // a film opens out of the dark, once there is something to see
       if (this.waiting && (this.autopilot || this.input.busy)) { this.waiting = false; performance.mark('rud:off'); }
-      rate *= this.brake(s.sim, dt); if (this.waiting) rate = 0; else if (this.launched < 1) { this.launched += dt / 0.5; rate *= 0.25 + 0.75 * THREE.MathUtils.smoothstep(this.launched, 0, 1); } // the ship sets off, it does not jump
-      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha;
+      rate *= this.brake(s.sim, dt); if (this.halt > 0) { this.halt -= dt; if (!film) rate *= STILL; } if (this.waiting) rate = 0; else if (this.launched < 1) { this.launched += dt / 0.5; rate *= 0.25 + 0.75 * THREE.MathUtils.smoothstep(this.launched, 0, 1); } // the ship sets off, it does not jump
+      advance(s, dt * rate, this.reader, film ? 9 : MAX_TICKS); this.events = s.sim.drain(); sim = s.sim; alpha = s.alpha; for (const e of this.events) if (e.t === 'impact' || e.t === 'boom') this.halt = BLOW;
     } else { this.events = NONE; if (this.state === 'home') this.head(this.billed || this.chosen(), dt, 0.5); }
-    this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
+    { const P = this.director.push, i = s && !s.film && s.sim.sinceImpact >= 0 && s.sim.phase === 'crash' ? s.input : NEUTRAL; P.x = i.sx / 7; P.y = i.sy / 7; } this.show(sim, alpha, dt, dt * rate, this.director); if (this.asked) { this.times.retry = performance.now() - this.asked; this.asked = 0; performance.mark('rud:again'); }
     this.grab(sim, dt); if (s) this.follow(s, dt);
     if (RULES[this.state].hud) this.draw(this.ink, this.hud, sim, dt, this.w, this.h, this.director, false, s?.name ?? ''); else if (this.smudged) { this.ink.clearRect(0, 0, this.w, this.h); this.smudged = false; }
     if (this.audio?.ctx.state === 'running') this.hear(this.audio.engine, this.audio.ctx.currentTime, sim, dt, this.waiting ? 1 : rate, this.director);
@@ -251,7 +253,7 @@ export class Game implements GameHost, ReplayHost {
     if (this.frozen) return 1; const G = sim.globe, late = !!G && this.slack < SLACK && descent(sim) < 0.8 && !this.stage.stands(G.lock?.place ?? nowhereAt(G.lat, G.lon));
     if (late) this.slack += dt; this.slow += ((late ? 0.2 : 1) - this.slow) * (1 - Math.exp(-dt * 7)); return this.slow > 0.99 ? 1 : this.slow;
   }
-  private slack = 0; private slow = 1;
+  private slack = 0; private slow = 1; /** Seconds left in which the world all but stands still: the blow of the hit, the breath of a crashbreaker. Only what is shown waits, a run counts its steps. */ private halt = 0;
   /** About to touch the air of a place before the physics engine is here (a very slow line): time stands still for a moment, high above the clouds. */
   private airborne(sim: SimView): boolean { return !this.solid && sim.phase === 'orbit' && !!sim.globe && sim.globe.height < GLOBE.ENTRY + 200; }
 
@@ -262,7 +264,7 @@ export class Game implements GameHost, ReplayHost {
   }
   private draw(ctx: CanvasRenderingContext2D, hud: Hud, sim: SimView, dt: number, w: number, h: number, dir: Director, clip: boolean, name: string): void {
     ctx.clearRect(0, 0, w, h); this.smudged = true;
-    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, ready: !clip && this.waiting, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset });
+    hud.draw(ctx, { pins: this.stage.pins(this.ctx, w, h), sim, events: this.events, camera: this.engine.camera, mode: dir.mode, w, h, realDt: dt, time: this.clock, tour: dir.tour, touch: !clip && this.input.touch, clip, replay: !clip && !!this.s?.feed, ready: !clip && this.waiting, playerName: name, inset: clip ? { t: 0, r: 0, b: 0, l: 0 } : this.inset, push: clip || this.s?.feed ? undefined : this.director.push });
   }
   private hear(a: AudioEngine, now: number, sim: SimView, dt: number, scale: number, dir: Director): void {
     const c = this.engine.camera.matrixWorld.elements; a.update({ sim, events: this.events, mode: dir.mode, screen: this.clip ? 'run' : this.screens.current, cam: { x: c[12], y: c[13], z: c[14], fx: -c[8], fy: -c[9], fz: -c[10] }, realDt: dt, timeScale: scale, tour: dir.tour }, now);
