@@ -37,7 +37,7 @@ export class Live {
     this.cluster.fill(0); this.slot.clear(); this.slots = 0; this.bodies.clear(); this.nBodies = 0; this.heaps.clear(); this.growing.length = 0; this.lost.fill(0); this.beams.clear(); this.ruins.reset(); this.todo.length = 0; for (const s of Object.values(this.pen.st)) s.reset(); this.tCell.needsUpdate = this.tRows.needsUpdate = true; this.version++; this.view.dirty = true; this.view.unit(LAST, 0, 0, 0, 1e6); this.touched = false;
   }
   update(f: FrameCtx): void {
-    if (!this.l) return; this.scan(f.sim); this.pieces(f.sim, f.alpha); this.loose(f.sim, f.alpha, f.dt); this.grow(f.dt); this.ruins.update(f.sim, f.dt); if (this.ruins.added) { this.ruins.added = false; this.view.dirty = true; }
+    if (!this.l) return; this.scan(f.sim); this.pieces(f.sim, f.alpha); this.loose(f.sim, f.alpha, f.dt); this.grow(f.dt); this.ruins.update(f.sim, f.dt > 0 ? Math.max(f.dt, Math.min(f.realDt, 0.05)) : 0); if (this.ruins.added) { this.ruins.added = false; this.view.dirty = true; }
     if (this.touched) { this.tCell.needsUpdate = true; this.touched = false; this.version++; } if (this.moved) { this.tXf.needsUpdate = this.view.loose = true; this.moved = false; }
   }
 
