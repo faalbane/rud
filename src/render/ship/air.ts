@@ -11,10 +11,10 @@ float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 // uLook = strength, air pressure 0..1, second colour, seed
 vec4 plume(vec3 p, float r) { float d = p.z - 12.0; if (d < 0.0) return vec4(0.0);
   float air = uLook.y, L = 2.7 * uLook.x + 0.5, ph = 6.2832 * d / L, fall = exp(-d / 6.5), rc = 1.15 - 0.24 * (0.5 - 0.5 * cos(ph)) * fall + 0.022 * d, n = noise(vec3(p.xy * 1.5, d * 0.8 - uT * 34.0)), m = noise(vec3(p.xy * 0.7, d * 0.35 - uT * 21.0 + 9.0));
-  float core = exp(-sq(r / (rc * 0.62))) * fall, disc = pow(max(0.0, 0.5 + 0.5 * cos(ph)), 9.0) * exp(-sq(r / (rc * 0.50))) * exp(-d / 5.2) * smoothstep(0.6, 1.8, d), skin = exp(-sq((r - rc * (0.80 + 0.40 * (m - 0.5))) / (0.22 + 0.035 * d))) * exp(-d / 6.5) * (0.25 + 1.5 * n * n + 0.4 * m);
-  vec3 a = vec3(1.0, 0.60, 0.30) * core * 1.4 + vec3(0.80, 0.88, 1.0) * disc * 9.0 + mix(vec3(1.0, 0.44, 0.09), vec3(1.0, 0.36, 0.06), smoothstep(2.0, 12.0, d)) * skin * 2.4; // in air: a narrow flame with a bright disc at every shock
+  float core = exp(-sq(r / (rc * 0.62))) * fall, disc = pow(max(0.0, 0.5 + 0.5 * cos(ph)), 5.0) * exp(-sq(r / (rc * 0.50))) * exp(-d / 5.2) * smoothstep(0.6, 1.8, d), skin = exp(-sq((r - rc * (0.80 + 0.40 * (m - 0.5))) / (0.22 + 0.035 * d))) * exp(-d / 6.5) * (0.25 + 1.5 * n * n + 0.4 * m);
+  vec3 a = vec3(1.0, 0.60, 0.30) * core * 1.9 + vec3(0.80, 0.88, 1.0) * disc * 7.0 + mix(vec3(1.0, 0.44, 0.09), vec3(1.0, 0.36, 0.06), smoothstep(2.0, 12.0, d)) * skin * 2.7; // in air: a narrow flame with a bright disc at every shock
   float rv = 1.1 + 2.2 * sqrt(d) + 0.10 * d, q = r / rv, k = exp(-d * 1.1), v = exp(-q * q * 2.6) / (1.0 + d * d * 0.06), rim = exp(-sq((q - 0.92) / 0.12)) * exp(-d / 12.0); vec3 b = mix(vec3(0.42, 0.56, 1.0), vec3(2.2, 1.54, 0.99), k) * (v * 0.13 * (0.7 + 0.6 * n) + 0.030 * rim) * (1.0 - smoothstep(uBox.x * 0.6, uBox.x * 0.97, r)); // in space: nothing holds it together, it opens like a flower and is gone
-  return vec4(mix(b, a, air), (core * 1.1 + skin * 2.4) * air) * uLook.x; } // full of soot: what lies behind it does not shine through
+  return vec4(mix(b, a, air), (core * 0.8 + skin * 1.5) * air) * uLook.x; } // full of soot: what lies behind it does not shine through
 vec4 sheath(vec3 p, float r) { float d = p.z + 13.1; vec2 o = p.xy / max(r, 1e-3); if (d < 0.0) return vec4(0.0);
   float rs = min(sqrt(d * 1.05), 1.75 + 0.040 * d), w = 0.15 + 0.022 * d, n = noise(vec3(o * 2.6, d * 0.16 - uT * 11.0 + uLook.w)), m = noise(vec3(o * 8.0, d * 0.30 - uT * 25.0));
   float l = exp(-sq((r - rs * (0.92 + 0.22 * n)) / w)) * (0.10 + 2.4 * n * n * m) * exp(-d / 9.0) * (1.0 - smoothstep(14.0, 29.0, d)), front = exp(-sq((r - rs) / (w * 0.8))) * exp(-d * 0.62); // tongues that tear off, not a tube of light
@@ -26,7 +26,7 @@ void main() {
   vec3 dir = normalize(vP - uEye); float A = dot(dir.xy, dir.xy), B = dot(uEye.xy, dir.xy), C = dot(uEye.xy, uEye.xy) - uBox.x * uBox.x, D = B * B - A * C, t1 = length(vP - uEye), t0 = D > 0.0 && A > 1e-6 ? max(0.0, (-B - sqrt(D)) / A) : 0.0; // the back wall is what is drawn; the front one follows from the shape
   if (abs(dir.z) > 1e-5) t0 = max(t0, min((uBox.y - uEye.z) / dir.z, (uBox.z - uEye.z) / dir.z)); t1 = min(t1, rudSceneZ() / max(-vV.z, 1e-3) * length(vV)); if (t1 <= t0) discard;
   float step_ = (t1 - t0) / float(STEPS), t = t0 + step_ * (0.25 + 0.5 * h1(vec3(gl_FragCoord.xy, 3.0))); vec3 glow = vec3(0.0); float through = 1.0;
-  for (int i = 0; i < STEPS; i++) { vec3 p = uEye + dir * t; float r = length(p.xy), near = smoothstep(4.0, 20.0, t); vec4 e = (uKind < 0.5 ? plume(p, r) : uKind < 1.5 ? sheath(p, r) : cone(p, r)) * near; float k = exp(-e.a * step_); glow += through * e.rgb * step_; through *= k; t += step_; }
+  for (int i = 0; i < STEPS; i++) { vec3 p = uEye + dir * t; float r = length(p.xy), near = smoothstep(5.0, 28.0, t); vec4 e = (uKind < 0.5 ? plume(p, r) : uKind < 1.5 ? sheath(p, r) : cone(p, r)) * near; float k = exp(-e.a * step_); glow += through * e.rgb * step_; through *= k; t += step_; }
   float a = 1.0 - through; if (uKind > 1.5) { vec3 w = (uAt * vec4(vP, 1.0)).xyz; float up = 0.75 + 0.25 * normalize(w - cameraPosition).y; glow = (uSunColor * 0.26 + uSH[0] * 0.30 * up) * a; }
   else glow = glow / (1.0 + max(max(glow.r, glow.g), glow.b) * 0.045); // bright, never a white hole in the picture
   gl_FragColor = vec4(glow, a); }`;
