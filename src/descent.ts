@@ -35,7 +35,7 @@ export const airAt = (h: number): number => past(h, [140 * KM, 9 * KM]);
 export const glowAt = (h: number): number => past(h, [125 * KM, 60 * KM]) * (1 - past(h, [50 * KM, 22 * KM]));
 
 /** What the air sounds like, one after the other and each into the next: a thin hiss that nobody is sure of, */
-export const hissAt = (h: number): number => past(h, [260 * KM, 84 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
+export const hissAt = (h: number): number => past(h, [420 * KM, 88 * KM]) * (1 - past(h, [58 * KM, 19 * KM]));
 /** the roar of a hull that is in its way, */
 export const roarAt = (h: number): number => past(h, [112 * KM, 48 * KM]) * (1 - past(h, [34 * KM, 3.6 * KM]));
 /** and wind, as one knows it. */
