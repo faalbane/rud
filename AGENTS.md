@@ -1,3 +1,5 @@
+> **Start here:** Read `README.md` first for project overview, repo map, setup, environment/secret names, CI/CD, and rollback. Do not duplicate `README.md` facts here.
+
 # Start here
 
 For whoever picks up work on R.U.D., person or agent, knowing nothing yet. Five minutes to read; everything else is linked from here.

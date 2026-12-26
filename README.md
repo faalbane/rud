@@ -77,3 +77,70 @@ rubberduck, qubodup, Cassie of Orbit Games, StarNinjas, EZduzziteh, themightygli
 Longor, Musheran, PWL, Spring Spring, theMinesAreShakin, TinyWorlds, TyberiusGames, Vinrax, YCbCr and yd. Every file with author and checksum: [`tools/audio/recordings.tsv`](tools/audio/recordings.tsv).
 
 Code is MIT. Not affiliated with any space company, city, or insurer. No residents were harmed. Every last one of them was at a mandatory company picnic.
+
+---
+
+## Agent Onboarding & Contributor Reference
+
+> **Agent Quick Start:** Read this `README.md` before editing code. Also review `AGENTS.md` and `CLAUDE.md` for existing project-specific agent instructions.
+
+### Overview & Live Status
+- **Repository:** `faalbane/rud` (Public, default branch `main`)
+- **Primary Stack:** Node.js / JavaScript / TypeScript, Shell scripts
+- **Live URLs / Domains:** Use only endpoints explicitly documented in this repository or its workflows (none fabricated).
+
+### Repository Map
+| Path | Role |
+|---|---|
+| `AGENTS.md` | Universal agent execution instructions |
+| `CLAUDE.md` | Claude Code repository instructions |
+| `LICENSE` | Repository directory or file |
+| `README.md` | Primary repository overview and agent onboarding |
+| `database.rules.json` | Configuration or data manifest |
+| `dev` | Repository directory or file |
+| `docs` | Project documentation and design notes |
+| `index.html` | Repository directory or file |
+| `moderation.json` | Configuration or data manifest |
+| `package-lock.json` | Configuration or data manifest |
+| `package.json` | Node.js manifest, dependencies, and scripts |
+| `public` | Static web assets served to clients |
+| `scripts` | Utility, build, or operational scripts |
+| `src` | Primary application source code |
+| `tests` | Automated test suite |
+| `tools` | Developer and lab tooling |
+| `tsconfig.json` | Configuration or data manifest |
+| `vite.config.ts` | Repository directory or file |
+
+### Local Setup & Verification
+```bash
+npm ci
+npm run dev  # vite --host 127.0.0.1 --port 5173
+npm run build  # tsc --noEmit && vite build
+npm run typecheck  # tsc --noEmit
+npm run test  # node --test --import tsx tests/*.test.ts
+```
+
+### Environment & Secrets (Names Only)
+Never commit, print, echo, or paste real secret values.
+
+**GitHub Actions Secret Names:**
+- None currently configured in GitHub Actions secrets (`gh secret list` returned none).
+
+**Detected Environment Variable Names:**
+- None detected in top-level manifests or `.env.example`.
+
+### CI/CD, Deployment & Rollback
+- `anywhere.yml` (Anywhere): triggers on workflow_dispatch.
+- `board.yml` (Leaderboard): triggers on workflow_dispatch, schedule, workflow_run.
+- `check.yml` (Check): triggers on workflow_dispatch.
+- `deploy.yml` (Deploy): triggers on push, workflow_dispatch.
+- `lab.yml` (Shader lab): triggers on workflow_dispatch.
+- `mac.yml` (Mac probe): triggers on workflow_dispatch.
+- `studio.yml` (Photo studio): triggers on workflow_dispatch.
+- **Rollback:** Never force-push `main`. Roll back by reverting the offending commit on `main` (`git revert --no-edit <sha> && git push origin main`).
+
+### Persistent State Guardrails & Contributor Rules
+- Never commit `.env` files, API keys, credentials, or production user data.
+- Keep persistent state outside deploy/build output directories when deploying to hosts or VMs.
+- Run local verification checks before pushing, and update this `README.md` whenever architecture, commands, workflows, or env/secret names change.
+- Keep documentation and user-facing text free of em dashes and en dashes.
